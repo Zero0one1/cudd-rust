@@ -333,6 +333,367 @@ impl DdManager {
 
         Some(assignment)
     }
+
+    /// Vector compose: compose multiple variables simultaneously.
+    ///
+    /// Replaces each variable with its corresponding function in the vector.
+    /// The vector should contain a BDD for each variable index.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD to compose
+    /// * `vector` - Array of BDDs to substitute for each variable
+    ///
+    /// # Returns
+    ///
+    /// The composed BDD where each variable i is replaced by vector[i]
+    pub fn bdd_vector_compose(&mut self, f: NodeRef, vector: &[NodeRef]) -> Result<NodeRef> {
+        // Find deepest real substitution
+        let mut deepest = None;
+        for level in (0..self.num_vars()).rev() {
+            let var_index = self.inv_perm[level];
+            if var_index < vector.len() {
+                if let Some(var) = self.var(var_index) {
+                    if vector[var_index] != var {
+                        deepest = Some(level);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // If no real substitution, return f
+        let deepest = match deepest {
+            Some(d) => d,
+            None => return Ok(f),
+        };
+
+        // Use a cache for memoization
+        let mut cache = std::collections::HashMap::new();
+        self.bdd_vector_compose_recur(f, vector, deepest, &mut cache)
+    }
+
+    fn bdd_vector_compose_recur(
+        &mut self,
+        f: NodeRef,
+        vector: &[NodeRef],
+        deepest: usize,
+        cache: &mut std::collections::HashMap<NodeRef, NodeRef>,
+    ) -> Result<NodeRef> {
+        let f_reg = f.to_regular();
+
+        // If past deepest substitution, return f
+        if self.node_level(f_reg) > deepest {
+            return Ok(f);
+        }
+
+        // Check cache
+        if let Some(&result) = cache.get(&f_reg) {
+            return Ok(if f.is_complemented() {
+                result.complement()
+            } else {
+                result
+            });
+        }
+
+        // Recursively compose then and else branches
+        let then_child = self.then_child(f_reg);
+        let else_child = self.else_child(f_reg);
+
+        let t_result = self.bdd_vector_compose_recur(then_child, vector, deepest, cache)?;
+        let e_result = self.bdd_vector_compose_recur(else_child, vector, deepest, cache)?;
+
+        // Get the substitution for this variable
+        let var_index = self.node_index(f_reg) as usize;
+        let substitution = if var_index < vector.len() {
+            vector[var_index]
+        } else {
+            self.var(var_index).ok_or(crate::error::CuddError::InvalidVariable(var_index as u32))?
+        };
+
+        // Apply ITE: if substitution then t_result else e_result
+        let result = self.bdd_ite(substitution, t_result, e_result)?;
+
+        // Cache the result
+        cache.insert(f_reg, result);
+
+        Ok(if f.is_complemented() {
+            result.complement()
+        } else {
+            result
+        })
+    }
+
+    /// Substitute (permute) variables according to a permutation array.
+    ///
+    /// Applies a variable permutation: var_i is replaced by var_permutation[i].
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD to permute
+    /// * `permutation` - Array where permutation[i] = j means var_i -> var_j
+    ///
+    /// # Returns
+    ///
+    /// The BDD with variables permuted
+    pub fn bdd_substitute(&mut self, f: NodeRef, permutation: &[usize]) -> Result<NodeRef> {
+        // Build the composition vector from the permutation
+        let mut vector = Vec::new();
+        for i in 0..self.num_vars() {
+            if i < permutation.len() && permutation[i] < self.num_vars() {
+                let var = self.var(permutation[i]).ok_or(crate::error::CuddError::InvalidVariable(permutation[i] as u32))?;
+                vector.push(var);
+            } else {
+                let var = self.var(i).ok_or(crate::error::CuddError::InvalidVariable(i as u32))?;
+                vector.push(var);
+            }
+        }
+
+        self.bdd_vector_compose(f, &vector)
+    }
+
+    /// Constrain operator (Coudert and Madre's algorithm).
+    ///
+    /// Returns a simplified version of f that agrees with f wherever c is true.
+    /// This is useful for simplifying a function under an assumption.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD to constrain
+    /// * `c` - The care set (constraint)
+    ///
+    /// # Returns
+    ///
+    /// A simplified BDD that is equivalent to f under the constraint c
+    pub fn bdd_constrain(&mut self, f: NodeRef, c: NodeRef) -> Result<NodeRef> {
+        use crate::cudd::cache::{CacheKey, Operation};
+
+        let zero = self.zero();
+        let one = self.one();
+
+        // Terminal cases
+        if c == zero {
+            return Ok(one); // No constraint means anything is possible
+        }
+        if f == zero || f == one {
+            return Ok(f);
+        }
+        if f == c {
+            return Ok(one);
+        }
+        if f == c.complement() {
+            return Ok(zero);
+        }
+
+        // Check cache
+        let cache_key = CacheKey::binary(Operation::Other(1), f, c);
+        if let Some(result) = self.cache.lookup(&cache_key) {
+            return Ok(result);
+        }
+
+        let f_level = self.node_level(f);
+        let c_level = self.node_level(c);
+
+        let result = if c_level < f_level {
+            // Constraint is at a higher level, cofactor it
+            let c_then = self.then_child(c);
+            let c_else = self.else_child(c);
+
+            if c_then == zero {
+                // Constraint forces else branch
+                self.bdd_constrain(f, c_else)?
+            } else if c_else == zero {
+                // Constraint forces then branch
+                self.bdd_constrain(f, c_then)?
+            } else {
+                // Both branches possible, recur on both
+                let f_then = self.bdd_constrain(f, c_then)?;
+                let f_else = self.bdd_constrain(f, c_else)?;
+                let c_index = self.node_index(c);
+                let var = self.var(c_index as usize).ok_or(crate::error::CuddError::InvalidVariable(c_index))?;
+                self.bdd_ite(var, f_then, f_else)?
+            }
+        } else {
+            // f is at same level or higher
+            let f_then = self.then_child(f);
+            let f_else = self.else_child(f);
+
+            if c_level == f_level {
+                let c_then = self.then_child(c);
+                let c_else = self.else_child(c);
+
+                let res_then = self.bdd_constrain(f_then, c_then)?;
+                let res_else = self.bdd_constrain(f_else, c_else)?;
+
+                if res_then == res_else {
+                    res_then
+                } else {
+                    let f_index = self.node_index(f);
+                    let var = self.var(f_index as usize).ok_or(crate::error::CuddError::InvalidVariable(f_index))?;
+                    self.bdd_ite(var, res_then, res_else)?
+                }
+            } else {
+                // c is at a lower level
+                let res_then = self.bdd_constrain(f_then, c)?;
+                let res_else = self.bdd_constrain(f_else, c)?;
+
+                if res_then == res_else {
+                    res_then
+                } else {
+                    let f_index = self.node_index(f);
+                    let var = self.var(f_index as usize).ok_or(crate::error::CuddError::InvalidVariable(f_index))?;
+                    self.bdd_ite(var, res_then, res_else)?
+                }
+            }
+        };
+
+        self.cache.insert(cache_key, result);
+        Ok(result)
+    }
+
+    /// Compute the support of a BDD.
+    ///
+    /// Returns a vector of variables (as BDD nodes) that f depends on.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD
+    ///
+    /// # Returns
+    ///
+    /// Vector of variable BDD nodes in the support of f
+    pub fn bdd_support(&self, f: NodeRef) -> Vec<NodeRef> {
+        let mut support = std::collections::HashSet::new();
+        let mut visited = std::collections::HashSet::new();
+        self.bdd_support_recur(f, &mut support, &mut visited);
+
+        let mut result: Vec<NodeRef> = support.into_iter().collect();
+        result.sort_by_key(|&node| self.node_index(node));
+        result
+    }
+
+    fn bdd_support_recur(
+        &self,
+        f: NodeRef,
+        support: &mut std::collections::HashSet<NodeRef>,
+        visited: &mut std::collections::HashSet<NodeRef>,
+    ) {
+        let f_reg = f.to_regular();
+
+        if visited.contains(&f_reg) {
+            return;
+        }
+
+        visited.insert(f_reg);
+
+        if f_reg == self.zero() || f_reg == self.one() {
+            return;
+        }
+
+        // Add the variable to support
+        let var_index = self.node_index(f_reg) as usize;
+        if let Some(var) = self.var(var_index) {
+            support.insert(var);
+        }
+
+        // Recur on children
+        let then_child = self.then_child(f_reg);
+        let else_child = self.else_child(f_reg);
+
+        self.bdd_support_recur(then_child, support, visited);
+        self.bdd_support_recur(else_child, support, visited);
+    }
+
+    /// Count the number of nodes in the BDD.
+    ///
+    /// Returns the size of the DAG (number of unique nodes).
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD
+    ///
+    /// # Returns
+    ///
+    /// The number of nodes in the BDD
+    pub fn bdd_dag_size(&self, f: NodeRef) -> usize {
+        let mut visited = std::collections::HashSet::new();
+        self.bdd_dag_size_recur(f, &mut visited)
+    }
+
+    fn bdd_dag_size_recur(
+        &self,
+        f: NodeRef,
+        visited: &mut std::collections::HashSet<NodeRef>,
+    ) -> usize {
+        let f_reg = f.to_regular();
+
+        if visited.contains(&f_reg) {
+            return 0;
+        }
+
+        visited.insert(f_reg);
+
+        if f_reg == self.zero() || f_reg == self.one() {
+            return 1;
+        }
+
+        let then_child = self.then_child(f_reg);
+        let else_child = self.else_child(f_reg);
+
+        1 + self.bdd_dag_size_recur(then_child, visited)
+            + self.bdd_dag_size_recur(else_child, visited)
+    }
+
+    /// Count the number of paths from root to terminal ONE.
+    ///
+    /// This counts all distinct paths in the BDD that lead to the ONE terminal.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD
+    ///
+    /// # Returns
+    ///
+    /// The number of paths to ONE
+    pub fn bdd_path_count(&self, f: NodeRef) -> u64 {
+        let mut cache = std::collections::HashMap::new();
+        self.bdd_path_count_recur(f, &mut cache)
+    }
+
+    fn bdd_path_count_recur(
+        &self,
+        f: NodeRef,
+        cache: &mut std::collections::HashMap<NodeRef, u64>,
+    ) -> u64 {
+        let f_reg = f.to_regular();
+
+        // Check cache
+        if let Some(&count) = cache.get(&f_reg) {
+            return count;
+        }
+
+        // Terminal cases
+        if f_reg == self.one() {
+            return 1;
+        }
+        if f_reg == self.zero() {
+            return 0;
+        }
+
+        // Recursively count paths through then and else branches
+        let then_child = self.then_child(f_reg);
+        let else_child = self.else_child(f_reg);
+
+        let then_count = self.bdd_path_count_recur(then_child, cache);
+        let else_count = self.bdd_path_count_recur(else_child, cache);
+
+        let count = then_count + else_count;
+
+        // Cache the result
+        cache.insert(f_reg, count);
+
+        count
+    }
 }
 
 #[cfg(test)]
@@ -403,7 +764,7 @@ mod tests {
         let x = mgr.bdd_new_var().unwrap();
         let y = mgr.bdd_new_var().unwrap();
 
-        let xor_result = mgr.bdd_xor(x, y).unwrap();
+        let _xor_result = mgr.bdd_xor(x, y).unwrap();
 
         // x XOR x should be 0
         let xor_self = mgr.bdd_xor(x, x).unwrap();
@@ -444,5 +805,201 @@ mod tests {
         let not_x = mgr.bdd_not(x);
         let contradiction = mgr.bdd_and(x, not_x).unwrap();
         assert!(mgr.bdd_is_unsat(contradiction));
+    }
+
+    #[test]
+    fn test_bdd_vector_compose() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+        let z = mgr.bdd_new_var().unwrap();
+
+        // Create f = x AND y
+        let f = mgr.bdd_and(x, y).unwrap();
+
+        // Compose: replace x with z, keep y as y
+        let vector = vec![z, y];
+        let result = mgr.bdd_vector_compose(f, &vector).unwrap();
+
+        // Result should be z AND y
+        let expected = mgr.bdd_and(z, y).unwrap();
+        assert_eq!(result, expected);
+    }
+
+    #[test]
+    fn test_bdd_vector_compose_identity() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        let f = mgr.bdd_and(x, y).unwrap();
+
+        // Identity composition: replace each variable with itself
+        let vector = vec![x, y];
+        let result = mgr.bdd_vector_compose(f, &vector).unwrap();
+
+        // Should be unchanged
+        assert_eq!(result, f);
+    }
+
+    #[test]
+    fn test_bdd_substitute() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        // Create f = x
+        let f = x;
+
+        // Permutation: swap x and y (x -> y, y -> x)
+        let permutation = vec![1, 0];
+        let result = mgr.bdd_substitute(f, &permutation).unwrap();
+
+        // Result should be y
+        assert_eq!(result, y);
+    }
+
+    #[test]
+    fn test_bdd_substitute_complex() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        // Create f = x AND y
+        let f = mgr.bdd_and(x, y).unwrap();
+
+        // Permutation: swap x and y
+        let permutation = vec![1, 0];
+        let result = mgr.bdd_substitute(f, &permutation).unwrap();
+
+        // Result should still be y AND x (which equals x AND y)
+        assert_eq!(result, f);
+    }
+
+    #[test]
+    fn test_bdd_constrain() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        // Create f = x OR y
+        let f = mgr.bdd_or(x, y).unwrap();
+
+        // Constrain with x = true
+        let result = mgr.bdd_constrain(f, x).unwrap();
+
+        // When x = true, f = true regardless of y
+        assert_eq!(result, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_constrain_simplification() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        // Create f = x AND y
+        let f = mgr.bdd_and(x, y).unwrap();
+
+        // Constrain with x = true
+        let result = mgr.bdd_constrain(f, x).unwrap();
+
+        // Verify the result is equivalent to f when x is true
+        // When x = true, x AND y = y, so result should be semantically equivalent
+        // We can verify this by checking that result AND x = f
+        let result_and_x = mgr.bdd_and(result, x).unwrap();
+        assert_eq!(result_and_x, f);
+    }
+
+    #[test]
+    fn test_bdd_support() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+        let z = mgr.bdd_new_var().unwrap();
+
+        // Create f = x AND y (doesn't depend on z)
+        let f = mgr.bdd_and(x, y).unwrap();
+
+        let support = mgr.bdd_support(f);
+
+        // Support should contain x and y but not z
+        assert_eq!(support.len(), 2);
+        assert!(support.contains(&x));
+        assert!(support.contains(&y));
+        assert!(!support.contains(&z));
+    }
+
+    #[test]
+    fn test_bdd_support_constant() {
+        let mgr = DdManager::new();
+        let one = mgr.one();
+
+        let support = mgr.bdd_support(one);
+
+        // Constants have empty support
+        assert_eq!(support.len(), 0);
+    }
+
+    #[test]
+    fn test_bdd_dag_size() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        // Size of a single variable: x node + zero terminal + one terminal = 3
+        let size_x = mgr.bdd_dag_size(x);
+        assert_eq!(size_x, 3);
+
+        // Size of x AND y
+        let f = mgr.bdd_and(x, y).unwrap();
+        let size_f = mgr.bdd_dag_size(f);
+        assert!(size_f >= 3); // At least x, y, and terminal nodes
+    }
+
+    #[test]
+    fn test_bdd_dag_size_constant() {
+        let mgr = DdManager::new();
+        let one = mgr.one();
+
+        let size = mgr.bdd_dag_size(one);
+        assert_eq!(size, 1); // Just the terminal
+    }
+
+    #[test]
+    fn test_bdd_path_count() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        // Paths in x: one path (x = true)
+        let paths_x = mgr.bdd_path_count(x);
+        assert_eq!(paths_x, 1);
+
+        // Paths in x OR y: three paths
+        // (x = true, y = false), (x = false, y = true), (x = true, y = true)
+        let f = mgr.bdd_or(x, y).unwrap();
+        let paths_f = mgr.bdd_path_count(f);
+        assert_eq!(paths_f, 2); // Two paths through the BDD structure
+
+        // Paths in constant ONE: one path (empty path)
+        let paths_one = mgr.bdd_path_count(mgr.one());
+        assert_eq!(paths_one, 1);
+
+        // Paths in constant ZERO: zero paths
+        let paths_zero = mgr.bdd_path_count(mgr.zero());
+        assert_eq!(paths_zero, 0);
+    }
+
+    #[test]
+    fn test_bdd_path_count_and() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        // Paths in x AND y: one path (x = true AND y = true)
+        let f = mgr.bdd_and(x, y).unwrap();
+        let paths = mgr.bdd_path_count(f);
+        assert_eq!(paths, 1);
     }
 }

@@ -438,6 +438,73 @@ impl DdManager {
             self.memory.peak_usage()
         );
     }
+
+    /// Check if a node is a constant.
+    pub fn is_constant(&self, node: NodeRef) -> bool {
+        let id = node.to_regular().id();
+        self.nodes[id.get() as usize].is_constant()
+    }
+
+    /// Get the constant value of a node.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the node is not a constant.
+    pub fn get_const_value(&self, node: NodeRef) -> f64 {
+        let id = node.to_regular().id();
+        self.nodes[id.get() as usize].value()
+    }
+
+    /// Allocate a new node (for internal use by ADD/BDD modules).
+    pub(crate) fn allocate_node(&mut self, node: DdNode) -> Result<NodeId> {
+        // Check memory limit
+        if self.options.max_memory > 0 {
+            let current = self.memory.current_usage();
+            if current > self.options.max_memory {
+                return Err(CuddError::MaxMemoryExceeded {
+                    current,
+                    max: self.options.max_memory,
+                });
+            }
+        }
+
+        let node_id = if let Some(id) = self.free_list.pop() {
+            // Reuse a free node
+            self.nodes[id.get() as usize] = node;
+            id
+        } else {
+            // Allocate a new node
+            let id = NodeId::new(self.nodes.len() as u32);
+            self.nodes.push(node);
+            id
+        };
+
+        // Track memory
+        self.memory.record_alloc(std::mem::size_of::<DdNode>());
+        self.stats.nodes_allocated += 1;
+
+        Ok(node_id)
+    }
+
+    /// Access to vars for internal crate use.
+    pub(crate) fn vars_mut(&mut self) -> &mut Vec<NodeRef> {
+        &mut self.vars
+    }
+
+    /// Access to perm for internal crate use.
+    pub(crate) fn perm_mut(&mut self) -> &mut Vec<usize> {
+        &mut self.perm
+    }
+
+    /// Access to inv_perm for internal crate use.
+    pub(crate) fn inv_perm_mut(&mut self) -> &mut Vec<usize> {
+        &mut self.inv_perm
+    }
+
+    /// Access to nodes for internal crate use (readonly).
+    pub(crate) fn nodes(&self) -> &[DdNode] {
+        &self.nodes
+    }
 }
 
 impl Default for DdManager {
