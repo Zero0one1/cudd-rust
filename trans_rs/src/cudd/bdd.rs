@@ -32,16 +32,30 @@ impl DdManager {
         let zero = self.zero();
 
         // Terminal cases
+        // f == 1: ITE(1, g, h) = g
         if f == one {
             return Ok(g);
         }
+        // f == 0: ITE(0, g, h) = h
         if f == zero {
             return Ok(h);
         }
+        // f == !1 (complemented one is semantically zero): ITE(!1, g, h) = ITE(0, g, h) = h
+        if f == one.complement() {
+            return Ok(h);
+        }
+        // f == !0 (complemented zero is semantically one): ITE(!0, g, h) = ITE(1, g, h) = g
+        if f == zero.complement() {
+            return Ok(g);
+        }
+        // g == h: ITE(f, g, g) = g
         if g == h {
             return Ok(g);
         }
-        if g == one && h == zero {
+        // ITE(f, 1, 0) = f (check both canonical and semantic equivalents)
+        let g_is_one = g == one || g == zero.complement();
+        let h_is_zero = h == zero || h == one.complement();
+        if g_is_one && h_is_zero {
             return Ok(f);
         }
 

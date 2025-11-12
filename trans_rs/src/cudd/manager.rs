@@ -243,29 +243,79 @@ impl DdManager {
     ///
     /// This is the fundamental operation for creating BDD nodes.
     /// It ensures that only one node exists for each unique (index, then, else) triple.
+    ///
+    /// Implements the canonical form for complement edges: the else child is never complemented.
+    /// If the else child would be complemented, we complement both children and return
+    /// a complemented reference to the node.
     pub fn unique(&mut self, index: u32, then: NodeRef, else_: NodeRef) -> Result<NodeRef> {
         // Normalization: if then == else, return then
         if then == else_ {
             return Ok(then);
         }
 
+        // Check for semantic equality of constant nodes
+        // NOT(1) == 0 and NOT(0) == 1
+        if then.is_constant() && else_.is_constant() {
+            let then_value = if then == self.one || then == self.zero.complement() {
+                1
+            } else {
+                0
+            };
+            let else_value = if else_ == self.one || else_ == self.zero.complement() {
+                1
+            } else {
+                0
+            };
+            if then_value == else_value {
+                // Both children are semantically equal, return the canonical form
+                return Ok(if then_value == 1 { self.one } else { self.zero });
+            }
+        }
+
+        // Canonical form: ensure else child is not complemented
+        // This is the standard BDD complement edge normalization rule
+        let (then_norm, else_norm, complement_result) = if else_.is_complemented() {
+            // If else is complemented, complement both children and mark result as complemented
+            (then.complement(), else_.complement(), true)
+        } else if then.is_complemented() && !then.is_constant() && else_ == self.one {
+            // Special normalization: ITE(x, !T, 1) == NOT(ITE(x, T, 0))
+            // Transform to ITE(x, T, 0) and complement the result
+            (then.complement(), self.zero, true)
+        } else if then.is_complemented() && !then.is_constant() && else_ == self.zero {
+            // Special normalization: ITE(x, !T, 0) == NOT(ITE(x, T, 1))
+            // Transform to ITE(x, T, 1) and complement the result
+            (then.complement(), self.one, true)
+        } else {
+            (then, else_, false)
+        };
+
         // Create the key for lookup
-        let key = NodeKey::new(index, then, else_);
+        let key = NodeKey::new(index, then_norm, else_norm);
 
         // Check if it already exists in the unique table
         self.stats.unique_lookups += 1;
 
         if let Some(existing_id) = self.unique_table.lookup(&key) {
-            return Ok(NodeRef::regular(existing_id));
+            let node_ref = NodeRef::regular(existing_id);
+            return Ok(if complement_result {
+                node_ref.complement()
+            } else {
+                node_ref
+            });
         }
 
         // Allocate a new node
-        let node_id = self.alloc_node(index, then, else_)?;
+        let node_id = self.alloc_node(index, then_norm, else_norm)?;
 
         // Insert into unique table
         self.unique_table.insert(key, node_id);
 
-        Ok(NodeRef::regular(node_id))
+        let node_ref = NodeRef::regular(node_id);
+        Ok(if complement_result {
+            node_ref.complement()
+        } else {
+            node_ref
+        })
     }
 
     /// Allocate a new node.
