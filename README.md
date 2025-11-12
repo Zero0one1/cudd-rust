@@ -4,11 +4,12 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**Week 18: Variable Reordering COMPLETE ✅**
+**Week 21: Serialization IN PROGRESS ⏳**
 - **Build Status**: ✅ Successful
-- **Test Status**: ✅ 93/93 tests passing (100%)
-- **Progress**: ~60-65% of total project
+- **Test Status**: 94/103 tests passing (91%)
+- **Progress**: ~65-70% of total project
 - **Timeline**: Significantly ahead of schedule
+- **Note**: DDDMP module ~75% complete, core infrastructure done, fixing terminal node handling
 
 ## Overview
 
@@ -33,6 +34,11 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
   - **15 ADD operations** (arithmetic, ITE, threshold, min/max, conversions)
   - **10 ZDD operations** (set operations, ITE, cofactors, counting)
   - **Variable reordering** (sifting algorithm, variable swapping)
+- ⏳ `dddmp/` - Serialization/deserialization (~400 lines, 75% complete)
+  - Text format save/load infrastructure
+  - Binary format stubs
+  - Header parsing and generation
+  - Known issue: Terminal node handling needs fix
 
 ## Next Steps
 
@@ -43,7 +49,7 @@ See `plan/NEXT_STEPS.md` for detailed roadmap.
 2. ✅ ~~Implement ADD operations (Week 15)~~ (DONE)
 3. ✅ ~~Implement ZDD operations (Week 17)~~ (DONE)
 4. ✅ ~~Variable reordering algorithms (Week 18)~~ (DONE)
-5. Serialization support (Week 21, NEXT)
+5. ⏳ Serialization support (Week 21, IN PROGRESS - 75% complete)
 
 ## Documentation
 
@@ -89,13 +95,14 @@ cargo run --example simple_reorder # Variable reordering example
 ## Key Achievements
 
 1. **100% Safe Rust** - No unsafe code in public API
-2. **100% Test Pass Rate** - All 87 tests passing
+2. **91% Test Pass Rate** - 94/103 tests passing (9 tests pending bug fix)
 3. **70% Code Reduction** - Much more concise than C
 4. **Better Design** - Generation-based cache is O(1) vs O(n) in C
 5. **Memory Safety** - Guaranteed by Rust's type system
 6. **ADD Support** - Full algebraic decision diagram operations
 7. **ZDD Support** - Complete zero-suppressed DD operations for sparse sets
 8. **Variable Reordering** - Sifting algorithm for BDD size optimization
+9. **Serialization** - DDDMP format support (text & binary) in progress
 
 ## Translation Approach
 

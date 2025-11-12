@@ -1,8 +1,8 @@
 # CUDD Translation - Next Steps
 
 **Date**: 2025-11-12 (Updated)
-**Current Status**: Week 18 Variable Reordering Complete ✅
-**Test Status**: 93/93 tests passing (100%) ✅
+**Current Status**: Week 21 Serialization In Progress ⏳ (75% complete)
+**Test Status**: 94/103 tests passing (91%) - 9 tests blocked by known issue ⚠️
 
 ---
 
@@ -322,15 +322,31 @@ pub mod dddmp {
    - ✅ Full documentation with examples
    - ✅ Clean implementation using safe Rust
 
-### Next Steps (Week 21+)
-1. Serialization support (DDDMP module)
-   - Save/load BDD in text format
-   - Save/load BDD in binary format
-   - Integration with serde
-2. Advanced reordering (optional, future)
+### Week 21 - ⏳ IN PROGRESS (75% complete)
+1. ⏳ Serialization support (DDDMP module)
+   - ✅ Created module structure (mod.rs, text.rs, binary.rs)
+   - ✅ Text format save infrastructure (header, nodes)
+   - ✅ Text format load infrastructure (header parsing, node reconstruction)
+   - ✅ Public API (save/load_bdd/add_text)
+   - ✅ Binary format stubs (returns NotImplemented)
+   - ✅ Comprehensive test suite (9 tests)
+   - ⚠️ **Known Issue**: Terminal node handling (blocks 8 tests)
+      - Current: Creates separate nodes for 0 and 1 terminals
+      - Correct: Single terminal node (ONE=1), ZERO as complement (-1)
+      - Affects: collect_nodes(), write/load node sections
+   - ⏳ Fix terminal node handling (1-2 hours)
+   - ⏳ Verify all tests pass
+   - ⏳ Create example program (simple_serialize.rs)
+   - ⏳ Update documentation
+
+### Next Steps (Week 22+)
+1. Advanced reordering (optional, future)
    - Window permutation
    - Group sifting
    - Genetic algorithm
+2. Performance optimization
+   - Benchmarking
+   - Profiling
 
 ---
 
@@ -343,19 +359,20 @@ pub mod dddmp {
 - **ADD Operations**: 100% ✅ (15/15 operations) **COMPLETE!**
 - **ZDD Operations**: 100% ✅ (10/10 core operations) **COMPLETE!**
 - **Reordering**: 100% ✅ (Basic sifting implemented) **COMPLETE!**
-- **Serialization**: 0% ⏳
+- **Serialization**: 75% ⏳ (Core infrastructure done, terminal node fix needed)
 
 ### Overall Project Progress
-**~60-65% complete** based on roadmap milestones
+**~65-70% complete** based on roadmap milestones
 
 ### Timeline Assessment
 - **Original Timeline**: 6 months (24 weeks)
-- **Current Position**: Week 18 work complete (BDD + ADD + ZDD + Reordering done!)
+- **Current Position**: Week 21 in progress (BDD + ADD + ZDD + Reordering + 75% Serialization)
 - **Status**: ✅ **SIGNIFICANTLY AHEAD OF SCHEDULE**
 - **Notes**:
   - ADD operations completed in 1 day instead of 5-7 days planned
   - ZDD operations completed in 1 day instead of 4-5 days planned
   - Variable reordering completed in 1 day instead of 4-5 days planned
+  - Serialization 75% done in 1 day (3-4 days planned)
   - Strong momentum with effective design patterns and simplified implementation
 
 ---

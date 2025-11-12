@@ -38,7 +38,7 @@
 //! - `mtr` - Multi-way tree for variable grouping
 //! - `epd` - Extended precision floating-point arithmetic
 //! - `cudd` - Main BDD/ADD/ZDD operations
-//! - `dddmp` - Serialization/deserialization (optional)
+//! - `dddmp` - Serialization/deserialization to/from files
 
 #![deny(missing_docs)]
 #![deny(unsafe_op_in_unsafe_fn)]
@@ -51,12 +51,9 @@ pub mod st;
 pub mod mtr;
 pub mod epd;
 pub mod cudd;
+pub mod dddmp;
 
 // Re-export main types at crate root
 pub use error::{CuddError, Result};
 pub use cudd::manager::DdManager;
 pub use cudd::node::NodeRef;
-
-// Optional features
-#[cfg(feature = "dddmp")]
-pub mod dddmp;

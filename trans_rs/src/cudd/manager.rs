@@ -501,6 +501,16 @@ impl DdManager {
         &mut self.inv_perm
     }
 
+    /// Get the variable permutation array (index -> level).
+    pub fn perm(&self) -> &[usize] {
+        &self.perm
+    }
+
+    /// Get the inverse permutation array (level -> index).
+    pub fn inv_perm(&self) -> &[usize] {
+        &self.inv_perm
+    }
+
     /// Access to nodes for internal crate use (readonly).
     pub(crate) fn nodes(&self) -> &[DdNode] {
         &self.nodes

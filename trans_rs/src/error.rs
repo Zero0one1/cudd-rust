@@ -52,9 +52,12 @@ pub enum CuddError {
     InternalError(String),
 
     /// I/O error (for serialization)
-    #[cfg(feature = "dddmp")]
     #[error("I/O error: {0}")]
-    IoError(#[from] std::io::Error),
+    Io(String),
+
+    /// Feature not yet implemented
+    #[error("not implemented: {0}")]
+    NotImplemented(String),
 }
 
 impl CuddError {
