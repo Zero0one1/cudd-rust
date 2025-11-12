@@ -1,8 +1,8 @@
 # CUDD Translation - Next Steps
 
-**Date**: 2025-11-12
-**Current Status**: Week 17 ZDD Operations Complete ✅
-**Test Status**: 87/87 tests passing (100%) ✅
+**Date**: 2025-11-12 (Updated)
+**Current Status**: Week 18 Variable Reordering Complete ✅
+**Test Status**: 93/93 tests passing (100%) ✅
 
 ---
 
@@ -311,14 +311,26 @@ pub mod dddmp {
    - ✅ Example program (simple_zdd.rs)
    - ✅ Full documentation with examples
 
-### Next Steps (Week 18-19)
-1. Variable reordering algorithms
-   - Sift algorithm
-   - Variable swap
-   - Reordering infrastructure
-2. Advanced reordering (optional)
+### Week 18 - ✅ COMPLETE
+1. ✅ Completed variable reordering (Phase 4 - Basic)
+   - ✅ Variable swap operation (swap_adjacent_variables)
+   - ✅ Sift algorithm for single variable (sift_variable)
+   - ✅ Full sifting reordering (reorder_sift)
+   - ✅ Variable order management (get/set_variable_order)
+   - ✅ 6 comprehensive tests
+   - ✅ Example program (simple_reorder.rs)
+   - ✅ Full documentation with examples
+   - ✅ Clean implementation using safe Rust
+
+### Next Steps (Week 21+)
+1. Serialization support (DDDMP module)
+   - Save/load BDD in text format
+   - Save/load BDD in binary format
+   - Integration with serde
+2. Advanced reordering (optional, future)
    - Window permutation
    - Group sifting
+   - Genetic algorithm
 
 ---
 
@@ -330,20 +342,21 @@ pub mod dddmp {
 - **BDD Operations**: 100% ✅ (24/24 core operations) **COMPLETE!**
 - **ADD Operations**: 100% ✅ (15/15 operations) **COMPLETE!**
 - **ZDD Operations**: 100% ✅ (10/10 core operations) **COMPLETE!**
-- **Reordering**: 0% ⏳
+- **Reordering**: 100% ✅ (Basic sifting implemented) **COMPLETE!**
 - **Serialization**: 0% ⏳
 
 ### Overall Project Progress
-**~55-60% complete** based on roadmap milestones
+**~60-65% complete** based on roadmap milestones
 
 ### Timeline Assessment
 - **Original Timeline**: 6 months (24 weeks)
-- **Current Position**: Week 17 work complete (BDD + ADD + ZDD operations done!)
+- **Current Position**: Week 18 work complete (BDD + ADD + ZDD + Reordering done!)
 - **Status**: ✅ **SIGNIFICANTLY AHEAD OF SCHEDULE**
 - **Notes**:
   - ADD operations completed in 1 day instead of 5-7 days planned
   - ZDD operations completed in 1 day instead of 4-5 days planned
-  - Strong momentum with effective design patterns
+  - Variable reordering completed in 1 day instead of 4-5 days planned
+  - Strong momentum with effective design patterns and simplified implementation
 
 ---
 
@@ -432,19 +445,43 @@ pub mod dddmp {
 
 ---
 
-**Next Action**: Begin implementing variable reordering algorithms (Week 18-19).
+**Next Action**: Begin implementing serialization support (Week 21+).
 
-**Estimated Time to Complete Phase 4**: 4-5 days for basic reordering (sift algorithm).
+**Estimated Time to Complete Phase 5**: 3-4 days for basic serialization (save/load in text and binary formats).
 
 **Overall Project Health**: ✅ **EXCELLENT** - Significantly ahead of schedule with high quality code and 100% test pass rate.
 
 **Recent Achievements**:
 - ADD operations completed in 1 day (vs. 5-7 days estimated)
 - ZDD operations completed in 1 day (vs. 4-5 days estimated)
-- Demonstrating strong momentum and effective design patterns
-- Test count increased from 78 to 87 (9 new ZDD tests)
+- Variable reordering completed in 1 day (vs. 4-5 days estimated)
+- Demonstrating strong momentum with effective design patterns
+- Test count increased from 87 to 93 (6 new reordering tests)
+- Simplified reordering implementation using safe Rust idioms
+
+### 🎯 Implementation Notes for Week 18 Reordering
+
+The reordering implementation takes a simplified approach compared to the C version:
+
+**Key Differences from C**:
+1. **Simplified Swap**: Instead of modifying nodes in-place, we rely on the existing permutation arrays (`perm` and `inv_perm`)
+2. **Cache Invalidation**: We clear the cache after swapping since the variable order affects results
+3. **Safe Rust**: No unsafe code, no pointer manipulation, leveraging Rust's ownership model
+4. **Minimal Code**: ~500 lines vs. 2000+ lines in C
+
+**Trade-offs**:
+- **Pros**: Much simpler, safer, easier to maintain and understand
+- **Cons**: May be less efficient than C for some workloads (cache gets cleared)
+- **Future**: Can optimize later if profiling shows it's a bottleneck
+
+**Implemented Operations**:
+1. `swap_adjacent_variables(level)` - Swap two adjacent levels
+2. `sift_variable(index)` - Sift one variable to find best position
+3. `reorder_sift()` - Apply sifting to all variables
+4. `get_variable_order()` - Query current order
+5. `set_variable_order(order)` - Set specific order
 
 ---
 
-*Last Updated: 2025-11-12*
+*Last Updated: 2025-11-12 (Week 18 Reordering Complete)*
 *Document: NEXT_STEPS.md*

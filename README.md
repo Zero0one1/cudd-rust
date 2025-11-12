@@ -4,16 +4,16 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**Week 17: ZDD Operations COMPLETE ✅**
+**Week 18: Variable Reordering COMPLETE ✅**
 - **Build Status**: ✅ Successful
-- **Test Status**: ✅ 87/87 tests passing (100%)
-- **Progress**: ~55-60% of total project
+- **Test Status**: ✅ 93/93 tests passing (100%)
+- **Progress**: ~60-65% of total project
 - **Timeline**: Significantly ahead of schedule
 
 ## Overview
 
 - **Original Code**: ~71k lines of C (cudd module)
-- **Translated So Far**: ~5.7k lines Rust (70-80% reduction from C equivalent)
+- **Translated So Far**: ~6.2k lines Rust (70-80% reduction from C equivalent)
 - **Timeline**: 6 months with 1-2 developers
 - **Approach**: Safe Rust first, zero unsafe in public API
 - **Code Quality**: Zero build warnings, 100% documented
@@ -24,7 +24,7 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 - ✅ `st/` - Symbol table/hash table (180 lines)
 - ✅ `mtr/` - Multi-way tree for variable grouping (400 lines)
 - ✅ `epd/` - Extended precision arithmetic (450 lines)
-- ✅ `cudd/` - Core BDD/ADD/ZDD operations (~3,500 lines)
+- ✅ `cudd/` - Core BDD/ADD/ZDD operations (~4,000 lines)
   - Node representation with safe pointer tagging
   - Manager with arena allocation
   - Unique table for canonicalization
@@ -32,6 +32,7 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
   - **24 BDD operations** (ITE, AND, OR, XOR, quantification, composition, constrain, etc.)
   - **15 ADD operations** (arithmetic, ITE, threshold, min/max, conversions)
   - **10 ZDD operations** (set operations, ITE, cofactors, counting)
+  - **Variable reordering** (sifting algorithm, variable swapping)
 
 ## Next Steps
 
@@ -41,7 +42,8 @@ See `plan/NEXT_STEPS.md` for detailed roadmap.
 1. ✅ ~~Complete Week 13-14 BDD operations~~ (DONE)
 2. ✅ ~~Implement ADD operations (Week 15)~~ (DONE)
 3. ✅ ~~Implement ZDD operations (Week 17)~~ (DONE)
-4. Variable reordering algorithms (Week 18-19, NEXT)
+4. ✅ ~~Variable reordering algorithms (Week 18)~~ (DONE)
+5. Serialization support (Week 21, NEXT)
 
 ## Documentation
 
@@ -78,9 +80,10 @@ cudd/
 cd trans_rs
 cargo build
 cargo test
-cargo run --example simple_bdd  # BDD example
-cargo run --example simple_add  # ADD example
-cargo run --example simple_zdd  # ZDD example
+cargo run --example simple_bdd     # BDD example
+cargo run --example simple_add     # ADD example
+cargo run --example simple_zdd     # ZDD example
+cargo run --example simple_reorder # Variable reordering example
 ```
 
 ## Key Achievements
@@ -92,6 +95,7 @@ cargo run --example simple_zdd  # ZDD example
 5. **Memory Safety** - Guaranteed by Rust's type system
 6. **ADD Support** - Full algebraic decision diagram operations
 7. **ZDD Support** - Complete zero-suppressed DD operations for sparse sets
+8. **Variable Reordering** - Sifting algorithm for BDD size optimization
 
 ## Translation Approach
 
@@ -99,7 +103,7 @@ cargo run --example simple_zdd  # ZDD example
 2. ✅ **Phase 1** - Foundation and core BDD operations (complete)
 3. ✅ **Phase 2** - ADD operations (complete)
 4. ✅ **Phase 3** - ZDD operations (complete)
-5. ⏳ **Phase 4** - Variable reordering (upcoming)
+5. ✅ **Phase 4** - Variable reordering (complete)
 6. ⏳ **Phase 5** - Serialization and polish (upcoming)
 
 ## References

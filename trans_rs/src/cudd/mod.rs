@@ -9,6 +9,7 @@ pub mod cache;
 pub mod bdd;
 pub mod add;
 pub mod zdd;
+pub mod reorder;
 
 pub use node::{NodeId, NodeRef};
 pub use manager::DdManager;
