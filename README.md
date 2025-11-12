@@ -12,10 +12,11 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Overview
 
-- **Original Code**: ~60k lines of C
-- **Translated So Far**: ~12k lines C → ~3.6k lines Rust (70% reduction)
+- **Original Code**: ~71k lines of C (cudd module)
+- **Translated So Far**: ~5.7k lines Rust (70-80% reduction from C equivalent)
 - **Timeline**: 6 months with 1-2 developers
 - **Approach**: Safe Rust first, zero unsafe in public API
+- **Code Quality**: Zero build warnings, 100% documented
 
 ## Completed Modules
 
@@ -23,7 +24,7 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 - ✅ `st/` - Symbol table/hash table (180 lines)
 - ✅ `mtr/` - Multi-way tree for variable grouping (400 lines)
 - ✅ `epd/` - Extended precision arithmetic (450 lines)
-- ✅ `cudd/` - Core BDD/ADD/ZDD operations (3,200 lines)
+- ✅ `cudd/` - Core BDD/ADD/ZDD operations (~3,500 lines)
   - Node representation with safe pointer tagging
   - Manager with arena allocation
   - Unique table for canonicalization
@@ -48,6 +49,8 @@ See `plan/NEXT_STEPS.md` for detailed roadmap.
 - `plan/SUMMARY.md` - Executive summary
 - `plan/NEXT_STEPS.md` - Current status and next actions
 - `plan/trans_report/REPORT_s00.md` - Phase 1 translation report
+- `trans_review/COMPREHENSIVE_REVIEW_2025-11-12.md` - **Latest comprehensive review** (Phase 3 complete)
+- `trans_review/REVIEW_2025-11-12.md` - Phase 2 review
 - `plan/trans_review/REVIEW_s00.md` - Phase 1 review
 - `plan/00_overview.md` through `plan/06_roadmap.md` - Comprehensive planning docs
 

@@ -1,7 +1,7 @@
 
 Translate instruction:
-Read cudd README.md and continue the next translation step. Read necessary docs. Update necessary docs after the translation.
+Read README.md and continue the next translation step. Read necessary docs in `plan/` subdir. Update necessary docs after the translation.
 
 Review instruction:
-Read cudd README.md and review my existing translation. Read necessary docs. if the translation has issues, write down in a new md file in trans_review/ subdir.
+Read README.md and review my existing translation. Read necessary docs in `plan/` subdir. if the translation has issues, write down in a new md file in `plan/trans_review/` subdir.
 
