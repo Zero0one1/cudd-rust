@@ -8,6 +8,7 @@ pub mod unique;
 pub mod cache;
 pub mod bdd;
 pub mod add;
+pub mod zdd;
 
 pub use node::{NodeId, NodeRef};
 pub use manager::DdManager;

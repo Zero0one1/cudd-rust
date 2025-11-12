@@ -4,11 +4,11 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**Week 15: ADD Operations COMPLETE ✅**
+**Week 17: ZDD Operations COMPLETE ✅**
 - **Build Status**: ✅ Successful
-- **Test Status**: ✅ 78/78 tests passing (100%)
-- **Progress**: ~45-50% of total project
-- **Timeline**: Ahead of schedule
+- **Test Status**: ✅ 87/87 tests passing (100%)
+- **Progress**: ~55-60% of total project
+- **Timeline**: Significantly ahead of schedule
 
 ## Overview
 
@@ -23,13 +23,14 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 - ✅ `st/` - Symbol table/hash table (180 lines)
 - ✅ `mtr/` - Multi-way tree for variable grouping (400 lines)
 - ✅ `epd/` - Extended precision arithmetic (450 lines)
-- ✅ `cudd/` - Core BDD/ADD operations (2,400 lines)
+- ✅ `cudd/` - Core BDD/ADD/ZDD operations (3,200 lines)
   - Node representation with safe pointer tagging
   - Manager with arena allocation
   - Unique table for canonicalization
   - Computed cache with generation-based invalidation
   - **24 BDD operations** (ITE, AND, OR, XOR, quantification, composition, constrain, etc.)
   - **15 ADD operations** (arithmetic, ITE, threshold, min/max, conversions)
+  - **10 ZDD operations** (set operations, ITE, cofactors, counting)
 
 ## Next Steps
 
@@ -38,8 +39,8 @@ See `plan/NEXT_STEPS.md` for detailed roadmap.
 **Immediate priorities:**
 1. ✅ ~~Complete Week 13-14 BDD operations~~ (DONE)
 2. ✅ ~~Implement ADD operations (Week 15)~~ (DONE)
-3. Implement ZDD operations (Week 17, ~4-5 days)
-4. Variable reordering algorithms (Week 18-19)
+3. ✅ ~~Implement ZDD operations (Week 17)~~ (DONE)
+4. Variable reordering algorithms (Week 18-19, NEXT)
 
 ## Documentation
 
@@ -76,23 +77,25 @@ cargo build
 cargo test
 cargo run --example simple_bdd  # BDD example
 cargo run --example simple_add  # ADD example
+cargo run --example simple_zdd  # ZDD example
 ```
 
 ## Key Achievements
 
 1. **100% Safe Rust** - No unsafe code in public API
-2. **100% Test Pass Rate** - All 78 tests passing
+2. **100% Test Pass Rate** - All 87 tests passing
 3. **70% Code Reduction** - Much more concise than C
 4. **Better Design** - Generation-based cache is O(1) vs O(n) in C
 5. **Memory Safety** - Guaranteed by Rust's type system
 6. **ADD Support** - Full algebraic decision diagram operations
+7. **ZDD Support** - Complete zero-suppressed DD operations for sparse sets
 
 ## Translation Approach
 
 1. ✅ **Planning Phase** - Comprehensive documentation (complete)
 2. ✅ **Phase 1** - Foundation and core BDD operations (complete)
 3. ✅ **Phase 2** - ADD operations (complete)
-4. ⏳ **Phase 3** - ZDD operations (upcoming)
+4. ✅ **Phase 3** - ZDD operations (complete)
 5. ⏳ **Phase 4** - Variable reordering (upcoming)
 6. ⏳ **Phase 5** - Serialization and polish (upcoming)
 
