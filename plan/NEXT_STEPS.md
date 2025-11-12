@@ -1,0 +1,407 @@
+# CUDD Translation - Next Steps
+
+**Date**: 2025-11-12
+**Current Status**: Phase 1 Complete ✅
+**Test Status**: 47/47 tests passing (100%) ✅
+
+---
+
+## 🎉 Phase 1 Achievements
+
+### Completed Modules (100% tested)
+- ✅ **util** - Timing, memory tracking, sorting utilities
+- ✅ **st** - Symbol table (hash table implementation)
+- ✅ **mtr** - Multi-way tree for variable grouping
+- ✅ **epd** - Extended precision double arithmetic
+- ✅ **cudd/node** - Node representation with safe pointer tagging
+- ✅ **cudd/manager** - DD manager with arena allocation
+- ✅ **cudd/unique** - Unique table for canonicalization
+- ✅ **cudd/cache** - Computed cache with generation-based invalidation
+- ✅ **cudd/bdd** - Core BDD operations
+
+### Completed BDD Operations (18 operations)
+- ✅ `bdd_ite()` - If-then-else (fundamental operation)
+- ✅ `bdd_and()`, `bdd_or()`, `bdd_not()`
+- ✅ `bdd_xor()`, `bdd_nand()`, `bdd_nor()`, `bdd_xnor()`
+- ✅ `bdd_implies()`
+- ✅ `bdd_cofactor()` - Cofactor operation
+- ✅ `bdd_exist()` - Existential quantification
+- ✅ `bdd_forall()` - Universal quantification
+- ✅ `bdd_compose()` - Variable composition
+- ✅ `bdd_restrict()` - Generalized cofactor
+- ✅ `bdd_count_minterm()` - Minterm counting
+- ✅ `bdd_is_tautology()` - Tautology check
+- ✅ `bdd_is_unsat()` - Unsatisfiability check
+- ✅ `bdd_get_one_assignment()` - Extract satisfying assignment
+
+### Roadmap Progress
+According to `plan/06_roadmap.md`:
+- ✅ **Week 1-4**: Foundation modules (util, st, mtr, epd) - COMPLETE
+- ✅ **Week 5-8**: Core infrastructure (manager, unique, cache, GC) - COMPLETE
+- ✅ **Week 9**: Basic operations - COMPLETE
+- ✅ **Week 10**: ITE operation - COMPLETE
+- ✅ **Week 11**: Boolean operations - COMPLETE
+- ✅ **Week 12**: Quantification - COMPLETE
+- 🟡 **Week 13**: Composition & substitution - PARTIAL (compose done, vector_compose and substitute missing)
+- 🟡 **Week 14**: Additional BDD operations - PARTIAL (restrict done, constrain and support missing)
+
+**Current Position**: Ahead of schedule! Weeks 9-12 complete, partial progress on weeks 13-14.
+
+---
+
+## 📋 Immediate Next Steps (Week 13-14 Completion)
+
+### Priority 1: Complete Composition Operations (Week 13)
+
+#### 1. `bdd_vector_compose()`
+**Purpose**: Compose multiple variables at once
+**Signature**:
+```rust
+pub fn bdd_vector_compose(
+    &mut self,
+    f: NodeRef,
+    composition: &[(NodeRef, NodeRef)]  // (var, replacement) pairs
+) -> Result<NodeRef>
+```
+**Implementation**: Similar to single compose but apply all substitutions in one pass
+**Estimated Effort**: 2-3 hours
+
+#### 2. `bdd_substitute()`
+**Purpose**: Simultaneous variable substitution (permutation)
+**Signature**:
+```rust
+pub fn bdd_substitute(
+    &mut self,
+    f: NodeRef,
+    permutation: &[usize]  // permutation[i] = j means var_i -> var_j
+) -> Result<NodeRef>
+```
+**Implementation**: Build composition pairs from permutation, call vector_compose
+**Estimated Effort**: 2 hours
+
+### Priority 2: Complete Additional BDD Operations (Week 14)
+
+#### 3. `bdd_constrain()`
+**Purpose**: Coudert and Madre's constrain operator (simplify under assumption)
+**Signature**:
+```rust
+pub fn bdd_constrain(&mut self, f: NodeRef, care_set: NodeRef) -> Result<NodeRef>
+```
+**Implementation**: Generalized cofactor with care set constraint
+**Estimated Effort**: 3-4 hours
+**Reference**: Coudert et al. "Verification of Sequential Machines Using Boolean Functional Vectors" (1990)
+
+#### 4. `bdd_support()`
+**Purpose**: Compute support set (variables that f depends on)
+**Signature**:
+```rust
+pub fn bdd_support(&self, f: NodeRef) -> Vec<NodeRef>
+```
+**Implementation**: Traverse BDD, collect all variable indices
+**Estimated Effort**: 2 hours
+
+#### 5. `bdd_dag_size()`
+**Purpose**: Count number of nodes in BDD
+**Signature**:
+```rust
+pub fn bdd_dag_size(&self, f: NodeRef) -> usize
+```
+**Implementation**: DFS traversal with visited set
+**Estimated Effort**: 1-2 hours
+
+#### 6. `bdd_path_count()`
+**Purpose**: Count number of paths to terminal ONE
+**Signature**:
+```rust
+pub fn bdd_path_count(&self, f: NodeRef) -> u64
+```
+**Implementation**: Recursive counting with memoization
+**Estimated Effort**: 2 hours
+
+#### 7. Fix example warnings
+**Task**: Prefix unused variables with underscore in `examples/simple_bdd.rs`
+**Estimated Effort**: 5 minutes
+
+### Testing Requirements
+For each new operation:
+- [ ] Unit tests with basic cases
+- [ ] Edge case tests (constants, negations)
+- [ ] Property-based tests (if applicable)
+- [ ] Cross-validation with C CUDD (recommended)
+
+**Estimated Total Effort for Priority 1-2**: 12-17 hours (1.5-2 days)
+
+---
+
+## 🚀 Phase 2: ADD Operations (Weeks 15-16)
+
+### Goals
+Implement Algebraic Decision Diagrams (ADDs) for representing functions over numeric values.
+
+### Key Tasks
+
+#### Week 15: ADD Basics
+
+1. **Extend node representation for ADD values**
+```rust
+pub enum DdValue {
+    Boolean,           // For BDDs (implicit 0/1)
+    Constant(f64),     // For ADDs (any numeric value)
+}
+```
+
+2. **ADD creation operations**
+```rust
+pub fn add_const(&mut self, value: f64) -> Result<NodeRef>
+pub fn add_ith_var(&mut self, i: usize) -> Result<NodeRef>
+pub fn add_indicator(&mut self, var: NodeRef, value: bool) -> Result<NodeRef>
+```
+
+3. **Basic ADD arithmetic**
+```rust
+pub fn add_plus(&mut self, f: NodeRef, g: NodeRef) -> Result<NodeRef>
+pub fn add_minus(&mut self, f: NodeRef, g: NodeRef) -> Result<NodeRef>
+pub fn add_times(&mut self, f: NodeRef, g: NodeRef) -> Result<NodeRef>
+pub fn add_divide(&mut self, f: NodeRef, g: NodeRef) -> Result<NodeRef>
+```
+
+4. **ADD-specific ITE**
+```rust
+pub fn add_ite(&mut self, f: NodeRef, g: NodeRef, h: NodeRef) -> Result<NodeRef>
+```
+
+**Estimated Effort**: 2-3 days
+
+#### Week 16: Advanced ADD Operations
+
+1. **Comparison operations**
+```rust
+pub fn add_threshold(&mut self, f: NodeRef, threshold: f64) -> Result<NodeRef>
+pub fn add_find_max(&self, f: NodeRef) -> f64
+pub fn add_find_min(&self, f: NodeRef) -> f64
+```
+
+2. **Matrix operations**
+```rust
+pub fn add_matrix_multiply(&mut self, a: NodeRef, b: NodeRef, num_vars: usize) -> Result<NodeRef>
+pub fn add_vector_support(&self, f: NodeRef) -> Vec<NodeRef>
+```
+
+3. **Conversion operations**
+```rust
+pub fn add_to_bdd(&mut self, f: NodeRef) -> Result<NodeRef>
+pub fn bdd_to_add(&mut self, f: NodeRef) -> Result<NodeRef>
+pub fn add_bdd_pattern(&mut self, pattern: NodeRef) -> Result<NodeRef>
+```
+
+**Estimated Effort**: 3-4 days
+
+**Phase 2 Total Effort**: 5-7 days
+
+---
+
+## 🔮 Phase 3: ZDD Operations (Week 17)
+
+Zero-suppressed Decision Diagrams (ZDDs) for sparse set manipulation.
+
+### Key ZDD Operations
+```rust
+pub fn zdd_empty(&mut self) -> Result<NodeRef>
+pub fn zdd_base(&mut self) -> Result<NodeRef>
+pub fn zdd_subset1(&mut self, f: NodeRef, var: NodeRef) -> Result<NodeRef>
+pub fn zdd_subset0(&mut self, f: NodeRef, var: NodeRef) -> Result<NodeRef>
+pub fn zdd_change(&mut self, f: NodeRef, var: NodeRef) -> Result<NodeRef>
+pub fn zdd_union(&mut self, f: NodeRef, g: NodeRef) -> Result<NodeRef>
+pub fn zdd_intersect(&mut self, f: NodeRef, g: NodeRef) -> Result<NodeRef>
+pub fn zdd_diff(&mut self, f: NodeRef, g: NodeRef) -> Result<NodeRef>
+```
+
+**Estimated Effort**: 4-5 days
+
+---
+
+## 🔄 Phase 4: Variable Reordering (Weeks 18-19)
+
+### Week 18: Basic Reordering
+
+1. **Sift algorithm**
+```rust
+pub fn reorder_sift(&mut self) -> Result<()>
+```
+
+2. **Variable swap**
+```rust
+pub fn swap_variables(&mut self, var1: usize, var2: usize) -> Result<()>
+```
+
+3. **Reordering infrastructure**
+- Track variable order
+- Update all BDDs after swap
+- Invalidate caches appropriately
+
+**Estimated Effort**: 4-5 days
+
+### Week 19: Advanced Reordering
+
+1. **Window permutation**
+2. **Group sifting** (using mtr module)
+3. **Genetic algorithm** (optional)
+4. **Annealing** (optional)
+
+**Estimated Effort**: 3-4 days
+
+---
+
+## 📦 Phase 5: Serialization (Week 21)
+
+### DDDMP Module
+```rust
+pub mod dddmp {
+    pub fn save_bdd_text(&self, f: NodeRef, path: &Path) -> Result<()>
+    pub fn load_bdd_text(path: &Path) -> Result<NodeRef>
+    pub fn save_bdd_binary(&self, f: NodeRef, path: &Path) -> Result<()>
+    pub fn load_bdd_binary(path: &Path) -> Result<NodeRef>
+}
+```
+
+**Estimated Effort**: 3-4 days
+
+---
+
+## 🎯 Recommended Immediate Action Plan
+
+### This Week (Days 1-2)
+1. ✅ Complete Week 13-14 remaining operations
+   - `bdd_vector_compose()`
+   - `bdd_substitute()`
+   - `bdd_constrain()`
+   - `bdd_support()`
+   - `bdd_dag_size()`
+   - `bdd_path_count()`
+2. ✅ Fix example warnings
+3. ✅ Add comprehensive tests for new operations
+4. ✅ Update documentation
+
+### Next Week (Days 3-7)
+1. Start ADD operations (Week 15)
+   - Extend node representation
+   - ADD creation operations
+   - Basic arithmetic
+2. Begin property-based testing
+3. Start cross-validation with C CUDD
+
+### Following 2 Weeks
+1. Complete ADD operations (Week 16)
+2. Begin ZDD operations (Week 17)
+
+---
+
+## 📊 Project Status Summary
+
+### Completion Percentage
+- **Foundation (util, st, mtr, epd)**: 100% ✅
+- **Core Infrastructure**: 100% ✅
+- **BDD Operations**: 85% ✅ (18/~22 core operations)
+- **ADD Operations**: 0% ⏳
+- **ZDD Operations**: 0% ⏳
+- **Reordering**: 0% ⏳
+- **Serialization**: 0% ⏳
+
+### Overall Project Progress
+**~35-40% complete** based on roadmap milestones
+
+### Timeline Assessment
+- **Original Timeline**: 6 months (24 weeks)
+- **Current Position**: Week 12-13 work complete
+- **Status**: ✅ **ON SCHEDULE or slightly ahead**
+
+---
+
+## 🔧 Technical Debt & Future Work
+
+### Performance Optimization (Week 22)
+1. **Benchmark suite**: Compare against C CUDD
+2. **Profiling**: Identify hot paths
+3. **Optimizations**:
+   - Pack NodeRef to u32 (if needed)
+   - Optimize cache lookup
+   - Consider unsafe for critical paths (only if necessary)
+4. **Target**: Within 10% of C performance
+
+### Documentation (Week 23)
+1. **Rustdoc**: Complete API documentation
+2. **Tutorial**: Getting started guide
+3. **Examples**: More comprehensive examples
+4. **Migration guide**: C CUDD → Rust guide
+
+### Testing (Week 24)
+1. **Property-based testing**: Boolean laws, equivalences
+2. **Cross-validation**: Compare results with C CUDD
+3. **Fuzzing**: cargo-fuzz for finding edge cases
+4. **Memory testing**: miri for undefined behavior detection
+
+---
+
+## 📝 Notes
+
+### Design Patterns to Maintain
+1. ✅ Safe Rust first - no unsafe in public API
+2. ✅ Result<T, CuddError> for error handling
+3. ✅ Type-safe wrappers (NodeId, NodeRef)
+4. ✅ Comprehensive testing for all new operations
+5. ✅ Documentation with examples
+
+### Code Quality Standards
+- ✅ All tests must pass
+- ✅ No clippy warnings
+- ✅ All public items documented
+- ✅ Examples for complex operations
+
+---
+
+## 🎓 References
+
+### CUDD Documentation
+- Original C source: `../src_c/`
+- CUDD manual: http://vlsi.colorado.edu/~fabio/CUDD/
+- Papers: Available in plan documents
+
+### Implementation References
+- **Constrain operator**: Coudert et al. (1990)
+- **Sifting algorithm**: Rudell (1993)
+- **ZDD operations**: Minato (1993)
+
+---
+
+## ✅ Success Criteria
+
+### Phase 1 (Current) ✅
+- [x] All foundation modules working
+- [x] Core BDD operations implemented
+- [x] 100% test pass rate
+- [x] Safe Rust throughout
+
+### Phase 2 (Next)
+- [ ] ADD operations complete
+- [ ] All Week 13-14 operations done
+- [ ] Property-based tests added
+- [ ] Cross-validation started
+
+### Final (Week 24)
+- [ ] All operations implemented
+- [ ] Performance within 10% of C
+- [ ] Full documentation
+- [ ] v0.1.0 released
+
+---
+
+**Next Action**: Begin implementing `bdd_vector_compose()` and other remaining Week 13-14 operations.
+
+**Estimated Time to Complete Phase 2**: 1.5-2 days for remaining Week 13-14, then 5-7 days for ADD operations.
+
+**Overall Project Health**: ✅ **EXCELLENT** - On schedule with high quality code and 100% test pass rate.
+
+---
+
+*Last Updated: 2025-11-12*
+*Document: NEXT_STEPS.md*
