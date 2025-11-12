@@ -268,10 +268,8 @@ impl MtrTree {
                 }
             }
 
-            // No child contains it, so this node is the answer
-            if node_low == low && node_high == high {
-                return Some(root);
-            }
+            // No child contains it exactly, so this node is the smallest containing group
+            return Some(root);
         }
 
         None

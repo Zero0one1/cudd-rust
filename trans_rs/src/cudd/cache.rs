@@ -72,7 +72,7 @@ impl CacheKey {
 /// Entry in the computed cache.
 #[derive(Clone, Debug)]
 struct CacheEntry {
-    key: CacheKey,
+    _key: CacheKey,
     result: NodeRef,
     generation: u32,
 }
@@ -124,7 +124,7 @@ impl ComputedCache {
     /// Insert a result into the cache.
     pub fn insert(&mut self, key: CacheKey, result: NodeRef) {
         let entry = CacheEntry {
-            key: key.clone(),
+            _key: key.clone(),
             result,
             generation: self.generation,
         };

@@ -42,35 +42,30 @@ impl EpDouble {
             return Self::zero(value.is_sign_positive());
         }
 
-        // Extract exponent and significand using bit manipulation
-        let bits = value.to_bits();
-        let sign = (bits >> 63) != 0;
-        let biased_exp = ((bits >> 52) & 0x7ff) as i32;
-        let mantissa = bits & 0xfffffffffffff;
+        // Simpler approach: normalize the value directly
+        let mut sig = value.abs();
+        let mut exp = 0i32;
 
-        let (exp, sig) = if biased_exp == 0 {
-            // Denormal number
-            let sig_bits = mantissa;
-            let exp = -1022;
-            (exp, f64::from_bits((sign as u64) << 63 | sig_bits))
-        } else {
-            // Normal number
-            let sig_bits = mantissa | 0x10000000000000;
-            let exp = biased_exp - 1023;
-            (
-                exp,
-                f64::from_bits((sign as u64) << 63 | 0x3ff0000000000000 | (mantissa >> 1)),
-            )
-        };
+        // Normalize to [1, 2)
+        while sig >= 2.0 {
+            sig /= 2.0;
+            exp += 1;
+        }
+        while sig < 1.0 && sig != 0.0 {
+            sig *= 2.0;
+            exp -= 1;
+        }
 
-        let mut result = Self {
+        // Restore sign
+        if value < 0.0 {
+            sig = -sig;
+        }
+
+        Self {
             type_: EpdType::Normal,
             exponent: exp,
             significand: sig,
-        };
-
-        result.normalize();
-        result
+        }
     }
 
     /// Convert to a regular f64.
@@ -162,7 +157,7 @@ impl EpDouble {
             return;
         }
 
-        let abs_sig = self.significand.abs();
+        let mut abs_sig = self.significand.abs();
 
         if abs_sig == 0.0 {
             self.type_ = EpdType::Zero;
@@ -183,11 +178,13 @@ impl EpDouble {
         while abs_sig >= 2.0 && self.exponent < i32::MAX {
             self.significand /= 2.0;
             self.exponent += 1;
+            abs_sig = self.significand.abs();
         }
 
         while abs_sig < 1.0 && self.exponent > i32::MIN {
             self.significand *= 2.0;
             self.exponent -= 1;
+            abs_sig = self.significand.abs();
         }
     }
 
@@ -208,7 +205,7 @@ impl EpDouble {
             (_, EpdType::Zero) => self.clone(),
             (EpdType::Normal, EpdType::Normal) => {
                 // Align exponents
-                let (mut sig1, mut sig2, exp) = if self.exponent > other.exponent {
+                let (sig1, sig2, exp) = if self.exponent > other.exponent {
                     let diff = (self.exponent - other.exponent).min(52);
                     (
                         self.significand,

@@ -278,7 +278,7 @@ impl DdManager {
 
         // Get the node level
         let level = self.node_level(f);
-        let remaining_vars = num_vars - level - 1;
+        let _remaining_vars = num_vars - level - 1;
 
         // Recurse on children
         let then_count = self.bdd_count_minterm_internal(self.then_child(f), num_vars, cache);
