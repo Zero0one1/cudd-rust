@@ -1,41 +1,6 @@
 
 Translate instruction:
-Read README.md and continue the next translation step. Read necessary docs in `plan/` subdir. Update necessary docs after the translation.
+Read the README.md file and proceed to the next translation step. Read necessary docs in `plan/` subdir. Update the necessary docs after the translation.
 
 Review instruction:
-Read README.md and review my existing translation. Read necessary docs in `plan/` subdir. If the translation has issues, write down in a new md file in `plan/trans_review/` subdir with an increased index number; don't repeat the same issue. Issues don't include warnings. When saving files, be concise and to the point. If not, no need to save files; just output the summary.
-
-================================================================================
-CUDD Translation Session Notes - 2025-11-12
-================================================================================
-
-Week 21: Serialization (DDDMP Module) - IN PROGRESS (~75% complete)
--------------------------------------------------------------------
-
-COMPLETED:
-✅ Created dddmp module structure (mod.rs, text.rs, binary.rs)
-✅ Implemented text format save/load infrastructure
-✅ Implemented header reading/writing
-✅ Created comprehensive test suite (9 tests)
-✅ Added public API: save/load_bdd/add_text(), binary stubs
-✅ Added perm() and inv_perm() accessors to DdManager
-✅ Build succeeds with 1 test passing
-
-KNOWN ISSUE (Critical - blocks test passing):
-⚠️  Terminal Node Handling: Creates separate nodes for 0 and 1 terminals.
-   Should use DDDMP standard: single terminal node (ONE=1), ZERO as complement (-1)
-   Affects: collect_nodes(), write nodes section, load nodes section
-
-REMAINING WORK (Est. 2-3 hours):
-- Fix terminal node handling (1-2 hours)
-- Verify tests pass (1 hour)
-- Create example program (30 min)
-- Update README.md and NEXT_STEPS.md
-
-FILES MODIFIED:
-- trans_rs/src/dddmp/* (new module)
-- trans_rs/src/error.rs (added Io, NotImplemented errors)
-- trans_rs/src/lib.rs (export dddmp)
-- trans_rs/src/cudd/manager.rs (public perm accessors)
-- trans_rs/tests/test_dddmp.rs (new)
-
+Read README.md and review the existing translation. Read necessary docs in `plan/` subdir. If the translation has issues, write down in a new md file in `plan/trans_review/` subdir with an increased index number; don't repeat the same issue. Issues don't include warnings. When saving files, be concise and to the point. If not, no need to save files; just output the summary.
