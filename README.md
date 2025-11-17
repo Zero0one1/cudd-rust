@@ -59,8 +59,8 @@ See `plan/NEXT_STEPS.md` for detailed roadmap.
 - `plan/SUMMARY.md` - Executive summary
 - `plan/NEXT_STEPS.md` - Current status and next actions
 - `plan/trans_report/REPORT_s00.md` - Phase 1 translation report
-- `trans_review/COMPREHENSIVE_REVIEW_2025-11-12.md` - **Latest comprehensive review** (Phase 3 complete)
-- `trans_review/REVIEW_2025-11-12.md` - Phase 2 review
+- `plan/trans_review/COMPREHENSIVE_REVIEW_2025-11-12.md` - **Latest comprehensive review** (Phase 3 complete)
+- `plan/trans_review/REVIEW_2025-11-12.md` - Phase 2 review
 - `plan/trans_review/REVIEW_s00.md` - Phase 1 review
 - `plan/00_overview.md` through `plan/06_roadmap.md` - Comprehensive planning docs
 
