@@ -1,2 +1,6 @@
 # rust
 target/
+
+# Test output files
+*.bdd
+*.dddmp
