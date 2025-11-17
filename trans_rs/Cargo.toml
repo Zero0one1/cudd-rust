@@ -48,3 +48,23 @@ codegen-units = 1
 
 [profile.bench]
 inherits = "release"
+
+[[bench]]
+name = "bdd_ops"
+harness = false
+
+[[bench]]
+name = "add_ops"
+harness = false
+
+[[bench]]
+name = "zdd_ops"
+harness = false
+
+[[bench]]
+name = "reordering"
+harness = false
+
+[[bench]]
+name = "manager"
+harness = false
