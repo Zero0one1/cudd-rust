@@ -47,7 +47,10 @@ See `plan/NEXT_STEPS.md` for detailed roadmap.
 
 **Current Focus: Week 22 - Performance Optimization** 🎯
 
-See detailed planning in `plan/NEXT_STEPS.md`.
+- ✅ **Phase 1 Complete**: Benchmark suite established (2025-11-17)
+- **Phase 2 Next**: Profiling & performance analysis
+
+See detailed results in `plan/PERFORMANCE_BASELINE.md` and planning in `plan/NEXT_STEPS.md`.
 
 **Completed milestones:**
 1. ✅ ~~Complete Week 13-14 BDD operations~~ (DONE)
@@ -58,7 +61,7 @@ See detailed planning in `plan/NEXT_STEPS.md`.
 6. ✅ ~~Serialization support (Week 21)~~ (DONE)
 
 **Upcoming milestones:**
-7. ⏭️ Performance optimization (Week 22) - Current focus
+7. 🔄 Performance optimization (Week 22) - Phase 1 complete, Phase 2-4 in progress
 8. 📝 Documentation & polish (Week 23)
 9. 🧪 Testing & release v0.1.0 (Week 24)
 
@@ -67,6 +70,7 @@ See detailed planning in `plan/NEXT_STEPS.md`.
 - `plan/README.md` - Documentation hub
 - `plan/SUMMARY.md` - Executive summary
 - `plan/NEXT_STEPS.md` - Current status and next actions
+- `plan/PERFORMANCE_BASELINE.md` - **Performance benchmarks** (Week 22 Phase 1)
 - `plan/trans_report/REPORT_s00.md` - Phase 1 translation report
 - `plan/trans_review/COMPREHENSIVE_REVIEW_2025-11-12.md` - **Latest comprehensive review** (Phase 3 complete)
 - `plan/trans_review/REVIEW_2025-11-12.md` - Phase 2 review
