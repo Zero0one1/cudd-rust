@@ -10,6 +10,7 @@ pub mod bdd;
 pub mod add;
 pub mod zdd;
 pub mod reorder;
+pub mod hooks;
 
 pub use node::{NodeId, NodeRef};
 pub use manager::DdManager;

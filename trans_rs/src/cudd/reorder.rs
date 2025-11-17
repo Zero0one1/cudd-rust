@@ -231,9 +231,14 @@ impl DdManager {
     /// println!("Size after reordering: {}", final_size);
     /// ```
     pub fn reorder_sift(&mut self) -> Result<usize> {
+        // Call pre-reordering hooks
+        self.hooks.call_pre_reorder_hooks();
+
         let num_vars = self.num_vars();
 
         if num_vars <= 1 {
+            // Call post-reordering hooks even if we do nothing
+            self.hooks.call_post_reorder_hooks();
             return Ok(self.bdd_size());
         }
 
@@ -245,6 +250,9 @@ impl DdManager {
         }
 
         let final_size = self.bdd_size();
+
+        // Call post-reordering hooks
+        self.hooks.call_post_reorder_hooks();
 
         Ok(final_size)
     }
