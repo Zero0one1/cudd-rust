@@ -45,6 +45,10 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 See `plan/NEXT_STEPS.md` for detailed roadmap.
 
+**Current Focus: Week 22 - Performance Optimization** 🎯
+
+See detailed planning in `plan/NEXT_STEPS.md`.
+
 **Completed milestones:**
 1. ✅ ~~Complete Week 13-14 BDD operations~~ (DONE)
 2. ✅ ~~Implement ADD operations (Week 15)~~ (DONE)
@@ -52,6 +56,11 @@ See `plan/NEXT_STEPS.md` for detailed roadmap.
 4. ✅ ~~Variable reordering algorithms (Week 18)~~ (DONE)
 5. ✅ ~~Hook system (Week 20)~~ (DONE)
 6. ✅ ~~Serialization support (Week 21)~~ (DONE)
+
+**Upcoming milestones:**
+7. ⏭️ Performance optimization (Week 22) - Current focus
+8. 📝 Documentation & polish (Week 23)
+9. 🧪 Testing & release v0.1.0 (Week 24)
 
 ## Documentation
 

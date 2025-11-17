@@ -352,24 +352,230 @@ pub mod dddmp {
    - ✅ All 9 DDDMP tests passing
    - ✅ Documentation updated
 
-### Next Steps (Week 22+)
-1. **Performance optimization** (Week 22)
-   - Benchmark suite
-   - Profiling and optimization
-   - Target: Within 10% of C performance
-2. **Documentation** (Week 23)
-   - Complete API documentation
-   - Tutorial and examples
-   - Migration guide from C CUDD
-3. **Testing & Release** (Week 24)
-   - Property-based testing
-   - Cross-validation with C CUDD
-   - Fuzzing and memory testing
-   - Release v0.1.0
-4. Advanced reordering (optional, future)
+### Week 22: Performance Optimization - 🎯 CURRENT FOCUS
+
+**Goal**: Establish performance baseline and optimize critical paths to within 10% of C CUDD performance.
+
+#### Phase 1: Benchmark Suite (Days 1-2)
+
+1. **Create benchmark infrastructure**
+```rust
+// benches/bdd_ops.rs
+use criterion::{black_box, criterion_group, criterion_main, Criterion, BenchmarkId};
+
+fn benchmark_bdd_operations(c: &mut Criterion) {
+    let mut group = c.benchmark_group("bdd_core");
+
+    for size in [10, 20, 50, 100].iter() {
+        group.bench_with_input(BenchmarkId::new("ite", size), size, |b, &size| {
+            b.iter(|| /* BDD ITE operation */);
+        });
+    }
+
+    group.finish();
+}
+
+criterion_group!(benches, benchmark_bdd_operations);
+criterion_main!(benches);
+```
+
+2. **Benchmark categories**
+   - Core operations (ITE, AND, OR, NOT)
+   - Quantification (exist, forall)
+   - Composition operations
+   - ADD arithmetic operations
+   - ZDD set operations
+   - Reordering performance
+   - Memory allocation/GC
+   - Cache hit rates
+
+3. **C CUDD comparison benchmarks**
+   - Create equivalent C test programs
+   - Same problem instances
+   - Compare timing results
+   - Document performance ratios
+
+**Estimated Effort**: 1-2 days
+
+#### Phase 2: Profiling & Analysis (Days 2-3)
+
+1. **Profile critical operations**
+```bash
+# CPU profiling
+cargo flamegraph --example simple_bdd
+
+# Memory profiling
+valgrind --tool=massif target/release/examples/simple_bdd
+
+# Cache analysis
+perf stat -e cache-references,cache-misses cargo bench
+```
+
+2. **Identify hotspots**
+   - Unique table lookup
+   - Cache lookup
+   - Hash computations
+   - Node allocation
+   - Reference counting
+   - Recursive operations
+
+3. **Measure current baseline**
+   - Operations per second
+   - Memory usage patterns
+   - Cache hit rates
+   - GC frequency and duration
+   - Allocation overhead
+
+**Estimated Effort**: 1 day
+
+#### Phase 3: Optimization Implementation (Days 3-5)
+
+1. **NodeRef packing optimization** (if needed)
+```rust
+// Current: NodeRef uses usize (64-bit)
+// Optimized: Pack into u32 if node count < 2^31
+#[repr(transparent)]
+pub struct NodeRef(u32);  // 4 bytes instead of 8
+
+// Benefits:
+// - 50% reduction in cache footprint
+// - Better cache locality
+// - Faster hash computations
+```
+
+2. **Cache optimization**
+   - Increase cache size if hit rate is low
+   - Optimize hash function (already using FxHash)
+   - Pre-allocate cache entries
+   - Experiment with cache replacement policies
+
+3. **Unique table optimization**
+   - Tune initial capacity
+   - Optimize resize strategy
+   - Consider perfect hashing for small tables
+   - Profile hash collision rates
+
+4. **Hot path optimization** (use unsafe if necessary)
+```rust
+// Only in critical paths after profiling confirms benefit
+// Must be well-documented and tested
+// Example: Unchecked array access in verified hot loops
+unsafe {
+    let node = self.nodes.get_unchecked(id.0);
+    // ... verified to be in bounds
+}
+```
+
+5. **Memory layout optimization**
+   - Align structs for cache lines
+   - Minimize padding
+   - Consider struct-of-arrays for nodes
+   - Pool allocations for common sizes
+
+**Estimated Effort**: 2-3 days
+
+#### Phase 4: Validation & Documentation (Day 5)
+
+1. **Verify correctness**
+   - All 143 tests still pass
+   - No regression in functionality
+   - Cross-validate with C CUDD
+
+2. **Document optimizations**
+   - Explain each optimization
+   - Show before/after benchmarks
+   - Document any unsafe code
+   - Update performance claims
+
+3. **Performance report**
+   - Final benchmark results
+   - Comparison with C CUDD
+   - Optimization impact summary
+   - Remaining bottlenecks (if any)
+
+**Success Criteria**:
+- ✅ Benchmark suite covers all core operations
+- ✅ Performance within 15% of C CUDD (target: 10%)
+- ✅ All tests still passing
+- ✅ No unsafe code in public API
+- ✅ Performance report documented
+
+**Estimated Total Effort**: 5-6 days (1 week)
+
+---
+
+### Week 23: Documentation & Polish
+
+1. **Complete API documentation**
+   - Rustdoc for all public items
+   - Module-level documentation
+   - Code examples for all major operations
+   - Usage patterns and best practices
+
+2. **Tutorial and examples**
+   - Getting started guide
+   - Advanced usage examples
+   - Common patterns (graph algorithms, model checking, etc.)
+   - Performance tuning guide
+
+3. **Migration guide from C CUDD**
+   - API mapping table
+   - Code conversion examples
+   - Common pitfalls
+   - Safety improvements
+
+**Estimated Effort**: 4-5 days
+
+---
+
+### Week 24: Testing & Release
+
+1. **Property-based testing**
+   - Boolean algebra laws (commutativity, associativity, etc.)
+   - ADD arithmetic properties
+   - ZDD set operation properties
+   - Reordering correctness
+
+2. **Cross-validation with C CUDD**
+   - Generate random test cases
+   - Compare results with C CUDD
+   - Validate all operations
+   - Check edge cases
+
+3. **Fuzzing and memory testing**
+   - cargo-fuzz for finding edge cases
+   - miri for undefined behavior detection
+   - Address sanitizer runs
+   - Memory leak detection
+
+4. **Release preparation**
+   - Finalize API
+   - Update CHANGELOG
+   - Tag v0.1.0
+   - Publish to crates.io
+
+**Estimated Effort**: 5-6 days
+
+---
+
+### Future Work (Post v0.1.0)
+
+1. **Advanced reordering algorithms** (optional)
    - Window permutation
-   - Group sifting
+   - Group sifting (using mtr module)
    - Genetic algorithm
+   - Simulated annealing
+
+2. **Additional features**
+   - Binary serialization (complete DDDMP binary format)
+   - Parallel operations
+   - BDD visualization
+   - Additional quantification operations
+
+3. **Performance enhancements**
+   - SIMD optimizations
+   - Custom allocators
+   - Lock-free data structures (for parallel version)
 
 ---
 
@@ -527,5 +733,6 @@ The reordering implementation takes a simplified approach compared to the C vers
 
 ---
 
-*Last Updated: 2025-11-17 (Week 20-21 Hooks & Serialization Complete)*
+*Last Updated: 2025-11-17 (Week 22 Planning - Performance Optimization)*
 *Document: NEXT_STEPS.md*
+*Status: Ready for Week 22 implementation*
