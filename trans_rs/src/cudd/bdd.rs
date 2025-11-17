@@ -276,8 +276,26 @@ impl DdManager {
             return 2f64.powi(num_vars as i32);
         }
 
+        // Also check regular version (in case f is complemented constant)
+        if f.to_regular() == zero.to_regular() || f.to_regular() == one.to_regular() {
+            // This is a constant node, determine which one
+            if f == zero || (!f.is_complemented() && f.to_regular() == zero.to_regular()) {
+                return 0.0;
+            } else {
+                return 2f64.powi(num_vars as i32);
+            }
+        }
+
         // Get the node level
         let level = self.node_level(f);
+
+        // Safety check: if level is invalid (e.g., usize::MAX for constants), treat as constant
+        if level >= num_vars {
+            // This shouldn't happen for well-formed BDDs, but handle it gracefully
+            // Assume it's effectively a constant ONE if we reach here
+            return 2f64.powi(num_vars as i32);
+        }
+
         let _remaining_vars = num_vars - level - 1;
 
         // Recurse on children

@@ -126,10 +126,12 @@ fn save_dd_text<P: AsRef<Path>>(
             // Terminal node
             let value = node.value();
             if value == 0.0 {
-                writeln!(writer, "{} T 1 0 0", id).map_err(|e| {
+                // ZERO terminal: use level=0 to distinguish from ONE
+                writeln!(writer, "{} T 0 0 0", id).map_err(|e| {
                     CuddError::Io(format!("Failed to write node: {}", e))
                 })?;
             } else if value == 1.0 {
+                // ONE terminal: use level=1 to distinguish from ZERO
                 writeln!(writer, "{} T 1 0 0", id).map_err(|e| {
                     CuddError::Io(format!("Failed to write node: {}", e))
                 })?;
@@ -171,6 +173,15 @@ fn write_header<W: Write>(writer: &mut W, header: &DddmpHeader) -> Result<()> {
 
     writeln!(writer, ".mode {}", header.mode).map_err(|e| {
         CuddError::Io(format!("Failed to write mode: {}", e))
+    })?;
+
+    let ddtype_str = match header.dd_type {
+        DdType::BDD => "BDD",
+        DdType::ADD => "ADD",
+        DdType::ZDD => "ZDD",
+    };
+    writeln!(writer, ".ddtype {}", ddtype_str).map_err(|e| {
+        CuddError::Io(format!("Failed to write ddtype: {}", e))
     })?;
 
     let varinfo_code = match header.varinfo {
@@ -345,7 +356,7 @@ fn get_node_id(node_to_id: &HashMap<NodeRef, usize>, node_ref: NodeRef) -> isize
 ///
 /// # Example
 ///
-/// ```rust
+/// ```rust,no_run
 /// use cudd::dddmp::load_bdd_text;
 ///
 /// let (mut mgr, root) = load_bdd_text("input.bdd").unwrap();
@@ -398,16 +409,8 @@ fn load_dd_text<P: AsRef<Path>>(
     // Read nodes
     let mut id_to_node: HashMap<usize, NodeRef> = HashMap::new();
 
-    // Skip to .nodes line
-    for line_result in &mut lines {
-        let line = line_result.map_err(|e| {
-            CuddError::Io(format!("Failed to read line: {}", e))
-        })?;
-        let line = line.trim();
-        if line == ".nodes" {
-            break;
-        }
-    }
+    // Note: read_header() already consumed up to and including the ".nodes" line,
+    // so we can start reading node lines immediately.
 
     // Read node lines
     for line_result in &mut lines {
@@ -439,7 +442,15 @@ fn load_dd_text<P: AsRef<Path>>(
             // Terminal node
             if parts[1] == "T" {
                 // BDD terminal (0 or 1)
-                mgr.one()
+                // The level field (parts[2]) indicates which terminal: 0=ZERO, 1=ONE
+                let level: u32 = parts[2].parse().map_err(|_| {
+                    CuddError::InvalidArgument(format!("Invalid terminal level: {}", parts[2]))
+                })?;
+                if level == 0 {
+                    mgr.zero()
+                } else {
+                    mgr.one()
+                }
             } else {
                 // ADD constant
                 let value: f64 = parts[3].parse().map_err(|_| {
@@ -500,6 +511,13 @@ fn read_header<B: BufRead>(lines: &mut std::io::Lines<B>) -> Result<DddmpHeader>
             header.version = value.to_string();
         } else if let Some(value) = line.strip_prefix(".mode ") {
             header.mode = value.chars().next().unwrap_or('A');
+        } else if let Some(value) = line.strip_prefix(".ddtype ") {
+            header.dd_type = match value.trim() {
+                "BDD" => DdType::BDD,
+                "ADD" => DdType::ADD,
+                "ZDD" => DdType::ZDD,
+                _ => DdType::BDD, // Default to BDD for unknown types
+            };
         } else if let Some(value) = line.strip_prefix(".varinfo ") {
             let code: u32 = value.parse().map_err(|_| {
                 CuddError::InvalidArgument(format!("Invalid varinfo: {}", value))
@@ -549,9 +567,7 @@ fn read_header<B: BufRead>(lines: &mut std::io::Lines<B>) -> Result<DddmpHeader>
         }
     }
 
-    // Set DD type based on context (for now assume BDD, caller will verify)
-    header.dd_type = DdType::BDD;
-
+    // Note: dd_type defaults to BDD in DddmpHeader::default() and is set if .ddtype is present
     Ok(header)
 }
 
