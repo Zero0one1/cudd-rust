@@ -4,17 +4,17 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**Week 21: Serialization COMPLETE ✅**
+**Week 20-21: Hooks & Serialization COMPLETE ✅**
 - **Build Status**: ✅ Successful
-- **Test Status**: 103/103 tests passing (100%)
-- **Progress**: ~70-75% of total project
+- **Test Status**: 143/143 tests passing (100%)
+- **Progress**: ~75-80% of total project
 - **Timeline**: Significantly ahead of schedule
-- **Note**: DDDMP module complete with text format support for BDD/ADD/ZDD
+- **Latest**: Hook system and DDDMP serialization complete
 
 ## Overview
 
 - **Original Code**: ~71k lines of C (cudd module)
-- **Translated So Far**: ~6.2k lines Rust (70-80% reduction from C equivalent)
+- **Translated So Far**: ~6.4k lines Rust (70-80% reduction from C equivalent)
 - **Timeline**: 6 months with 1-2 developers
 - **Approach**: Safe Rust first, zero unsafe in public API
 - **Code Quality**: Zero build warnings, 100% documented
@@ -25,7 +25,7 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 - ✅ `st/` - Symbol table/hash table (180 lines)
 - ✅ `mtr/` - Multi-way tree for variable grouping (400 lines)
 - ✅ `epd/` - Extended precision arithmetic (450 lines)
-- ✅ `cudd/` - Core BDD/ADD/ZDD operations (~4,000 lines)
+- ✅ `cudd/` - Core BDD/ADD/ZDD operations (~4,200 lines)
   - Node representation with safe pointer tagging
   - Manager with arena allocation
   - Unique table for canonicalization
@@ -34,6 +34,7 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
   - **15 ADD operations** (arithmetic, ITE, threshold, min/max, conversions)
   - **10 ZDD operations** (set operations, ITE, cofactors, counting)
   - **Variable reordering** (sifting algorithm, variable swapping)
+  - **Hook system** (pre/post GC, pre/post reordering, timeout, OOM handlers)
 - ✅ `dddmp/` - Serialization/deserialization (~400 lines)
   - Text format save/load for BDD/ADD/ZDD
   - Binary format stubs (future work)
@@ -44,12 +45,13 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 See `plan/NEXT_STEPS.md` for detailed roadmap.
 
-**Immediate priorities:**
+**Completed milestones:**
 1. ✅ ~~Complete Week 13-14 BDD operations~~ (DONE)
 2. ✅ ~~Implement ADD operations (Week 15)~~ (DONE)
 3. ✅ ~~Implement ZDD operations (Week 17)~~ (DONE)
 4. ✅ ~~Variable reordering algorithms (Week 18)~~ (DONE)
-5. ✅ ~~Serialization support (Week 21)~~ (DONE)
+5. ✅ ~~Hook system (Week 20)~~ (DONE)
+6. ✅ ~~Serialization support (Week 21)~~ (DONE)
 
 ## Documentation
 
@@ -95,14 +97,15 @@ cargo run --example simple_reorder # Variable reordering example
 ## Key Achievements
 
 1. **100% Safe Rust** - No unsafe code in public API
-2. **100% Test Pass Rate** - 103/103 tests passing
+2. **100% Test Pass Rate** - 143/143 tests passing
 3. **70% Code Reduction** - Much more concise than C
 4. **Better Design** - Generation-based cache is O(1) vs O(n) in C
 5. **Memory Safety** - Guaranteed by Rust's type system
 6. **ADD Support** - Full algebraic decision diagram operations
 7. **ZDD Support** - Complete zero-suppressed DD operations for sparse sets
 8. **Variable Reordering** - Sifting algorithm for BDD size optimization
-9. **Serialization** - DDDMP text format support for BDD/ADD/ZDD
+9. **Hook System** - Customizable callbacks for GC, reordering, timeout, OOM
+10. **Serialization** - DDDMP text format support for BDD/ADD/ZDD
 
 ## Translation Approach
 
@@ -111,7 +114,8 @@ cargo run --example simple_reorder # Variable reordering example
 3. ✅ **Phase 2** - ADD operations (complete)
 4. ✅ **Phase 3** - ZDD operations (complete)
 5. ✅ **Phase 4** - Variable reordering (complete)
-6. ✅ **Phase 5** - Serialization (complete)
+6. ✅ **Phase 5** - Hook system (complete)
+7. ✅ **Phase 6** - Serialization (complete)
 
 ## References
 

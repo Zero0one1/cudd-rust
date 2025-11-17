@@ -4,6 +4,7 @@
 
 use super::cache::ComputedCache;
 use super::constants::*;
+use super::hooks::Hooks;
 use super::node::{DdNode, NodeId, NodeRef};
 use super::unique::{NodeKey, UniqueTable};
 use crate::error::{CuddError, Result};
@@ -90,6 +91,9 @@ pub struct DdManager {
 
     /// Statistics.
     stats: Statistics,
+
+    /// Hooks for customizing behavior.
+    pub(crate) hooks: Hooks,
 }
 
 impl DdManager {
@@ -135,6 +139,7 @@ impl DdManager {
             options,
             memory: MemoryTracker::new(),
             stats: Statistics::default(),
+            hooks: Hooks::new(),
         };
 
         // Pre-allocate initial variables if requested
@@ -397,10 +402,16 @@ impl DdManager {
 
     /// Perform garbage collection.
     pub fn garbage_collect(&mut self) {
+        // Call pre-GC hooks
+        self.hooks.call_pre_gc_hooks();
+
         // This is called automatically when memory pressure is high
         // In Rust, most cleanup happens automatically via reference counting
         self.stats.gc_count += 1;
         self.cache.invalidate();
+
+        // Call post-GC hooks
+        self.hooks.call_post_gc_hooks();
     }
 
     /// Get statistics about the manager.
@@ -514,6 +525,16 @@ impl DdManager {
     /// Access to nodes for internal crate use (readonly).
     pub(crate) fn nodes(&self) -> &[DdNode] {
         &self.nodes
+    }
+
+    /// Get a reference to the hooks.
+    pub fn hooks(&self) -> &Hooks {
+        &self.hooks
+    }
+
+    /// Get a mutable reference to the hooks.
+    pub fn hooks_mut(&mut self) -> &mut Hooks {
+        &mut self.hooks
     }
 }
 
