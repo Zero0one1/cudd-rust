@@ -96,6 +96,7 @@ pub(crate) struct DddmpHeader {
     /// Support variable names
     pub suppvarnames: Vec<String>,
     /// Ordered variable names (all variables)
+    #[allow(dead_code)]
     pub orderedvarnames: Option<Vec<String>>,
     /// Variable IDs
     pub ids: Vec<usize>,
@@ -108,6 +109,7 @@ pub(crate) struct DddmpHeader {
     /// Root node IDs (negative = complemented)
     pub rootids: Vec<isize>,
     /// Root names (optional)
+    #[allow(dead_code)]
     pub rootnames: Option<Vec<String>>,
 }
 
