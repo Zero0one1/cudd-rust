@@ -1395,6 +1395,256 @@ impl DdManager {
         let result = self.bdd_not(subset);
         Ok(result)
     }
+
+    /// Approximate AND operation with depth limit (clipping).
+    ///
+    /// This function computes an approximation of the AND of two BDDs f and g,
+    /// limiting the recursion depth. When the depth limit is reached, it returns
+    /// either ZERO (under-approximation) or ONE (over-approximation) based on the
+    /// direction parameter.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - First BDD operand
+    /// * `g` - Second BDD operand
+    /// * `max_depth` - Maximum recursion depth
+    /// * `over_approx` - If true, compute over-approximation; if false, under-approximation
+    ///
+    /// # Returns
+    ///
+    /// An approximation of f AND g
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd_rust::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// let x = mgr.bdd_new_var().unwrap();
+    /// let y = mgr.bdd_new_var().unwrap();
+    ///
+    /// // Create BDDs: x AND y
+    /// let f = mgr.bdd_and(x, y).unwrap();
+    /// let g = x;
+    ///
+    /// // Approximate AND with depth limit
+    /// let result = mgr.bdd_clipping_and(f, g, 10, false).unwrap();
+    /// ```
+    pub fn bdd_clipping_and(
+        &mut self,
+        f: NodeRef,
+        g: NodeRef,
+        max_depth: usize,
+        over_approx: bool,
+    ) -> Result<NodeRef> {
+        self.bdd_clipping_and_recur(f, g, max_depth, over_approx)
+    }
+
+    /// Recursive implementation of clipping AND.
+    fn bdd_clipping_and_recur(
+        &mut self,
+        f: NodeRef,
+        g: NodeRef,
+        depth: usize,
+        over_approx: bool,
+    ) -> Result<NodeRef> {
+        let one = self.one();
+        let zero = self.zero();
+
+        // Terminal cases
+        if f == zero || g == zero || f == g.complement() {
+            return Ok(zero);
+        }
+        if f == g || g == one {
+            return Ok(f);
+        }
+        if f == one {
+            return Ok(g);
+        }
+
+        // Check depth limit
+        if depth == 0 {
+            // Return approximation based on direction
+            if over_approx {
+                return Ok(one);
+            } else {
+                return Ok(zero);
+            }
+        }
+
+        // Check cache
+        // Note: We use AND cache for clipping AND
+        if let Some(result) = self.cache.lookup_and(f, g) {
+            return Ok(result);
+        }
+
+        // Get levels
+        let f_level = self.node_level(f);
+        let g_level = self.node_level(g);
+        let top_level = f_level.min(g_level);
+        let top_index = self.inv_perm[top_level];
+
+        // Compute cofactors
+        let (f_then, f_else) = if f_level == top_level {
+            (self.then_child(f), self.else_child(f))
+        } else {
+            (f, f)
+        };
+
+        let (g_then, g_else) = if g_level == top_level {
+            (self.then_child(g), self.else_child(g))
+        } else {
+            (g, g)
+        };
+
+        // Recursive calls with reduced depth
+        let then_result = self.bdd_clipping_and_recur(f_then, g_then, depth - 1, over_approx)?;
+        let else_result = self.bdd_clipping_and_recur(f_else, g_else, depth - 1, over_approx)?;
+
+        // Combine results
+        let result = if then_result == else_result {
+            then_result
+        } else {
+            self.unique(top_index as u32, then_result, else_result)?
+        };
+
+        // Cache result
+        self.cache.insert_and(f, g, result);
+
+        Ok(result)
+    }
+
+    /// Compute Irredundant Sum of Products (ISOP) cover.
+    ///
+    /// This function computes an irredundant sum of products (ISOP) representation
+    /// for a Boolean function specified by a lower bound and an upper bound.
+    /// The result is a BDD that represents a sum of products (cubes) that:
+    /// - Covers all minterms in the lower bound (onset)
+    /// - Does not cover any minterms outside the upper bound
+    /// - Uses don't care conditions (upper - lower) to minimize the representation
+    ///
+    /// # Arguments
+    ///
+    /// * `lower` - Lower bound (onset - minterms that must be covered)
+    /// * `upper` - Upper bound (onset + don't cares - minterms that may be covered)
+    ///
+    /// # Returns
+    ///
+    /// A BDD representing the ISOP cover, where lower ⊆ result ⊆ upper
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd_rust::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// let x = mgr.bdd_new_var().unwrap();
+    /// let y = mgr.bdd_new_var().unwrap();
+    ///
+    /// // Onset: x AND y
+    /// let lower = mgr.bdd_and(x, y).unwrap();
+    /// // Upper bound: x (includes don't cares)
+    /// let upper = x;
+    ///
+    /// // Compute ISOP
+    /// let isop = mgr.bdd_isop(lower, upper).unwrap();
+    ///
+    /// // Verify: lower => isop and isop => upper
+    /// let check1 = mgr.bdd_implies(lower, isop).unwrap();
+    /// let check2 = mgr.bdd_implies(isop, upper).unwrap();
+    /// assert_eq!(check1, mgr.one());
+    /// assert_eq!(check2, mgr.one());
+    /// ```
+    pub fn bdd_isop(&mut self, lower: NodeRef, upper: NodeRef) -> Result<NodeRef> {
+        self.bdd_isop_recur(lower, upper)
+    }
+
+    /// Recursive implementation of ISOP.
+    fn bdd_isop_recur(&mut self, lower: NodeRef, upper: NodeRef) -> Result<NodeRef> {
+        let one = self.one();
+        let zero = self.zero();
+
+        // Terminal cases
+        if lower == zero {
+            return Ok(zero);
+        }
+        if lower == one || upper == one {
+            // If lower is ONE, ISOP must cover everything
+            // If upper is ONE, we have complete freedom, return lower
+            return Ok(lower);
+        }
+
+        // Check cache (use AND cache for ISOP)
+        if let Some(result) = self.cache.lookup_and(lower, upper) {
+            return Ok(result);
+        }
+
+        // Find top variable
+        let l_level = self.node_level(lower);
+        let u_level = self.node_level(upper);
+        let top_level = l_level.min(u_level);
+        let top_index = self.inv_perm[top_level];
+
+        // Get cofactors for lower bound
+        let (lv, lnv) = if l_level == top_level {
+            (self.then_child(lower), self.else_child(lower))
+        } else {
+            (lower, lower)
+        };
+
+        // Get cofactors for upper bound
+        let (uv, unv) = if u_level == top_level {
+            (self.then_child(upper), self.else_child(upper))
+        } else {
+            (upper, upper)
+        };
+
+        // Compute sub-problems
+        // Lsub0 = Lnv AND NOT(Uv) - part of lower that can't use variable positively
+        let lsub0 = self.bdd_and(lnv, self.bdd_not(uv))?;
+        let usub0 = unv;
+
+        // Lsub1 = Lv AND NOT(Unv) - part of lower that can't use variable negatively
+        let lsub1 = self.bdd_and(lv, self.bdd_not(unv))?;
+        let usub1 = uv;
+
+        // Recursively compute ISOP for sub-problems
+        let isub0 = self.bdd_isop_recur(lsub0, usub0)?;
+        let isub1 = self.bdd_isop_recur(lsub1, usub1)?;
+
+        // Compute parts of lower not yet covered
+        // Lsuper0 = Lnv AND NOT(Isub0)
+        let lsuper0 = self.bdd_and(lnv, self.bdd_not(isub0))?;
+        // Lsuper1 = Lv AND NOT(Isub1)
+        let lsuper1 = self.bdd_and(lv, self.bdd_not(isub1))?;
+
+        // Ld = Lsuper0 OR Lsuper1 (remaining onset to cover)
+        let ld = self.bdd_or(lsuper0, lsuper1)?;
+        // Ud = Usuper0 AND Usuper1 (remaining don't cares)
+        let ud = self.bdd_and(unv, uv)?;
+
+        // Recursively compute ISOP for remaining part
+        let id = self.bdd_isop_recur(ld, ud)?;
+
+        // Build final result
+        // term0 = NOT(x) AND Isub0
+        // Create variable x: ITE(x, 1, 0)
+        let x = self.unique(top_index as u32, self.one(), self.zero())?;
+        let not_x = self.bdd_not(x);
+        let term0 = self.bdd_and(not_x, isub0)?;
+
+        // term1 = x AND Isub1
+        let term1 = self.bdd_and(x, isub1)?;
+
+        // result = term0 OR term1 OR Id
+        let sum01 = self.bdd_or(term0, term1)?;
+        let result = self.bdd_or(sum01, id)?;
+
+        // Cache result
+        self.cache.insert_and(lower, upper, result);
+
+        Ok(result)
+    }
 }
 
 #[cfg(test)]
@@ -2544,5 +2794,271 @@ mod tests {
 
             prop_assert_eq!(result, mgr.zero());
         }
+    }
+
+    // Tests for bdd_clipping_and
+
+    #[test]
+    fn test_bdd_clipping_and_terminal() {
+        // Test terminal cases
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+
+        // x AND 0 = 0 (regardless of depth)
+        let result = mgr.bdd_clipping_and(x, mgr.zero(), 10, false).unwrap();
+        assert_eq!(result, mgr.zero());
+
+        // x AND 1 = x
+        let result = mgr.bdd_clipping_and(x, mgr.one(), 10, false).unwrap();
+        assert_eq!(result, x);
+
+        // 1 AND x = x
+        let result = mgr.bdd_clipping_and(mgr.one(), x, 10, false).unwrap();
+        assert_eq!(result, x);
+
+        // x AND x = x
+        let result = mgr.bdd_clipping_and(x, x, 10, false).unwrap();
+        assert_eq!(result, x);
+    }
+
+    #[test]
+    fn test_bdd_clipping_and_depth_limit_under() {
+        // Test under-approximation with depth limit
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        // With depth 0, under-approximation should return ZERO
+        let result = mgr.bdd_clipping_and(x, y, 0, false).unwrap();
+        assert_eq!(result, mgr.zero());
+    }
+
+    #[test]
+    fn test_bdd_clipping_and_depth_limit_over() {
+        // Test over-approximation with depth limit
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        // With depth 0, over-approximation should return ONE
+        let result = mgr.bdd_clipping_and(x, y, 0, true).unwrap();
+        assert_eq!(result, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_clipping_and_exact() {
+        // Test that with sufficient depth, result is exact
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        // With sufficient depth, should be exact AND
+        let clipped = mgr.bdd_clipping_and(x, y, 10, false).unwrap();
+        let exact = mgr.bdd_and(x, y).unwrap();
+        assert_eq!(clipped, exact);
+    }
+
+    #[test]
+    fn test_bdd_clipping_and_complex() {
+        // Test on more complex BDDs
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+        let z = mgr.bdd_new_var().unwrap();
+
+        // Create f = (x AND y) and g = (y OR z)
+        let f = mgr.bdd_and(x, y).unwrap();
+        let g = mgr.bdd_or(y, z).unwrap();
+
+        // With sufficient depth, clipping should equal exact result
+        let clipped = mgr.bdd_clipping_and(f, g, 10, false).unwrap();
+        let exact = mgr.bdd_and(f, g).unwrap();
+        assert_eq!(clipped, exact);
+    }
+
+    #[test]
+    fn test_bdd_clipping_and_subset_property() {
+        // Under-approximation should be a subset of exact result
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        let clipped_under = mgr.bdd_clipping_and(x, y, 1, false).unwrap();
+        let exact = mgr.bdd_and(x, y).unwrap();
+
+        // clipped_under => exact (subset property)
+        let implies = mgr.bdd_implies(clipped_under, exact).unwrap();
+        assert_eq!(implies, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_clipping_and_superset_property() {
+        // Over-approximation should be a superset of exact result
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        let clipped_over = mgr.bdd_clipping_and(x, y, 1, true).unwrap();
+        let exact = mgr.bdd_and(x, y).unwrap();
+
+        // exact => clipped_over (superset property)
+        let implies = mgr.bdd_implies(exact, clipped_over).unwrap();
+        assert_eq!(implies, mgr.one());
+    }
+
+    // Tests for bdd_isop
+
+    #[test]
+    fn test_bdd_isop_terminal() {
+        // Test terminal cases
+        let mut mgr = DdManager::new();
+
+        // ISOP(0, 1) = 0
+        let result = mgr.bdd_isop(mgr.zero(), mgr.one()).unwrap();
+        assert_eq!(result, mgr.zero());
+
+        // ISOP(1, 1) = 1
+        let result = mgr.bdd_isop(mgr.one(), mgr.one()).unwrap();
+        assert_eq!(result, mgr.one());
+
+        // ISOP(0, 0) = 0
+        let result = mgr.bdd_isop(mgr.zero(), mgr.zero()).unwrap();
+        assert_eq!(result, mgr.zero());
+    }
+
+    #[test]
+    fn test_bdd_isop_simple() {
+        // Test simple ISOP computation
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+
+        // ISOP(x, x) = x
+        let result = mgr.bdd_isop(x, x).unwrap();
+        assert_eq!(result, x);
+
+        // ISOP(x, 1) = x
+        let result = mgr.bdd_isop(x, mgr.one()).unwrap();
+        assert_eq!(result, x);
+    }
+
+    #[test]
+    fn test_bdd_isop_bounds() {
+        // Test that result is between lower and upper bounds
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        // Lower bound: x AND y
+        let lower = mgr.bdd_and(x, y).unwrap();
+        // Upper bound: x
+        let upper = x;
+
+        let isop = mgr.bdd_isop(lower, upper).unwrap();
+
+        // Check lower => isop
+        let check1 = mgr.bdd_implies(lower, isop).unwrap();
+        assert_eq!(check1, mgr.one());
+
+        // Check isop => upper
+        let check2 = mgr.bdd_implies(isop, upper).unwrap();
+        assert_eq!(check2, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_isop_with_dont_cares() {
+        // Test ISOP with don't care conditions
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+        let z = mgr.bdd_new_var().unwrap();
+
+        // Onset: x AND y AND z
+        let yz = mgr.bdd_and(y, z).unwrap();
+        let lower = mgr.bdd_and(x, yz).unwrap();
+        // Don't cares: include (x AND y)
+        let upper = mgr.bdd_and(x, y).unwrap();
+
+        let isop = mgr.bdd_isop(lower, upper).unwrap();
+
+        // Verify bounds: lower => isop => upper
+        let check1 = mgr.bdd_implies(lower, isop).unwrap();
+        let check2 = mgr.bdd_implies(isop, upper).unwrap();
+        assert_eq!(check1, mgr.one());
+        assert_eq!(check2, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_isop_complex() {
+        // Test on more complex Boolean functions
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+        let z = mgr.bdd_new_var().unwrap();
+
+        // Lower: (x AND y) OR (y AND z)
+        let xy = mgr.bdd_and(x, y).unwrap();
+        let yz = mgr.bdd_and(y, z).unwrap();
+        let lower = mgr.bdd_or(xy, yz).unwrap();
+
+        // Upper: x OR y OR z (includes all of lower)
+        let yz = mgr.bdd_or(y, z).unwrap();
+        let upper = mgr.bdd_or(x, yz).unwrap();
+
+        let isop = mgr.bdd_isop(lower, upper).unwrap();
+
+        // Verify: lower => isop => upper
+        let check1 = mgr.bdd_implies(lower, isop).unwrap();
+        let check2 = mgr.bdd_implies(isop, upper).unwrap();
+        assert_eq!(check1, mgr.one());
+        assert_eq!(check2, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_isop_single_variable() {
+        // Test ISOP on single variable
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        // Lower: x
+        // Upper: x OR y
+        let upper = mgr.bdd_or(x, y).unwrap();
+        let isop = mgr.bdd_isop(x, upper).unwrap();
+
+        // ISOP should cover x and be within upper bound
+        let check1 = mgr.bdd_implies(x, isop).unwrap();
+        let check2 = mgr.bdd_implies(isop, upper).unwrap();
+        assert_eq!(check1, mgr.one());
+        assert_eq!(check2, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_isop_tautology() {
+        // Test ISOP when upper is a tautology
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let _y = mgr.bdd_new_var().unwrap();
+
+        // Lower: x
+        // Upper: 1 (tautology - everything is don't care)
+        let isop = mgr.bdd_isop(x, mgr.one()).unwrap();
+
+        // Result should cover x
+        let check = mgr.bdd_implies(x, isop).unwrap();
+        assert_eq!(check, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_isop_no_dont_cares() {
+        // Test ISOP when lower == upper (no don't cares)
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        let f = mgr.bdd_and(x, y).unwrap();
+        let isop = mgr.bdd_isop(f, f).unwrap();
+
+        // ISOP should be exactly f
+        assert_eq!(isop, f);
     }
 }
