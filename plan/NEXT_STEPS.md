@@ -726,7 +726,7 @@ unsafe {
 
 ---
 
-**Next Action**: Continue Week 23 documentation & polish, prepare for Week 24 testing & release.
+**Next Action**: Plan v0.2.0 features based on API coverage analysis (see `API_COVERAGE_ANALYSIS.md`).
 
 **Phase 5-6 Status**: ✅ **COMPLETE** - Hook system and text serialization fully implemented and tested.
 
@@ -936,6 +936,117 @@ The reordering implementation takes a simplified approach compared to the C vers
 
 ---
 
-*Last Updated: 2025-11-18 (Week 24 Testing & Release - COMPLETE)*
+---
+
+## 📊 API Coverage Analysis (2025-11-18)
+
+### Coverage Summary
+
+A comprehensive analysis of C CUDD vs. Rust implementation reveals:
+
+- **Total C CUDD functions**: ~400+
+- **Implemented in Rust**: 57 core functions
+- **Raw coverage**: 14%
+- **Core operations coverage**: 60-80%
+
+**See `plan/API_COVERAGE_ANALYSIS.md` for complete details.**
+
+### What We Have (v0.1.0) ✅
+- ✅ All essential BDD operations (24 functions) - 80% coverage
+- ✅ All essential ADD operations (15 functions) - 75% coverage
+- ✅ All essential ZDD operations (10 functions) - 67% coverage
+- ✅ Basic manager functions (5 functions) - 17% coverage
+- ✅ Basic reordering (sifting algorithm, 6 functions) - 15% coverage
+- ✅ Text & binary serialization (DDDMP)
+- ✅ Hook system (GC, reordering, timeout, OOM)
+
+### What's Missing
+
+#### 🔴 High Priority for v0.2.0
+**BDD Operations**:
+- `Cudd_bddAndAbstract` - AND with existential abstraction (very common)
+- `Cudd_bddXorExistAbstract` - XOR with existential (equivalence checking)
+- `Cudd_bddPickOneCube` - Cube picking (SAT solving)
+- `Cudd_bddTransfer` - Transfer between managers
+
+**ADD Operations**:
+- `Cudd_addApply` - Generic binary apply (fundamental)
+- `Cudd_addCompose` - Variable composition
+- `Cudd_addPermute` - Variable permutation
+- `Cudd_addMatrixMultiply` - Matrix operations (model checking)
+
+**I/O**:
+- `Cudd_DumpDot` - Graphviz/DOT export (visualization)
+- `Cudd_PrintMinterm` - Minterm printing (debugging)
+
+**Reordering**:
+- `Cudd_AutodynEnable/Disable` - Automatic dynamic reordering
+- `Cudd_ShuffleHeap` - Alternative reordering algorithm
+
+#### 🟡 Medium Priority for v0.3.0
+- Approximation functions (UnderApprox, OverApprox, compression)
+- More utility functions (SupportIndices, ShortestPath, MinHammingDist)
+- Advanced BDD operations (ClippingAnd, ISOP)
+
+#### 🟢 Low Priority for v1.0.0
+- Arbitrary Precision Arithmetic (20+ functions)
+- Iterator API (FirstCube/NextCube style)
+- Advanced reordering algorithms (genetic, annealing)
+- Full configuration API (epsilon, groupcheck, etc.)
+
+#### ⚪ Won't Implement
+- Manual reference counting (Cudd_Ref/Deref) - Use RAII instead
+- C-specific functions (Cudd_OutOfMem)
+- Some legacy I/O formats
+
+---
+
+## 🎯 v0.2.0 Planning
+
+**Timeline**: 2-3 months after v0.1.0 release
+**Estimated Effort**: 3-4 weeks development
+
+### Proposed Features
+1. **BDD**: AndAbstract, XorExistAbstract, PickOneCube, Transfer
+2. **ADD**: Apply, Compose, Permute, MatrixMultiply
+3. **I/O**: DumpDot, PrintMinterm
+4. **Reordering**: Autodyn support
+
+### Success Criteria
+- Implement 8-12 high-priority functions
+- 100% test coverage for new functions
+- Performance benchmarks for new operations
+- Update documentation and examples
+
+---
+
+## 🎯 v0.3.0 Planning
+
+**Timeline**: 6 months after v0.1.0 release
+**Estimated Effort**: 4-6 weeks development
+
+### Proposed Features
+1. **Approximation**: UnderApprox, OverApprox, SubsetCompress, SupersetCompress
+2. **Analysis**: SupportIndices, ShortestPath, MinHammingDist
+3. **Advanced BDD**: ClippingAnd, ISOP
+4. **Reordering**: ShuffleHeap, window permutation
+
+---
+
+## 🎯 v1.0.0 Planning
+
+**Timeline**: 12 months after v0.1.0 release
+**Estimated Effort**: 2-3 months development
+
+### Proposed Features
+1. **Iterator API**: FirstCube/NextCube, FirstPrime/NextPrime
+2. **APA**: Arbitrary precision arithmetic
+3. **Advanced Reordering**: All remaining algorithms
+4. **Configuration**: Full parameter control
+5. **Production Battle-Testing**: Real-world usage and bug fixes
+
+---
+
+*Last Updated: 2025-11-18 (API Coverage Analysis Complete)*
 *Document: NEXT_STEPS.md*
-*Status: ✅ Week 24 complete - Property testing, Miri, and fuzzing all successful. Ready for v0.1.0 release.*
+*Status: ✅ Week 24 complete. API coverage analyzed. Ready for v0.1.0 release and v0.2.0 planning.*
