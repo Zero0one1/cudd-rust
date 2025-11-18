@@ -1142,51 +1142,69 @@ A comprehensive analysis of C CUDD vs. Rust implementation reveals:
 
 ---
 
-## 🎯 v0.4.0 Planning - NEXT FOCUS
+## 🎯 v0.4.0 Development - APPROVED ✅
 
-**Timeline**: TBD based on priorities and user feedback
-**Estimated Effort**: 3-5 weeks development
-**Status**: Planning phase
+**Timeline**: 3-4 weeks
+**Estimated Effort**: 3-4 weeks development
+**Status**: **Planning Complete - Approved for Implementation**
+**Direction**: **Option 2 - Iterator API** (chosen from 4 options)
 
-### Potential Features (To Be Prioritized)
+**Chosen Direction**: Iterator API (Option 2) - Provides highest value for Rust users
 
-#### Option 1: ZDD Advanced Operations
-- **ZDD product operation** - Set product for combinatorial problems
-- **ZDD division operation** - Set division
-- **ZDD ISOP** - Irredundant sum of products for ZDDs
-- **ZDD-specific compression** - Heavy-path compression for ZDDs
-- **Estimated Effort**: 3-4 weeks
+### Scope (6-8 functions)
 
-#### Option 2: Iterator API
-- **FirstCube/NextCube** - Iterate through satisfying assignments
-- **FirstPrime/NextPrime** - Iterate through prime implicants
-- **FirstNode/NextNode** - Traverse BDD structure
-- **Path iterators** - Iterate through paths
-- **Estimated Effort**: 3-4 weeks
+#### Phase 1: Cube Iteration (Week 1)
+- `first_cube()` / `next_cube()` - Iterate through satisfying assignments (C-style)
+- `CubeIterator` - Rust iterator wrapper for cubes
+- Works with BDD/ADD operations
 
-#### Option 3: More Approximation Variants
-- **Biased approximation** - Approximation with bias control
-- **Remap-based approximation** - Alternative approximation strategy
-- **Constrain-based approximation** - Using constrain for approximation
-- **Estimated Effort**: 2-3 weeks
+#### Phase 2: Prime Iteration (Week 2)
+- `first_prime()` / `next_prime()` - Iterate through prime implicants (C-style)
+- `PrimeIterator` - Rust iterator wrapper for primes
+- Essential for logic minimization
 
-#### Option 4: Decomposition Operations
-- **Conjunctive decomposition** - Factor BDDs
-- **Disjunctive decomposition** - Alternative factoring
-- **Shannon decomposition utilities** - Support for manual decomposition
-- **Estimated Effort**: 2-3 weeks
+#### Phase 3: Node Iteration (Week 3)
+- `first_node()` / `next_node()` - Traverse BDD structure (C-style)
+- `NodeIterator` - Rust iterator wrapper for structural traversal
+- Useful for analysis and debugging
 
-### Decision Criteria
-- **User demand** - What features do users need most?
-- **Complexity** - Balance effort vs. value
-- **Dependencies** - Prerequisites for other features
-- **Strategic value** - Alignment with long-term goals
+#### Phase 4: Testing & Documentation (Week 4)
+- Comprehensive unit and integration tests
+- Property-based testing for iterator correctness
+- Examples and documentation
+- **Note**: Fuzzing and performance optimization deferred to later releases
+
+### Why Iterator API?
+
+**Rationale for choosing Option 2**:
+1. ✨ **Rust-idiomatic**: Leverages Rust's iterator patterns and combinators
+2. ✨ **High practical value**: Essential for SAT solving, model checking, constraint solving
+3. ✨ **Broad applicability**: Useful for almost all BDD applications
+4. ✨ **Strategic positioning**: Makes the library production-ready for real-world use
+
+**Other options considered**:
+- Option 1 (ZDD Advanced) - More specialized, smaller user base
+- Option 3 (More Approximation) - Incremental improvement only
+- Option 4 (Decomposition) - High complexity, narrower use case
+
+### Implementation Plan
+
+See `plan/V0.4.0_PLAN.md` for detailed specifications, algorithms, and API designs.
+
+### Success Criteria
+- [ ] All 6-8 iterator functions implemented
+- [ ] Cube, prime, and node iteration working correctly
+- [ ] All iterators implement Rust `Iterator` trait
+- [ ] Works seamlessly with `for` loops and combinators
+- [ ] 100% test pass rate maintained
+- [ ] Clear documentation with examples
+- [ ] Test count: 195+ (add ~20 new tests)
 
 ### Next Actions
-1. Gather user feedback on priorities
-2. Review API coverage analysis for gaps
-3. Create detailed plan for chosen v0.4.0 features
-4. Begin implementation
+1. ✅ Plan approved - Iterator API chosen
+2. ✅ Detailed implementation plan in V0.4.0_PLAN.md
+3. ⏭️ Begin Phase 1: Cube iteration implementation
+4. ⏭️ Follow 4-week phased approach
 
 ---
 
@@ -1206,6 +1224,6 @@ A comprehensive analysis of C CUDD vs. Rust implementation reveals:
 
 ---
 
-*Last Updated: 2025-11-18 (v0.3.0 Released)*
+*Last Updated: 2025-11-18 (v0.4.0 Planning Approved)*
 *Document: NEXT_STEPS.md*
-*Status: ✅ v0.3.0 COMPLETE. All 6 phases done (10 functions + documentation). 173 tests passing. Ready for v0.4.0 planning.*
+*Status: ✅ v0.3.0 COMPLETE. ✅ v0.4.0 PLANNING APPROVED. Ready to begin v0.4.0 implementation (Iterator API). 173 tests passing.*

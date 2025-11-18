@@ -171,6 +171,15 @@ Foundation (util, st, mtr, epd)
 
 **Milestone**: ✅ v0.3.0 released (2025-11-18)
 
+### Phase 8: v0.4.0 Planning & Approval
+- ✅ Analyzed 4 potential directions for v0.4.0
+- ✅ Selected Iterator API (Option 2) as highest-value feature
+- ✅ Created comprehensive implementation plan
+- ✅ Approved 4-week development timeline
+
+**Milestone**: ✅ v0.4.0 planning approved (2025-11-18)
+**Next**: Begin v0.4.0 implementation (Iterator API)
+
 ## Resource Requirements
 
 ### Skills
@@ -316,9 +325,9 @@ Translating CUDD to Rust is a worthwhile investment that will:
 
 The project is well-scoped, risks are identified and mitigated, and the timeline is realistic. With proper execution following the detailed plans, we will deliver a safe, performant, and maintainable Rust implementation of CUDD.
 
-**Status**: ✅ **v0.3.0 RELEASED** (2025-11-18)
+**Status**: ✅ **v0.3.0 RELEASED** (2025-11-18) | ✅ **v0.4.0 PLANNING APPROVED** (2025-11-18)
 
-**Final Metrics**:
+**Current Metrics (v0.3.0)**:
 - 173/173 tests passing (100%)
 - 93/93 Miri tests passing (no undefined behavior)
 - 7,812 fuzzing executions (0 crashes)
@@ -326,6 +335,12 @@ The project is well-scoped, risks are identified and mitigated, and the timeline
 - Zero documentation warnings
 - ~6,700 lines of safe Rust code
 - 89 functions implemented (22.25% raw coverage, ~70-80% core coverage)
+
+**Next Milestone (v0.4.0)**:
+- Feature: Iterator API (cube, prime, node iteration)
+- Timeline: 3-4 weeks (4 phases)
+- Target: 195+ tests, 95+ functions
+- Status: Ready to begin implementation
 
 ---
 

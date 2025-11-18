@@ -63,16 +63,18 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 See `plan/NEXT_STEPS.md` for detailed roadmap.
 
-**Current Focus: v0.4.0 Planning** 🎯
+**Current Focus: v0.4.0 Development** 🎯
 
 - ✅ **v0.3.0 Complete**: All 10 medium-priority functions implemented (2025-11-18)
 - ✅ **v0.2.0 Complete**: All 11 high-priority functions implemented
 - ✅ **v0.1.0 Released**: Stable base implementation
-- **Next**: Plan v0.4.0 features (ZDD advanced operations, iterator API, or other high-value features)
-- **Timeline**: TBD based on user feedback and priorities
+- ✅ **v0.4.0 Planning Approved**: Iterator API chosen as next feature (2025-11-18)
+- **Next**: Begin v0.4.0 implementation - Phase 1 (Cube Iteration)
+- **Timeline**: 3-4 weeks (4 phases: cubes, primes, nodes, testing/docs)
 
 See planning documents:
-- `plan/V0.3.0_PLAN.md` - **v0.3.0 detailed implementation plan** (NEW)
+- `plan/V0.4.0_PLAN.md` - **v0.4.0 detailed implementation plan** (Iterator API - APPROVED)
+- `plan/V0.3.0_PLAN.md` - **v0.3.0 detailed implementation plan** (COMPLETE)
 - `plan/PERFORMANCE_BASELINE.md` - Benchmark results (Week 22 Phase 1)
 - `plan/PROFILING_ANALYSIS.md` - Profiling findings (Week 22 Phase 2)
 - `plan/API_COVERAGE_ANALYSIS.md` - **C CUDD API coverage analysis** (14% raw, 60-80% core)
@@ -92,7 +94,7 @@ See planning documents:
 11. ✅ ~~v0.3.0 Development~~ (DONE - 2025-11-18)
 
 **Upcoming milestones:**
-12. 🎯 v0.4.0 Planning and development
+12. 🎯 v0.4.0 Development (Iterator API) - Planning approved, ready for implementation
 
 ## Documentation
 
