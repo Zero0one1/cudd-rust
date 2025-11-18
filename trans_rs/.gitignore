@@ -1,1 +1,10 @@
 proptest-regressions/
+
+# Test output files
+*.bdd
+*.bdd.bin
+*.add
+*.add.bin
+*.zdd
+*.zdd.bin
+output.bdd.bin
