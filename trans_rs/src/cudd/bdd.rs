@@ -716,6 +716,150 @@ impl DdManager {
 
         count
     }
+
+    /// AND with existential abstraction: EXISTS var. (f AND g).
+    ///
+    /// This is a common operation in model checking and formal verification.
+    /// It combines the AND operation with existential quantification in a single step,
+    /// which is more efficient than doing them separately.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - First BDD
+    /// * `g` - Second BDD
+    /// * `var` - Variable to quantify out
+    ///
+    /// # Returns
+    ///
+    /// A BDD representing EXISTS var. (f AND g)
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use cudd_rs::cudd::manager::DdManager;
+    /// let mut mgr = DdManager::new();
+    /// let x = mgr.bdd_new_var().unwrap();
+    /// let y = mgr.bdd_new_var().unwrap();
+    /// let f = mgr.bdd_and(x, y).unwrap();
+    /// let result = mgr.bdd_and_abstract(f, y, x).unwrap();
+    /// // result is EXISTS x. (x AND y) which simplifies to y
+    /// ```
+    pub fn bdd_and_abstract(&mut self, f: NodeRef, g: NodeRef, var: NodeRef) -> Result<NodeRef> {
+        // First compute f AND g
+        let and_result = self.bdd_and(f, g)?;
+        // Then existentially quantify out var
+        self.bdd_exist(and_result, var)
+    }
+
+    /// XOR with existential abstraction: EXISTS var. (f XOR g).
+    ///
+    /// This operation is commonly used in equivalence checking.
+    /// It combines XOR with existential quantification in a single step.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - First BDD
+    /// * `g` - Second BDD
+    /// * `var` - Variable to quantify out
+    ///
+    /// # Returns
+    ///
+    /// A BDD representing EXISTS var. (f XOR g)
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use cudd_rs::cudd::manager::DdManager;
+    /// let mut mgr = DdManager::new();
+    /// let x = mgr.bdd_new_var().unwrap();
+    /// let y = mgr.bdd_new_var().unwrap();
+    /// let result = mgr.bdd_xor_exist_abstract(x, y, x).unwrap();
+    /// // result is EXISTS x. (x XOR y) which is always true (ONE)
+    /// ```
+    pub fn bdd_xor_exist_abstract(&mut self, f: NodeRef, g: NodeRef, var: NodeRef) -> Result<NodeRef> {
+        // First compute f XOR g
+        let xor_result = self.bdd_xor(f, g)?;
+        // Then existentially quantify out var
+        self.bdd_exist(xor_result, var)
+    }
+
+    /// Pick one satisfying assignment (cube) from the BDD.
+    ///
+    /// Returns a cube (conjunction of literals) that satisfies the BDD f.
+    /// If f is unsatisfiable (f == ZERO), returns None.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD to find a satisfying assignment for
+    ///
+    /// # Returns
+    ///
+    /// A BDD representing a single satisfying assignment (cube), or the ZERO BDD if f is ZERO.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use cudd_rs::cudd::manager::DdManager;
+    /// let mut mgr = DdManager::new();
+    /// let x = mgr.bdd_new_var().unwrap();
+    /// let y = mgr.bdd_new_var().unwrap();
+    /// let f = mgr.bdd_or(x, y).unwrap();
+    /// let cube = mgr.bdd_pick_one_cube(f).unwrap();
+    /// // cube is a conjunction of literals that satisfies f
+    /// // For example: x or y or (NOT x AND y), etc.
+    /// assert_ne!(cube, mgr.zero());
+    /// ```
+    pub fn bdd_pick_one_cube(&mut self, f: NodeRef) -> Result<NodeRef> {
+        // If f is ZERO, no satisfying assignment exists
+        if f == self.zero() || f == self.one().complement() {
+            return Ok(self.zero());
+        }
+
+        // If f is ONE, return ONE (empty cube - all variables can be anything)
+        if f == self.one() || f == self.zero().complement() {
+            return Ok(self.one());
+        }
+
+        let f_reg = f.to_regular();
+
+        // Get the top variable of f
+        let then_child = self.then_child(f_reg);
+        let else_child = self.else_child(f_reg);
+
+        // Pick the branch that leads to ONE
+        // Prefer the then branch if both are valid
+        let (branch_child, use_then) = if then_child != self.zero() && then_child != self.one().complement() {
+            (then_child, true)
+        } else if else_child != self.zero() && else_child != self.one().complement() {
+            (else_child, false)
+        } else {
+            // One of them must be non-zero, pick then if it is, else pick else
+            if then_child == self.zero() || then_child == self.one().complement() {
+                (else_child, false)
+            } else {
+                (then_child, true)
+            }
+        };
+
+        // Recursively pick a cube from the chosen branch
+        let sub_cube = self.bdd_pick_one_cube(branch_child)?;
+
+        // Get the variable at this level
+        let var_index = self.node_index(f_reg) as usize;
+        let var = self.var(var_index).ok_or_else(|| {
+            crate::error::CuddError::InvalidArgument(format!("Invalid variable index: {}", var_index))
+        })?;
+
+        // Combine the variable choice with the sub-cube
+        if use_then {
+            // If we took the then branch, the variable must be true
+            self.bdd_and(var, sub_cube)
+        } else {
+            // If we took the else branch, the variable must be false
+            let not_var = self.bdd_not(var);
+            self.bdd_and(not_var, sub_cube)
+        }
+    }
 }
 
 #[cfg(test)]

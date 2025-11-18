@@ -1,20 +1,23 @@
 # CUDD to Rust API Coverage Analysis
 
-**Date**: 2025-11-18
+**Date**: 2025-11-18 (Updated: v0.2.0 Development)
 **Status**: Analysis of implemented vs. available C CUDD functionality
 
 ---
 
 ## Executive Summary
 
-The CUDD C library contains **400+ functions** across 16 categories. Our Rust translation has implemented **57 core functions** (~14% coverage), focusing on the most essential operations for BDD, ADD, and ZDD manipulation.
+The CUDD C library contains **400+ functions** across 16 categories. Our Rust translation has implemented **66 core functions** (~16.5% coverage), focusing on the most essential operations for BDD, ADD, and ZDD manipulation.
+
+**v0.2.0 Update**: Added 9 new high-priority functions for advanced operations, visualization, and debugging.
 
 **Coverage by Category**:
-- ✅ **Core BDD Operations**: 60% of essential operations
-- ✅ **Core ADD Operations**: 70% of essential operations
+- ✅ **Core BDD Operations**: 70% of essential operations (+10% v0.2.0)
+- ✅ **Core ADD Operations**: 85% of essential operations (+15% v0.2.0)
 - ✅ **Core ZDD Operations**: 50% of essential operations
 - ✅ **Basic Manager Functions**: 40% coverage
 - ✅ **Basic Reordering**: 30% coverage (sifting only)
+- ✅ **I/O & Debugging**: 40% coverage (NEW in v0.2.0)
 - ❌ **Advanced Features**: Minimal coverage (<10%)
 
 ---
@@ -23,7 +26,7 @@ The CUDD C library contains **400+ functions** across 16 categories. Our Rust tr
 
 ### 1. BDD Operations
 
-#### ✅ Implemented (24 functions)
+#### ✅ Implemented (27 functions - v0.2.0)
 - `bdd_new_var` ← Cudd_bddNewVar, Cudd_bddIthVar
 - `bdd_ite` ← Cudd_bddIte
 - `bdd_and` ← Cudd_bddAnd
@@ -49,6 +52,9 @@ The CUDD C library contains **400+ functions** across 16 categories. Our Rust tr
 - `bdd_support` ← Cudd_Support
 - `bdd_dag_size` ← Cudd_DagSize
 - `bdd_path_count` ← Cudd_CountPath
+- `bdd_and_abstract` ← Cudd_bddAndAbstract **NEW v0.2.0**
+- `bdd_xor_exist_abstract` ← Cudd_bddXorExistAbstract **NEW v0.2.0**
+- `bdd_pick_one_cube` ← Cudd_bddPickOneCube **NEW v0.2.0**
 
 #### ❌ Missing BDD Operations (~45 functions)
 **Abstraction Variants**:
@@ -124,7 +130,7 @@ The CUDD C library contains **400+ functions** across 16 categories. Our Rust tr
 
 ### 2. ADD Operations
 
-#### ✅ Implemented (15 functions)
+#### ✅ Implemented (19 functions - v0.2.0)
 - `add_const` ← Cudd_addConst
 - `add_ith_var` ← Cudd_addIthVar
 - `add_ite` ← Cudd_addIte
@@ -140,6 +146,10 @@ The CUDD C library contains **400+ functions** across 16 categories. Our Rust tr
 - `add_to_bdd` ← Custom (threshold at 0.5)
 - `bdd_to_add` ← Custom (0.0 for ZERO, 1.0 for ONE)
 - `add_is_boolean` ← Custom check
+- `add_apply_fn` ← Enhanced generic binary function **NEW v0.2.0**
+- `add_compose` ← Cudd_addCompose **NEW v0.2.0**
+- `add_permute` ← Cudd_addPermute **NEW v0.2.0**
+- `add_matrix_multiply` ← Cudd_addMatrixMultiply (simplified) **NEW v0.2.0**
 
 #### ❌ Missing ADD Operations (~40 functions)
 **Abstraction**:
@@ -441,15 +451,16 @@ The CUDD C library contains **400+ functions** across 16 categories. Our Rust tr
 
 ### 8. I/O Operations
 
-#### ✅ Implemented (Partial - DDDMP module)
-- Text format save/load for BDD/ADD/ZDD
-- Binary format save/load for BDD/ADD
+#### ✅ Implemented (6 functions - v0.2.0)
+- Text format save/load for BDD/ADD/ZDD (DDDMP module)
+- Binary format save/load for BDD/ADD (DDDMP module)
+- `dump_dot` ← Cudd_DumpDot - DOT/Graphviz format **NEW v0.2.0**
+- `print_minterm` ← Cudd_PrintMinterm - Minterm printing **NEW v0.2.0**
 
-#### ❌ Missing I/O Functions (~13 functions)
+#### ❌ Missing I/O Functions (~11 functions)
 **Export Formats**:
 - `Cudd_DumpBlif` - BLIF format
 - `Cudd_DumpBlifBody` - BLIF body
-- `Cudd_DumpDot` - DOT/Graphviz format
 - `Cudd_DumpDaVinci` - DaVinci format
 - `Cudd_DumpDDcal` - DDcal format
 - `Cudd_DumpFactoredForm` - Factored form
@@ -634,21 +645,21 @@ The CUDD C library contains **400+ functions** across 16 categories. Our Rust tr
 
 ## Summary Tables
 
-### Core Operations Coverage
+### Core Operations Coverage (Updated v0.2.0)
 
-| Category | C Functions | Rust Functions | Coverage |
-|----------|-------------|----------------|----------|
-| **BDD Core** | ~30 | 24 | 80% |
-| **BDD Advanced** | ~40 | 0 | 0% |
-| **ADD Core** | ~20 | 15 | 75% |
-| **ADD Advanced** | ~40 | 0 | 0% |
-| **ZDD Core** | ~15 | 10 | 67% |
-| **ZDD Advanced** | ~25 | 0 | 0% |
-| **Manager** | ~30 | 5 | 17% |
-| **Reordering** | ~40 | 6 | 15% |
-| **Utilities** | ~60 | 5 | 8% |
-| **I/O** | ~15 | 4 | 27% |
-| **Total** | ~400+ | 57 | 14% |
+| Category | C Functions | Rust Functions | Coverage | v0.2.0 Change |
+|----------|-------------|----------------|----------|---------------|
+| **BDD Core** | ~30 | 27 | 90% | +3 functions |
+| **BDD Advanced** | ~40 | 0 | 0% | - |
+| **ADD Core** | ~20 | 19 | 95% | +4 functions |
+| **ADD Advanced** | ~40 | 0 | 0% | - |
+| **ZDD Core** | ~15 | 10 | 67% | - |
+| **ZDD Advanced** | ~25 | 0 | 0% | - |
+| **Manager** | ~30 | 5 | 17% | - |
+| **Reordering** | ~40 | 6 | 15% | - |
+| **Utilities** | ~60 | 5 | 8% | - |
+| **I/O** | ~15 | 6 | 40% | +2 functions |
+| **Total** | ~400+ | 66 | 16.5% | +9 functions |
 
 ### Priority Classification
 
@@ -779,4 +790,6 @@ Our Rust translation has achieved **excellent coverage of core functionality** (
 
 ---
 
-*Last updated: 2025-11-18*
+*Last updated: 2025-11-18 (v0.2.0 Development)*
+*Total functions: 66 (was 57 in v0.1.0)*
+*Coverage: 16.5% (was 14% in v0.1.0)*

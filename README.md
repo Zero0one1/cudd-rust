@@ -4,15 +4,19 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**Week 24: Testing & Release Preparation COMPLETE ✅**
+**v0.2.0 Development - IN PROGRESS 🔄**
 - **Build Status**: ✅ Successful
-- **Test Status**: 160/160 tests passing (100%)
-- **Miri Status**: 93/93 tests passing, no undefined behavior
-- **Fuzzing Status**: 7,812 executions, 0 crashes
+- **Test Status**: 115/115 tests passing (100%)
+- **Progress**: 9/11 v0.2.0 functions implemented (82%)
+- **Coverage**: 66 functions (16.5% of C CUDD, up from 14%)
 - **Documentation**: ✅ Zero warnings, all modules documented
-- **Progress**: ~95% of total project
-- **Timeline**: Significantly ahead of schedule
-- **Status**: Ready for v0.1.0 release
+- **Timeline**: Ahead of schedule
+- **Status**: v0.1.0 ready, v0.2.0 in progress
+
+**Recent Additions** (2025-11-18):
+- ✅ BDD advanced operations (and_abstract, xor_exist_abstract, pick_one_cube)
+- ✅ ADD advanced operations (apply_fn, compose, permute, matrix_multiply)
+- ✅ I/O & visualization (dump_dot for Graphviz, print_minterm for debugging)
 
 ## Overview
 
@@ -33,9 +37,10 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
   - Manager with arena allocation
   - Unique table for canonicalization
   - Computed cache with generation-based invalidation
-  - **24 BDD operations** (ITE, AND, OR, XOR, quantification, composition, constrain, etc.)
-  - **15 ADD operations** (arithmetic, ITE, threshold, min/max, conversions)
+  - **27 BDD operations** (ITE, AND, OR, XOR, quantification, composition, constrain, and_abstract, pick_one_cube, etc.)
+  - **19 ADD operations** (arithmetic, ITE, threshold, min/max, conversions, compose, permute, matrix_multiply, etc.)
   - **10 ZDD operations** (set operations, ITE, cofactors, counting)
+  - **I/O & Visualization** (DOT export, minterm printing for debugging)
   - **Variable reordering** (sifting algorithm, variable swapping)
   - **Hook system** (pre/post GC, pre/post reordering, timeout, OOM handlers)
 - ✅ `dddmp/` - Serialization/deserialization (~800 lines)

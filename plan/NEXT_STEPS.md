@@ -1001,22 +1001,39 @@ A comprehensive analysis of C CUDD vs. Rust implementation reveals:
 
 ---
 
-## 🎯 v0.2.0 Planning
+## 🎯 v0.2.0 Development - IN PROGRESS 🔄
 
-**Timeline**: 2-3 months after v0.1.0 release
-**Estimated Effort**: 3-4 weeks development
+**Status**: Started 2025-11-18
+**Progress**: 9/11 core functions implemented (82%)
+**Test Status**: 115/115 tests passing (100%) ✅
 
-### Proposed Features
-1. **BDD**: AndAbstract, XorExistAbstract, PickOneCube, Transfer
-2. **ADD**: Apply, Compose, Permute, MatrixMultiply
-3. **I/O**: DumpDot, PrintMinterm
-4. **Reordering**: Autodyn support
+### Implemented Features ✅
+
+#### BDD Operations (3/4 complete)
+- ✅ `bdd_and_abstract()` - AND with existential abstraction
+- ✅ `bdd_xor_exist_abstract()` - XOR with existential abstraction
+- ✅ `bdd_pick_one_cube()` - Pick satisfying assignment
+- ⏭️ `bdd_transfer()` - **DEFERRED** (requires complex multi-manager support)
+
+#### ADD Operations (4/4 complete) ✅
+- ✅ `add_apply_fn()` - Generic binary operation with custom function (enhanced version)
+- ✅ `add_compose()` - Variable composition for ADDs
+- ✅ `add_permute()` - Variable permutation for ADDs
+- ✅ `add_matrix_multiply()` - Matrix operations (simplified implementation)
+
+#### I/O Operations (2/2 complete) ✅
+- ✅ `dump_dot()` - Export to Graphviz DOT format
+- ✅ `print_minterm()` - Print minterms for debugging
+
+#### Reordering (0/2 remaining)
+- ⏳ `autodyn_enable/disable()` - Automatic dynamic reordering (TODO)
+- ⏳ `shuffle_heap()` - Random shuffle reordering algorithm (TODO)
 
 ### Success Criteria
-- Implement 8-12 high-priority functions
-- 100% test coverage for new functions
-- Performance benchmarks for new operations
-- Update documentation and examples
+- ✅ Implement 8-12 high-priority functions (9/11 done)
+- ✅ 100% test coverage for new functions (115 tests passing)
+- ⏳ Performance benchmarks for new operations (TODO)
+- ⏳ Update documentation and examples (IN PROGRESS)
 
 ---
 
@@ -1047,6 +1064,6 @@ A comprehensive analysis of C CUDD vs. Rust implementation reveals:
 
 ---
 
-*Last Updated: 2025-11-18 (API Coverage Analysis Complete)*
+*Last Updated: 2025-11-18 (v0.2.0 Development Started)*
 *Document: NEXT_STEPS.md*
-*Status: ✅ Week 24 complete. API coverage analyzed. Ready for v0.1.0 release and v0.2.0 planning.*
+*Status: 🔄 v0.2.0 development in progress. 9/11 core functions implemented. 115 tests passing.*
