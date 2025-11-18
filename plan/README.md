@@ -138,6 +138,8 @@ Includes weekly checklists, success metrics, and risk management.
 **Current project status and next actions** (Updated: 2025-11-18)
 
 - Week 24 completion status (COMPLETE)
+- v0.2.0 development COMPLETE ✅
+- v0.3.0 planning phase ACTIVE
 - Detailed progress tracking for all phases
 - Property-based testing results
 - Miri validation results
@@ -145,6 +147,20 @@ Includes weekly checklists, success metrics, and risk management.
 - v0.2.0, v0.3.0, v1.0.0 planning
 
 **Check this** for current project status.
+
+#### [V0.3.0_PLAN.md](./V0.3.0_PLAN.md)
+**Detailed v0.3.0 implementation plan** (Created: 2025-11-18)
+
+- 10-12 medium-priority functions planned
+- Approximation operations (under/over)
+- Compression operations (subset/superset)
+- Analysis utilities (support_indices, shortest_path, min_hamming_dist)
+- Advanced BDD operations (clipping_and, isop)
+- Alternative reordering (window permutation)
+- 6-week implementation timeline with phases
+- Complete API specifications and algorithms
+
+**Use this** for v0.3.0 development.
 
 #### [API_COVERAGE_ANALYSIS.md](./API_COVERAGE_ANALYSIS.md)
 **Comprehensive C CUDD API vs. Rust coverage** (2025-11-18)

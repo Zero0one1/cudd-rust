@@ -4,21 +4,24 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**v0.2.0 Development - COMPLETE ✅**
+**v0.3.0 Development - PHASE 1 COMPLETE ✅**
+- **v0.3.0 Phase 1**: ✅ COMPLETE - 3/3 analysis utilities implemented
+- **v0.2.0 Status**: ✅ COMPLETE - 11/11 functions, 119/119 tests passing
+- **v0.1.0 Release**: Ready for release after final review
 - **Build Status**: ✅ Successful
-- **Test Status**: 119/119 tests passing (100%)
-- **Progress**: 11/11 v0.2.0 functions implemented (100%)
-- **Coverage**: 69 functions (17.3% of C CUDD, up from 14%)
+- **Test Status**: 131 library tests passing (100%, +12 new)
+- **Coverage**: 72 functions (18% of C CUDD, up from 17.3%)
 - **Documentation**: ✅ Zero warnings, all modules documented
-- **Timeline**: Ahead of schedule
-- **Status**: v0.1.0 ready, v0.2.0 complete
+- **Next Focus**: v0.3.0 Phase 2 - Compression operations
+- **Timeline**: Phase 1 complete, Phase 2 ready to start
 
 **Recent Additions** (2025-11-18):
-- ✅ BDD advanced operations (and_abstract, xor_exist_abstract, pick_one_cube)
-- ✅ ADD advanced operations (apply_fn, compose, permute, matrix_multiply)
-- ✅ I/O & visualization (dump_dot for Graphviz, print_minterm for debugging)
-- ✅ Automatic dynamic reordering (autodyn_enable/disable/status)
-- ✅ Random shuffle reordering (shuffle_heap)
+- ✅ **v0.3.0 Phase 1**: Analysis utilities (bdd_support_indices, bdd_shortest_path, bdd_min_hamming_dist)
+- ✅ **v0.2.0**: BDD advanced operations (and_abstract, xor_exist_abstract, pick_one_cube)
+- ✅ **v0.2.0**: ADD advanced operations (apply_fn, compose, permute, matrix_multiply)
+- ✅ **v0.2.0**: I/O & visualization (dump_dot for Graphviz, print_minterm for debugging)
+- ✅ **v0.2.0**: Automatic dynamic reordering (autodyn_enable/disable/status)
+- ✅ **v0.2.0**: Random shuffle reordering (shuffle_heap)
 
 ## Overview
 
@@ -55,15 +58,17 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 See `plan/NEXT_STEPS.md` for detailed roadmap.
 
-**Current Focus: v0.1.0 Release Preparation** 🎯
+**Current Focus: v0.3.0 Planning & Design** 🎯
 
+- ✅ **v0.2.0 Complete**: All 11 high-priority functions implemented
 - ✅ **Week 24 Complete**: All testing objectives achieved (2025-11-18)
-- ✅ **Property Testing**: 17 Boolean algebra law tests passing
-- ✅ **Miri Testing**: All tests passing, no undefined behavior
-- ✅ **Fuzzing**: 7,812 executions, 0 crashes detected
-- **Next Tasks**: Final release preparation, version tagging, crates.io publication
+- ✅ **v0.3.0 Planning**: Comprehensive plan created in `plan/V0.3.0_PLAN.md`
+- **Target**: 10-12 medium-priority functions (approximation, compression, analysis)
+- **Timeline**: 4-6 weeks implementation after v0.1.0 release
+- **Next Tasks**: Begin Phase 1 implementation (analysis utilities)
 
 See planning documents:
+- `plan/V0.3.0_PLAN.md` - **v0.3.0 detailed implementation plan** (NEW)
 - `plan/PERFORMANCE_BASELINE.md` - Benchmark results (Week 22 Phase 1)
 - `plan/PROFILING_ANALYSIS.md` - Profiling findings (Week 22 Phase 2)
 - `plan/API_COVERAGE_ANALYSIS.md` - **C CUDD API coverage analysis** (14% raw, 60-80% core)

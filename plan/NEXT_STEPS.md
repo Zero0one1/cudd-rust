@@ -1,11 +1,63 @@
 # CUDD Translation - Next Steps
 
 **Date**: 2025-11-18 (Updated)
-**Current Status**: Week 24 Testing & Release Preparation COMPLETE ✅ (100%)
+**Current Status**: v0.2.0 Development COMPLETE ✅ | v0.3.0 Planning Phase
+**v0.2.0 Status**: 11/11 functions implemented, 119/119 tests passing ✅
+**v0.1.0 Release**: Week 24 Testing Complete ✅
 **Test Status**: 160/160 tests passing (100%) ✅
 **Miri Status**: 93/93 tests passing, no undefined behavior ✅
 **Fuzzing Status**: 7,812 executions, 0 crashes ✅
 **Documentation**: Zero warnings ✅
+
+---
+
+## 🎯 v0.3.0 Development - PLANNING PHASE
+
+**Timeline**: 4-6 weeks after v0.1.0 release
+**Status**: Planning and design phase
+**Target Functions**: 10-12 medium-priority operations
+
+### Scope Overview
+
+v0.3.0 focuses on **approximation**, **compression**, and **analysis** capabilities:
+
+#### Planned Features
+
+1. **Approximation Operations** (2 functions)
+   - `bdd_under_approx` - Under-approximation (subset)
+   - `bdd_over_approx` - Over-approximation (superset)
+
+2. **Compression Operations** (2 functions)
+   - `bdd_subset_compress` - Subset compression via heavy paths
+   - `bdd_superset_compress` - Superset compression via heavy paths
+
+3. **Analysis Utilities** (3 functions)
+   - `bdd_support_indices` - Variable indices in support
+   - `bdd_shortest_path` - Shortest path to ONE terminal
+   - `bdd_min_hamming_dist` - Minimum Hamming distance
+
+4. **Advanced BDD Operations** (2 functions)
+   - `bdd_clipping_and` - Approximate AND with depth limit
+   - `bdd_isop` - Irredundant sum of products
+
+5. **Alternative Reordering** (1 function)
+   - `reorder_window` - Window permutation algorithm
+
+### Implementation Plan
+
+See `plan/V0.3.0_PLAN.md` for detailed specifications and timeline.
+
+**Phase 1 (Week 1)**: Analysis utilities
+**Phase 2 (Week 2)**: Compression operations
+**Phase 3 (Week 3-4)**: Approximation operations
+**Phase 4 (Week 5)**: Advanced BDD operations
+**Phase 5 (Week 6)**: Alternative reordering + documentation
+
+### Success Criteria
+- ✅ All 10-12 planned functions implemented
+- ✅ 100% test pass rate maintained
+- ✅ Complete documentation with examples
+- ✅ Performance comparable to C CUDD
 
 ---
 
@@ -1037,16 +1089,52 @@ A comprehensive analysis of C CUDD vs. Rust implementation reveals:
 
 ---
 
-## 🎯 v0.3.0 Planning
+## 🎯 v0.3.0 Planning - APPROVED ✅
 
-**Timeline**: 6 months after v0.1.0 release
+**Timeline**: 4-6 weeks after v0.1.0 release
 **Estimated Effort**: 4-6 weeks development
+**Status**: Planning complete, ready for implementation
+**Detailed Plan**: See `plan/V0.3.0_PLAN.md`
 
-### Proposed Features
-1. **Approximation**: UnderApprox, OverApprox, SubsetCompress, SupersetCompress
-2. **Analysis**: SupportIndices, ShortestPath, MinHammingDist
-3. **Advanced BDD**: ClippingAnd, ISOP
-4. **Reordering**: ShuffleHeap, window permutation
+### Approved Features (10-12 functions)
+
+#### 1. Approximation Operations (2 functions)
+- ✅ `bdd_under_approx()` - Under-approximation with quality control
+- ✅ `bdd_over_approx()` - Over-approximation with quality control
+
+#### 2. Compression Operations (2 functions)
+- ✅ `bdd_subset_compress()` - Heavy-path subset compression
+- ✅ `bdd_superset_compress()` - Heavy-path superset compression
+
+#### 3. Analysis Utilities (3 functions)
+- ✅ `bdd_support_indices()` - Extract variable indices from support
+- ✅ `bdd_shortest_path()` - Find shortest path to ONE
+- ✅ `bdd_min_hamming_dist()` - Compute minimum Hamming distance
+
+#### 4. Advanced BDD Operations (2 functions)
+- ✅ `bdd_clipping_and()` - Approximate AND with depth limit
+- ✅ `bdd_isop()` - Irredundant sum of products
+
+#### 5. Alternative Reordering (1 function)
+- ✅ `reorder_window()` - Window permutation algorithm
+
+### Implementation Timeline
+
+| Phase | Duration | Tasks | Deliverables |
+|-------|----------|-------|--------------|
+| **Phase 1** | Week 1 | Analysis utilities | 3 functions + tests |
+| **Phase 2** | Week 2 | Compression | 2 functions + tests |
+| **Phase 3** | Week 3-4 | Approximation | 2 functions + tests |
+| **Phase 4** | Week 5 | Advanced BDD ops | 2 functions + tests |
+| **Phase 5** | Week 6 | Reordering + docs | 1 function + docs |
+
+### Success Metrics
+- [ ] All 10-12 functions implemented and tested
+- [ ] Maintain 100% test pass rate
+- [ ] Zero build/doc warnings
+- [ ] Performance within 10-15% of C CUDD
+- [ ] Complete API documentation
+- [ ] 2-4 new example programs
 
 ---
 
