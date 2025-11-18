@@ -32,7 +32,9 @@
 //! .end
 //! ```
 //!
-//! ## Example
+//! ## Examples
+//!
+//! ### Text Format (human-readable)
 //!
 //! ```rust
 //! use cudd::DdManager;
@@ -43,11 +45,29 @@
 //! let y = mgr.bdd_new_var().unwrap();
 //! let f = mgr.bdd_and(x, y).unwrap();
 //!
-//! // Save to file
+//! // Save to text file
 //! dddmp::save_bdd_text(&mgr, f, "output.bdd").unwrap();
 //!
-//! // Load from file
+//! // Load from text file
 //! let (mut mgr2, f2) = dddmp::load_bdd_text("output.bdd").unwrap();
+//! ```
+//!
+//! ### Binary Format (compact and efficient)
+//!
+//! ```rust
+//! use cudd::DdManager;
+//! use cudd::dddmp;
+//!
+//! let mut mgr = DdManager::new();
+//! let x = mgr.bdd_new_var().unwrap();
+//! let y = mgr.bdd_new_var().unwrap();
+//! let f = mgr.bdd_and(x, y).unwrap();
+//!
+//! // Save to binary file (more compact)
+//! dddmp::save_bdd_binary(&mgr, f, "output.bdd.bin").unwrap();
+//!
+//! // Load from binary file
+//! let (mut mgr2, f2) = dddmp::load_bdd_binary("output.bdd.bin").unwrap();
 //! ```
 
 mod text;
