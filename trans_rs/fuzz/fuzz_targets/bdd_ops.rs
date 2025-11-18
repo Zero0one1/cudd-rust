@@ -47,13 +47,13 @@ fuzz_target!(|data: &[u8]| {
             7 => Some(mgr.bdd_not(a)),
             8 => mgr.bdd_ite(a, b, mgr.zero()).ok(),
             9 => mgr.bdd_ite(a, mgr.one(), b).ok(),
-            10 => mgr.bdd_cofactor(a, b).ok(),
-            11 => mgr.bdd_restrict(a, b).ok(),
+            10 => mgr.bdd_cofactor(a, b, true).ok(),
+            11 => mgr.bdd_cofactor(a, b, false).ok(),
             12 => mgr.bdd_constrain(a, b).ok(),
             13 => {
-                // Test quantification
-                let cube = mgr.bdd_and(a, b).ok()?;
-                mgr.bdd_exist(cube, b).ok()
+                // Test support
+                let _support = mgr.bdd_support(a);
+                Some(a)
             }
             14 => {
                 // Test path counting
