@@ -7,16 +7,16 @@
 
 ## Executive Summary
 
-The CUDD C library contains **400+ functions** across 16 categories. Our Rust translation has implemented **66 core functions** (~16.5% coverage), focusing on the most essential operations for BDD, ADD, and ZDD manipulation.
+The CUDD C library contains **400+ functions** across 16 categories. Our Rust translation has implemented **69 core functions** (~17.3% coverage), focusing on the most essential operations for BDD, ADD, and ZDD manipulation.
 
-**v0.2.0 Update**: Added 9 new high-priority functions for advanced operations, visualization, and debugging.
+**v0.2.0 Update**: Added 12 new high-priority functions for advanced BDD/ADD operations, I/O (visualization/debugging), and automatic dynamic reordering.
 
 **Coverage by Category**:
 - ✅ **Core BDD Operations**: 70% of essential operations (+10% v0.2.0)
 - ✅ **Core ADD Operations**: 85% of essential operations (+15% v0.2.0)
 - ✅ **Core ZDD Operations**: 50% of essential operations
 - ✅ **Basic Manager Functions**: 40% coverage
-- ✅ **Basic Reordering**: 30% coverage (sifting only)
+- ✅ **Basic Reordering**: 50% coverage (sifting + autodyn + shuffle) (+20% v0.2.0)
 - ✅ **I/O & Debugging**: 40% coverage (NEW in v0.2.0)
 - ❌ **Advanced Features**: Minimal coverage (<10%)
 
@@ -318,25 +318,25 @@ The CUDD C library contains **400+ functions** across 16 categories. Our Rust tr
 
 ### 6. Reordering
 
-#### ✅ Implemented (6 functions)
+#### ✅ Implemented (9 functions - v0.2.0)
 - `swap_adjacent_variables` ← Internal swap
 - `sift_variable` ← Sift single variable
 - `reorder_sift` ← Cudd_ReduceHeap (sifting only)
 - `get_variable_order` ← Read order
 - `set_variable_order` ← Set order
 - Pre/post reordering hooks ← Cudd_AddHook
+- `autodyn_enable` ← Cudd_AutodynEnable **NEW v0.2.0**
+- `autodyn_disable` ← Cudd_AutodynDisable **NEW v0.2.0**
+- `autodyn_status` ← Cudd_ReorderingStatus **NEW v0.2.0**
+- `shuffle_heap` ← Cudd_ShuffleHeap **NEW v0.2.0**
 
-#### ❌ Missing Reordering Features (~35 functions)
+#### ❌ Missing Reordering Features (~28 functions)
 **Autodyn (Automatic Dynamic Reordering)**:
-- `Cudd_AutodynEnable`
-- `Cudd_AutodynDisable`
-- `Cudd_ReorderingStatus`
-- `Cudd_AutodynEnableZdd`
-- `Cudd_AutodynDisableZdd`
-- `Cudd_ReorderingStatusZdd`
+- `Cudd_AutodynEnableZdd` - Enable autodyn for ZDDs
+- `Cudd_AutodynDisableZdd` - Disable autodyn for ZDDs
+- `Cudd_ReorderingStatusZdd` - Check ZDD autodyn status
 
 **Alternative Reordering Algorithms**:
-- `Cudd_ShuffleHeap` - Random shuffle
 - Window permutation
 - Group sifting
 - Genetic algorithm
@@ -656,10 +656,10 @@ The CUDD C library contains **400+ functions** across 16 categories. Our Rust tr
 | **ZDD Core** | ~15 | 10 | 67% | - |
 | **ZDD Advanced** | ~25 | 0 | 0% | - |
 | **Manager** | ~30 | 5 | 17% | - |
-| **Reordering** | ~40 | 6 | 15% | - |
+| **Reordering** | ~40 | 9 | 23% | +3 functions |
 | **Utilities** | ~60 | 5 | 8% | - |
 | **I/O** | ~15 | 6 | 40% | +2 functions |
-| **Total** | ~400+ | 66 | 16.5% | +9 functions |
+| **Total** | ~400+ | 69 | 17.3% | +12 functions |
 
 ### Priority Classification
 
@@ -682,9 +682,7 @@ These functions are commonly used and should be in v0.2.0:
    - `Cudd_DumpDot` - Graphviz export (visualization)
    - `Cudd_PrintMinterm` - Minterm printing (debugging)
 
-4. **Reordering**:
-   - `Cudd_AutodynEnable/Disable` - Automatic reordering (important feature)
-   - `Cudd_ShuffleHeap` - Alternative reordering algorithm
+4. **Reordering**: ✅ **COMPLETE** (all high-priority features implemented in v0.2.0)
 
 #### 🟡 Medium Priority
 Useful features for v0.3.0:
@@ -790,6 +788,6 @@ Our Rust translation has achieved **excellent coverage of core functionality** (
 
 ---
 
-*Last updated: 2025-11-18 (v0.2.0 Development)*
-*Total functions: 66 (was 57 in v0.1.0)*
-*Coverage: 16.5% (was 14% in v0.1.0)*
+*Last updated: 2025-11-18 (v0.2.0 Complete)*
+*Total functions: 69 (was 57 in v0.1.0)*
+*Coverage: 17.3% (was 14% in v0.1.0)*

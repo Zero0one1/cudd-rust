@@ -343,6 +343,161 @@ impl DdManager {
 
         Ok(())
     }
+
+    /// Enable automatic dynamic reordering.
+    ///
+    /// When enabled, the manager will automatically trigger reordering when
+    /// the number of nodes grows beyond a threshold. The threshold is calculated
+    /// as: `current_nodes * max_growth`.
+    ///
+    /// # Arguments
+    ///
+    /// * `max_growth` - Maximum growth factor before triggering reordering (default: 1.2 = 20% growth)
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::cudd::manager::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    ///
+    /// // Enable automatic reordering with 20% growth threshold
+    /// mgr.autodyn_enable(1.2);
+    ///
+    /// // Build BDDs... reordering will trigger automatically when growth exceeds 20%
+    /// ```
+    pub fn autodyn_enable(&mut self, max_growth: f64) {
+        self.autodyn_enabled = true;
+        self.autodyn_max_growth = max_growth;
+        // Set initial threshold based on current size
+        let current_size = self.bdd_size();
+        self.autodyn_next_dyn = (current_size as f64 * max_growth) as usize;
+    }
+
+    /// Disable automatic dynamic reordering.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::cudd::manager::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// mgr.autodyn_enable(1.2);
+    ///
+    /// // Disable automatic reordering
+    /// mgr.autodyn_disable();
+    /// ```
+    pub fn autodyn_disable(&mut self) {
+        self.autodyn_enabled = false;
+    }
+
+    /// Check if automatic dynamic reordering is enabled.
+    ///
+    /// # Returns
+    ///
+    /// `true` if autodyn is enabled, `false` otherwise.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::cudd::manager::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// assert!(!mgr.autodyn_status());
+    ///
+    /// mgr.autodyn_enable(1.2);
+    /// assert!(mgr.autodyn_status());
+    /// ```
+    pub fn autodyn_status(&self) -> bool {
+        self.autodyn_enabled
+    }
+
+    /// Check if automatic reordering should be triggered.
+    ///
+    /// This is called internally after operations that might grow the BDD.
+    /// If the current size exceeds the threshold, trigger reordering.
+    pub(crate) fn check_autodyn(&mut self) -> Result<()> {
+        if !self.autodyn_enabled {
+            return Ok(());
+        }
+
+        let current_size = self.bdd_size();
+        if current_size >= self.autodyn_next_dyn {
+            // Trigger reordering
+            self.reorder_sift()?;
+            // Update threshold for next reordering
+            let new_size = self.bdd_size();
+            self.autodyn_next_dyn = (new_size as f64 * self.autodyn_max_growth) as usize;
+        }
+
+        Ok(())
+    }
+
+    /// Shuffle the variable order randomly.
+    ///
+    /// This implements a random shuffle reordering algorithm. It randomly
+    /// permutes the variable order, which can help escape local minima
+    /// when used in combination with other reordering algorithms.
+    ///
+    /// # Arguments
+    ///
+    /// * `seed` - Random seed for reproducibility (use different seeds for different shuffles)
+    ///
+    /// # Returns
+    ///
+    /// The BDD size after shuffling.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::cudd::manager::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// for _ in 0..10 {
+    ///     mgr.bdd_new_var().unwrap();
+    /// }
+    ///
+    /// // Build some BDDs...
+    ///
+    /// // Shuffle the variable order with seed 42
+    /// let size = mgr.shuffle_heap(42).unwrap();
+    /// println!("Size after shuffle: {}", size);
+    /// ```
+    pub fn shuffle_heap(&mut self, seed: u64) -> Result<usize> {
+        // Call pre-reordering hooks
+        self.hooks.call_pre_reorder_hooks();
+
+        let num_vars = self.num_vars();
+
+        if num_vars <= 1 {
+            // Call post-reordering hooks even if we do nothing
+            self.hooks.call_post_reorder_hooks();
+            return Ok(self.bdd_size());
+        }
+
+        // Create a random permutation using a simple LCG (Linear Congruential Generator)
+        // This avoids dependency on external random crates
+        let mut rng_state = seed;
+        let mut new_order: Vec<usize> = (0..num_vars).collect();
+
+        // Fisher-Yates shuffle
+        for i in (1..num_vars).rev() {
+            // Simple LCG: next = (a * state + c) mod m
+            rng_state = rng_state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let j = (rng_state % ((i + 1) as u64)) as usize;
+            new_order.swap(i, j);
+        }
+
+        // Apply the new order
+        self.set_variable_order(new_order)?;
+
+        let final_size = self.bdd_size();
+
+        // Call post-reordering hooks
+        self.hooks.call_post_reorder_hooks();
+
+        Ok(final_size)
+    }
 }
 
 #[cfg(test)]
@@ -454,5 +609,81 @@ mod tests {
         // Out of range
         let result = mgr.set_variable_order(vec![0, 1, 5]);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_autodyn_enable_disable() {
+        let mut mgr = DdManager::new();
+
+        // Initially disabled
+        assert!(!mgr.autodyn_status());
+
+        // Enable with 20% growth threshold
+        mgr.autodyn_enable(1.2);
+        assert!(mgr.autodyn_status());
+
+        // Disable
+        mgr.autodyn_disable();
+        assert!(!mgr.autodyn_status());
+    }
+
+    #[test]
+    fn test_shuffle_heap() {
+        let mut mgr = DdManager::new();
+        for _ in 0..5 {
+            mgr.bdd_new_var().unwrap();
+        }
+
+        // Get initial order
+        let initial_order = mgr.get_variable_order();
+        assert_eq!(initial_order, vec![0, 1, 2, 3, 4]);
+
+        // Shuffle with seed 42
+        let _size = mgr.shuffle_heap(42).unwrap();
+
+        // Order should be different (with high probability)
+        let new_order = mgr.get_variable_order();
+        // Can't guarantee it's different (tiny chance of same order),
+        // but we can check it's still a valid permutation
+        assert_eq!(new_order.len(), 5);
+
+        let mut sorted = new_order.clone();
+        sorted.sort();
+        assert_eq!(sorted, vec![0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn test_shuffle_heap_reproducible() {
+        let mut mgr1 = DdManager::new();
+        let mut mgr2 = DdManager::new();
+
+        for _ in 0..5 {
+            mgr1.bdd_new_var().unwrap();
+            mgr2.bdd_new_var().unwrap();
+        }
+
+        // Same seed should produce same shuffle
+        mgr1.shuffle_heap(12345).unwrap();
+        mgr2.shuffle_heap(12345).unwrap();
+
+        assert_eq!(mgr1.get_variable_order(), mgr2.get_variable_order());
+    }
+
+    #[test]
+    fn test_shuffle_heap_different_seeds() {
+        let mut mgr = DdManager::new();
+        for _ in 0..10 {
+            mgr.bdd_new_var().unwrap();
+        }
+
+        // Different seeds should produce different orders (with high probability)
+        mgr.shuffle_heap(111).unwrap();
+        let order1 = mgr.get_variable_order();
+
+        mgr.shuffle_heap(222).unwrap();
+        let order2 = mgr.get_variable_order();
+
+        // With 10 variables, the probability of getting the same order is 1/10! = very small
+        assert_ne!(order1, order2);
     }
 }

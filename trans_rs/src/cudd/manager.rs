@@ -94,6 +94,15 @@ pub struct DdManager {
 
     /// Hooks for customizing behavior.
     pub(crate) hooks: Hooks,
+
+    /// Automatic dynamic reordering enabled flag.
+    pub(crate) autodyn_enabled: bool,
+
+    /// Node count threshold for next automatic reordering.
+    pub(crate) autodyn_next_dyn: usize,
+
+    /// Maximum growth factor before triggering reordering (default 1.2 = 20% growth).
+    pub(crate) autodyn_max_growth: f64,
 }
 
 impl DdManager {
@@ -140,6 +149,9 @@ impl DdManager {
             memory: MemoryTracker::new(),
             stats: Statistics::default(),
             hooks: Hooks::new(),
+            autodyn_enabled: false,
+            autodyn_next_dyn: 0,
+            autodyn_max_growth: 1.2, // 20% growth
         };
 
         // Pre-allocate initial variables if requested

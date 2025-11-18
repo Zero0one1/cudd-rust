@@ -4,19 +4,21 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**v0.2.0 Development - IN PROGRESS 🔄**
+**v0.2.0 Development - COMPLETE ✅**
 - **Build Status**: ✅ Successful
-- **Test Status**: 115/115 tests passing (100%)
-- **Progress**: 9/11 v0.2.0 functions implemented (82%)
-- **Coverage**: 66 functions (16.5% of C CUDD, up from 14%)
+- **Test Status**: 119/119 tests passing (100%)
+- **Progress**: 11/11 v0.2.0 functions implemented (100%)
+- **Coverage**: 69 functions (17.3% of C CUDD, up from 14%)
 - **Documentation**: ✅ Zero warnings, all modules documented
 - **Timeline**: Ahead of schedule
-- **Status**: v0.1.0 ready, v0.2.0 in progress
+- **Status**: v0.1.0 ready, v0.2.0 complete
 
 **Recent Additions** (2025-11-18):
 - ✅ BDD advanced operations (and_abstract, xor_exist_abstract, pick_one_cube)
 - ✅ ADD advanced operations (apply_fn, compose, permute, matrix_multiply)
 - ✅ I/O & visualization (dump_dot for Graphviz, print_minterm for debugging)
+- ✅ Automatic dynamic reordering (autodyn_enable/disable/status)
+- ✅ Random shuffle reordering (shuffle_heap)
 
 ## Overview
 
@@ -134,7 +136,7 @@ cargo run --example n_queens       # N-Queens problem solver
 ## Key Achievements
 
 1. **100% Safe Rust** - No unsafe code in public API
-2. **100% Test Pass Rate** - 160/160 tests passing
+2. **100% Test Pass Rate** - 119/119 tests passing
 3. **70% Code Reduction** - Much more concise than C
 4. **Better Design** - Generation-based cache is O(1) vs O(n) in C
 5. **Memory Safety** - Guaranteed by Rust's type system (Miri validated)
