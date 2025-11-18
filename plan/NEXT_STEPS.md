@@ -1,14 +1,15 @@
 # CUDD Translation - Next Steps
 
 **Date**: 2025-11-18 (Updated)
-**Current Status**: v0.3.0 COMPLETE ✅
-**v0.3.0 Status**: 10/10 functions implemented (All phases complete)
-**v0.2.0 Status**: 11/11 functions implemented, 119/119 tests passing ✅
-**v0.1.0 Release**: Week 24 Testing Complete ✅
+**Current Status**: v0.3.0 RELEASED ✅
+**v0.3.0 Status**: COMPLETE - All 6 phases complete (10/10 functions + documentation)
+**v0.2.0 Status**: COMPLETE - 11/11 functions implemented ✅
+**v0.1.0 Status**: RELEASED ✅
 **Test Status**: 173/173 library tests passing (100%) ✅
 **Miri Status**: 93/93 tests passing, no undefined behavior ✅
 **Fuzzing Status**: 7,812 executions, 0 crashes ✅
 **Documentation**: Zero warnings ✅
+**Functions Implemented**: 89 core operations (22.25% raw coverage, ~70-80% core coverage)
 
 ---
 
@@ -53,7 +54,8 @@ See `plan/V0.3.0_PLAN.md` for detailed specifications and timeline.
 **Phase 2 (Week 2)**: Compression operations - ✅ COMPLETE (2025-11-18)
 **Phase 3 (Week 3-4)**: Approximation operations - ✅ COMPLETE (2025-11-18)
 **Phase 4 (Week 5)**: Advanced BDD operations - ✅ COMPLETE (2025-11-18)
-**Phase 5 (Week 6)**: Alternative reordering + documentation - ✅ COMPLETE (2025-11-18)
+**Phase 5 (Week 6)**: Alternative reordering - ✅ COMPLETE (2025-11-18)
+**Phase 6 (Week 6)**: Documentation & release - ✅ COMPLETE (2025-11-18)
 
 ### Success Criteria
 - ✅ All 10-12 planned functions implemented
@@ -1140,20 +1142,70 @@ A comprehensive analysis of C CUDD vs. Rust implementation reveals:
 
 ---
 
+## 🎯 v0.4.0 Planning - NEXT FOCUS
+
+**Timeline**: TBD based on priorities and user feedback
+**Estimated Effort**: 3-5 weeks development
+**Status**: Planning phase
+
+### Potential Features (To Be Prioritized)
+
+#### Option 1: ZDD Advanced Operations
+- **ZDD product operation** - Set product for combinatorial problems
+- **ZDD division operation** - Set division
+- **ZDD ISOP** - Irredundant sum of products for ZDDs
+- **ZDD-specific compression** - Heavy-path compression for ZDDs
+- **Estimated Effort**: 3-4 weeks
+
+#### Option 2: Iterator API
+- **FirstCube/NextCube** - Iterate through satisfying assignments
+- **FirstPrime/NextPrime** - Iterate through prime implicants
+- **FirstNode/NextNode** - Traverse BDD structure
+- **Path iterators** - Iterate through paths
+- **Estimated Effort**: 3-4 weeks
+
+#### Option 3: More Approximation Variants
+- **Biased approximation** - Approximation with bias control
+- **Remap-based approximation** - Alternative approximation strategy
+- **Constrain-based approximation** - Using constrain for approximation
+- **Estimated Effort**: 2-3 weeks
+
+#### Option 4: Decomposition Operations
+- **Conjunctive decomposition** - Factor BDDs
+- **Disjunctive decomposition** - Alternative factoring
+- **Shannon decomposition utilities** - Support for manual decomposition
+- **Estimated Effort**: 2-3 weeks
+
+### Decision Criteria
+- **User demand** - What features do users need most?
+- **Complexity** - Balance effort vs. value
+- **Dependencies** - Prerequisites for other features
+- **Strategic value** - Alignment with long-term goals
+
+### Next Actions
+1. Gather user feedback on priorities
+2. Review API coverage analysis for gaps
+3. Create detailed plan for chosen v0.4.0 features
+4. Begin implementation
+
+---
+
 ## 🎯 v1.0.0 Planning
 
 **Timeline**: 12 months after v0.1.0 release
 **Estimated Effort**: 2-3 months development
 
 ### Proposed Features
-1. **Iterator API**: FirstCube/NextCube, FirstPrime/NextPrime
+1. **Iterator API**: FirstCube/NextCube, FirstPrime/NextPrime (if not in v0.4.0)
 2. **APA**: Arbitrary precision arithmetic
-3. **Advanced Reordering**: All remaining algorithms
-4. **Configuration**: Full parameter control
+3. **Advanced Reordering**: All remaining algorithms (genetic, annealing)
+4. **Configuration**: Full parameter control (epsilon, groupcheck, etc.)
 5. **Production Battle-Testing**: Real-world usage and bug fixes
+6. **Thread-safe operations**: Parallel BDD operations
+7. **WASM support**: WebAssembly compilation target
 
 ---
 
-*Last Updated: 2025-11-18 (v0.2.0 Development Complete)*
+*Last Updated: 2025-11-18 (v0.3.0 Released)*
 *Document: NEXT_STEPS.md*
-*Status: ✅ v0.2.0 development COMPLETE. 11/11 core functions implemented. 119 tests passing. All reordering features implemented.*
+*Status: ✅ v0.3.0 COMPLETE. All 6 phases done (10 functions + documentation). 173 tests passing. Ready for v0.4.0 planning.*

@@ -4,20 +4,16 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**v0.3.0 Development - COMPLETE ✅**
-- **v0.3.0 Phase 5**: ✅ COMPLETE - 1/1 window permutation reordering implemented
-- **v0.3.0 Phase 4**: ✅ COMPLETE - 2/2 advanced BDD operations implemented
-- **v0.3.0 Phase 3**: ✅ COMPLETE - 2/2 approximation operations implemented
-- **v0.3.0 Phase 2**: ✅ COMPLETE - 2/2 compression operations implemented
-- **v0.3.0 Phase 1**: ✅ COMPLETE - 3/3 analysis utilities implemented
-- **v0.2.0 Status**: ✅ COMPLETE - 11/11 functions, 119/119 tests passing
-- **v0.1.0 Release**: Ready for release after final review
+**v0.3.0 Release - COMPLETE ✅**
+- **v0.3.0 Status**: ✅ COMPLETE - All 5 phases, 10/10 functions implemented
+- **v0.2.0 Status**: ✅ COMPLETE - 11/11 functions implemented
+- **v0.1.0 Status**: ✅ COMPLETE - Released and stable
 - **Build Status**: ✅ Successful
-- **Test Status**: 173 library tests passing (100%, +9 new)
-- **Coverage**: 79 functions (19.75% of C CUDD, up from 19.5%)
+- **Test Status**: 173 library tests passing (100%)
+- **Coverage**: 89 functions (22.25% raw, ~70-80% core operations)
 - **Documentation**: ✅ Zero warnings, all modules documented
-- **Next Focus**: v0.3.0 Documentation & release
-- **Timeline**: All phases complete (100% of v0.3.0)
+- **Next Focus**: v0.4.0 Planning
+- **Timeline**: v0.3.0 complete ahead of schedule
 
 **Recent Additions** (2025-11-18):
 - ✅ **v0.3.0 Phase 5**: Window permutation reordering (reorder_window)
@@ -34,8 +30,9 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 ## Overview
 
 - **Original Code**: ~71k lines of C (cudd module)
-- **Translated So Far**: ~6.4k lines Rust (70-80% reduction from C equivalent)
-- **Timeline**: 6 months with 1-2 developers
+- **Translated So Far**: ~6.7k lines Rust (70-80% reduction from C equivalent)
+- **Functions Implemented**: 89 core operations
+- **Timeline**: v0.3.0 complete (ahead of schedule)
 - **Approach**: Safe Rust first, zero unsafe in public API
 - **Code Quality**: Zero build warnings, 100% documented
 
@@ -45,16 +42,16 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 - ✅ `st/` - Symbol table/hash table (180 lines)
 - ✅ `mtr/` - Multi-way tree for variable grouping (400 lines)
 - ✅ `epd/` - Extended precision arithmetic (450 lines)
-- ✅ `cudd/` - Core BDD/ADD/ZDD operations (~4,200 lines)
+- ✅ `cudd/` - Core BDD/ADD/ZDD operations (~4,500 lines)
   - Node representation with safe pointer tagging
   - Manager with arena allocation
   - Unique table for canonicalization
   - Computed cache with generation-based invalidation
-  - **29 BDD operations** (ITE, AND, OR, XOR, quantification, composition, constrain, and_abstract, pick_one_cube, clipping_and, isop, etc.)
+  - **39 BDD operations** (ITE, AND, OR, XOR, quantification, composition, constrain, and_abstract, pick_one_cube, clipping_and, isop, approximation, compression, analysis, etc.)
   - **19 ADD operations** (arithmetic, ITE, threshold, min/max, conversions, compose, permute, matrix_multiply, etc.)
   - **10 ZDD operations** (set operations, ITE, cofactors, counting)
   - **I/O & Visualization** (DOT export, minterm printing for debugging)
-  - **Variable reordering** (sifting algorithm, variable swapping)
+  - **Variable reordering** (sifting, window permutation, autodyn, shuffle)
   - **Hook system** (pre/post GC, pre/post reordering, timeout, OOM handlers)
 - ✅ `dddmp/` - Serialization/deserialization (~800 lines)
   - Text format save/load for BDD/ADD/ZDD
@@ -66,14 +63,13 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 See `plan/NEXT_STEPS.md` for detailed roadmap.
 
-**Current Focus: v0.3.0 Planning & Design** 🎯
+**Current Focus: v0.4.0 Planning** 🎯
 
+- ✅ **v0.3.0 Complete**: All 10 medium-priority functions implemented (2025-11-18)
 - ✅ **v0.2.0 Complete**: All 11 high-priority functions implemented
-- ✅ **Week 24 Complete**: All testing objectives achieved (2025-11-18)
-- ✅ **v0.3.0 Planning**: Comprehensive plan created in `plan/V0.3.0_PLAN.md`
-- **Target**: 10-12 medium-priority functions (approximation, compression, analysis)
-- **Timeline**: 4-6 weeks implementation after v0.1.0 release
-- **Next Tasks**: Begin Phase 1 implementation (analysis utilities)
+- ✅ **v0.1.0 Released**: Stable base implementation
+- **Next**: Plan v0.4.0 features (ZDD advanced operations, iterator API, or other high-value features)
+- **Timeline**: TBD based on user feedback and priorities
 
 See planning documents:
 - `plan/V0.3.0_PLAN.md` - **v0.3.0 detailed implementation plan** (NEW)
@@ -89,11 +85,14 @@ See planning documents:
 4. ✅ ~~Variable reordering algorithms (Week 18)~~ (DONE)
 5. ✅ ~~Hook system (Week 20)~~ (DONE)
 6. ✅ ~~Serialization support (Week 21)~~ (DONE)
+7. ✅ ~~Performance baseline & profiling (Week 22)~~ (DONE)
+8. ✅ ~~Documentation & polish (Week 23)~~ (DONE)
+9. ✅ ~~Testing & release v0.1.0 (Week 24)~~ (DONE)
+10. ✅ ~~v0.2.0 Development~~ (DONE)
+11. ✅ ~~v0.3.0 Development~~ (DONE - 2025-11-18)
 
 **Upcoming milestones:**
-7. ✅ ~~Performance baseline & profiling (Week 22 Phase 1-2)~~ (DONE - optimization deferred)
-8. ✅ ~~Documentation & polish (Week 23)~~ (DONE)
-9. 🔄 Testing & release v0.1.0 (Week 24) - In progress
+12. 🎯 v0.4.0 Planning and development
 
 ## Documentation
 

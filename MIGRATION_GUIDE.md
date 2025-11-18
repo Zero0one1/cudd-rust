@@ -55,6 +55,23 @@ The Rust CUDD library provides the same core functionality as C CUDD, but with:
 | `Cudd_CountMinterm(mgr, f, nvars)` | `mgr.bdd_count_minterm(f, nvars)` | Returns `f64` |
 | `Cudd_CountPath(f)` | `mgr.bdd_path_count(f)` | Returns `u64` |
 
+### Advanced BDD Operations (v0.2.0+, v0.3.0+)
+
+| C CUDD | Rust CUDD | Notes |
+|--------|-----------|-------|
+| `Cudd_bddAndAbstract(mgr, f, g, cube)` | `mgr.bdd_and_abstract(f, g, cube)` | v0.2.0: Returns `Result<NodeRef>` |
+| `Cudd_bddXorExistAbstract(mgr, f, g, cube)` | `mgr.bdd_xor_exist_abstract(f, g, cube)` | v0.2.0: Returns `Result<NodeRef>` |
+| `Cudd_bddPickOneCube(mgr, f)` | `mgr.bdd_pick_one_cube(f)` | v0.2.0: Returns `Result<Vec<u8>>` |
+| `Cudd_UnderApprox(mgr, f, nvars, thresh, safe, quality)` | `mgr.bdd_under_approx(f, nvars, thresh, safe, quality)` | v0.3.0: Returns `Result<NodeRef>` |
+| `Cudd_OverApprox(mgr, f, nvars, thresh, safe, quality)` | `mgr.bdd_over_approx(f, nvars, thresh, safe, quality)` | v0.3.0: Returns `Result<NodeRef>` |
+| `Cudd_SubsetCompress(mgr, f, nvars, thresh)` | `mgr.bdd_subset_compress(f, thresh)` | v0.3.0: Returns `Result<NodeRef>` |
+| `Cudd_SupersetCompress(mgr, f, nvars, thresh)` | `mgr.bdd_superset_compress(f, thresh)` | v0.3.0: Returns `Result<NodeRef>` |
+| `Cudd_SupportIndices(mgr, f)` | `mgr.bdd_support_indices(f)` | v0.3.0: Returns `Vec<usize>` |
+| `Cudd_ShortestPath(mgr, f)` | `mgr.bdd_shortest_path(f)` | v0.3.0: Returns `Result<NodeRef>` |
+| `Cudd_MinHammingDist(mgr, f, g, nvars)` | `mgr.bdd_min_hamming_dist(f, g, nvars)` | v0.3.0: Returns `Result<usize>` |
+| `Cudd_bddClippingAnd(mgr, f, g, maxDepth)` | `mgr.bdd_clipping_and(f, g, maxDepth)` | v0.3.0: Returns `Result<NodeRef>` |
+| `Cudd_bddIsop(mgr, lower, upper)` | `mgr.bdd_isop(lower, upper)` | v0.3.0: Returns `Result<NodeRef>` |
+
 ### ADD Operations
 
 | C CUDD | Rust CUDD | Notes |
@@ -73,6 +90,17 @@ The Rust CUDD library provides the same core functionality as C CUDD, but with:
 | `Cudd_addFindMin(mgr, f)` | `mgr.add_find_min(f)` | Returns `f64` |
 | `Cudd_addBddPattern(mgr, f)` | `mgr.add_to_bdd(f)` | Returns `Result<NodeRef>` |
 | `Cudd_BddToAdd(mgr, f)` | `mgr.bdd_to_add(f)` | Returns `Result<NodeRef>` |
+| `Cudd_addApply(mgr, op, f, g)` | `mgr.add_apply_fn(f, g, op)` | v0.2.0: Generic binary operation |
+| `Cudd_addCompose(mgr, f, g, v)` | `mgr.add_compose(f, v, g)` | v0.2.0: Variable composition |
+| `Cudd_addPermute(mgr, f, perm)` | `mgr.add_permute(f, perm)` | v0.2.0: Variable permutation |
+| `Cudd_addMatrixMultiply(mgr, a, b, z)` | `mgr.add_matrix_multiply(a, b, num_vars)` | v0.2.0: Matrix operations |
+
+### I/O and Visualization (v0.2.0+)
+
+| C CUDD | Rust CUDD | Notes |
+|--------|-----------|-------|
+| `Cudd_DumpDot(mgr, f, ...)` | `mgr.dump_dot(nodes, var_names, path)` | Export to Graphviz DOT format |
+| `Cudd_PrintMinterm(mgr, f)` | `mgr.print_minterm(f)` | Print minterms for debugging |
 
 ### ZDD Operations
 
@@ -95,9 +123,14 @@ The Rust CUDD library provides the same core functionality as C CUDD, but with:
 
 | C CUDD | Rust CUDD | Notes |
 |--------|-----------|-------|
-| `Cudd_ReduceHeap(mgr, method, ...)` | `mgr.reorder_sift()` | Only sifting implemented |
-| `Cudd_ShuffleHeap(mgr, perm)` | `mgr.set_variable_order(order)` | Returns `Result<()>` |
+| `Cudd_ReduceHeap(mgr, CUDD_REORDER_SIFT, ...)` | `mgr.reorder_sift()` | Sifting algorithm |
+| `Cudd_ReduceHeap(mgr, CUDD_REORDER_WINDOW*, ...)` | `mgr.reorder_window(size)` | v0.3.0: Window permutation |
+| `Cudd_ShuffleHeap(mgr, perm)` | `mgr.shuffle_heap()` | v0.2.0: Random shuffle |
+| | `mgr.set_variable_order(order)` | Set specific order |
 | `Cudd_ReadPerm(mgr, i)` | `mgr.get_variable_order()[i]` | |
+| `Cudd_AutodynEnable(mgr, method)` | `mgr.autodyn_enable(method)` | v0.2.0: Enable automatic reordering |
+| `Cudd_AutodynDisable(mgr)` | `mgr.autodyn_disable()` | v0.2.0: Disable automatic reordering |
+| `Cudd_ReorderingStatus(mgr, method)` | `mgr.autodyn_status()` | v0.2.0: Returns `Option<ReorderMethod>` |
 
 ### Hooks and Callbacks
 

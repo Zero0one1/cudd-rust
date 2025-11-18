@@ -765,7 +765,7 @@ impl DdManager {
     /// Permute variables in an ADD.
     ///
     /// Applies a permutation to the variables in the ADD.
-    /// The permutation is given as an array where permutation[i] = j means
+    /// The permutation is given as an array where `permutation[i] = j` means
     /// variable i is replaced by variable j.
     ///
     /// # Arguments
