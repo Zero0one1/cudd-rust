@@ -1,0 +1,359 @@
+# Migration Guide: C CUDD → Rust CUDD
+
+This guide helps you migrate from the C version of CUDD to the safe Rust implementation.
+
+## Overview
+
+The Rust CUDD library provides the same core functionality as C CUDD, but with:
+- **Memory safety** - No use-after-free, no memory leaks
+- **Type safety** - Compile-time guarantees
+- **Modern error handling** - `Result` instead of null pointers
+- **Idiomatic Rust** - Follows Rust conventions and best practices
+
+## Quick Comparison
+
+| Aspect | C CUDD | Rust CUDD |
+|--------|--------|-----------|
+| **Manager creation** | `Cudd_Init(...)` | `DdManager::new()` |
+| **Variable creation** | `Cudd_bddIthVar(mgr, i)` | `mgr.bdd_ith_var(i)` |
+| **Reference counting** | `Cudd_Ref()`, `Cudd_RecursiveDeref()` | Automatic (Rust ownership) |
+| **Error handling** | NULL pointers | `Result<NodeRef, CuddError>` |
+| **Memory management** | Manual malloc/free | Automatic (RAII) |
+
+## API Mapping Table
+
+### Manager Operations
+
+| C CUDD | Rust CUDD | Notes |
+|--------|-----------|-------|
+| `Cudd_Init(numVars, ...)` | `DdManager::new()` | Rust version grows dynamically |
+| `Cudd_Quit(mgr)` | Drop `mgr` | Automatic cleanup |
+| `Cudd_ReadSize(mgr)` | `mgr.num_vars()` | |
+| `Cudd_ReadNodeCount(mgr)` | `mgr.read_node_count()` | |
+| `Cudd_ReadPeakNodeCount(mgr)` | `mgr.read_peak_node_count()` | |
+
+### BDD Operations
+
+| C CUDD | Rust CUDD | Notes |
+|--------|-----------|-------|
+| `Cudd_bddIthVar(mgr, i)` | `mgr.bdd_ith_var(i)` | Returns `Result<NodeRef>` |
+| `Cudd_bddNewVar(mgr)` | `mgr.bdd_new_var()` | Creates next variable |
+| `Cudd_Not(f)` | `mgr.bdd_not(f)` | |
+| `Cudd_bddAnd(mgr, f, g)` | `mgr.bdd_and(f, g)` | Returns `Result<NodeRef>` |
+| `Cudd_bddOr(mgr, f, g)` | `mgr.bdd_or(f, g)` | Returns `Result<NodeRef>` |
+| `Cudd_bddXor(mgr, f, g)` | `mgr.bdd_xor(f, g)` | Returns `Result<NodeRef>` |
+| `Cudd_bddIte(mgr, f, g, h)` | `mgr.bdd_ite(f, g, h)` | Returns `Result<NodeRef>` |
+| `Cudd_bddExistAbstract(mgr, f, cube)` | `mgr.bdd_exist(f, cube)` | Returns `Result<NodeRef>` |
+| `Cudd_bddUnivAbstract(mgr, f, cube)` | `mgr.bdd_forall(f, cube)` | Returns `Result<NodeRef>` |
+| `Cudd_bddCompose(mgr, f, g, v)` | `mgr.bdd_compose(f, v, g)` | Returns `Result<NodeRef>` |
+| `Cudd_bddVectorCompose(mgr, f, vec)` | `mgr.bdd_vector_compose(f, vec)` | Returns `Result<NodeRef>` |
+| `Cudd_bddPermute(mgr, f, perm)` | `mgr.bdd_substitute(f, perm)` | Returns `Result<NodeRef>` |
+| `Cudd_bddConstrain(mgr, f, c)` | `mgr.bdd_constrain(f, c)` | Returns `Result<NodeRef>` |
+| `Cudd_bddRestrict(mgr, f, c)` | `mgr.bdd_restrict(f, c)` | Returns `Result<NodeRef>` |
+| `Cudd_Support(mgr, f)` | `mgr.bdd_support(f)` | Returns `Vec<NodeRef>` |
+| `Cudd_DagSize(f)` | `mgr.bdd_dag_size(f)` | Returns `usize` |
+| `Cudd_CountMinterm(mgr, f, nvars)` | `mgr.bdd_count_minterm(f, nvars)` | Returns `f64` |
+| `Cudd_CountPath(f)` | `mgr.bdd_path_count(f)` | Returns `u64` |
+
+### ADD Operations
+
+| C CUDD | Rust CUDD | Notes |
+|--------|-----------|-------|
+| `Cudd_addConst(mgr, c)` | `mgr.add_const(c)` | Returns `Result<NodeRef>` |
+| `Cudd_addIthVar(mgr, i)` | `mgr.add_ith_var(i)` | Returns `Result<NodeRef>` |
+| `Cudd_addPlus(mgr, f, g)` | `mgr.add_plus(f, g)` | Returns `Result<NodeRef>` |
+| `Cudd_addMinus(mgr, f, g)` | `mgr.add_minus(f, g)` | Returns `Result<NodeRef>` |
+| `Cudd_addTimes(mgr, f, g)` | `mgr.add_times(f, g)` | Returns `Result<NodeRef>` |
+| `Cudd_addDivide(mgr, f, g)` | `mgr.add_divide(f, g)` | Returns `Result<NodeRef>` |
+| `Cudd_addMinimum(mgr, f, g)` | `mgr.add_minimum(f, g)` | Returns `Result<NodeRef>` |
+| `Cudd_addMaximum(mgr, f, g)` | `mgr.add_maximum(f, g)` | Returns `Result<NodeRef>` |
+| `Cudd_addIte(mgr, f, g, h)` | `mgr.add_ite(f, g, h)` | Returns `Result<NodeRef>` |
+| `Cudd_addBddThreshold(mgr, f, val)` | `mgr.add_threshold(f, val)` | Returns `Result<NodeRef>` |
+| `Cudd_addFindMax(mgr, f)` | `mgr.add_find_max(f)` | Returns `f64` |
+| `Cudd_addFindMin(mgr, f)` | `mgr.add_find_min(f)` | Returns `f64` |
+| `Cudd_addBddPattern(mgr, f)` | `mgr.add_to_bdd(f)` | Returns `Result<NodeRef>` |
+| `Cudd_BddToAdd(mgr, f)` | `mgr.bdd_to_add(f)` | Returns `Result<NodeRef>` |
+
+### ZDD Operations
+
+| C CUDD | Rust CUDD | Notes |
+|--------|-----------|-------|
+| `Cudd_ReadZero(mgr)` | `mgr.zdd_empty()` | Returns `Result<NodeRef>` |
+| `Cudd_ReadZddOne(mgr, i)` | `mgr.zdd_base()` | Returns `Result<NodeRef>` |
+| `Cudd_zddIthVar(mgr, i)` | `mgr.zdd_ith_var(i)` | Returns `Result<NodeRef>` |
+| `Cudd_zddUnion(mgr, f, g)` | `mgr.zdd_union(f, g)` | Returns `Result<NodeRef>` |
+| `Cudd_zddIntersect(mgr, f, g)` | `mgr.zdd_intersect(f, g)` | Returns `Result<NodeRef>` |
+| `Cudd_zddDiff(mgr, f, g)` | `mgr.zdd_diff(f, g)` | Returns `Result<NodeRef>` |
+| `Cudd_zddIte(mgr, f, g, h)` | `mgr.zdd_ite(f, g, h)` | Returns `Result<NodeRef>` |
+| `Cudd_zddSubset1(mgr, f, var)` | `mgr.zdd_subset1(f, var)` | Returns `Result<NodeRef>` |
+| `Cudd_zddSubset0(mgr, f, var)` | `mgr.zdd_subset0(f, var)` | Returns `Result<NodeRef>` |
+| `Cudd_zddChange(mgr, f, var)` | `mgr.zdd_change(f, var)` | Returns `Result<NodeRef>` |
+| `Cudd_zddCount(mgr, f)` | `mgr.zdd_count(f)` | Returns `f64` |
+| `Cudd_zddDagSize(f)` | `mgr.zdd_dag_size(f)` | Returns `usize` |
+
+### Variable Reordering
+
+| C CUDD | Rust CUDD | Notes |
+|--------|-----------|-------|
+| `Cudd_ReduceHeap(mgr, method, ...)` | `mgr.reorder_sift()` | Only sifting implemented |
+| `Cudd_ShuffleHeap(mgr, perm)` | `mgr.set_variable_order(order)` | Returns `Result<()>` |
+| `Cudd_ReadPerm(mgr, i)` | `mgr.get_variable_order()[i]` | |
+
+### Hooks and Callbacks
+
+| C CUDD | Rust CUDD | Notes |
+|--------|-----------|-------|
+| `Cudd_AddHook(mgr, f, where)` | `mgr.add_pre_gc_hook(f)` | Uses closures |
+| | `mgr.add_post_gc_hook(f)` | |
+| | `mgr.add_pre_reordering_hook(f)` | |
+| | `mgr.add_post_reordering_hook(f)` | |
+| | `mgr.set_timeout_handler(f)` | |
+| | `mgr.set_oom_handler(f)` | |
+
+### Serialization (DDDMP)
+
+| C CUDD | Rust CUDD | Notes |
+|--------|-----------|-------|
+| `Dddmp_cuddBddStore(...)` | `mgr.save_bdd_text(path, node)` | Returns `Result<()>` |
+| `Dddmp_cuddBddLoad(...)` | `DdManager::load_bdd_text(path)` | Returns `Result<(DdManager, NodeRef)>` |
+| `Dddmp_cuddAddStore(...)` | `mgr.save_add_text(path, node)` | Returns `Result<()>` |
+| `Dddmp_cuddAddLoad(...)` | `DdManager::load_add_text(path)` | Returns `Result<(DdManager, NodeRef)>` |
+
+## Migration Examples
+
+### Example 1: Basic BDD Operations
+
+**C CUDD:**
+```c
+#include "cudd.h"
+
+int main() {
+    DdManager *mgr = Cudd_Init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0);
+
+    DdNode *x = Cudd_bddIthVar(mgr, 0);
+    Cudd_Ref(x);
+
+    DdNode *y = Cudd_bddIthVar(mgr, 1);
+    Cudd_Ref(y);
+
+    DdNode *result = Cudd_bddAnd(mgr, x, y);
+    Cudd_Ref(result);
+
+    // Use result...
+
+    Cudd_RecursiveDeref(mgr, result);
+    Cudd_RecursiveDeref(mgr, y);
+    Cudd_RecursiveDeref(mgr, x);
+    Cudd_Quit(mgr);
+
+    return 0;
+}
+```
+
+**Rust CUDD:**
+```rust
+use cudd::DdManager;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut mgr = DdManager::new();
+
+    let x = mgr.bdd_ith_var(0)?;
+    let y = mgr.bdd_ith_var(1)?;
+
+    let result = mgr.bdd_and(x, y)?;
+
+    // Use result...
+    // No manual cleanup needed!
+
+    Ok(())
+}
+```
+
+**Key differences:**
+- No manual reference counting in Rust
+- Error handling with `Result` type
+- Automatic memory cleanup
+
+### Example 2: Quantification
+
+**C CUDD:**
+```c
+DdNode *f = ...; // Some BDD
+DdNode *x = Cudd_bddIthVar(mgr, 0);
+DdNode *y = Cudd_bddIthVar(mgr, 1);
+
+// Create cube for {x, y}
+DdNode *cube = Cudd_bddAnd(mgr, x, y);
+Cudd_Ref(cube);
+
+// Existential quantification
+DdNode *result = Cudd_bddExistAbstract(mgr, f, cube);
+Cudd_Ref(result);
+
+Cudd_RecursiveDeref(mgr, cube);
+```
+
+**Rust CUDD:**
+```rust
+let f = ...; // Some BDD
+let x = mgr.bdd_ith_var(0)?;
+let y = mgr.bdd_ith_var(1)?;
+
+// Create cube for {x, y}
+let cube = mgr.bdd_and(x, y)?;
+
+// Existential quantification
+let result = mgr.bdd_exist(f, cube)?;
+```
+
+### Example 3: ADD Arithmetic
+
+**C CUDD:**
+```c
+DdNode *a = Cudd_addConst(mgr, 5.0);
+Cudd_Ref(a);
+
+DdNode *b = Cudd_addConst(mgr, 3.0);
+Cudd_Ref(b);
+
+DdNode *sum = Cudd_addPlus(mgr, a, b);
+Cudd_Ref(sum);
+
+DdNode *product = Cudd_addTimes(mgr, a, b);
+Cudd_Ref(product);
+
+Cudd_RecursiveDeref(mgr, product);
+Cudd_RecursiveDeref(mgr, sum);
+Cudd_RecursiveDeref(mgr, b);
+Cudd_RecursiveDeref(mgr, a);
+```
+
+**Rust CUDD:**
+```rust
+let a = mgr.add_const(5.0)?;
+let b = mgr.add_const(3.0)?;
+
+let sum = mgr.add_plus(a, b)?;
+let product = mgr.add_times(a, b)?;
+
+// Automatic cleanup!
+```
+
+### Example 4: Error Handling
+
+**C CUDD:**
+```c
+DdNode *result = Cudd_bddAnd(mgr, x, y);
+if (result == NULL) {
+    fprintf(stderr, "Operation failed\n");
+    return 1;
+}
+Cudd_Ref(result);
+```
+
+**Rust CUDD:**
+```rust
+let result = match mgr.bdd_and(x, y) {
+    Ok(node) => node,
+    Err(e) => {
+        eprintln!("Operation failed: {}", e);
+        return Err(e.into());
+    }
+};
+
+// Or more idiomatically with ?:
+let result = mgr.bdd_and(x, y)?;
+```
+
+### Example 5: Hooks
+
+**C CUDD:**
+```c
+int my_gc_hook(DdManager *mgr, const char *str, void *data) {
+    printf("GC triggered: %s\n", str);
+    return 1;
+}
+
+Cudd_AddHook(mgr, my_gc_hook, CUDD_PRE_GC_HOOK);
+```
+
+**Rust CUDD:**
+```rust
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+let gc_count = Arc::new(AtomicUsize::new(0));
+let gc_count_clone = gc_count.clone();
+
+mgr.add_pre_gc_hook(move |mgr| {
+    let count = gc_count_clone.fetch_add(1, Ordering::SeqCst);
+    println!("GC triggered #{}", count + 1);
+    Ok(())
+});
+```
+
+## Common Pitfalls
+
+### 1. Forgetting Error Handling
+
+**Wrong:**
+```rust
+let result = mgr.bdd_and(x, y).unwrap(); // Panics on error!
+```
+
+**Right:**
+```rust
+let result = mgr.bdd_and(x, y)?; // Propagates error
+```
+
+### 2. Trying to Manage References Manually
+
+The Rust version handles reference counting automatically. Don't try to implement manual ref counting.
+
+### 3. Assuming Same Performance Characteristics
+
+While the Rust version aims for parity, some operations may have different performance characteristics. Profile before optimizing.
+
+## Safety Improvements
+
+The Rust version eliminates entire classes of bugs:
+
+1. **Use-after-free**: Impossible due to Rust's ownership system
+2. **Memory leaks**: Automatic with RAII (unless you create reference cycles)
+3. **Buffer overflows**: Prevented by bounds checking
+4. **NULL pointer dereferences**: Prevented by type system
+5. **Data races**: Prevented by borrow checker (in future parallel version)
+
+## Performance Considerations
+
+- The Rust version uses the same core algorithms as C CUDD
+- Benchmark results show similar performance (see `plan/PERFORMANCE_BASELINE.md`)
+- Some operations may be slightly slower due to bounds checking
+- Consider using `--release` builds for production use
+
+## Not Yet Implemented
+
+The following C CUDD features are not yet in the Rust version:
+
+1. **Binary serialization** - Only text format is implemented
+2. **Advanced reordering** - Only sifting is implemented
+3. **Some specialized operations** - Will be added in future versions
+
+## Getting Help
+
+- See `GETTING_STARTED.md` for a tutorial
+- Check the `examples/` directory for sample code
+- Read the API documentation: `cargo doc --open`
+- File issues on GitHub for bugs or questions
+
+## Version Compatibility
+
+This guide is for Rust CUDD v0.1.0, which implements:
+- All core BDD operations (24 operations)
+- All core ADD operations (15 operations)
+- All core ZDD operations (10 operations)
+- Variable reordering (sifting)
+- Hook system
+- Text-based serialization
+
+Future versions will add more features and optimize performance.

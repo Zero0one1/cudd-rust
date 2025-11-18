@@ -341,10 +341,14 @@ impl DdManager {
 
             // Prefer then branch if not zero
             if then_child != zero {
-                assignment[index] = true;
+                if index < assignment.len() {
+                    assignment[index] = true;
+                }
                 current = then_child;
             } else {
-                assignment[index] = false;
+                if index < assignment.len() {
+                    assignment[index] = false;
+                }
                 current = else_child;
             }
         }
@@ -364,7 +368,7 @@ impl DdManager {
     ///
     /// # Returns
     ///
-    /// The composed BDD where each variable i is replaced by vector[i]
+    /// The composed BDD where each variable i is replaced by vector\[i\]
     pub fn bdd_vector_compose(&mut self, f: NodeRef, vector: &[NodeRef]) -> Result<NodeRef> {
         // Find deepest real substitution
         let mut deepest = None;
@@ -444,12 +448,12 @@ impl DdManager {
 
     /// Substitute (permute) variables according to a permutation array.
     ///
-    /// Applies a variable permutation: var_i is replaced by var_permutation[i].
+    /// Applies a variable permutation: var_i is replaced by var_permutation\[i\].
     ///
     /// # Arguments
     ///
     /// * `f` - The BDD to permute
-    /// * `permutation` - Array where permutation[i] = j means var_i -> var_j
+    /// * `permutation` - Array where permutation\[i\] = j means var_i -> var_j
     ///
     /// # Returns
     ///
