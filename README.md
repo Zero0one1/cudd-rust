@@ -36,9 +36,9 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
   - **10 ZDD operations** (set operations, ITE, cofactors, counting)
   - **Variable reordering** (sifting algorithm, variable swapping)
   - **Hook system** (pre/post GC, pre/post reordering, timeout, OOM handlers)
-- ✅ `dddmp/` - Serialization/deserialization (~400 lines)
+- ✅ `dddmp/` - Serialization/deserialization (~800 lines)
   - Text format save/load for BDD/ADD/ZDD
-  - Binary format stubs (future work)
+  - **Binary format save/load for BDD/ADD** (compact and efficient)
   - Header parsing and generation
   - Proper terminal node handling (ZERO/ONE distinction)
 

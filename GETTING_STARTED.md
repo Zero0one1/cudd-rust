@@ -301,21 +301,52 @@ mgr.set_variable_order(&new_order)?;
 
 ## Serialization
 
-Save and load BDDs to/from files:
+The CUDD library supports saving and loading BDDs, ADDs, and ZDDs to/from files in two formats:
+
+- **Text format**: Human-readable, good for debugging and small diagrams
+- **Binary format**: Compact and efficient, ideal for large diagrams
+
+### Text Format
 
 ```rust
+use cudd::dddmp;
 use std::path::Path;
 
-// Save a BDD
-mgr.save_bdd_text(Path::new("my_bdd.txt"), result)?;
+// Save a BDD in text format
+dddmp::save_bdd_text(&mgr, result, "my_bdd.txt")?;
 
 // Load a BDD (returns new manager and root node)
-let (new_mgr, loaded_bdd) = DdManager::load_bdd_text(Path::new("my_bdd.txt"))?;
+let (new_mgr, loaded_bdd) = dddmp::load_bdd_text("my_bdd.txt")?;
 
 // Same for ADDs
-mgr.save_add_text(Path::new("my_add.txt"), add_result)?;
-let (new_mgr, loaded_add) = DdManager::load_add_text(Path::new("my_add.txt"))?;
+dddmp::save_add_text(&mgr, add_result, "my_add.txt")?;
+let (new_mgr, loaded_add) = dddmp::load_add_text("my_add.txt")?;
 ```
+
+### Binary Format
+
+For large decision diagrams, the binary format is more efficient:
+
+```rust
+use cudd::dddmp;
+
+// Save a BDD in binary format (more compact)
+dddmp::save_bdd_binary(&mgr, result, "my_bdd.bin")?;
+
+// Load from binary format
+let (new_mgr, loaded_bdd) = dddmp::load_bdd_binary("my_bdd.bin")?;
+
+// Same for ADDs
+dddmp::save_add_binary(&mgr, add_result, "my_add.bin")?;
+let (new_mgr, loaded_add) = dddmp::load_add_binary("my_add.bin")?;
+```
+
+**When to use each format:**
+
+- **Text format**: Best for debugging, version control, or when you need to inspect the file contents manually
+- **Binary format**: Best for production use, large diagrams, or when file size and I/O speed matter
+
+Both formats preserve the complete structure of your decision diagrams, including variable ordering and all nodes.
 
 ## Hooks for Custom Behavior
 
