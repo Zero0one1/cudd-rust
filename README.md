@@ -59,6 +59,7 @@ See `plan/NEXT_STEPS.md` for detailed roadmap.
 See planning documents:
 - `plan/PERFORMANCE_BASELINE.md` - Benchmark results (Week 22 Phase 1)
 - `plan/PROFILING_ANALYSIS.md` - Profiling findings (Week 22 Phase 2)
+- `plan/API_COVERAGE_ANALYSIS.md` - **C CUDD API coverage analysis** (14% raw, 60-80% core)
 - `plan/NEXT_STEPS.md` - Current status and next actions
 
 **Completed milestones:**

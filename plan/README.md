@@ -132,6 +132,55 @@ Includes weekly checklists, success metrics, and risk management.
 
 ---
 
+### 📊 Progress & Analysis Reports
+
+#### [NEXT_STEPS.md](./NEXT_STEPS.md)
+**Current project status and next actions** (Updated: 2025-11-18)
+
+- Week 24 completion status (COMPLETE)
+- Detailed progress tracking for all phases
+- Property-based testing results
+- Miri validation results
+- Fuzzing results
+- v0.2.0, v0.3.0, v1.0.0 planning
+
+**Check this** for current project status.
+
+#### [API_COVERAGE_ANALYSIS.md](./API_COVERAGE_ANALYSIS.md)
+**Comprehensive C CUDD API vs. Rust coverage** (2025-11-18)
+
+- 400+ C CUDD functions cataloged and categorized
+- 57 Rust functions implemented (14% raw, 60-80% core)
+- Missing functionality identified with priorities
+- v0.2.0, v0.3.0, v1.0.0 feature roadmap
+- Detailed comparison tables
+
+**Use this** to understand what's implemented and what's missing.
+
+#### [PERFORMANCE_BASELINE.md](./PERFORMANCE_BASELINE.md)
+**Performance benchmarks** (Week 22 Phase 1)
+
+- Comprehensive benchmark suite results
+- BDD, ADD, ZDD, reordering performance metrics
+- Cache performance analysis
+- Baseline for future optimizations
+
+#### [PROFILING_ANALYSIS.md](./PROFILING_ANALYSIS.md)
+**Profiling analysis & optimization targets** (Week 22 Phase 2)
+
+- Memory profiling with Valgrind
+- Hotspot identification
+- Optimization opportunities
+- Performance recommendations
+
+#### Translation Reports & Reviews
+- `trans_report/REPORT_s00.md` - Phase 1 translation report
+- `trans_review/COMPREHENSIVE_REVIEW_2025-11-12.md` - Latest review (Phase 3)
+- `trans_review/REVIEW_2025-11-12.md` - Phase 2 review
+- `trans_review/REVIEW_s00.md` - Phase 1 review
+
+---
+
 ## Quick Reference
 
 ### Project Statistics
