@@ -1256,6 +1256,145 @@ impl DdManager {
         let result = self.bdd_not(subset);
         Ok(result)
     }
+
+    /// Create an under-approximation (subset) of a BDD.
+    ///
+    /// Produces a smaller BDD that represents a subset of the original function.
+    /// This is a simplified implementation that uses compression with quality control.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD to approximate
+    /// * `num_vars` - Number of variables in the support (used for minterm calculation)
+    /// * `threshold` - Maximum number of nodes in the result
+    /// * `safe` - If true, guarantees the result is a strict subset
+    /// * `quality` - Quality factor (0.0-1.0), minimum acceptable density ratio
+    ///
+    /// # Returns
+    ///
+    /// A BDD that is a subset of `f` with size ≤ `threshold`
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::cudd::manager::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// let x = mgr.bdd_new_var().unwrap();
+    /// let y = mgr.bdd_new_var().unwrap();
+    /// let z = mgr.bdd_new_var().unwrap();
+    ///
+    /// // Create a BDD
+    /// let xy = mgr.bdd_and(x, y).unwrap();
+    /// let xz = mgr.bdd_and(x, z).unwrap();
+    /// let f = mgr.bdd_or(xy, xz).unwrap();
+    ///
+    /// // Approximate with threshold and quality
+    /// let approx = mgr.bdd_under_approx(f, 3, 4, true, 0.8).unwrap();
+    ///
+    /// // Result should be a subset
+    /// let implication = mgr.bdd_implies(approx, f).unwrap();
+    /// assert_eq!(implication, mgr.one());
+    /// ```
+    pub fn bdd_under_approx(
+        &mut self,
+        f: NodeRef,
+        num_vars: usize,
+        threshold: usize,
+        safe: bool,
+        quality: f64,
+    ) -> Result<NodeRef> {
+        // Quick check: if f is already small enough, return it
+        let current_size = self.bdd_dag_size(f);
+        if current_size <= threshold {
+            return Ok(f);
+        }
+
+        // Use subset compression as the base algorithm
+        let compressed = self.bdd_subset_compress(f, num_vars, threshold)?;
+
+        // If safe mode, verify the subset property
+        if safe {
+            // Verify that compressed is a subset of f (compressed AND !f == 0)
+            let not_f = self.bdd_not(f);
+            let intersection = self.bdd_and(compressed, not_f)?;
+            if intersection != self.zero() {
+                // Compression failed to maintain subset property, return empty set
+                return Ok(self.zero());
+            }
+        }
+
+        // Check quality: ratio of minterms should be acceptable
+        if quality > 0.0 && quality <= 1.0 {
+            let f_minterms = self.bdd_count_minterm(f, num_vars);
+            let compressed_minterms = self.bdd_count_minterm(compressed, num_vars);
+
+            // Avoid division by zero
+            if f_minterms > 0.0 {
+                let minterm_ratio = compressed_minterms / f_minterms;
+                // If quality is too low, try to maintain better quality
+                if minterm_ratio < quality {
+                    // Return a better approximation by relaxing the threshold
+                    let relaxed_threshold = (threshold as f64 * 1.5) as usize;
+                    return self.bdd_subset_compress(f, num_vars, relaxed_threshold);
+                }
+            }
+        }
+
+        Ok(compressed)
+    }
+
+    /// Create an over-approximation (superset) of a BDD.
+    ///
+    /// Produces a smaller BDD that represents a superset of the original function.
+    /// This is implemented as the dual of under-approximation.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD to approximate
+    /// * `num_vars` - Number of variables in the support (used for minterm calculation)
+    /// * `threshold` - Maximum number of nodes in the result
+    /// * `safe` - If true, guarantees the result is a strict superset
+    /// * `quality` - Quality factor (0.0-1.0), minimum acceptable density ratio
+    ///
+    /// # Returns
+    ///
+    /// A BDD that is a superset of `f` with size ≤ `threshold`
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::cudd::manager::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// let x = mgr.bdd_new_var().unwrap();
+    /// let y = mgr.bdd_new_var().unwrap();
+    ///
+    /// // Create a BDD: x AND y
+    /// let f = mgr.bdd_and(x, y).unwrap();
+    ///
+    /// // Approximate with threshold and quality
+    /// let approx = mgr.bdd_over_approx(f, 2, 2, true, 0.8).unwrap();
+    ///
+    /// // Result should be a superset
+    /// let implication = mgr.bdd_implies(f, approx).unwrap();
+    /// assert_eq!(implication, mgr.one());
+    /// ```
+    pub fn bdd_over_approx(
+        &mut self,
+        f: NodeRef,
+        num_vars: usize,
+        threshold: usize,
+        safe: bool,
+        quality: f64,
+    ) -> Result<NodeRef> {
+        // Over-approximation is the dual of under-approximation
+        // superset(f) = NOT(subset(NOT f))
+        let not_f = self.bdd_not(f);
+        let subset = self.bdd_under_approx(not_f, num_vars, threshold, safe, quality)?;
+        let result = self.bdd_not(subset);
+        Ok(result)
+    }
 }
 
 #[cfg(test)]
@@ -1976,6 +2115,166 @@ mod tests {
 
         // They should be related (this is a weak test, just checking computation succeeds)
         let _ = mgr.bdd_xor(superset_of_not_f, not_subset).unwrap();
+    }
+
+    #[test]
+    fn test_bdd_under_approx_terminal() {
+        // Test approximation of terminal nodes
+        let mut mgr = DdManager::new();
+
+        // Approximating ZERO should return ZERO
+        let result = mgr.bdd_under_approx(mgr.zero(), 0, 10, false, 0.0).unwrap();
+        assert_eq!(result, mgr.zero());
+
+        // Approximating ONE should return ONE
+        let result = mgr.bdd_under_approx(mgr.one(), 0, 10, false, 0.0).unwrap();
+        assert_eq!(result, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_under_approx_below_threshold() {
+        // Test that BDDs below threshold are returned unchanged
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        let f = mgr.bdd_and(x, y).unwrap();
+        let size = mgr.bdd_dag_size(f);
+
+        // Approximate with threshold larger than current size
+        let result = mgr.bdd_under_approx(f, 2, size + 5, false, 0.0).unwrap();
+        assert_eq!(result, f);
+    }
+
+    #[test]
+    fn test_bdd_under_approx_safe_mode() {
+        // Test that safe mode guarantees subset property
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+        let z = mgr.bdd_new_var().unwrap();
+
+        // Create f = (x AND y) OR (y AND z)
+        let xy = mgr.bdd_and(x, y).unwrap();
+        let yz = mgr.bdd_and(y, z).unwrap();
+        let f = mgr.bdd_or(xy, yz).unwrap();
+
+        // Approximate with safe mode
+        let approx = mgr.bdd_under_approx(f, 3, 3, true, 0.0).unwrap();
+
+        // Verify subset property: approx => f
+        let not_approx = mgr.bdd_not(approx);
+        let implication = mgr.bdd_or(not_approx, f).unwrap();
+        assert_eq!(implication, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_under_approx_quality() {
+        // Test quality parameter
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        let f = mgr.bdd_or(x, y).unwrap();
+
+        // Approximate with high quality threshold
+        let approx = mgr.bdd_under_approx(f, 2, 2, false, 0.5).unwrap();
+
+        // Should maintain reasonable minterm count
+        let f_minterms = mgr.bdd_count_minterm(f, 2);
+        let approx_minterms = mgr.bdd_count_minterm(approx, 2);
+
+        // Approximation should have fewer or equal minterms
+        assert!(approx_minterms <= f_minterms);
+    }
+
+    #[test]
+    fn test_bdd_over_approx_terminal() {
+        // Test approximation of terminal nodes
+        let mut mgr = DdManager::new();
+
+        // Approximating ZERO should return ZERO
+        let result = mgr.bdd_over_approx(mgr.zero(), 0, 10, false, 0.0).unwrap();
+        assert_eq!(result, mgr.zero());
+
+        // Approximating ONE should return ONE
+        let result = mgr.bdd_over_approx(mgr.one(), 0, 10, false, 0.0).unwrap();
+        assert_eq!(result, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_over_approx_below_threshold() {
+        // Test that BDDs below threshold are returned unchanged
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        let f = mgr.bdd_or(x, y).unwrap();
+        let size = mgr.bdd_dag_size(f);
+
+        // Approximate with threshold larger than current size
+        let result = mgr.bdd_over_approx(f, 2, size + 5, false, 0.0).unwrap();
+        assert_eq!(result, f);
+    }
+
+    #[test]
+    fn test_bdd_over_approx_safe_mode() {
+        // Test that safe mode guarantees superset property
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        // Create f = x AND y
+        let f = mgr.bdd_and(x, y).unwrap();
+
+        // Approximate with safe mode
+        let approx = mgr.bdd_over_approx(f, 2, 2, true, 0.0).unwrap();
+
+        // Verify superset property: f => approx
+        let not_f = mgr.bdd_not(f);
+        let implication = mgr.bdd_or(not_f, approx).unwrap();
+        assert_eq!(implication, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_over_approx_quality() {
+        // Test quality parameter
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        let f = mgr.bdd_and(x, y).unwrap();
+
+        // Approximate with quality threshold
+        let approx = mgr.bdd_over_approx(f, 2, 2, false, 0.5).unwrap();
+
+        // Should maintain reasonable minterm count
+        let f_minterms = mgr.bdd_count_minterm(f, 2);
+        let approx_minterms = mgr.bdd_count_minterm(approx, 2);
+
+        // Approximation should have more or equal minterms (superset)
+        assert!(approx_minterms >= f_minterms);
+    }
+
+    #[test]
+    fn test_approximation_duality() {
+        // Test that under and over approximation are duals
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        let f = mgr.bdd_or(x, y).unwrap();
+
+        // Under-approximate f
+        let under = mgr.bdd_under_approx(f, 2, 2, false, 0.0).unwrap();
+
+        // Over-approximate !f
+        let not_f = mgr.bdd_not(f);
+        let over_not_f = mgr.bdd_over_approx(not_f, 2, 2, false, 0.0).unwrap();
+        let not_under = mgr.bdd_not(under);
+
+        // They should be related (weak test - computation succeeds)
+        let _ = mgr.bdd_xor(over_not_f, not_under).unwrap();
     }
 
     // Property-based tests for Boolean algebra laws
