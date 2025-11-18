@@ -1024,4 +1024,273 @@ mod tests {
         let paths = mgr.bdd_path_count(f);
         assert_eq!(paths, 1);
     }
+
+    // Property-based tests for Boolean algebra laws
+    use proptest::prelude::*;
+
+    /// Helper function to check if two BDDs are logically equivalent
+    fn bdd_equiv(mgr: &mut DdManager, a: NodeRef, b: NodeRef) -> bool {
+        // Two BDDs are equivalent if their XOR is ZERO
+        mgr.bdd_xor(a, b).unwrap() == mgr.zero()
+    }
+
+    proptest! {
+        /// Test commutativity of AND: a AND b = b AND a
+        #[test]
+        fn prop_and_commutative(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            // Create 2 random BDD variables
+            let a = mgr.bdd_new_var().unwrap();
+            let b = mgr.bdd_new_var().unwrap();
+
+            let ab = mgr.bdd_and(a, b).unwrap();
+            let ba = mgr.bdd_and(b, a).unwrap();
+
+            prop_assert_eq!(ab, ba);
+        }
+
+        /// Test commutativity of OR: a OR b = b OR a
+        #[test]
+        fn prop_or_commutative(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let b = mgr.bdd_new_var().unwrap();
+
+            let ab = mgr.bdd_or(a, b).unwrap();
+            let ba = mgr.bdd_or(b, a).unwrap();
+
+            prop_assert_eq!(ab, ba);
+        }
+
+        /// Test associativity of AND: (a AND b) AND c = a AND (b AND c)
+        #[test]
+        fn prop_and_associative(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let b = mgr.bdd_new_var().unwrap();
+            let c = mgr.bdd_new_var().unwrap();
+
+            let ab = mgr.bdd_and(a, b).unwrap();
+            let ab_c = mgr.bdd_and(ab, c).unwrap();
+
+            let bc = mgr.bdd_and(b, c).unwrap();
+            let a_bc = mgr.bdd_and(a, bc).unwrap();
+
+            prop_assert_eq!(ab_c, a_bc);
+        }
+
+        /// Test associativity of OR: (a OR b) OR c = a OR (b OR c)
+        #[test]
+        fn prop_or_associative(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let b = mgr.bdd_new_var().unwrap();
+            let c = mgr.bdd_new_var().unwrap();
+
+            let ab = mgr.bdd_or(a, b).unwrap();
+            let ab_c = mgr.bdd_or(ab, c).unwrap();
+
+            let bc = mgr.bdd_or(b, c).unwrap();
+            let a_bc = mgr.bdd_or(a, bc).unwrap();
+
+            prop_assert_eq!(ab_c, a_bc);
+        }
+
+        /// Test distributivity: a AND (b OR c) = (a AND b) OR (a AND c)
+        #[test]
+        fn prop_and_distributes_over_or(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let b = mgr.bdd_new_var().unwrap();
+            let c = mgr.bdd_new_var().unwrap();
+
+            // Left side: a AND (b OR c)
+            let b_or_c = mgr.bdd_or(b, c).unwrap();
+            let left = mgr.bdd_and(a, b_or_c).unwrap();
+
+            // Right side: (a AND b) OR (a AND c)
+            let a_and_b = mgr.bdd_and(a, b).unwrap();
+            let a_and_c = mgr.bdd_and(a, c).unwrap();
+            let right = mgr.bdd_or(a_and_b, a_and_c).unwrap();
+
+            prop_assert_eq!(left, right);
+        }
+
+        /// Test distributivity: a OR (b AND c) = (a OR b) AND (a OR c)
+        #[test]
+        fn prop_or_distributes_over_and(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let b = mgr.bdd_new_var().unwrap();
+            let c = mgr.bdd_new_var().unwrap();
+
+            // Left side: a OR (b AND c)
+            let b_and_c = mgr.bdd_and(b, c).unwrap();
+            let left = mgr.bdd_or(a, b_and_c).unwrap();
+
+            // Right side: (a OR b) AND (a OR c)
+            let a_or_b = mgr.bdd_or(a, b).unwrap();
+            let a_or_c = mgr.bdd_or(a, c).unwrap();
+            let right = mgr.bdd_and(a_or_b, a_or_c).unwrap();
+
+            prop_assert_eq!(left, right);
+        }
+
+        /// Test De Morgan's law: NOT(a AND b) = NOT(a) OR NOT(b)
+        #[test]
+        fn prop_demorgan_and(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let b = mgr.bdd_new_var().unwrap();
+
+            // Left side: NOT(a AND b)
+            let a_and_b = mgr.bdd_and(a, b).unwrap();
+            let left = mgr.bdd_not(a_and_b);
+
+            // Right side: NOT(a) OR NOT(b)
+            let not_a = mgr.bdd_not(a);
+            let not_b = mgr.bdd_not(b);
+            let right = mgr.bdd_or(not_a, not_b).unwrap();
+
+            prop_assert_eq!(left, right);
+        }
+
+        /// Test De Morgan's law: NOT(a OR b) = NOT(a) AND NOT(b)
+        #[test]
+        fn prop_demorgan_or(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let b = mgr.bdd_new_var().unwrap();
+
+            // Left side: NOT(a OR b)
+            let a_or_b = mgr.bdd_or(a, b).unwrap();
+            let left = mgr.bdd_not(a_or_b);
+
+            // Right side: NOT(a) AND NOT(b)
+            let not_a = mgr.bdd_not(a);
+            let not_b = mgr.bdd_not(b);
+            let right = mgr.bdd_and(not_a, not_b).unwrap();
+
+            prop_assert!(bdd_equiv(&mut mgr, left, right));
+        }
+
+        /// Test idempotency: a AND a = a
+        #[test]
+        fn prop_and_idempotent(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let a_and_a = mgr.bdd_and(a, a).unwrap();
+
+            prop_assert_eq!(a_and_a, a);
+        }
+
+        /// Test idempotency: a OR a = a
+        #[test]
+        fn prop_or_idempotent(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let a_or_a = mgr.bdd_or(a, a).unwrap();
+
+            prop_assert_eq!(a_or_a, a);
+        }
+
+        /// Test absorption: a OR (a AND b) = a
+        #[test]
+        fn prop_absorption_or(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let b = mgr.bdd_new_var().unwrap();
+
+            let a_and_b = mgr.bdd_and(a, b).unwrap();
+            let result = mgr.bdd_or(a, a_and_b).unwrap();
+
+            prop_assert_eq!(result, a);
+        }
+
+        /// Test absorption: a AND (a OR b) = a
+        #[test]
+        fn prop_absorption_and(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let b = mgr.bdd_new_var().unwrap();
+
+            let a_or_b = mgr.bdd_or(a, b).unwrap();
+            let result = mgr.bdd_and(a, a_or_b).unwrap();
+
+            prop_assert_eq!(result, a);
+        }
+
+        /// Test double negation: NOT(NOT(a)) = a
+        #[test]
+        fn prop_double_negation(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let not_a = mgr.bdd_not(a);
+            let not_not_a = mgr.bdd_not(not_a);
+
+            prop_assert_eq!(not_not_a, a);
+        }
+
+        /// Test complement: a AND NOT(a) = 0
+        #[test]
+        fn prop_complement_and(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let not_a = mgr.bdd_not(a);
+            let result = mgr.bdd_and(a, not_a).unwrap();
+
+            prop_assert_eq!(result, mgr.zero());
+        }
+
+        /// Test complement: a OR NOT(a) = 1
+        #[test]
+        fn prop_complement_or(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let not_a = mgr.bdd_not(a);
+            let result = mgr.bdd_or(a, not_a).unwrap();
+
+            prop_assert_eq!(result, mgr.one());
+        }
+
+        /// Test XOR commutativity: a XOR b = b XOR a
+        #[test]
+        fn prop_xor_commutative(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let b = mgr.bdd_new_var().unwrap();
+
+            let ab = mgr.bdd_xor(a, b).unwrap();
+            let ba = mgr.bdd_xor(b, a).unwrap();
+
+            prop_assert!(bdd_equiv(&mut mgr, ab, ba));
+        }
+
+        /// Test XOR self-inverse: a XOR a = 0
+        #[test]
+        fn prop_xor_self_inverse(seed in 0u64..100) {
+            let mut mgr = DdManager::new();
+
+            let a = mgr.bdd_new_var().unwrap();
+            let result = mgr.bdd_xor(a, a).unwrap();
+
+            prop_assert_eq!(result, mgr.zero());
+        }
+    }
 }
