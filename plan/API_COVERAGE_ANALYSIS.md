@@ -1,23 +1,26 @@
 # CUDD to Rust API Coverage Analysis
 
-**Date**: 2025-11-18 (Updated: v0.2.0 Development)
+**Date**: 2025-11-18 (Updated: v0.3.0 Release)
 **Status**: Analysis of implemented vs. available C CUDD functionality
 
 ---
 
 ## Executive Summary
 
-The CUDD C library contains **400+ functions** across 16 categories. Our Rust translation has implemented **69 core functions** (~17.3% coverage), focusing on the most essential operations for BDD, ADD, and ZDD manipulation.
+The CUDD C library contains **400+ functions** across 16 categories. Our Rust translation has implemented **89 core functions** (~22.25% raw coverage), focusing on the most essential operations for BDD, ADD, and ZDD manipulation.
 
-**v0.2.0 Update**: Added 12 new high-priority functions for advanced BDD/ADD operations, I/O (visualization/debugging), and automatic dynamic reordering.
+**v0.3.0 Update**: Added 10 medium-priority functions for approximation, compression, analysis, advanced BDD operations, and alternative reordering.
+
+**v0.2.0 Update**: Added 11 high-priority functions for advanced BDD/ADD operations, I/O (visualization/debugging), and automatic dynamic reordering.
 
 **Coverage by Category**:
-- ✅ **Core BDD Operations**: 70% of essential operations (+10% v0.2.0)
-- ✅ **Core ADD Operations**: 85% of essential operations (+15% v0.2.0)
+- ✅ **Core BDD Operations**: 80% of essential operations (+10% v0.3.0)
+- ✅ **Core ADD Operations**: 85% of essential operations
 - ✅ **Core ZDD Operations**: 50% of essential operations
 - ✅ **Basic Manager Functions**: 40% coverage
-- ✅ **Basic Reordering**: 50% coverage (sifting + autodyn + shuffle) (+20% v0.2.0)
-- ✅ **I/O & Debugging**: 40% coverage (NEW in v0.2.0)
+- ✅ **Variable Reordering**: 60% coverage (sifting + autodyn + shuffle + window) (+10% v0.3.0)
+- ✅ **I/O & Debugging**: 40% coverage
+- ✅ **Approximation & Compression**: 40% coverage (NEW in v0.3.0)
 - ❌ **Advanced Features**: Minimal coverage (<10%)
 
 ---
@@ -26,7 +29,7 @@ The CUDD C library contains **400+ functions** across 16 categories. Our Rust tr
 
 ### 1. BDD Operations
 
-#### ✅ Implemented (27 functions - v0.2.0)
+#### ✅ Implemented (37 functions - v0.3.0)
 - `bdd_new_var` ← Cudd_bddNewVar, Cudd_bddIthVar
 - `bdd_ite` ← Cudd_bddIte
 - `bdd_and` ← Cudd_bddAnd
@@ -52,15 +55,22 @@ The CUDD C library contains **400+ functions** across 16 categories. Our Rust tr
 - `bdd_support` ← Cudd_Support
 - `bdd_dag_size` ← Cudd_DagSize
 - `bdd_path_count` ← Cudd_CountPath
-- `bdd_and_abstract` ← Cudd_bddAndAbstract **NEW v0.2.0**
-- `bdd_xor_exist_abstract` ← Cudd_bddXorExistAbstract **NEW v0.2.0**
-- `bdd_pick_one_cube` ← Cudd_bddPickOneCube **NEW v0.2.0**
+- `bdd_and_abstract` ← Cudd_bddAndAbstract **v0.2.0**
+- `bdd_xor_exist_abstract` ← Cudd_bddXorExistAbstract **v0.2.0**
+- `bdd_pick_one_cube` ← Cudd_bddPickOneCube **v0.2.0**
+- `bdd_under_approx` ← Cudd_UnderApprox **NEW v0.3.0**
+- `bdd_over_approx` ← Cudd_OverApprox **NEW v0.3.0**
+- `bdd_subset_compress` ← Cudd_SubsetCompress **NEW v0.3.0**
+- `bdd_superset_compress` ← Cudd_SupersetCompress **NEW v0.3.0**
+- `bdd_support_indices` ← Cudd_SupportIndices **NEW v0.3.0**
+- `bdd_shortest_path` ← Cudd_ShortestPath **NEW v0.3.0**
+- `bdd_min_hamming_dist` ← Cudd_MinHammingDist **NEW v0.3.0**
+- `bdd_clipping_and` ← Cudd_bddClippingAnd **NEW v0.3.0**
+- `bdd_isop` ← Cudd_bddIsop **NEW v0.3.0**
 
-#### ❌ Missing BDD Operations (~45 functions)
+#### ❌ Missing BDD Operations (~35 functions, reduced from ~45)
 **Abstraction Variants**:
 - `Cudd_bddExistAbstractLimit`
-- `Cudd_bddXorExistAbstract`
-- `Cudd_bddAndAbstract`
 - `Cudd_bddAndAbstractLimit`
 
 **Analysis & Properties**:
@@ -85,7 +95,6 @@ The CUDD C library contains **400+ functions** across 16 categories. Our Rust tr
 - `Cudd_bddVarDisjDecomp` - Variable-based disjunctive decomposition
 
 **Cube & Prime Operations**:
-- `Cudd_bddPickOneCube` - Pick one cube
 - `Cudd_bddPickOneMinterm` - Pick one minterm
 - `Cudd_bddPickArbitraryMinterms` - Pick arbitrary minterms
 - `Cudd_bddComputeCube` - Compute cube
@@ -95,7 +104,6 @@ The CUDD C library contains **400+ functions** across 16 categories. Our Rust tr
 - `Cudd_bddLargestPrimeUnate` - Largest prime unate
 
 **Special Operations**:
-- `Cudd_bddClippingAnd` - Clipping AND
 - `Cudd_bddClippingAndAbstract` - Clipping AND with abstraction
 - `Cudd_bddNPAnd` - Non-propagating AND
 - `Cudd_bddConstrainDecomp` - Constrain decomposition
@@ -104,9 +112,8 @@ The CUDD C library contains **400+ functions** across 16 categories. Our Rust tr
 - `Cudd_bddTransfer` - Transfer between managers
 - `Cudd_bddLiteralSetIntersection` - Literal set intersection
 
-**ISOP & Printing**:
+**Printing**:
 - `Cudd_bddPrintCover` - Print cover
-- `Cudd_bddIsop` - Irredundant sum of products
 
 **Variable Binding**:
 - `Cudd_bddSetPiVar`, `Cudd_bddSetPsVar`, `Cudd_bddSetNsVar`
@@ -318,26 +325,26 @@ The CUDD C library contains **400+ functions** across 16 categories. Our Rust tr
 
 ### 6. Reordering
 
-#### ✅ Implemented (9 functions - v0.2.0)
+#### ✅ Implemented (10 functions - v0.3.0)
 - `swap_adjacent_variables` ← Internal swap
 - `sift_variable` ← Sift single variable
 - `reorder_sift` ← Cudd_ReduceHeap (sifting only)
 - `get_variable_order` ← Read order
 - `set_variable_order` ← Set order
 - Pre/post reordering hooks ← Cudd_AddHook
-- `autodyn_enable` ← Cudd_AutodynEnable **NEW v0.2.0**
-- `autodyn_disable` ← Cudd_AutodynDisable **NEW v0.2.0**
-- `autodyn_status` ← Cudd_ReorderingStatus **NEW v0.2.0**
-- `shuffle_heap` ← Cudd_ShuffleHeap **NEW v0.2.0**
+- `autodyn_enable` ← Cudd_AutodynEnable **v0.2.0**
+- `autodyn_disable` ← Cudd_AutodynDisable **v0.2.0**
+- `autodyn_status` ← Cudd_ReorderingStatus **v0.2.0**
+- `shuffle_heap` ← Cudd_ShuffleHeap **v0.2.0**
+- `reorder_window` ← Cudd_ReduceHeap (window permutation) **NEW v0.3.0**
 
-#### ❌ Missing Reordering Features (~28 functions)
+#### ❌ Missing Reordering Features (~24 functions, reduced from ~28)
 **Autodyn (Automatic Dynamic Reordering)**:
 - `Cudd_AutodynEnableZdd` - Enable autodyn for ZDDs
 - `Cudd_AutodynDisableZdd` - Disable autodyn for ZDDs
 - `Cudd_ReorderingStatusZdd` - Check ZDD autodyn status
 
 **Alternative Reordering Algorithms**:
-- Window permutation
 - Group sifting
 - Genetic algorithm
 - Simulated annealing

@@ -477,6 +477,30 @@ fn enumerate_solutions(mgr: &DdManager, bdd: NodeRef) {
 - Read the API documentation: `cargo doc --open`
 - Explore the benchmarks in `benches/` for performance examples
 
+## Advanced Features (v0.3.0+)
+
+The library includes many advanced operations beyond the basics:
+
+**Approximation** - Create smaller BDDs that approximate the original:
+- `bdd_under_approx` - Under-approximation (subset)
+- `bdd_over_approx` - Over-approximation (superset)
+
+**Compression** - Reduce BDD size using heavy-path heuristics:
+- `bdd_subset_compress` - Subset compression
+- `bdd_superset_compress` - Superset compression
+
+**Analysis** - Inspect and analyze BDD properties:
+- `bdd_support_indices` - Get variable indices in support
+- `bdd_shortest_path` - Find shortest path to ONE terminal
+- `bdd_min_hamming_dist` - Compute minimum Hamming distance
+
+**Advanced Operations**:
+- `bdd_clipping_and` - Approximate AND with depth limit
+- `bdd_isop` - Irredundant sum of products
+- `reorder_window` - Window permutation reordering
+
+See the API documentation (`cargo doc --open`) for detailed usage.
+
 ## Further Reading
 
 - **Original CUDD**: http://vlsi.colorado.edu/~fabio/CUDD/
