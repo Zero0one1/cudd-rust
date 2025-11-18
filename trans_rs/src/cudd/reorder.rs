@@ -433,6 +433,195 @@ impl DdManager {
         Ok(())
     }
 
+    /// Reorder variables using window permutation algorithm.
+    ///
+    /// This algorithm slides a window across the variable order and tries all
+    /// permutations within each window, selecting the best one. It's less
+    /// aggressive than full sifting but can be useful for incremental reordering.
+    ///
+    /// The algorithm works as follows:
+    /// 1. Slide a window of size `window_size` across the variable order
+    /// 2. For each window position, try all permutations of variables in the window
+    /// 3. Select and apply the permutation that minimizes BDD size
+    /// 4. Continue until no improvement is found
+    ///
+    /// # Arguments
+    ///
+    /// * `window_size` - Size of sliding window (typically 3-4)
+    ///
+    /// # Returns
+    ///
+    /// The BDD size after reordering.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if window_size is invalid.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::cudd::manager::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// for _ in 0..10 {
+    ///     mgr.bdd_new_var().unwrap();
+    /// }
+    ///
+    /// // Build some BDDs...
+    ///
+    /// // Apply window permutation with window size 3
+    /// let size = mgr.reorder_window(3).unwrap();
+    /// println!("Size after window reordering: {}", size);
+    /// ```
+    pub fn reorder_window(&mut self, window_size: usize) -> Result<usize> {
+        // Call pre-reordering hooks
+        self.hooks.call_pre_reorder_hooks();
+
+        let num_vars = self.num_vars();
+
+        if num_vars <= 1 {
+            // Call post-reordering hooks even if we do nothing
+            self.hooks.call_post_reorder_hooks();
+            return Ok(self.bdd_size());
+        }
+
+        if window_size < 2 {
+            self.hooks.call_post_reorder_hooks();
+            return Err(crate::error::CuddError::InvalidArgument(
+                format!("Window size must be at least 2, got {}", window_size),
+            ));
+        }
+
+        if window_size > num_vars {
+            self.hooks.call_post_reorder_hooks();
+            return Err(crate::error::CuddError::InvalidArgument(
+                format!("Window size {} exceeds number of variables {}", window_size, num_vars),
+            ));
+        }
+
+        let mut improved = true;
+        let mut iterations = 0;
+        let max_iterations = 10; // Prevent infinite loops
+
+        while improved && iterations < max_iterations {
+            improved = false;
+            iterations += 1;
+
+            // Slide window across the variable order
+            for start_level in 0..=(num_vars - window_size) {
+                // Get current window order (variable indices at these levels)
+                let mut window_vars: Vec<usize> = Vec::with_capacity(window_size);
+                for level in start_level..(start_level + window_size) {
+                    window_vars.push(self.inv_perm[level]);
+                }
+
+                let initial_size = self.bdd_size();
+                let initial_order = self.get_variable_order();
+
+                // Try all permutations of the window
+                let best_perm = self.find_best_window_permutation(start_level, &window_vars, initial_size)?;
+
+                // Apply the best permutation if it's different from current
+                if best_perm != window_vars {
+                    let mut new_order = initial_order.clone();
+                    for (i, &var_idx) in best_perm.iter().enumerate() {
+                        new_order[start_level + i] = var_idx;
+                    }
+                    self.set_variable_order(new_order)?;
+
+                    let new_size = self.bdd_size();
+                    if new_size < initial_size {
+                        improved = true;
+                    }
+                }
+            }
+        }
+
+        let final_size = self.bdd_size();
+
+        // Call post-reordering hooks
+        self.hooks.call_post_reorder_hooks();
+
+        Ok(final_size)
+    }
+
+    /// Find the best permutation of variables within a window.
+    ///
+    /// Tries all permutations of the given variables and returns the one
+    /// that produces the smallest BDD size.
+    ///
+    /// # Arguments
+    ///
+    /// * `start_level` - Starting level of the window
+    /// * `window_vars` - Variable indices in the window
+    /// * `current_size` - Current BDD size (used as baseline)
+    ///
+    /// # Returns
+    ///
+    /// The best permutation of window_vars.
+    fn find_best_window_permutation(
+        &mut self,
+        start_level: usize,
+        window_vars: &[usize],
+        current_size: usize,
+    ) -> Result<Vec<usize>> {
+        let mut best_perm = window_vars.to_vec();
+        let mut best_size = current_size;
+        let initial_order = self.get_variable_order();
+
+        // Generate and try all permutations
+        let mut perm = window_vars.to_vec();
+        Self::generate_permutations(&mut perm, 0, &mut |p| {
+            // Apply this permutation to the window
+            let mut new_order = initial_order.clone();
+            for (i, &var_idx) in p.iter().enumerate() {
+                new_order[start_level + i] = var_idx;
+            }
+
+            // Set the new order and measure size
+            if self.set_variable_order(new_order).is_ok() {
+                let size = self.bdd_size();
+                if size < best_size {
+                    best_size = size;
+                    best_perm = p.to_vec();
+                }
+            }
+        });
+
+        // Restore the best permutation
+        let mut final_order = initial_order.clone();
+        for (i, &var_idx) in best_perm.iter().enumerate() {
+            final_order[start_level + i] = var_idx;
+        }
+        self.set_variable_order(final_order)?;
+
+        Ok(best_perm)
+    }
+
+    /// Generate all permutations of a slice and call a function for each.
+    ///
+    /// Uses Heap's algorithm for efficient permutation generation.
+    ///
+    /// # Arguments
+    ///
+    /// * `arr` - Mutable slice to permute
+    /// * `k` - Current recursion depth (start with 0)
+    /// * `f` - Function to call for each permutation
+    fn generate_permutations<F>(arr: &mut [usize], k: usize, f: &mut F)
+    where
+        F: FnMut(&[usize]),
+    {
+        if k == arr.len() {
+            f(arr);
+        } else {
+            for i in k..arr.len() {
+                arr.swap(k, i);
+                Self::generate_permutations(arr, k + 1, f);
+                arr.swap(k, i);
+            }
+        }
+    }
+
     /// Shuffle the variable order randomly.
     ///
     /// This implements a random shuffle reordering algorithm. It randomly
@@ -685,5 +874,200 @@ mod tests {
 
         // With 10 variables, the probability of getting the same order is 1/10! = very small
         assert_ne!(order1, order2);
+    }
+
+    #[test]
+    fn test_window_reorder_basic() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+        let z = mgr.bdd_new_var().unwrap();
+
+        // Build a BDD: (x AND y) OR z
+        let xy = mgr.bdd_and(x, y).unwrap();
+        let f = mgr.bdd_or(xy, z).unwrap();
+        mgr.ref_node(f);
+
+        let initial_size = mgr.bdd_size();
+
+        // Apply window reordering with window size 2
+        let final_size = mgr.reorder_window(2).unwrap();
+
+        // Final size should be reasonable
+        assert!(final_size > 0);
+        assert!(final_size <= initial_size + 10); // Allow some tolerance
+    }
+
+    #[test]
+    fn test_window_reorder_size_3() {
+        let mut mgr = DdManager::new();
+        for _ in 0..5 {
+            mgr.bdd_new_var().unwrap();
+        }
+
+        let vars: Vec<_> = (0..5).map(|i| mgr.var(i).unwrap()).collect();
+
+        // Build a complex BDD
+        let f1 = mgr.bdd_and(vars[0], vars[1]).unwrap();
+        let f2 = mgr.bdd_and(vars[2], vars[3]).unwrap();
+        let f3 = mgr.bdd_or(f1, f2).unwrap();
+        let f = mgr.bdd_and(f3, vars[4]).unwrap();
+        mgr.ref_node(f);
+
+        let initial_size = mgr.bdd_size();
+
+        // Apply window reordering with window size 3
+        let final_size = mgr.reorder_window(3).unwrap();
+
+        // Final size should be reasonable
+        assert!(final_size > 0);
+        assert!(final_size <= initial_size + 10); // Allow some tolerance
+    }
+
+    #[test]
+    fn test_window_reorder_size_4() {
+        let mut mgr = DdManager::new();
+        for _ in 0..6 {
+            mgr.bdd_new_var().unwrap();
+        }
+
+        let vars: Vec<_> = (0..6).map(|i| mgr.var(i).unwrap()).collect();
+
+        // Build a BDD
+        let f1 = mgr.bdd_and(vars[0], vars[1]).unwrap();
+        let f2 = mgr.bdd_and(vars[2], vars[3]).unwrap();
+        let f3 = mgr.bdd_and(vars[4], vars[5]).unwrap();
+        let f4 = mgr.bdd_or(f1, f2).unwrap();
+        let f = mgr.bdd_or(f4, f3).unwrap();
+        mgr.ref_node(f);
+
+        let initial_size = mgr.bdd_size();
+
+        // Apply window reordering with window size 4
+        let final_size = mgr.reorder_window(4).unwrap();
+
+        // Final size should be reasonable
+        assert!(final_size > 0);
+        assert!(final_size <= initial_size + 10); // Allow some tolerance
+    }
+
+    #[test]
+    fn test_window_reorder_invalid_size() {
+        let mut mgr = DdManager::new();
+        for _ in 0..3 {
+            mgr.bdd_new_var().unwrap();
+        }
+
+        // Window size too small
+        let result = mgr.reorder_window(1);
+        assert!(result.is_err());
+
+        // Window size too large
+        let result = mgr.reorder_window(10);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_window_reorder_single_var() {
+        let mut mgr = DdManager::new();
+        mgr.bdd_new_var().unwrap();
+
+        // Should succeed with no reordering (only 1 variable)
+        let size = mgr.reorder_window(2).unwrap();
+        // Size should be > 0 because variables are created, just not in any active BDDs
+        assert!(size > 0);
+    }
+
+    #[test]
+    fn test_window_reorder_exact_size() {
+        let mut mgr = DdManager::new();
+        for _ in 0..4 {
+            mgr.bdd_new_var().unwrap();
+        }
+
+        let vars: Vec<_> = (0..4).map(|i| mgr.var(i).unwrap()).collect();
+
+        // Build a BDD
+        let f1 = mgr.bdd_and(vars[0], vars[1]).unwrap();
+        let f2 = mgr.bdd_and(vars[2], vars[3]).unwrap();
+        let f = mgr.bdd_or(f1, f2).unwrap();
+        mgr.ref_node(f);
+
+        // Window size equals number of variables
+        let size = mgr.reorder_window(4).unwrap();
+        assert!(size > 0);
+    }
+
+    #[test]
+    fn test_window_reorder_preserves_semantics() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+        let z = mgr.bdd_new_var().unwrap();
+
+        // Build a BDD: (x AND y) OR z
+        let xy = mgr.bdd_and(x, y).unwrap();
+        let f = mgr.bdd_or(xy, z).unwrap();
+        mgr.ref_node(f);
+
+        // Count minterms before reordering
+        let count_before = mgr.bdd_count_minterm(f, 3);
+
+        // Apply window reordering
+        mgr.reorder_window(2).unwrap();
+
+        // Count minterms after reordering - should be the same
+        let count_after = mgr.bdd_count_minterm(f, 3);
+        assert!((count_before - count_after).abs() < 0.001);
+    }
+
+    #[test]
+    fn test_window_reorder_hooks_called() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let mut mgr = DdManager::new();
+        for _ in 0..3 {
+            mgr.bdd_new_var().unwrap();
+        }
+
+        let pre_count = Arc::new(AtomicUsize::new(0));
+        let post_count = Arc::new(AtomicUsize::new(0));
+
+        let pre_count_clone = pre_count.clone();
+        let post_count_clone = post_count.clone();
+
+        mgr.hooks_mut().add_pre_reorder_hook(Box::new(move || {
+            pre_count_clone.fetch_add(1, Ordering::SeqCst);
+        }));
+
+        mgr.hooks_mut().add_post_reorder_hook(Box::new(move || {
+            post_count_clone.fetch_add(1, Ordering::SeqCst);
+        }));
+
+        // Apply window reordering
+        mgr.reorder_window(2).unwrap();
+
+        // Both hooks should have been called
+        assert_eq!(pre_count.load(Ordering::SeqCst), 1);
+        assert_eq!(post_count.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn test_generate_permutations() {
+        let mut arr = vec![1, 2, 3];
+        let mut perms = Vec::new();
+
+        DdManager::generate_permutations(&mut arr, 0, &mut |p| {
+            perms.push(p.to_vec());
+        });
+
+        // 3! = 6 permutations
+        assert_eq!(perms.len(), 6);
+
+        // Check that all permutations are unique
+        perms.sort();
+        perms.dedup();
+        assert_eq!(perms.len(), 6);
     }
 }

@@ -4,7 +4,8 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**v0.3.0 Development - PHASE 4 COMPLETE ✅**
+**v0.3.0 Development - COMPLETE ✅**
+- **v0.3.0 Phase 5**: ✅ COMPLETE - 1/1 window permutation reordering implemented
 - **v0.3.0 Phase 4**: ✅ COMPLETE - 2/2 advanced BDD operations implemented
 - **v0.3.0 Phase 3**: ✅ COMPLETE - 2/2 approximation operations implemented
 - **v0.3.0 Phase 2**: ✅ COMPLETE - 2/2 compression operations implemented
@@ -12,13 +13,14 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 - **v0.2.0 Status**: ✅ COMPLETE - 11/11 functions, 119/119 tests passing
 - **v0.1.0 Release**: Ready for release after final review
 - **Build Status**: ✅ Successful
-- **Test Status**: 164 library tests passing (100%, +15 new)
-- **Coverage**: 78 functions (19.5% of C CUDD, up from 19%)
+- **Test Status**: 173 library tests passing (100%, +9 new)
+- **Coverage**: 79 functions (19.75% of C CUDD, up from 19.5%)
 - **Documentation**: ✅ Zero warnings, all modules documented
-- **Next Focus**: v0.3.0 Phase 5 - Alternative reordering algorithms
-- **Timeline**: Phases 1-4 complete (90% of v0.3.0), Phase 5 next
+- **Next Focus**: v0.3.0 Documentation & release
+- **Timeline**: All phases complete (100% of v0.3.0)
 
 **Recent Additions** (2025-11-18):
+- ✅ **v0.3.0 Phase 5**: Window permutation reordering (reorder_window)
 - ✅ **v0.3.0 Phase 4**: Advanced BDD operations (bdd_clipping_and, bdd_isop)
 - ✅ **v0.3.0 Phase 3**: Approximation operations (bdd_under_approx, bdd_over_approx)
 - ✅ **v0.3.0 Phase 2**: Compression operations (bdd_subset_compress, bdd_superset_compress)
