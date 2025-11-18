@@ -48,9 +48,13 @@ See `plan/NEXT_STEPS.md` for detailed roadmap.
 **Current Focus: Week 22 - Performance Optimization** 🎯
 
 - ✅ **Phase 1 Complete**: Benchmark suite established (2025-11-17)
-- **Phase 2 Next**: Profiling & performance analysis
+- ✅ **Phase 2 Complete**: Profiling & analysis complete (2025-11-18)
+- **Phase 3 Next**: Optimization implementation
 
-See detailed results in `plan/PERFORMANCE_BASELINE.md` and planning in `plan/NEXT_STEPS.md`.
+See detailed results in:
+- `plan/PERFORMANCE_BASELINE.md` - Benchmark results
+- `plan/PROFILING_ANALYSIS.md` - Profiling findings & optimization targets
+- `plan/NEXT_STEPS.md` - Current status and next actions
 
 **Completed milestones:**
 1. ✅ ~~Complete Week 13-14 BDD operations~~ (DONE)
@@ -71,6 +75,7 @@ See detailed results in `plan/PERFORMANCE_BASELINE.md` and planning in `plan/NEX
 - `plan/SUMMARY.md` - Executive summary
 - `plan/NEXT_STEPS.md` - Current status and next actions
 - `plan/PERFORMANCE_BASELINE.md` - **Performance benchmarks** (Week 22 Phase 1)
+- `plan/PROFILING_ANALYSIS.md` - **Profiling analysis & optimization targets** (Week 22 Phase 2)
 - `plan/trans_report/REPORT_s00.md` - Phase 1 translation report
 - `plan/trans_review/COMPREHENSIVE_REVIEW_2025-11-12.md` - **Latest comprehensive review** (Phase 3 complete)
 - `plan/trans_review/REVIEW_2025-11-12.md` - Phase 2 review
