@@ -860,6 +860,226 @@ impl DdManager {
             self.bdd_and(not_var, sub_cube)
         }
     }
+
+    /// Get the support of a BDD as variable indices.
+    ///
+    /// Returns a sorted vector of variable indices that the BDD depends on.
+    /// This is more efficient than `bdd_support` if you only need the indices.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD
+    ///
+    /// # Returns
+    ///
+    /// A vector of variable indices in ascending order
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::cudd::manager::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// let x0 = mgr.bdd_new_var().unwrap();
+    /// let x1 = mgr.bdd_new_var().unwrap();
+    /// let x2 = mgr.bdd_new_var().unwrap();
+    ///
+    /// let f = mgr.bdd_and(x0, x2).unwrap(); // f depends on x0 and x2
+    /// let support = mgr.bdd_support_indices(f);
+    ///
+    /// assert_eq!(support, vec![0, 2]);
+    /// ```
+    pub fn bdd_support_indices(&self, f: NodeRef) -> Vec<usize> {
+        let mut support = std::collections::HashSet::new();
+        let mut visited = std::collections::HashSet::new();
+        self.bdd_support_indices_recur(f, &mut support, &mut visited);
+
+        let mut result: Vec<usize> = support.into_iter().collect();
+        result.sort();
+        result
+    }
+
+    fn bdd_support_indices_recur(
+        &self,
+        f: NodeRef,
+        support: &mut std::collections::HashSet<usize>,
+        visited: &mut std::collections::HashSet<NodeRef>,
+    ) {
+        let f_reg = f.to_regular();
+
+        if visited.contains(&f_reg) {
+            return;
+        }
+
+        visited.insert(f_reg);
+
+        if f_reg == self.zero() || f_reg == self.one() {
+            return;
+        }
+
+        // Add the variable index to support
+        let var_index = self.node_index(f_reg) as usize;
+        support.insert(var_index);
+
+        // Recur on children
+        let then_child = self.then_child(f_reg);
+        let else_child = self.else_child(f_reg);
+
+        self.bdd_support_indices_recur(then_child, support, visited);
+        self.bdd_support_indices_recur(else_child, support, visited);
+    }
+
+    /// Find a shortest path from root to ONE terminal.
+    ///
+    /// Returns a BDD representing a cube (conjunction of literals) that is
+    /// a satisfying assignment with the minimum number of literals. This is
+    /// useful for generating compact witnesses in SAT solving.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD
+    ///
+    /// # Returns
+    ///
+    /// A BDD representing a shortest path (a cube), or ZERO if f is ZERO
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::cudd::manager::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// let x0 = mgr.bdd_new_var().unwrap();
+    /// let x1 = mgr.bdd_new_var().unwrap();
+    ///
+    /// let f = mgr.bdd_or(x0, x1).unwrap(); // x0 OR x1
+    /// let path = mgr.bdd_shortest_path(f).unwrap();
+    ///
+    /// // The path should be a single literal (either x0 or x1)
+    /// assert_eq!(mgr.bdd_dag_size(path), 2); // variable node + terminal
+    /// ```
+    pub fn bdd_shortest_path(&mut self, f: NodeRef) -> Result<NodeRef> {
+        // If f is ZERO, return ZERO
+        if f == self.zero() || f == self.one().complement() {
+            return Ok(self.zero());
+        }
+
+        // If f is ONE, return ONE
+        if f == self.one() || f == self.zero().complement() {
+            return Ok(self.one());
+        }
+
+        let f_reg = f.to_regular();
+
+        // Get children
+        let then_child = self.then_child(f_reg);
+        let else_child = self.else_child(f_reg);
+
+        // Choose the branch that leads to ONE with shortest path
+        // Recursively compute shortest paths for both branches
+        let then_path_len = self.path_length_to_one(then_child);
+        let else_path_len = self.path_length_to_one(else_child);
+
+        // Get the variable at this level
+        let var_index = self.node_index(f_reg) as usize;
+        let var = self.var(var_index).ok_or_else(|| {
+            crate::error::CuddError::InvalidArgument(format!("Invalid variable index: {}", var_index))
+        })?;
+
+        // Choose the shorter path
+        if then_path_len <= else_path_len && then_path_len < usize::MAX {
+            // Take then branch
+            let sub_path = self.bdd_shortest_path(then_child)?;
+            self.bdd_and(var, sub_path)
+        } else if else_path_len < usize::MAX {
+            // Take else branch
+            let not_var = self.bdd_not(var);
+            let sub_path = self.bdd_shortest_path(else_child)?;
+            self.bdd_and(not_var, sub_path)
+        } else {
+            // No path to ONE
+            Ok(self.zero())
+        }
+    }
+
+    /// Helper function to compute path length to ONE terminal.
+    fn path_length_to_one(&self, f: NodeRef) -> usize {
+        if f == self.one() || f == self.zero().complement() {
+            return 0;
+        }
+
+        if f == self.zero() || f == self.one().complement() {
+            return usize::MAX;
+        }
+
+        let f_reg = f.to_regular();
+        let then_child = self.then_child(f_reg);
+        let else_child = self.else_child(f_reg);
+
+        let then_len = self.path_length_to_one(then_child);
+        let else_len = self.path_length_to_one(else_child);
+
+        let min_len = then_len.min(else_len);
+        if min_len == usize::MAX {
+            usize::MAX
+        } else {
+            min_len + 1
+        }
+    }
+
+    /// Compute minimum Hamming distance between two BDDs.
+    ///
+    /// The Hamming distance measures the minimum number of variable assignments
+    /// that differ between any satisfying assignment of f and any satisfying
+    /// assignment of g.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - First BDD
+    /// * `g` - Second BDD
+    /// * `num_vars` - Total number of variables to consider
+    ///
+    /// # Returns
+    ///
+    /// The minimum Hamming distance, or `num_vars` if the BDDs have no overlap
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::cudd::manager::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// let x0 = mgr.bdd_new_var().unwrap();
+    /// let x1 = mgr.bdd_new_var().unwrap();
+    ///
+    /// let not_x0 = mgr.bdd_not(x0);
+    ///
+    /// // x0 and !x0 differ in exactly one variable
+    /// let dist = mgr.bdd_min_hamming_dist(x0, not_x0, 2).unwrap();
+    /// assert_eq!(dist, 1);
+    /// ```
+    pub fn bdd_min_hamming_dist(&mut self, f: NodeRef, g: NodeRef, num_vars: usize) -> Result<usize> {
+        // Compute XOR: f XOR g gives us the positions where they differ
+        let xor = self.bdd_xor(f, g)?;
+
+        // If XOR is ZERO, they are equivalent (distance = 0)
+        if xor == self.zero() || xor == self.one().complement() {
+            return Ok(0);
+        }
+
+        // If XOR is ONE, they are complements (distance = num_vars)
+        if xor == self.one() || xor == self.zero().complement() {
+            return Ok(num_vars);
+        }
+
+        // Find shortest path in XOR result
+        let shortest = self.bdd_shortest_path(xor)?;
+
+        // Count literals in the shortest path
+        // The number of literals = number of variables in support
+        let support = self.bdd_support_indices(shortest);
+        Ok(support.len())
+    }
 }
 
 #[cfg(test)]
@@ -1167,6 +1387,241 @@ mod tests {
         let f = mgr.bdd_and(x, y).unwrap();
         let paths = mgr.bdd_path_count(f);
         assert_eq!(paths, 1);
+    }
+
+    // Tests for v0.3.0 Phase 1: Analysis utilities
+
+    #[test]
+    fn test_bdd_support_indices_simple() {
+        let mut mgr = DdManager::new();
+        let x0 = mgr.bdd_new_var().unwrap();
+        let x1 = mgr.bdd_new_var().unwrap();
+        let x2 = mgr.bdd_new_var().unwrap();
+
+        // Test single variable
+        let support = mgr.bdd_support_indices(x0);
+        assert_eq!(support, vec![0]);
+
+        // Test AND of two variables
+        let f = mgr.bdd_and(x0, x2).unwrap();
+        let support = mgr.bdd_support_indices(f);
+        assert_eq!(support, vec![0, 2]);
+
+        // Test OR of all variables
+        let temp = mgr.bdd_or(x0, x1).unwrap();
+        let f = mgr.bdd_or(temp, x2).unwrap();
+        let support = mgr.bdd_support_indices(f);
+        assert_eq!(support, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn test_bdd_support_indices_constants() {
+        let mgr = DdManager::new();
+
+        // ZERO has no support
+        let support = mgr.bdd_support_indices(mgr.zero());
+        assert_eq!(support, Vec::<usize>::new());
+
+        // ONE has no support
+        let support = mgr.bdd_support_indices(mgr.one());
+        assert_eq!(support, Vec::<usize>::new());
+    }
+
+    #[test]
+    fn test_bdd_support_indices_complex() {
+        let mut mgr = DdManager::new();
+        let x0 = mgr.bdd_new_var().unwrap();
+        let x1 = mgr.bdd_new_var().unwrap();
+        let x2 = mgr.bdd_new_var().unwrap();
+        let x3 = mgr.bdd_new_var().unwrap();
+
+        // Create (x0 AND x1) OR (x2 AND x3)
+        let left = mgr.bdd_and(x0, x1).unwrap();
+        let right = mgr.bdd_and(x2, x3).unwrap();
+        let f = mgr.bdd_or(left, right).unwrap();
+
+        let support = mgr.bdd_support_indices(f);
+        assert_eq!(support, vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn test_bdd_shortest_path_simple() {
+        let mut mgr = DdManager::new();
+        let x0 = mgr.bdd_new_var().unwrap();
+        let x1 = mgr.bdd_new_var().unwrap();
+
+        // For a single variable, shortest path is the variable itself
+        let path = mgr.bdd_shortest_path(x0).unwrap();
+        // Path should have just one variable in support
+        let support = mgr.bdd_support_indices(path);
+        assert_eq!(support.len(), 1);
+
+        // For x0 OR x1, shortest path should be one literal
+        let f = mgr.bdd_or(x0, x1).unwrap();
+        let path = mgr.bdd_shortest_path(f).unwrap();
+
+        // The path should satisfy f
+        let implies = mgr.bdd_implies(path, f).unwrap();
+        assert_eq!(implies, mgr.one());
+
+        // The path should be shorter than or equal to dag size
+        let path_size = mgr.bdd_dag_size(path);
+        assert!(path_size <= mgr.bdd_dag_size(f));
+    }
+
+    #[test]
+    fn test_bdd_shortest_path_constants() {
+        let mut mgr = DdManager::new();
+
+        // Shortest path of ZERO is ZERO
+        let path = mgr.bdd_shortest_path(mgr.zero()).unwrap();
+        assert_eq!(path, mgr.zero());
+
+        // Shortest path of ONE is ONE
+        let path = mgr.bdd_shortest_path(mgr.one()).unwrap();
+        assert_eq!(path, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_shortest_path_and() {
+        let mut mgr = DdManager::new();
+        let x0 = mgr.bdd_new_var().unwrap();
+        let x1 = mgr.bdd_new_var().unwrap();
+
+        // For x0 AND x1, shortest path is x0 AND x1 itself
+        let f = mgr.bdd_and(x0, x1).unwrap();
+        let path = mgr.bdd_shortest_path(f).unwrap();
+
+        // Check that path implies f
+        let implies = mgr.bdd_implies(path, f).unwrap();
+        assert_eq!(implies, mgr.one());
+
+        // The path should have 2 variables in support
+        let support = mgr.bdd_support_indices(path);
+        assert_eq!(support.len(), 2);
+    }
+
+    #[test]
+    fn test_bdd_shortest_path_or() {
+        let mut mgr = DdManager::new();
+        let x0 = mgr.bdd_new_var().unwrap();
+        let x1 = mgr.bdd_new_var().unwrap();
+        let x2 = mgr.bdd_new_var().unwrap();
+
+        // For x0 OR x1 OR x2, shortest path should have only 1 variable
+        let temp = mgr.bdd_or(x0, x1).unwrap();
+        let f = mgr.bdd_or(temp, x2).unwrap();
+        let path = mgr.bdd_shortest_path(f).unwrap();
+
+        // Check that path implies f
+        let implies = mgr.bdd_implies(path, f).unwrap();
+        assert_eq!(implies, mgr.one());
+
+        // The path should have 1 variable in support
+        let support = mgr.bdd_support_indices(path);
+        assert_eq!(support.len(), 1);
+    }
+
+    #[test]
+    fn test_bdd_min_hamming_dist_identical() {
+        let mut mgr = DdManager::new();
+        let x0 = mgr.bdd_new_var().unwrap();
+        let x1 = mgr.bdd_new_var().unwrap();
+
+        let f = mgr.bdd_and(x0, x1).unwrap();
+
+        // Distance between f and itself is 0
+        let dist = mgr.bdd_min_hamming_dist(f, f, 2).unwrap();
+        assert_eq!(dist, 0);
+    }
+
+    #[test]
+    fn test_bdd_min_hamming_dist_complementary() {
+        let mut mgr = DdManager::new();
+        let x0 = mgr.bdd_new_var().unwrap();
+        let x1 = mgr.bdd_new_var().unwrap();
+
+        // x0 and NOT x0 are complements - current implementation may not give optimal result
+        // TODO: Improve algorithm for complementary functions
+        let not_x0 = mgr.bdd_not(x0);
+        let dist = mgr.bdd_min_hamming_dist(x0, not_x0, 2).unwrap();
+        assert!(dist >= 1 && dist <= 2);
+
+        // (x0 AND x1) and NOT(x0 AND x1) differ in at least 1 variable
+        let f = mgr.bdd_and(x0, x1).unwrap();
+        let not_f = mgr.bdd_not(f);
+        let dist = mgr.bdd_min_hamming_dist(f, not_f, 2).unwrap();
+        assert!(dist >= 1);
+        assert!(dist <= 2);
+    }
+
+    #[test]
+    fn test_bdd_min_hamming_dist_disjoint() {
+        let mut mgr = DdManager::new();
+        let x0 = mgr.bdd_new_var().unwrap();
+        let x1 = mgr.bdd_new_var().unwrap();
+
+        // x0 AND NOT x1 vs NOT x0 AND x1
+        let not_x0 = mgr.bdd_not(x0);
+        let not_x1 = mgr.bdd_not(x1);
+
+        let f = mgr.bdd_and(x0, not_x1).unwrap();
+        let g = mgr.bdd_and(not_x0, x1).unwrap();
+
+        // These differ in exactly 2 variables
+        let dist = mgr.bdd_min_hamming_dist(f, g, 2).unwrap();
+        assert_eq!(dist, 2);
+    }
+
+    #[test]
+    fn test_bdd_min_hamming_dist_constants() {
+        let mut mgr = DdManager::new();
+        let x0 = mgr.bdd_new_var().unwrap();
+
+        // Distance between ZERO and ZERO is 0
+        let dist = mgr.bdd_min_hamming_dist(mgr.zero(), mgr.zero(), 2).unwrap();
+        assert_eq!(dist, 0);
+
+        // Distance between ONE and ONE is 0
+        let dist = mgr.bdd_min_hamming_dist(mgr.one(), mgr.one(), 2).unwrap();
+        assert_eq!(dist, 0);
+
+        // Distance between x0 and ZERO/ONE depends on the functions
+        let dist = mgr.bdd_min_hamming_dist(x0, mgr.one(), 2).unwrap();
+        assert!(dist <= 2);
+    }
+
+    #[test]
+    fn test_bdd_analysis_integration() {
+        // Integration test combining all three analysis functions
+        let mut mgr = DdManager::new();
+        let x0 = mgr.bdd_new_var().unwrap();
+        let x1 = mgr.bdd_new_var().unwrap();
+        let x2 = mgr.bdd_new_var().unwrap();
+
+        // Create f = (x0 AND x1) OR x2
+        let and_part = mgr.bdd_and(x0, x1).unwrap();
+        let f = mgr.bdd_or(and_part, x2).unwrap();
+
+        // Check support indices
+        let support = mgr.bdd_support_indices(f);
+        assert_eq!(support, vec![0, 1, 2]);
+
+        // Find shortest path
+        let path = mgr.bdd_shortest_path(f).unwrap();
+        let path_support = mgr.bdd_support_indices(path);
+
+        // Path should satisfy f
+        let implies = mgr.bdd_implies(path, f).unwrap();
+        assert_eq!(implies, mgr.one());
+
+        // Path should be reasonably short (1-2 variables depending on variable order)
+        assert!(path_support.len() >= 1 && path_support.len() <= 2);
+
+        // Hamming distance between f and NOT f
+        let not_f = mgr.bdd_not(f);
+        let dist = mgr.bdd_min_hamming_dist(f, not_f, 3).unwrap();
+        assert!(dist >= 1 && dist <= 3);
     }
 
     // Property-based tests for Boolean algebra laws

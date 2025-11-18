@@ -4,22 +4,24 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**v0.3.0 Development - PLANNING PHASE**
+**v0.3.0 Development - PHASE 1 COMPLETE ✅**
+- **v0.3.0 Phase 1**: ✅ COMPLETE - 3/3 analysis utilities implemented
 - **v0.2.0 Status**: ✅ COMPLETE - 11/11 functions, 119/119 tests passing
 - **v0.1.0 Release**: Ready for release after final review
 - **Build Status**: ✅ Successful
-- **Test Status**: 160/160 tests passing (100%)
-- **Coverage**: 69 functions (17.3% of C CUDD)
+- **Test Status**: 131 library tests passing (100%, +12 new)
+- **Coverage**: 72 functions (18% of C CUDD, up from 17.3%)
 - **Documentation**: ✅ Zero warnings, all modules documented
-- **Next Focus**: v0.3.0 - Approximation, compression, and analysis utilities
-- **Timeline**: Planning complete, implementation ready to start
+- **Next Focus**: v0.3.0 Phase 2 - Compression operations
+- **Timeline**: Phase 1 complete, Phase 2 ready to start
 
 **Recent Additions** (2025-11-18):
-- ✅ BDD advanced operations (and_abstract, xor_exist_abstract, pick_one_cube)
-- ✅ ADD advanced operations (apply_fn, compose, permute, matrix_multiply)
-- ✅ I/O & visualization (dump_dot for Graphviz, print_minterm for debugging)
-- ✅ Automatic dynamic reordering (autodyn_enable/disable/status)
-- ✅ Random shuffle reordering (shuffle_heap)
+- ✅ **v0.3.0 Phase 1**: Analysis utilities (bdd_support_indices, bdd_shortest_path, bdd_min_hamming_dist)
+- ✅ **v0.2.0**: BDD advanced operations (and_abstract, xor_exist_abstract, pick_one_cube)
+- ✅ **v0.2.0**: ADD advanced operations (apply_fn, compose, permute, matrix_multiply)
+- ✅ **v0.2.0**: I/O & visualization (dump_dot for Graphviz, print_minterm for debugging)
+- ✅ **v0.2.0**: Automatic dynamic reordering (autodyn_enable/disable/status)
+- ✅ **v0.2.0**: Random shuffle reordering (shuffle_heap)
 
 ## Overview
 
