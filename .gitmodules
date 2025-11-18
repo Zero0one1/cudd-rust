@@ -1,3 +1,0 @@
-[submodule "src_c"]
-	path = src_c
-	url = https://github.com/cuddorg/cudd.git
