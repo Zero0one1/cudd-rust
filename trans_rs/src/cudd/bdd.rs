@@ -341,10 +341,14 @@ impl DdManager {
 
             // Prefer then branch if not zero
             if then_child != zero {
-                assignment[index] = true;
+                if index < assignment.len() {
+                    assignment[index] = true;
+                }
                 current = then_child;
             } else {
-                assignment[index] = false;
+                if index < assignment.len() {
+                    assignment[index] = false;
+                }
                 current = else_child;
             }
         }

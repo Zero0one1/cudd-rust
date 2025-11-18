@@ -111,7 +111,15 @@ cargo run --example simple_bdd     # BDD example
 cargo run --example simple_add     # ADD example
 cargo run --example simple_zdd     # ZDD example
 cargo run --example simple_reorder # Variable reordering example
+cargo run --example n_queens       # N-Queens problem solver
 ```
+
+## Documentation
+
+- **[Getting Started Guide](GETTING_STARTED.md)** - Tutorial for new users
+- **[Migration Guide](MIGRATION_GUIDE.md)** - For C CUDD users
+- **API Documentation** - Run `cargo doc --open` in `trans_rs/`
+- **Planning Documents** - See `plan/` directory
 
 ## Key Achievements
 
