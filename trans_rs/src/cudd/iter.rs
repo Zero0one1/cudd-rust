@@ -295,7 +295,7 @@ impl DdManager {
 /// Iterator over cubes (satisfying assignments).
 ///
 /// This iterator yields all cubes in the onset of a BDD or ADD.
-/// Each cube is a Vec<u8> where:
+/// Each cube is a `Vec<u8>` where:
 /// - 0 = variable is false
 /// - 1 = variable is true
 /// - 2 = variable is don't care
@@ -633,7 +633,7 @@ impl DdManager {
 /// Iterator over prime implicants.
 ///
 /// This iterator yields all prime implicants of a BDD given lower and upper bounds.
-/// Each prime is a Vec<u8> where:
+/// Each prime is a `Vec<u8>` where:
 /// - 0 = variable is false
 /// - 1 = variable is true
 /// - 2 = variable is don't care (not relevant to this prime)

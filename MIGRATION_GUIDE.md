@@ -132,6 +132,22 @@ The Rust CUDD library provides the same core functionality as C CUDD, but with:
 | `Cudd_AutodynDisable(mgr)` | `mgr.autodyn_disable()` | v0.2.0: Disable automatic reordering |
 | `Cudd_ReorderingStatus(mgr, method)` | `mgr.autodyn_status()` | v0.2.0: Returns `Option<ReorderMethod>` |
 
+### Iterator API (v0.4.0+)
+
+| C CUDD | Rust CUDD | Notes |
+|--------|-----------|-------|
+| `Cudd_FirstCube(mgr, f, &gen, cube)` | `mgr.first_cube(f, gen)` | v0.4.0: C-style cube iteration |
+| `Cudd_NextCube(mgr, gen, cube)` | `mgr.next_cube(gen)` | v0.4.0: Continue cube iteration |
+| | `mgr.cube_iterator(f)` | v0.4.0: Rust iterator for cubes ⭐ |
+| `Cudd_FirstPrime(mgr, l, u, &gen, prime)` | `mgr.first_prime(lower, upper, gen)` | v0.4.0: C-style prime iteration |
+| `Cudd_NextPrime(mgr, gen, prime)` | `mgr.next_prime(gen)` | v0.4.0: Continue prime iteration |
+| | `mgr.prime_iterator(lower, upper)` | v0.4.0: Rust iterator for primes ⭐ |
+| `Cudd_FirstNode(mgr, f, &gen)` | `mgr.first_node(f, gen)` | v0.4.0: C-style node iteration |
+| `Cudd_NextNode(mgr, gen)` | `mgr.next_node(gen)` | v0.4.0: Continue node iteration |
+| | `mgr.node_iterator(f)` | v0.4.0: Rust iterator for nodes ⭐ |
+
+**Note**: The Rust iterator wrappers (marked with ⭐) are idiomatic and work with `for` loops and iterator combinators.
+
 ### Hooks and Callbacks
 
 | C CUDD | Rust CUDD | Notes |
@@ -325,6 +341,69 @@ mgr.add_pre_gc_hook(move |mgr| {
 });
 ```
 
+### Example 6: Iterator API (v0.4.0+)
+
+**C CUDD:**
+```c
+DdGen *gen;
+int *cube;
+CUDD_VALUE_TYPE value;
+
+// Enumerate all cubes (satisfying assignments)
+Cudd_ForeachCube(mgr, f, gen, cube, value) {
+    // Process cube...
+    for (int i = 0; i < nvars; i++) {
+        printf("%d ", cube[i]);
+    }
+    printf("\n");
+}
+
+// Or using FirstCube/NextCube
+DdGen *gen;
+int *cube = (int *)malloc(nvars * sizeof(int));
+int result = Cudd_FirstCube(mgr, f, &gen, cube);
+while (result) {
+    // Process cube...
+    result = Cudd_NextCube(mgr, gen, cube);
+}
+Cudd_GenFree(gen);
+free(cube);
+```
+
+**Rust CUDD:**
+```rust
+// Idiomatic Rust iterator (recommended)
+for cube in mgr.cube_iterator(f)? {
+    // Process cube...
+    println!("{:?}", cube);
+}
+
+// Use iterator combinators
+let first_10: Vec<_> = mgr.cube_iterator(f)?.take(10).collect();
+let count = mgr.cube_iterator(f)?.count();
+
+// Prime iteration (minimal covers)
+for prime in mgr.prime_iterator(lower, upper)? {
+    println!("Prime: {:?}", prime);
+}
+
+// Node iteration (structural traversal)
+for node in mgr.node_iterator(f)? {
+    println!("Node: {:?}", node);
+}
+
+// Filter solutions where first variable is true
+let solutions: Vec<_> = mgr.cube_iterator(f)?
+    .filter(|cube| cube[0] == 1)
+    .collect();
+```
+
+**Key differences:**
+- Rust iterators work with `for` loops and combinators (`.map()`, `.filter()`, `.take()`, etc.)
+- No manual memory management or generator cleanup
+- Lazy evaluation (only compute solutions as needed)
+- Type-safe and memory-safe
+
 ## Common Pitfalls
 
 ### 1. Forgetting Error Handling
@@ -381,12 +460,34 @@ The following C CUDD features are not yet in the Rust version:
 
 ## Version Compatibility
 
-This guide is for Rust CUDD v0.1.0, which implements:
+This guide covers Rust CUDD v0.1.0 through v0.4.0:
+
+**v0.1.0** (Base release):
 - All core BDD operations (24 operations)
 - All core ADD operations (15 operations)
 - All core ZDD operations (10 operations)
 - Variable reordering (sifting)
 - Hook system
 - Text-based serialization
+
+**v0.2.0** (Advanced operations):
+- BDD advanced operations (and_abstract, xor_exist_abstract, pick_one_cube)
+- ADD advanced operations (apply_fn, compose, permute, matrix_multiply)
+- I/O & visualization (dump_dot, print_minterm)
+- Automatic dynamic reordering (autodyn_enable/disable/status)
+- Random shuffle reordering (shuffle_heap)
+
+**v0.3.0** (Analysis & optimization):
+- Approximation operations (under_approx, over_approx)
+- Compression operations (subset_compress, superset_compress)
+- Analysis utilities (support_indices, shortest_path, min_hamming_dist)
+- Advanced BDD operations (clipping_and, isop)
+- Window permutation reordering
+
+**v0.4.0** (Iterator API):
+- Cube iteration (enumerate satisfying assignments)
+- Prime iteration (enumerate prime implicants)
+- Node iteration (traverse BDD structure)
+- Idiomatic Rust iterators with full combinator support
 
 Future versions will add more features and optimize performance.
