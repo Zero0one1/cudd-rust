@@ -638,32 +638,27 @@ impl DdManager {
     ///
     /// The number of nodes in the BDD
     pub fn bdd_dag_size(&self, f: NodeRef) -> usize {
+        // Iterative implementation using explicit stack
+        // This avoids stack overflow on large diagrams and reduces overhead
         let mut visited = std::collections::HashSet::new();
-        self.bdd_dag_size_recur(f, &mut visited)
-    }
+        let mut stack = Vec::new();
+        let mut count = 0;
 
-    fn bdd_dag_size_recur(
-        &self,
-        f: NodeRef,
-        visited: &mut std::collections::HashSet<NodeRef>,
-    ) -> usize {
-        let f_reg = f.to_regular();
+        stack.push(f.to_regular());
 
-        if visited.contains(&f_reg) {
-            return 0;
+        while let Some(node) = stack.pop() {
+            if visited.insert(node) {
+                count += 1;
+
+                // Don't traverse children of terminal nodes
+                if node != self.zero() && node != self.one() {
+                    stack.push(self.then_child(node));
+                    stack.push(self.else_child(node));
+                }
+            }
         }
 
-        visited.insert(f_reg);
-
-        if f_reg == self.zero() || f_reg == self.one() {
-            return 1;
-        }
-
-        let then_child = self.then_child(f_reg);
-        let else_child = self.else_child(f_reg);
-
-        1 + self.bdd_dag_size_recur(then_child, visited)
-            + self.bdd_dag_size_recur(else_child, visited)
+        count
     }
 
     /// Count the number of paths from root to terminal ONE.

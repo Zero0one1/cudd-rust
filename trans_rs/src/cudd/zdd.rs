@@ -795,30 +795,27 @@ impl DdManager {
     pub fn zdd_dag_size(&self, p: NodeRef) -> usize {
         use std::collections::HashSet;
 
-        fn count_nodes(
-            mgr: &DdManager,
-            p: NodeRef,
-            visited: &mut HashSet<NodeRef>,
-        ) -> usize {
-            // If already visited, return 0
-            if !visited.insert(p) {
-                return 0;
+        // Iterative implementation using explicit stack
+        // This avoids stack overflow on large diagrams and reduces overhead
+        let mut visited = HashSet::new();
+        let mut stack = Vec::new();
+        let mut count = 0;
+
+        stack.push(p);
+
+        while let Some(node) = stack.pop() {
+            if visited.insert(node) {
+                count += 1;
+
+                // Don't traverse children of terminal nodes
+                if !self.is_constant(node) {
+                    stack.push(self.then_child(node));
+                    stack.push(self.else_child(node));
+                }
             }
-
-            // Terminal nodes count as 1
-            if mgr.is_constant(p) {
-                return 1;
-            }
-
-            // Recursive case
-            let p_then = mgr.then_child(p);
-            let p_else = mgr.else_child(p);
-
-            1 + count_nodes(mgr, p_then, visited) + count_nodes(mgr, p_else, visited)
         }
 
-        let mut visited = HashSet::new();
-        count_nodes(self, p, &mut visited)
+        count
     }
 
     /// Convert a ZDD to a BDD.
