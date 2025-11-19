@@ -103,7 +103,8 @@ impl DdManager {
         self.perm[index2] = level;
 
         // Invalidate the cache since the variable order changed
-        self.cache.clear();
+        // Use O(1) generation increment instead of O(n) clear
+        self.cache.invalidate();
 
         // Return the current size
         Ok(self.bdd_size())
@@ -338,8 +339,9 @@ impl DdManager {
             self.perm[index] = level;
         }
 
-        // Clear cache since variable order changed
-        self.cache.clear();
+        // Invalidate cache since variable order changed
+        // Use O(1) generation increment instead of O(n) clear
+        self.cache.invalidate();
 
         Ok(())
     }
