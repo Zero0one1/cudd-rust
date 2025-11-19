@@ -99,6 +99,37 @@ pub fn save_add_binary<P: AsRef<Path>>(
     save_dd_binary(mgr, root, path, DdType::ADD)
 }
 
+/// Save a ZDD to a binary file.
+///
+/// Binary format is compact and efficient for large diagrams.
+///
+/// # Arguments
+///
+/// * `mgr` - The manager containing the ZDD
+/// * `root` - The root node of the ZDD to save
+/// * `path` - The file path to write to
+///
+/// # Example
+///
+/// ```rust
+/// use cudd::DdManager;
+/// use cudd::dddmp::save_zdd_binary;
+///
+/// let mut mgr = DdManager::new();
+/// let x = mgr.zdd_ith_var(0).unwrap();
+/// let y = mgr.zdd_ith_var(1).unwrap();
+/// let f = mgr.zdd_union(x, y).unwrap();
+///
+/// save_zdd_binary(&mgr, f, "output.zdd.bin").unwrap();
+/// ```
+pub fn save_zdd_binary<P: AsRef<Path>>(
+    mgr: &DdManager,
+    root: NodeRef,
+    path: P,
+) -> Result<()> {
+    save_dd_binary(mgr, root, path, DdType::ZDD)
+}
+
 /// Internal function to save a decision diagram in binary format.
 fn save_dd_binary<P: AsRef<Path>>(
     mgr: &DdManager,
@@ -366,6 +397,25 @@ pub fn load_bdd_binary<P: AsRef<Path>>(path: P) -> Result<(DdManager, NodeRef)> 
 /// * `path` - The file path to read from
 pub fn load_add_binary<P: AsRef<Path>>(path: P) -> Result<(DdManager, NodeRef)> {
     load_dd_binary(path, DdType::ADD)
+}
+
+/// Load a ZDD from a binary file.
+///
+/// Returns a new manager and the root node.
+///
+/// # Arguments
+///
+/// * `path` - The file path to read from
+///
+/// # Example
+///
+/// ```rust,no_run
+/// use cudd::dddmp::load_zdd_binary;
+///
+/// let (mut mgr, root) = load_zdd_binary("input.zdd.bin").unwrap();
+/// ```
+pub fn load_zdd_binary<P: AsRef<Path>>(path: P) -> Result<(DdManager, NodeRef)> {
+    load_dd_binary(path, DdType::ZDD)
 }
 
 /// Internal function to load a decision diagram from binary format.

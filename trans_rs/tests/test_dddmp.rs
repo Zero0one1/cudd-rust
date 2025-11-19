@@ -562,3 +562,189 @@ fn test_binary_file_size_smaller() {
     let _ = fs::remove_file(text_path);
     let _ = fs::remove_file(bin_path);
 }
+
+// ZDD binary format tests
+
+#[test]
+fn test_zdd_binary_save_load_simple() {
+    let path = "/tmp/test_zdd_simple_bin.zdd";
+
+    // Create a simple ZDD: x union y
+    let mut mgr = DdManager::new();
+    let x = mgr.zdd_ith_var(0).unwrap();
+    let y = mgr.zdd_ith_var(1).unwrap();
+    let f = mgr.zdd_union(x, y).unwrap();
+
+    // Save to binary file
+    dddmp::save_zdd_binary(&mgr, f, path).unwrap();
+
+    // Load from binary file
+    let (mut mgr2, f2) = dddmp::load_zdd_binary(path).unwrap();
+
+    // Verify the loaded ZDD
+    let count1 = mgr.zdd_count(f).unwrap();
+    let count2 = mgr2.zdd_count(f2).unwrap();
+    assert_eq!(count1, count2);
+
+    // Cleanup
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn test_zdd_binary_save_load_constants() {
+    let path = "/tmp/test_zdd_constants_bin.zdd";
+
+    // Test empty set
+    {
+        let mgr = DdManager::new();
+        let empty = mgr.zdd_empty();
+
+        dddmp::save_zdd_binary(&mgr, empty, path).unwrap();
+        let (mgr2, f2) = dddmp::load_zdd_binary(path).unwrap();
+
+        assert_eq!(mgr2.zdd_count(f2).unwrap(), 0);
+    }
+
+    // Test base set
+    {
+        let mgr = DdManager::new();
+        let base = mgr.zdd_base();
+
+        dddmp::save_zdd_binary(&mgr, base, path).unwrap();
+        let (mgr2, f2) = dddmp::load_zdd_binary(path).unwrap();
+
+        assert_eq!(mgr2.zdd_count(f2).unwrap(), 1);
+    }
+
+    // Cleanup
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn test_zdd_binary_save_load_complex() {
+    let path = "/tmp/test_zdd_complex_bin.zdd";
+
+    // Create a complex ZDD: (x union y) intersect (x union z)
+    let mut mgr = DdManager::new();
+    let x = mgr.zdd_ith_var(0).unwrap();
+    let y = mgr.zdd_ith_var(1).unwrap();
+    let z = mgr.zdd_ith_var(2).unwrap();
+
+    let union_xy = mgr.zdd_union(x, y).unwrap();
+    let union_xz = mgr.zdd_union(x, z).unwrap();
+    let f = mgr.zdd_intersect(union_xy, union_xz).unwrap();
+
+    // Save to binary file
+    dddmp::save_zdd_binary(&mgr, f, path).unwrap();
+
+    // Load from binary file
+    let (mut mgr2, f2) = dddmp::load_zdd_binary(path).unwrap();
+
+    // Verify counts match
+    let count1 = mgr.zdd_count(f).unwrap();
+    let count2 = mgr2.zdd_count(f2).unwrap();
+    assert_eq!(count1, count2);
+
+    // Cleanup
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn test_zdd_binary_round_trip() {
+    let path = "/tmp/test_zdd_round_trip_bin.zdd";
+
+    // Create multiple ZDDs and test round-trip for each
+    let mut mgr = DdManager::new();
+
+    let test_cases = vec![
+        mgr.zdd_empty(),
+        mgr.zdd_base(),
+        mgr.zdd_ith_var(0).unwrap(),
+        mgr.zdd_ith_var(1).unwrap(),
+    ];
+
+    for (i, zdd) in test_cases.iter().enumerate() {
+        let test_path = format!("{}.{}", path, i);
+
+        // Save
+        dddmp::save_zdd_binary(&mgr, *zdd, &test_path).unwrap();
+
+        // Load
+        let (mut mgr2, loaded) = dddmp::load_zdd_binary(&test_path).unwrap();
+
+        // Verify
+        let count1 = mgr.zdd_count(*zdd).unwrap();
+        let count2 = mgr2.zdd_count(loaded).unwrap();
+        assert_eq!(count1, count2);
+
+        // Cleanup
+        let _ = fs::remove_file(&test_path);
+    }
+}
+
+#[test]
+fn test_zdd_binary_multiple_variables() {
+    let path = "/tmp/test_zdd_multi_var_bin.zdd";
+
+    // Create a ZDD with many variables
+    let mut mgr = DdManager::new();
+    let mut vars = Vec::new();
+    for i in 0..10 {
+        vars.push(mgr.zdd_ith_var(i).unwrap());
+    }
+
+    // Create a function: union of all variables
+    let mut f = mgr.zdd_empty();
+    for &v in &vars {
+        f = mgr.zdd_union(f, v).unwrap();
+    }
+
+    // Save to binary file
+    dddmp::save_zdd_binary(&mgr, f, path).unwrap();
+
+    // Load from binary file
+    let (mut mgr2, f2) = dddmp::load_zdd_binary(path).unwrap();
+
+    // Verify counts match
+    let count1 = mgr.zdd_count(f).unwrap();
+    let count2 = mgr2.zdd_count(f2).unwrap();
+    assert_eq!(count1, count2);
+
+    // Count should be 10 (one set for each variable)
+    assert_eq!(count1, 10);
+
+    // Cleanup
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn test_zdd_binary_large_set() {
+    let path = "/tmp/test_zdd_large_bin.zdd";
+
+    // Create a ZDD representing a combinatorial structure
+    let mut mgr = DdManager::new();
+    let x0 = mgr.zdd_ith_var(0).unwrap();
+    let x1 = mgr.zdd_ith_var(1).unwrap();
+    let x2 = mgr.zdd_ith_var(2).unwrap();
+
+    // Create union: {0} ∪ {1} ∪ {2}
+    let result = mgr.zdd_union(x0, x1).unwrap();
+    let result = mgr.zdd_union(result, x2).unwrap();
+
+    // Save to binary file
+    dddmp::save_zdd_binary(&mgr, result, path).unwrap();
+
+    // Load from binary file
+    let (mut mgr2, f2) = dddmp::load_zdd_binary(path).unwrap();
+
+    // Verify counts match
+    let count1 = mgr.zdd_count(result).unwrap();
+    let count2 = mgr2.zdd_count(f2).unwrap();
+    assert_eq!(count1, count2);
+
+    // Count should be 3 (three singleton sets: {0}, {1}, {2})
+    assert_eq!(count1, 3);
+
+    // Cleanup
+    let _ = fs::remove_file(path);
+}

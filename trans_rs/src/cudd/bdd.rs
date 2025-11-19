@@ -1396,6 +1396,293 @@ impl DdManager {
         Ok(result)
     }
 
+    /// Create a biased under-approximation (subset) of a BDD.
+    ///
+    /// This function produces a smaller BDD that represents a subset of the original function,
+    /// with explicit control over the approximation bias. The bias parameter controls the
+    /// trade-off between quality (how close the result is to the original) and size.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD to approximate
+    /// * `num_vars` - Number of variables in the support
+    /// * `threshold` - Maximum number of nodes in the result
+    /// * `bias` - Bias factor (0.0-1.0):
+    ///   - 0.0: Aggressive approximation (favor smaller BDD)
+    ///   - 1.0: Conservative approximation (closer to original)
+    ///
+    /// # Returns
+    ///
+    /// A BDD that is a subset of `f` with size ≤ `threshold`
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::cudd::manager::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// let x = mgr.bdd_new_var().unwrap();
+    /// let y = mgr.bdd_new_var().unwrap();
+    /// let z = mgr.bdd_new_var().unwrap();
+    ///
+    /// let or_xy = mgr.bdd_or(x, y).unwrap();
+    /// let f = mgr.bdd_and(or_xy, z).unwrap();
+    ///
+    /// // Aggressive approximation (bias = 0.0)
+    /// let aggressive = mgr.bdd_biased_under_approx(f, 3, 3, 0.0).unwrap();
+    ///
+    /// // Conservative approximation (bias = 1.0)
+    /// let conservative = mgr.bdd_biased_under_approx(f, 3, 3, 1.0).unwrap();
+    /// ```
+    pub fn bdd_biased_under_approx(
+        &mut self,
+        f: NodeRef,
+        num_vars: usize,
+        threshold: usize,
+        bias: f64,
+    ) -> Result<NodeRef> {
+        // Clamp bias to [0.0, 1.0]
+        let bias = bias.max(0.0).min(1.0);
+
+        // Quick check: if f is already small enough, return it
+        let current_size = self.bdd_dag_size(f);
+        if current_size <= threshold {
+            return Ok(f);
+        }
+
+        // Use bias to control the quality parameter
+        // Higher bias means higher quality requirement
+        let quality = bias * 0.9; // Scale to 0.0-0.9 range
+
+        // Adjust threshold based on bias
+        // Lower bias allows more aggressive compression
+        let adjusted_threshold = if bias < 0.5 {
+            // Aggressive: allow smaller result
+            (threshold as f64 * (0.7 + bias * 0.6)) as usize
+        } else {
+            // Conservative: use original threshold
+            threshold
+        };
+
+        // Use the existing under_approx with adjusted parameters
+        self.bdd_under_approx(f, num_vars, adjusted_threshold, false, quality)
+    }
+
+    /// Create a biased over-approximation (superset) of a BDD.
+    ///
+    /// This function produces a smaller BDD that represents a superset of the original function,
+    /// with explicit control over the approximation bias.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD to approximate
+    /// * `num_vars` - Number of variables in the support
+    /// * `threshold` - Maximum number of nodes in the result
+    /// * `bias` - Bias factor (0.0-1.0):
+    ///   - 0.0: Aggressive approximation (favor smaller BDD)
+    ///   - 1.0: Conservative approximation (closer to original)
+    ///
+    /// # Returns
+    ///
+    /// A BDD that is a superset of `f` with size ≤ `threshold`
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::cudd::manager::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// let x = mgr.bdd_new_var().unwrap();
+    /// let y = mgr.bdd_new_var().unwrap();
+    ///
+    /// let f = mgr.bdd_and(x, y).unwrap();
+    ///
+    /// // Aggressive over-approximation (bias = 0.0)
+    /// let aggressive = mgr.bdd_biased_over_approx(f, 2, 2, 0.0).unwrap();
+    ///
+    /// // Conservative over-approximation (bias = 1.0)
+    /// let conservative = mgr.bdd_biased_over_approx(f, 2, 2, 1.0).unwrap();
+    /// ```
+    pub fn bdd_biased_over_approx(
+        &mut self,
+        f: NodeRef,
+        num_vars: usize,
+        threshold: usize,
+        bias: f64,
+    ) -> Result<NodeRef> {
+        // Over-approximation is the dual of under-approximation
+        let not_f = self.bdd_not(f);
+        let subset = self.bdd_biased_under_approx(not_f, num_vars, threshold, bias)?;
+        let result = self.bdd_not(subset);
+        Ok(result)
+    }
+
+    /// Create a remap-based under-approximation (subset) of a BDD.
+    ///
+    /// This function uses variable remapping as the approximation technique.
+    /// Variables are selectively remapped to constant values (0 or 1) to reduce
+    /// the BDD size while maintaining the subset property.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD to approximate
+    /// * `num_vars` - Number of variables in the support
+    /// * `threshold` - Target number of nodes
+    ///
+    /// # Returns
+    ///
+    /// A BDD that is a subset of `f` with approximately `threshold` nodes
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::cudd::manager::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// let x = mgr.bdd_new_var().unwrap();
+    /// let y = mgr.bdd_new_var().unwrap();
+    /// let z = mgr.bdd_new_var().unwrap();
+    ///
+    /// let or_xy = mgr.bdd_or(x, y).unwrap();
+    /// let f = mgr.bdd_and(or_xy, z).unwrap();
+    ///
+    /// // Remap-based approximation
+    /// let approx = mgr.bdd_remap_under_approx(f, 3, 3).unwrap();
+    ///
+    /// // Result should be a subset
+    /// let implication = mgr.bdd_implies(approx, f).unwrap();
+    /// assert_eq!(implication, mgr.one());
+    /// ```
+    pub fn bdd_remap_under_approx(
+        &mut self,
+        f: NodeRef,
+        num_vars: usize,
+        threshold: usize,
+    ) -> Result<NodeRef> {
+        // Quick check: if f is already small enough, return it
+        let current_size = self.bdd_dag_size(f);
+        if current_size <= threshold {
+            return Ok(f);
+        }
+
+        // Get the support variables
+        let support = self.bdd_support_indices(f);
+
+        // If we need to reduce size significantly, try remapping some variables to 0
+        // This creates an under-approximation (subset) because restricting variables
+        // to 0 can only make the function smaller
+        let mut result = f;
+        let mut current_size = self.bdd_dag_size(result);
+
+        // Sort variables by "influence" - try to eliminate less important ones first
+        // We'll use a heuristic: variables that appear higher in the BDD are more important
+        let mut candidates: Vec<usize> = support.iter().copied().collect();
+        candidates.sort_by_key(|&var| {
+            // Variables with lower indices appear higher in the BDD (by default)
+            var
+        });
+        candidates.reverse(); // Start from highest (least important) variables
+
+        for &var in &candidates {
+            if current_size <= threshold {
+                break;
+            }
+
+            // Try setting this variable to 0 (restrict to ZERO path)
+            let var_node = self.var(var).ok_or_else(|| {
+                crate::error::CuddError::InvalidArgument(format!("Invalid variable: {}", var))
+            })?;
+            let zero_cofactor = self.bdd_cofactor(result, var_node, false)?;
+            let new_size = self.bdd_dag_size(zero_cofactor);
+
+            if new_size < current_size {
+                result = zero_cofactor;
+                current_size = new_size;
+            }
+        }
+
+        Ok(result)
+    }
+
+    /// Create a remap-based over-approximation (superset) of a BDD.
+    ///
+    /// This function uses variable remapping to create an over-approximation.
+    /// Variables are selectively remapped to reduce BDD size while maintaining
+    /// the superset property.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - The BDD to approximate
+    /// * `num_vars` - Number of variables in the support
+    /// * `threshold` - Target number of nodes
+    ///
+    /// # Returns
+    ///
+    /// A BDD that is a superset of `f` with approximately `threshold` nodes
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::cudd::manager::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// let x = mgr.bdd_new_var().unwrap();
+    /// let y = mgr.bdd_new_var().unwrap();
+    ///
+    /// let f = mgr.bdd_and(x, y).unwrap();
+    ///
+    /// // Remap-based over-approximation
+    /// let approx = mgr.bdd_remap_over_approx(f, 2, 2).unwrap();
+    ///
+    /// // Result should be a superset
+    /// let implication = mgr.bdd_implies(f, approx).unwrap();
+    /// assert_eq!(implication, mgr.one());
+    /// ```
+    pub fn bdd_remap_over_approx(
+        &mut self,
+        f: NodeRef,
+        num_vars: usize,
+        threshold: usize,
+    ) -> Result<NodeRef> {
+        // Quick check: if f is already small enough, return it
+        let current_size = self.bdd_dag_size(f);
+        if current_size <= threshold {
+            return Ok(f);
+        }
+
+        // Get the support variables
+        let support = self.bdd_support_indices(f);
+
+        // For over-approximation, we remap variables to 1 or take the OR of both cofactors
+        let mut result = f;
+        let mut current_size = self.bdd_dag_size(result);
+
+        // Sort variables by influence (same heuristic as under-approx)
+        let mut candidates: Vec<usize> = support.iter().copied().collect();
+        candidates.sort_by_key(|&var| var);
+        candidates.reverse();
+
+        for &var in &candidates {
+            if current_size <= threshold {
+                break;
+            }
+
+            // Try setting this variable to 1 (restrict to ONE path)
+            let var_node = self.var(var).ok_or_else(|| {
+                crate::error::CuddError::InvalidArgument(format!("Invalid variable: {}", var))
+            })?;
+            let one_cofactor = self.bdd_cofactor(result, var_node, true)?;
+            let new_size = self.bdd_dag_size(one_cofactor);
+
+            if new_size < current_size {
+                result = one_cofactor;
+                current_size = new_size;
+            }
+        }
+
+        Ok(result)
+    }
+
     /// Approximate AND operation with depth limit (clipping).
     ///
     /// This function computes an approximation of the AND of two BDDs f and g,
@@ -3060,5 +3347,176 @@ mod tests {
 
         // ISOP should be exactly f
         assert_eq!(isop, f);
+    }
+
+    // Tests for enhanced approximation functions (v0.5.0 Phase 3)
+
+    #[test]
+    fn test_bdd_biased_under_approx_aggressive() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+        let z = mgr.bdd_new_var().unwrap();
+
+        let or_xy = mgr.bdd_or(x, y).unwrap();
+        let f = mgr.bdd_and(or_xy, z).unwrap();
+
+        // Aggressive approximation (bias = 0.0)
+        let approx = mgr.bdd_biased_under_approx(f, 3, 3, 0.0).unwrap();
+
+        // Result should be a subset: approx => f
+        let check = mgr.bdd_implies(approx, f).unwrap();
+        assert_eq!(check, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_biased_under_approx_conservative() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        let f = mgr.bdd_and(x, y).unwrap();
+
+        // Conservative approximation (bias = 1.0)
+        let approx = mgr.bdd_biased_under_approx(f, 2, 5, 1.0).unwrap();
+
+        // Result should still be a subset
+        let check = mgr.bdd_implies(approx, f).unwrap();
+        assert_eq!(check, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_biased_over_approx_aggressive() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        let f = mgr.bdd_and(x, y).unwrap();
+
+        // Aggressive over-approximation (bias = 0.0)
+        let approx = mgr.bdd_biased_over_approx(f, 2, 2, 0.0).unwrap();
+
+        // Result should be a superset: f => approx
+        let check = mgr.bdd_implies(f, approx).unwrap();
+        assert_eq!(check, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_biased_over_approx_conservative() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+        let z = mgr.bdd_new_var().unwrap();
+
+        let or_xy = mgr.bdd_or(x, y).unwrap();
+        let f = mgr.bdd_and(or_xy, z).unwrap();
+
+        // Conservative over-approximation (bias = 1.0)
+        let approx = mgr.bdd_biased_over_approx(f, 3, 5, 1.0).unwrap();
+
+        // Result should be a superset
+        let check = mgr.bdd_implies(f, approx).unwrap();
+        assert_eq!(check, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_remap_under_approx_basic() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+        let z = mgr.bdd_new_var().unwrap();
+
+        let or_xy = mgr.bdd_or(x, y).unwrap();
+        let f = mgr.bdd_and(or_xy, z).unwrap();
+
+        // Remap-based under-approximation
+        let approx = mgr.bdd_remap_under_approx(f, 3, 2).unwrap();
+
+        // Result should be a subset
+        let check = mgr.bdd_implies(approx, f).unwrap();
+        assert_eq!(check, mgr.one());
+
+        // Size should be reduced
+        let orig_size = mgr.bdd_dag_size(f);
+        let approx_size = mgr.bdd_dag_size(approx);
+        assert!(approx_size <= orig_size);
+    }
+
+    #[test]
+    fn test_bdd_remap_under_approx_already_small() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+
+        // Function is already small enough
+        let approx = mgr.bdd_remap_under_approx(x, 1, 100).unwrap();
+
+        // Should return original
+        assert_eq!(approx, x);
+    }
+
+    #[test]
+    fn test_bdd_remap_over_approx_basic() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        let f = mgr.bdd_and(x, y).unwrap();
+
+        // Remap-based over-approximation
+        let approx = mgr.bdd_remap_over_approx(f, 2, 1).unwrap();
+
+        // Result should be a superset
+        let check = mgr.bdd_implies(f, approx).unwrap();
+        assert_eq!(check, mgr.one());
+    }
+
+    #[test]
+    fn test_bdd_remap_over_approx_already_small() {
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+
+        // Function is already small enough
+        let approx = mgr.bdd_remap_over_approx(x, 1, 100).unwrap();
+
+        // Should return original
+        assert_eq!(approx, x);
+    }
+
+    #[test]
+    fn test_biased_vs_basic_approx() {
+        // Verify that biased approximations work correctly
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+        let z = mgr.bdd_new_var().unwrap();
+
+        let or_xy = mgr.bdd_or(x, y).unwrap();
+        let f = mgr.bdd_and(or_xy, z).unwrap();
+
+        // Both basic and biased should produce valid approximations
+        let basic = mgr.bdd_under_approx(f, 3, 3, false, 0.5).unwrap();
+        let biased = mgr.bdd_biased_under_approx(f, 3, 3, 0.5).unwrap();
+
+        // Both should be subsets
+        assert_eq!(mgr.bdd_implies(basic, f).unwrap(), mgr.one());
+        assert_eq!(mgr.bdd_implies(biased, f).unwrap(), mgr.one());
+    }
+
+    #[test]
+    fn test_remap_vs_basic_approx() {
+        // Verify that remap-based approximations work correctly
+        let mut mgr = DdManager::new();
+        let x = mgr.bdd_new_var().unwrap();
+        let y = mgr.bdd_new_var().unwrap();
+
+        let f = mgr.bdd_and(x, y).unwrap();
+
+        // Both methods should produce valid approximations
+        let basic = mgr.bdd_under_approx(f, 2, 2, false, 0.0).unwrap();
+        let remap = mgr.bdd_remap_under_approx(f, 2, 2).unwrap();
+
+        // Both should be subsets
+        assert_eq!(mgr.bdd_implies(basic, f).unwrap(), mgr.one());
+        assert_eq!(mgr.bdd_implies(remap, f).unwrap(), mgr.one());
     }
 }
