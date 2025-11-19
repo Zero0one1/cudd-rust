@@ -4,8 +4,8 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**v0.4.0 Development - IN PROGRESS 🚧**
-- **v0.4.0 Status**: 🚧 IN PROGRESS - Phases 1-3 Complete (Iterator API)
+**v0.4.0 Development - COMPLETE ✅**
+- **v0.4.0 Status**: ✅ COMPLETE - All 4 phases complete (Iterator API)
 - **v0.3.0 Status**: ✅ COMPLETE - All 5 phases, 10/10 functions implemented
 - **v0.2.0 Status**: ✅ COMPLETE - 11/11 functions implemented
 - **v0.1.0 Status**: ✅ COMPLETE - Released and stable
@@ -13,14 +13,16 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 - **Test Status**: 190 library tests passing (100%)
 - **Coverage**: 97 functions (24% raw, ~75% core operations)
 - **Documentation**: ✅ Zero warnings, all modules documented
-- **Next Focus**: v0.4.0 Phase 4 (Documentation & Examples)
-- **Timeline**: v0.4.0 Phases 1-3 complete (2025-11-19)
+- **Next Focus**: Planning v0.5.0
+- **Timeline**: v0.4.0 complete (2025-11-19)
 
 **Recent Additions** (2025-11-19):
+- ✅ **v0.4.0 Phase 4**: Documentation, examples, and migration guide complete
 - ✅ **v0.4.0 Phase 3**: Node iteration (first_node, next_node, NodeIterator)
 - ✅ **v0.4.0 Phase 2**: Prime iteration (first_prime, next_prime, PrimeIterator)
 - ✅ **v0.4.0 Phase 1**: Cube iteration (first_cube, next_cube, CubeIterator)
 - ✅ **Iterator API**: Idiomatic Rust iterators for BDD analysis and solution enumeration
+- ✅ **Examples**: iterator_demo, cube_iteration examples demonstrating iterator usage
 
 **Previous Additions** (2025-11-18):
 - ✅ **v0.3.0 Phase 5**: Window permutation reordering (reorder_window)
@@ -101,9 +103,10 @@ See planning documents:
 9. ✅ ~~Testing & release v0.1.0 (Week 24)~~ (DONE)
 10. ✅ ~~v0.2.0 Development~~ (DONE)
 11. ✅ ~~v0.3.0 Development~~ (DONE - 2025-11-18)
+12. ✅ ~~v0.4.0 Development (Iterator API)~~ (DONE - 2025-11-19)
 
 **Upcoming milestones:**
-12. 🎯 v0.4.0 Development (Iterator API) - Planning approved, ready for implementation
+13. 🎯 v0.5.0 Planning - Next feature set to be determined
 
 ## Documentation
 
@@ -147,6 +150,8 @@ cargo run --example simple_add     # ADD example
 cargo run --example simple_zdd     # ZDD example
 cargo run --example simple_reorder # Variable reordering example
 cargo run --example n_queens       # N-Queens problem solver
+cargo run --example iterator_demo  # Iterator API comprehensive demo
+cargo run --example cube_iteration # Cube iteration examples
 ```
 
 ## Documentation
