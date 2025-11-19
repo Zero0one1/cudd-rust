@@ -26,60 +26,58 @@ impl NodeId {
 
 /// A reference to a node, possibly complemented.
 ///
-/// This is the main type used to represent BDD nodes. Instead of using pointer
-/// tagging like the C implementation, we store the complement bit separately
-/// for type safety.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub struct NodeRef {
-    /// The node ID (index into the node arena).
-    id: NodeId,
-    /// Whether this reference is complemented (negated).
-    complemented: bool,
-}
+/// This is the main type used to represent BDD nodes. The complement bit is
+/// packed into the high bit of the u32, allowing the entire NodeRef to fit
+/// in 4 bytes instead of 8.
+///
+/// Layout: [complement_bit (1 bit)][node_id (31 bits)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash)]
+#[repr(transparent)]
+pub struct NodeRef(u32);
 
 impl NodeRef {
+    /// Bit mask for the complement bit (high bit).
+    const COMPLEMENT_BIT: u32 = 0x8000_0000;
+
+    /// Bit mask for the node ID (low 31 bits).
+    const ID_MASK: u32 = 0x7FFF_FFFF;
+
     /// Create a new node reference.
     pub const fn new(id: NodeId, complemented: bool) -> Self {
-        Self { id, complemented }
+        // Pack the ID and complement bit together
+        let bits = id.0 | (if complemented { Self::COMPLEMENT_BIT } else { 0 });
+        Self(bits)
     }
 
     /// Create a regular (non-complemented) node reference.
     pub const fn regular(id: NodeId) -> Self {
-        Self {
-            id,
-            complemented: false,
-        }
+        Self(id.0)
     }
 
     /// Get the node ID (without complement information).
     pub const fn id(self) -> NodeId {
-        self.id
+        NodeId(self.0 & Self::ID_MASK)
     }
 
     /// Get the regular (non-complemented) version of this reference.
     pub const fn to_regular(self) -> Self {
-        Self {
-            id: self.id,
-            complemented: false,
-        }
+        Self(self.0 & Self::ID_MASK)
     }
 
     /// Get the complement of this reference.
     pub const fn complement(self) -> Self {
-        Self {
-            id: self.id,
-            complemented: !self.complemented,
-        }
+        Self(self.0 ^ Self::COMPLEMENT_BIT)
     }
 
     /// Check if this reference is complemented.
     pub const fn is_complemented(self) -> bool {
-        self.complemented
+        (self.0 & Self::COMPLEMENT_BIT) != 0
     }
 
     /// Check if this is a constant node (zero or one).
     pub const fn is_constant(self) -> bool {
-        matches!(self.id.0, 0 | 1)
+        let id = self.0 & Self::ID_MASK;
+        matches!(id, 0 | 1)
     }
 
     /// The zero constant.
@@ -89,12 +87,21 @@ impl NodeRef {
     pub const ONE: Self = Self::regular(NodeId::ONE);
 }
 
+impl fmt::Debug for NodeRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NodeRef")
+            .field("id", &self.id())
+            .field("complemented", &self.is_complemented())
+            .finish()
+    }
+}
+
 impl fmt::Display for NodeRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.complemented {
-            write!(f, "!{}", self.id.0)
+        if self.is_complemented() {
+            write!(f, "!{}", self.id().0)
         } else {
-            write!(f, "{}", self.id.0)
+            write!(f, "{}", self.id().0)
         }
     }
 }
