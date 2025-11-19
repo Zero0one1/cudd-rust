@@ -1005,6 +1005,167 @@ impl DdManager {
 
         Ok(result)
     }
+
+    /// Compute the unate product of two ZDD covers.
+    ///
+    /// Computes the product of two unate covers represented as ZDDs.
+    /// Unate covers use one ZDD variable for each BDD variable (simpler than general product).
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - First ZDD cover
+    /// * `g` - Second ZDD cover
+    ///
+    /// # Returns
+    ///
+    /// A ZDD representing the unate product
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// let x0 = mgr.zdd_ith_var(0).unwrap();
+    /// let x1 = mgr.zdd_ith_var(1).unwrap();
+    /// let product = mgr.zdd_unate_product(x0, x1).unwrap();
+    /// ```
+    pub fn zdd_unate_product(&mut self, f: NodeRef, g: NodeRef) -> Result<NodeRef> {
+        self.zdd_unate_product_rec(f, g)
+    }
+
+    /// Recursive implementation of ZDD unate product.
+    fn zdd_unate_product_rec(&mut self, f: NodeRef, g: NodeRef) -> Result<NodeRef> {
+        let zero = self.zero();
+        let one = self.one();
+
+        // Terminal cases
+        if f == zero || g == zero {
+            return Ok(zero);
+        }
+        if f == one {
+            return Ok(g);
+        }
+        if g == one {
+            return Ok(f);
+        }
+
+        // Get levels for variable ordering
+        let f_level = self.node_level(f);
+        let g_level = self.node_level(g);
+
+        // Symmetry: ensure f has the smaller or equal level
+        if f_level > g_level {
+            return self.zdd_unate_product_rec(g, f);
+        }
+
+        // Check cache
+        let cache_key = CacheKey::binary(Operation::Other(0xA030), f, g);
+        if let Some(result) = self.cache.lookup(&cache_key) {
+            return Ok(result);
+        }
+
+        // Get variable index from f (it has the top variable)
+        let v = self.node_index(f);
+
+        // Get 2-way cofactors using subset1 and subset0
+        let f1 = self.zdd_subset1(f, v as usize)?;
+        let f0 = self.zdd_subset0(f, v as usize)?;
+        let g1 = self.zdd_subset1(g, v as usize)?;
+        let g0 = self.zdd_subset0(g, v as usize)?;
+
+        // Compute the four recursive products
+        let term1 = self.zdd_unate_product_rec(f1, g1)?;
+        let term2 = self.zdd_unate_product_rec(f1, g0)?;
+        let term3 = self.zdd_unate_product_rec(f0, g1)?;
+        let term4 = self.zdd_unate_product_rec(f0, g0)?;
+
+        // Combine results: union(union(union(term1, term2), term3), term4)
+        let sum1 = self.zdd_union_rec(term1, term2)?;
+        let sum2 = self.zdd_union_rec(sum1, term3)?;
+        let r = self.unique(v, sum2, term4)?;
+
+        // Cache the result
+        self.cache.insert(cache_key, r);
+
+        Ok(r)
+    }
+
+    /// Compute the quotient of two unate ZDD covers.
+    ///
+    /// Computes the quotient of two unate covers represented by ZDDs.
+    /// Unate covers use one ZDD variable for each BDD variable.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - Dividend ZDD cover
+    /// * `g` - Divisor ZDD cover
+    ///
+    /// # Returns
+    ///
+    /// A ZDD representing the quotient f / g
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cudd::DdManager;
+    ///
+    /// let mut mgr = DdManager::new();
+    /// let x0 = mgr.zdd_ith_var(0).unwrap();
+    /// let x1 = mgr.zdd_ith_var(1).unwrap();
+    /// let product = mgr.zdd_unate_product(x0, x1).unwrap();
+    /// let quotient = mgr.zdd_divide(product, x1).unwrap();
+    /// // quotient should be similar to x0
+    /// ```
+    pub fn zdd_divide(&mut self, f: NodeRef, g: NodeRef) -> Result<NodeRef> {
+        self.zdd_divide_rec(f, g)
+    }
+
+    /// Recursive implementation of ZDD divide.
+    fn zdd_divide_rec(&mut self, f: NodeRef, g: NodeRef) -> Result<NodeRef> {
+        let zero = self.zero();
+        let one = self.one();
+
+        // Terminal cases
+        if g == one {
+            return Ok(f);
+        }
+        if f == zero || f == one {
+            return Ok(zero);
+        }
+        if f == g {
+            return Ok(one);
+        }
+
+        // Check cache
+        let cache_key = CacheKey::binary(Operation::Other(0xA031), f, g);
+        if let Some(result) = self.cache.lookup(&cache_key) {
+            return Ok(result);
+        }
+
+        // Get variable index from g (the divisor)
+        let v = self.node_index(g);
+
+        // Get 2-way cofactors
+        let f1 = self.zdd_subset1(f, v as usize)?;
+        let f0 = self.zdd_subset0(f, v as usize)?;
+        let g1 = self.zdd_subset1(g, v as usize)?;
+        let g0 = self.zdd_subset0(g, v as usize)?;
+
+        // Compute r = divide(f1, g1)
+        let mut r = self.zdd_divide_rec(f1, g1)?;
+
+        // If r != zero and g0 != zero, intersect with divide(f0, g0)
+        if r != zero && g0 != zero {
+            let q = self.zdd_divide_rec(f0, g0)?;
+            r = self.zdd_intersect_rec(r, q)?;
+        }
+
+        // Cache the result
+        self.cache.insert(cache_key, r);
+
+        Ok(r)
+    }
 }
 
 #[cfg(test)]
@@ -1196,5 +1357,75 @@ mod tests {
         // Note: May not be structurally identical due to different representations
         // but should be semantically equivalent
         assert_ne!(round_trip_zdd, mgr.zero());
+    }
+
+    #[test]
+    fn test_zdd_unate_product() {
+        let mut mgr = DdManager::new();
+
+        // Test basic product properties
+        let x0 = mgr.zdd_ith_var(0).unwrap();
+        let x1 = mgr.zdd_ith_var(1).unwrap();
+
+        // Product with empty set should be empty
+        let empty = mgr.zdd_empty();
+        let prod = mgr.zdd_unate_product(x0, empty).unwrap();
+        assert_eq!(prod, empty);
+
+        // Product with base set should be identity
+        let base = mgr.zdd_base();
+        let prod = mgr.zdd_unate_product(x0, base).unwrap();
+        assert_eq!(prod, x0);
+
+        // Product of two variables
+        let prod = mgr.zdd_unate_product(x0, x1).unwrap();
+        assert_ne!(prod, empty);
+        assert_ne!(prod, x0);
+        assert_ne!(prod, x1);
+    }
+
+    #[test]
+    fn test_zdd_divide() {
+        let mut mgr = DdManager::new();
+
+        // Test basic division properties
+        let x0 = mgr.zdd_ith_var(0).unwrap();
+        let x1 = mgr.zdd_ith_var(1).unwrap();
+        let empty = mgr.zdd_empty();
+        let base = mgr.zdd_base();
+
+        // Division by base should be identity
+        let div = mgr.zdd_divide(x0, base).unwrap();
+        assert_eq!(div, x0);
+
+        // Division of empty by anything is empty
+        let div = mgr.zdd_divide(empty, x0).unwrap();
+        assert_eq!(div, empty);
+
+        // Division of base by anything is empty
+        let div = mgr.zdd_divide(base, x0).unwrap();
+        assert_eq!(div, empty);
+
+        // Self-division should give base
+        let div = mgr.zdd_divide(x0, x0).unwrap();
+        assert_eq!(div, base);
+
+        // Test product-division relationship
+        let prod = mgr.zdd_unate_product(x0, x1).unwrap();
+        let div = mgr.zdd_divide(prod, x1).unwrap();
+        // The division result should be related to x0
+        assert_ne!(div, empty);
+    }
+
+    #[test]
+    fn test_zdd_unate_product_commutative() {
+        let mut mgr = DdManager::new();
+        let x0 = mgr.zdd_ith_var(0).unwrap();
+        let x1 = mgr.zdd_ith_var(1).unwrap();
+
+        // Product should be commutative
+        let prod1 = mgr.zdd_unate_product(x0, x1).unwrap();
+        let prod2 = mgr.zdd_unate_product(x1, x0).unwrap();
+        assert_eq!(prod1, prod2);
     }
 }

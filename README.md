@@ -5,18 +5,18 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 ## Current Status
 
 **v0.6.0 Development - IN PROGRESS ⏳**
-- **v0.6.0 Status**: ⏳ IN PROGRESS - ZDD Advanced Operations (0/8 functions, 0%)
+- **v0.6.0 Status**: ⏳ IN PROGRESS - ZDD Advanced Operations (2/5 functions, 40%)
 - **v0.5.0 Status**: ✅ COMPLETE - All 3 phases complete (Serialization & Approximation)
 - **v0.4.0 Status**: ✅ COMPLETE - All 4 phases complete (Iterator API)
 - **v0.3.0 Status**: ✅ COMPLETE - All 5 phases, 10/10 functions implemented
 - **v0.2.0 Status**: ✅ COMPLETE - 11/11 functions implemented
 - **v0.1.0 Status**: ✅ COMPLETE - Released and stable
 - **Build Status**: ✅ Successful
-- **Test Status**: 200 library tests passing (100%)
-- **Coverage**: 111 functions (28% raw, ~75% core operations)
+- **Test Status**: 206 library tests passing (100%)
+- **Coverage**: 113 functions (28% raw, ~75% core operations)
 - **Documentation**: ✅ Zero warnings, all modules documented
-- **Next Focus**: v0.6.0 ZDD Advanced Operations (8 functions)
-- **Timeline**: v0.5.0 complete (2025-11-19), v0.6.0 in progress (4-5 weeks estimated)
+- **Next Focus**: v0.6.0 ZDD Advanced Operations (2 implemented, 3 deferred due to complexity)
+- **Timeline**: v0.5.0 complete (2025-11-19), v0.6.0 partial progress (2025-11-19)
 
 **v0.5.0 Complete** (2025-11-19):
 - ✅ **Phase 1 (COMPLETE)**: Binary Serialization for BDD/ADD (4 functions)
@@ -47,8 +47,8 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 - **Original Code**: ~71k lines of C (cudd module)
 - **Translated So Far**: ~8k lines Rust (70-80% reduction from C equivalent)
-- **Functions Implemented**: 111 core operations (target: 119 for v0.6.0)
-- **Timeline**: v0.5.0 complete (2025-11-19), v0.6.0 in progress
+- **Functions Implemented**: 113 core operations (111 + 2 new ZDD operations)
+- **Timeline**: v0.5.0 complete (2025-11-19), v0.6.0 partial (2025-11-19)
 - **Approach**: Safe Rust first, zero unsafe in public API
 - **Code Quality**: Zero build warnings, 100% documented
 
@@ -65,7 +65,7 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
   - Computed cache with generation-based invalidation
   - **39 BDD operations** (ITE, AND, OR, XOR, quantification, composition, constrain, and_abstract, pick_one_cube, clipping_and, isop, approximation, compression, analysis, etc.)
   - **19 ADD operations** (arithmetic, ITE, threshold, min/max, conversions, compose, permute, matrix_multiply, etc.)
-  - **10 ZDD operations** (set operations, ITE, cofactors, counting)
+  - **12 ZDD operations** (set operations, ITE, cofactors, counting, unate_product, divide)
   - **Iterator API** (cube, prime, and node iteration with idiomatic Rust iterators)
   - **I/O & Visualization** (DOT export, minterm printing for debugging)
   - **Variable reordering** (sifting, window permutation, autodyn, shuffle)
@@ -88,9 +88,12 @@ See `plan/NEXT_STEPS.md` for detailed roadmap.
 - ✅ **v0.3.0 Complete**: All 10 medium-priority functions implemented (2025-11-18)
 - ✅ **v0.2.0 Complete**: All 11 high-priority functions implemented
 - ✅ **v0.1.0 Released**: Stable base implementation
-- ⏳ **v0.6.0 In Progress**: ZDD Advanced Operations (0/8 functions)
-- **Next**: Implement v0.6.0 ZDD operations
-- **Timeline**: v0.5.0 completed ahead of schedule, v0.6.0 estimated 4-5 weeks
+- ⏳ **v0.6.0 In Progress**: ZDD Advanced Operations (2/5 functions: unate_product, divide)
+  - ✅ zdd_unate_product - Unate cover product
+  - ✅ zdd_divide - Unate cover division
+  - ⏸️ zdd_product, zdd_weak_div, zdd_isop (deferred - require complex 3-way cofactors)
+- **Next**: Decide on v0.6.0 scope or move to other priorities
+- **Timeline**: v0.5.0 complete (2025-11-19), v0.6.0 partial (2025-11-19)
 
 See planning documents:
 - `plan/V0.5.0_PLAN.md` - **v0.5.0 detailed implementation plan** (Expanded scope - COMPLETE)

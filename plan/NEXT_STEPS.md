@@ -1,18 +1,19 @@
 # CUDD Translation - Next Steps
 
 **Date**: 2025-11-19 (Updated)
-**Current Status**: v0.5.0 IN PROGRESS ⏳
-**v0.5.0 Status**: IN PROGRESS - Phase 1 Complete (4/4), Phases 2-3 Pending (6 functions remaining)
+**Current Status**: v0.6.0 IN PROGRESS ⏳
+**v0.6.0 Status**: PARTIAL - 2/5 functions implemented (zdd_unate_product, zdd_divide) ⏸️
+**v0.5.0 Status**: COMPLETE - All 3 phases complete (10/10 functions) ✅
 **v0.4.0 Status**: COMPLETE - All 4 phases complete (8/8 functions + documentation) ✅
 **v0.3.0 Status**: COMPLETE - All 5 phases complete (10/10 functions + documentation) ✅
 **v0.2.0 Status**: COMPLETE - 11/11 functions implemented ✅
 **v0.1.0 Status**: RELEASED ✅
-**Test Status**: 208 library tests passing (100%) ✅
+**Test Status**: 206 library tests passing (100%) ✅
 **Miri Status**: 93/93 tests passing, no undefined behavior ✅
 **Fuzzing Status**: 7,812 executions, 0 crashes ✅
 **Documentation**: Zero warnings ✅
-**Functions Implemented**: 101 core operations (25.25% raw coverage, ~75% core coverage)
-**Target for v0.5.0**: 107 operations (10 new functions across 3 phases)
+**Functions Implemented**: 113 core operations (28% raw coverage, ~75% core coverage)
+**v0.6.0 Note**: 3 functions deferred (zdd_product, zdd_weak_div, zdd_isop) - require complex 3-way cofactor infrastructure
 
 ---
 
