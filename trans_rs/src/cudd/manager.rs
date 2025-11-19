@@ -539,6 +539,11 @@ impl DdManager {
         &self.nodes
     }
 
+    /// Get a reference to a single node (internal use).
+    pub(crate) fn node(&self, node_ref: NodeRef) -> &DdNode {
+        &self.nodes[node_ref.id().get() as usize]
+    }
+
     /// Get a reference to the hooks.
     pub fn hooks(&self) -> &Hooks {
         &self.hooks
