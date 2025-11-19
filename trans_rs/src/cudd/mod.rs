@@ -12,6 +12,7 @@ pub mod zdd;
 pub mod reorder;
 pub mod hooks;
 pub mod io;
+pub mod iter;
 
 pub use node::{NodeId, NodeRef};
 pub use manager::DdManager;
