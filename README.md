@@ -4,25 +4,25 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**v0.4.0 Development - COMPLETE ✅**
+**v0.5.0 Development - COMPLETE ✅**
+- **v0.5.0 Status**: ✅ COMPLETE - Binary Serialization (DDDMP) fully implemented
 - **v0.4.0 Status**: ✅ COMPLETE - All 4 phases complete (Iterator API)
 - **v0.3.0 Status**: ✅ COMPLETE - All 5 phases, 10/10 functions implemented
 - **v0.2.0 Status**: ✅ COMPLETE - 11/11 functions implemented
 - **v0.1.0 Status**: ✅ COMPLETE - Released and stable
 - **Build Status**: ✅ Successful
-- **Test Status**: 190 library tests passing (100%)
-- **Coverage**: 97 functions (24% raw, ~75% core operations)
+- **Test Status**: 208 library tests passing (100%)
+- **Coverage**: 101 functions (25% raw, ~75% core operations)
 - **Documentation**: ✅ Zero warnings, all modules documented
-- **Next Focus**: Planning v0.5.0
-- **Timeline**: v0.4.0 complete (2025-11-19)
+- **Next Focus**: Planning v0.6.0
+- **Timeline**: v0.5.0 complete (2025-11-19, <1 day)
 
 **Recent Additions** (2025-11-19):
-- ✅ **v0.4.0 Phase 4**: Documentation, examples, and migration guide complete
-- ✅ **v0.4.0 Phase 3**: Node iteration (first_node, next_node, NodeIterator)
-- ✅ **v0.4.0 Phase 2**: Prime iteration (first_prime, next_prime, PrimeIterator)
-- ✅ **v0.4.0 Phase 1**: Cube iteration (first_cube, next_cube, CubeIterator)
-- ✅ **Iterator API**: Idiomatic Rust iterators for BDD analysis and solution enumeration
-- ✅ **Examples**: iterator_demo, cube_iteration examples demonstrating iterator usage
+- ✅ **v0.5.0**: Binary Serialization (save_bdd_binary, load_bdd_binary, save_add_binary, load_add_binary)
+- ✅ **Binary Format**: Compact and efficient serialization for production use
+- ✅ **Examples**: binary_serialization.rs demonstrating all binary format features
+- ✅ **DDDMP Tests**: 18 comprehensive tests for text and binary formats
+- ✅ **Documentation**: Updated GETTING_STARTED.md and MIGRATION_GUIDE.md
 
 **Previous Additions** (2025-11-18):
 - ✅ **v0.3.0 Phase 5**: Window permutation reordering (reorder_window)
@@ -39,9 +39,9 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 ## Overview
 
 - **Original Code**: ~71k lines of C (cudd module)
-- **Translated So Far**: ~7.2k lines Rust (70-80% reduction from C equivalent)
-- **Functions Implemented**: 97 core operations
-- **Timeline**: v0.4.0 Phases 1-3 complete (ahead of schedule)
+- **Translated So Far**: ~7.5k lines Rust (70-80% reduction from C equivalent)
+- **Functions Implemented**: 101 core operations
+- **Timeline**: v0.5.0 complete (significantly ahead of schedule)
 - **Approach**: Safe Rust first, zero unsafe in public API
 - **Code Quality**: Zero build warnings, 100% documented
 
@@ -63,11 +63,12 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
   - **I/O & Visualization** (DOT export, minterm printing for debugging)
   - **Variable reordering** (sifting, window permutation, autodyn, shuffle)
   - **Hook system** (pre/post GC, pre/post reordering, timeout, OOM handlers)
-- ✅ `dddmp/` - Serialization/deserialization (~800 lines)
-  - Text format save/load for BDD/ADD/ZDD
-  - **Binary format save/load for BDD/ADD** (compact and efficient)
+- ✅ `dddmp/` - Serialization/deserialization (~900 lines)
+  - **Text format save/load** for BDD/ADD/ZDD (human-readable)
+  - **Binary format save/load** for BDD/ADD (compact and efficient)
   - Header parsing and generation
   - Proper terminal node handling (ZERO/ONE distinction)
+  - Round-trip preservation verified
 
 ## Next Steps
 
@@ -106,7 +107,8 @@ See planning documents:
 12. ✅ ~~v0.4.0 Development (Iterator API)~~ (DONE - 2025-11-19)
 
 **Upcoming milestones:**
-13. 🎯 v0.5.0 Planning - Next feature set to be determined
+13. ✅ ~~v0.5.0 Development (Binary Serialization)~~ (DONE - 2025-11-19)
+14. 🎯 v0.6.0 Planning - Next feature set to be determined
 
 ## Documentation
 
@@ -147,11 +149,12 @@ cargo build
 cargo test
 cargo run --example simple_bdd     # BDD example
 cargo run --example simple_add     # ADD example
-cargo run --example simple_zdd     # ZDD example
-cargo run --example simple_reorder # Variable reordering example
-cargo run --example n_queens       # N-Queens problem solver
-cargo run --example iterator_demo  # Iterator API comprehensive demo
-cargo run --example cube_iteration # Cube iteration examples
+cargo run --example simple_zdd           # ZDD example
+cargo run --example simple_reorder       # Variable reordering example
+cargo run --example n_queens             # N-Queens problem solver
+cargo run --example iterator_demo        # Iterator API comprehensive demo
+cargo run --example cube_iteration       # Cube iteration examples
+cargo run --example binary_serialization # Binary format save/load demo
 ```
 
 ## Documentation
