@@ -4,18 +4,25 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**v0.3.0 Release - COMPLETE ✅**
+**v0.4.0 Development - IN PROGRESS 🚧**
+- **v0.4.0 Status**: 🚧 IN PROGRESS - Phases 1-3 Complete (Iterator API)
 - **v0.3.0 Status**: ✅ COMPLETE - All 5 phases, 10/10 functions implemented
 - **v0.2.0 Status**: ✅ COMPLETE - 11/11 functions implemented
 - **v0.1.0 Status**: ✅ COMPLETE - Released and stable
 - **Build Status**: ✅ Successful
-- **Test Status**: 173 library tests passing (100%)
-- **Coverage**: 89 functions (22.25% raw, ~70-80% core operations)
+- **Test Status**: 190 library tests passing (100%)
+- **Coverage**: 97 functions (24% raw, ~75% core operations)
 - **Documentation**: ✅ Zero warnings, all modules documented
-- **Next Focus**: v0.4.0 Planning
-- **Timeline**: v0.3.0 complete ahead of schedule
+- **Next Focus**: v0.4.0 Phase 4 (Documentation & Examples)
+- **Timeline**: v0.4.0 Phases 1-3 complete (2025-11-19)
 
-**Recent Additions** (2025-11-18):
+**Recent Additions** (2025-11-19):
+- ✅ **v0.4.0 Phase 3**: Node iteration (first_node, next_node, NodeIterator)
+- ✅ **v0.4.0 Phase 2**: Prime iteration (first_prime, next_prime, PrimeIterator)
+- ✅ **v0.4.0 Phase 1**: Cube iteration (first_cube, next_cube, CubeIterator)
+- ✅ **Iterator API**: Idiomatic Rust iterators for BDD analysis and solution enumeration
+
+**Previous Additions** (2025-11-18):
 - ✅ **v0.3.0 Phase 5**: Window permutation reordering (reorder_window)
 - ✅ **v0.3.0 Phase 4**: Advanced BDD operations (bdd_clipping_and, bdd_isop)
 - ✅ **v0.3.0 Phase 3**: Approximation operations (bdd_under_approx, bdd_over_approx)
@@ -30,9 +37,9 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 ## Overview
 
 - **Original Code**: ~71k lines of C (cudd module)
-- **Translated So Far**: ~6.7k lines Rust (70-80% reduction from C equivalent)
-- **Functions Implemented**: 89 core operations
-- **Timeline**: v0.3.0 complete (ahead of schedule)
+- **Translated So Far**: ~7.2k lines Rust (70-80% reduction from C equivalent)
+- **Functions Implemented**: 97 core operations
+- **Timeline**: v0.4.0 Phases 1-3 complete (ahead of schedule)
 - **Approach**: Safe Rust first, zero unsafe in public API
 - **Code Quality**: Zero build warnings, 100% documented
 
@@ -42,7 +49,7 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 - ✅ `st/` - Symbol table/hash table (180 lines)
 - ✅ `mtr/` - Multi-way tree for variable grouping (400 lines)
 - ✅ `epd/` - Extended precision arithmetic (450 lines)
-- ✅ `cudd/` - Core BDD/ADD/ZDD operations (~4,500 lines)
+- ✅ `cudd/` - Core BDD/ADD/ZDD operations (~5,000 lines)
   - Node representation with safe pointer tagging
   - Manager with arena allocation
   - Unique table for canonicalization
@@ -50,6 +57,7 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
   - **39 BDD operations** (ITE, AND, OR, XOR, quantification, composition, constrain, and_abstract, pick_one_cube, clipping_and, isop, approximation, compression, analysis, etc.)
   - **19 ADD operations** (arithmetic, ITE, threshold, min/max, conversions, compose, permute, matrix_multiply, etc.)
   - **10 ZDD operations** (set operations, ITE, cofactors, counting)
+  - **Iterator API** (cube, prime, and node iteration with idiomatic Rust iterators)
   - **I/O & Visualization** (DOT export, minterm printing for debugging)
   - **Variable reordering** (sifting, window permutation, autodyn, shuffle)
   - **Hook system** (pre/post GC, pre/post reordering, timeout, OOM handlers)
@@ -69,8 +77,9 @@ See `plan/NEXT_STEPS.md` for detailed roadmap.
 - ✅ **v0.2.0 Complete**: All 11 high-priority functions implemented
 - ✅ **v0.1.0 Released**: Stable base implementation
 - ✅ **v0.4.0 Planning Approved**: Iterator API chosen as next feature (2025-11-18)
-- **Next**: Begin v0.4.0 implementation - Phase 1 (Cube Iteration)
-- **Timeline**: 3-4 weeks (4 phases: cubes, primes, nodes, testing/docs)
+- ✅ **v0.4.0 Phases 1-3 Complete**: All 8 iterator functions implemented (2025-11-19)
+- **Next**: v0.4.0 Phase 4 - Documentation and final polish
+- **Timeline**: Ahead of schedule (3 phases completed in 1 day)
 
 See planning documents:
 - `plan/V0.4.0_PLAN.md` - **v0.4.0 detailed implementation plan** (Iterator API - APPROVED)
