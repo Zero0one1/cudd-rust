@@ -4,29 +4,29 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**v0.5.0 Development - IN PROGRESS ⏳**
-- **v0.5.0 Status**: ⏳ IN PROGRESS - Phase 1 Complete, Phases 2-3 Pending (4/10 functions, 40%)
+**v0.6.0 Development - IN PROGRESS ⏳**
+- **v0.6.0 Status**: ⏳ IN PROGRESS - ZDD Advanced Operations (0/8 functions, 0%)
+- **v0.5.0 Status**: ✅ COMPLETE - All 3 phases complete (Serialization & Approximation)
 - **v0.4.0 Status**: ✅ COMPLETE - All 4 phases complete (Iterator API)
 - **v0.3.0 Status**: ✅ COMPLETE - All 5 phases, 10/10 functions implemented
 - **v0.2.0 Status**: ✅ COMPLETE - 11/11 functions implemented
 - **v0.1.0 Status**: ✅ COMPLETE - Released and stable
 - **Build Status**: ✅ Successful
-- **Test Status**: 208 library tests passing (100%)
-- **Coverage**: 101 functions (25% raw, ~75% core operations)
+- **Test Status**: 200 library tests passing (100%)
+- **Coverage**: 111 functions (28% raw, ~75% core operations)
 - **Documentation**: ✅ Zero warnings, all modules documented
-- **Next Focus**: v0.5.0 Phase 2 (ZDD Binary) & Phase 3 (Enhanced Approximation)
-- **Timeline**: v0.5.0 Phase 1 complete (2025-11-19), Phases 2-3 pending (2-3 weeks)
+- **Next Focus**: v0.6.0 ZDD Advanced Operations (8 functions)
+- **Timeline**: v0.5.0 complete (2025-11-19), v0.6.0 in progress (4-5 weeks estimated)
 
-**v0.5.0 Expanded Scope** (2025-11-19):
+**v0.5.0 Complete** (2025-11-19):
 - ✅ **Phase 1 (COMPLETE)**: Binary Serialization for BDD/ADD (4 functions)
   - save_bdd_binary, load_bdd_binary, save_add_binary, load_add_binary
   - Compact binary format for production use
   - Comprehensive example (binary_serialization.rs)
-  - 18 DDDMP tests (text + binary formats)
-- ⏳ **Phase 2 (PENDING)**: ZDD Binary Serialization (2 functions)
+- ✅ **Phase 2 (COMPLETE)**: ZDD Binary Serialization (2 functions)
   - save_zdd_binary, load_zdd_binary
   - Complete serialization story for all DD types
-- ⏳ **Phase 3 (PENDING)**: Enhanced Approximation (4 functions)
+- ✅ **Phase 3 (COMPLETE)**: Enhanced Approximation (4 functions)
   - bdd_biased_under_approx, bdd_biased_over_approx
   - bdd_remap_under_approx, bdd_remap_over_approx
   - Finer control over approximation quality
@@ -46,9 +46,9 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 ## Overview
 
 - **Original Code**: ~71k lines of C (cudd module)
-- **Translated So Far**: ~7.5k lines Rust (70-80% reduction from C equivalent)
-- **Functions Implemented**: 101 core operations (target: 107 for v0.5.0)
-- **Timeline**: v0.5.0 Phase 1 complete, Phases 2-3 in progress (ahead of schedule)
+- **Translated So Far**: ~8k lines Rust (70-80% reduction from C equivalent)
+- **Functions Implemented**: 111 core operations (target: 119 for v0.6.0)
+- **Timeline**: v0.5.0 complete (2025-11-19), v0.6.0 in progress
 - **Approach**: Safe Rust first, zero unsafe in public API
 - **Code Quality**: Zero build warnings, 100% documented
 
@@ -83,19 +83,18 @@ See `plan/NEXT_STEPS.md` for detailed roadmap.
 
 **Current Focus: v0.5.0 Development** 🎯
 
+- ✅ **v0.5.0 Complete**: All 10 functions implemented (Serialization & Approximation) (2025-11-19)
 - ✅ **v0.4.0 Complete**: All 8 iterator functions implemented (2025-11-19)
 - ✅ **v0.3.0 Complete**: All 10 medium-priority functions implemented (2025-11-18)
 - ✅ **v0.2.0 Complete**: All 11 high-priority functions implemented
 - ✅ **v0.1.0 Released**: Stable base implementation
-- ✅ **v0.5.0 Phase 1 Complete**: Binary Serialization (BDD/ADD) fully implemented (2025-11-19)
-- ⏳ **v0.5.0 Phase 2 Pending**: ZDD Binary Serialization (2 functions, 2-3 days)
-- ⏳ **v0.5.0 Phase 3 Pending**: Enhanced Approximation (4 functions, 4-5 days)
-- **Next**: Complete v0.5.0 Phases 2-3, then plan v0.6.0 implementation
-- **Timeline**: Ahead of schedule (Phase 1 completed in <1 day)
+- ⏳ **v0.6.0 In Progress**: ZDD Advanced Operations (0/8 functions)
+- **Next**: Implement v0.6.0 ZDD operations
+- **Timeline**: v0.5.0 completed ahead of schedule, v0.6.0 estimated 4-5 weeks
 
 See planning documents:
-- `plan/V0.5.0_PLAN.md` - **v0.5.0 detailed implementation plan** (Expanded scope - IN PROGRESS)
-- `plan/V0.6.0_PLAN.md` - **v0.6.0 detailed planning** (ZDD Advanced Ops + Performance - READY)
+- `plan/V0.5.0_PLAN.md` - **v0.5.0 detailed implementation plan** (Expanded scope - COMPLETE)
+- `plan/V0.6.0_PLAN.md` - **v0.6.0 detailed planning** (ZDD Advanced Ops + Performance - IN PROGRESS)
 - `plan/V0.4.0_PLAN.md` - v0.4.0 detailed implementation plan (Iterator API - COMPLETE)
 - `plan/V0.3.0_PLAN.md` - v0.3.0 detailed implementation plan (COMPLETE)
 - `plan/PERFORMANCE_BASELINE.md` - Benchmark results (Week 22 Phase 1)
@@ -118,8 +117,8 @@ See planning documents:
 12. ✅ ~~v0.4.0 Development (Iterator API)~~ (DONE - 2025-11-19)
 
 **Upcoming milestones:**
-13. ⏳ v0.5.0 Development - Phase 1 DONE, Phases 2-3 pending (2025-11-19, 2-3 weeks)
-14. 🎯 v0.6.0 Planning COMPLETE - ZDD Advanced Operations + Performance Optimization (ready for implementation after v0.5.0)
+13. ✅ v0.5.0 Development - COMPLETE (2025-11-19)
+14. ⏳ v0.6.0 Development - IN PROGRESS - ZDD Advanced Operations (2025-11-19 onwards, 4-5 weeks estimated)
 
 ## Documentation
 
