@@ -74,7 +74,7 @@ mod text;
 mod binary;
 
 pub use text::{save_bdd_text, save_add_text, load_bdd_text, load_add_text};
-pub use binary::{save_bdd_binary, save_add_binary, load_bdd_binary, load_add_binary};
+pub use binary::{save_bdd_binary, save_add_binary, save_zdd_binary, load_bdd_binary, load_add_binary, load_zdd_binary};
 
 /// Serialization format
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
