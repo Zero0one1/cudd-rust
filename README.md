@@ -4,25 +4,32 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 
 ## Current Status
 
-**v0.4.0 Development - COMPLETE ✅**
+**v0.5.0 Development - IN PROGRESS ⏳**
+- **v0.5.0 Status**: ⏳ IN PROGRESS - Phase 1 Complete, Phases 2-3 Pending (4/10 functions, 40%)
 - **v0.4.0 Status**: ✅ COMPLETE - All 4 phases complete (Iterator API)
 - **v0.3.0 Status**: ✅ COMPLETE - All 5 phases, 10/10 functions implemented
 - **v0.2.0 Status**: ✅ COMPLETE - 11/11 functions implemented
 - **v0.1.0 Status**: ✅ COMPLETE - Released and stable
 - **Build Status**: ✅ Successful
-- **Test Status**: 190 library tests passing (100%)
-- **Coverage**: 97 functions (24% raw, ~75% core operations)
+- **Test Status**: 208 library tests passing (100%)
+- **Coverage**: 101 functions (25% raw, ~75% core operations)
 - **Documentation**: ✅ Zero warnings, all modules documented
-- **Next Focus**: Planning v0.5.0
-- **Timeline**: v0.4.0 complete (2025-11-19)
+- **Next Focus**: v0.5.0 Phase 2 (ZDD Binary) & Phase 3 (Enhanced Approximation)
+- **Timeline**: v0.5.0 Phase 1 complete (2025-11-19), Phases 2-3 pending (2-3 weeks)
 
-**Recent Additions** (2025-11-19):
-- ✅ **v0.4.0 Phase 4**: Documentation, examples, and migration guide complete
-- ✅ **v0.4.0 Phase 3**: Node iteration (first_node, next_node, NodeIterator)
-- ✅ **v0.4.0 Phase 2**: Prime iteration (first_prime, next_prime, PrimeIterator)
-- ✅ **v0.4.0 Phase 1**: Cube iteration (first_cube, next_cube, CubeIterator)
-- ✅ **Iterator API**: Idiomatic Rust iterators for BDD analysis and solution enumeration
-- ✅ **Examples**: iterator_demo, cube_iteration examples demonstrating iterator usage
+**v0.5.0 Expanded Scope** (2025-11-19):
+- ✅ **Phase 1 (COMPLETE)**: Binary Serialization for BDD/ADD (4 functions)
+  - save_bdd_binary, load_bdd_binary, save_add_binary, load_add_binary
+  - Compact binary format for production use
+  - Comprehensive example (binary_serialization.rs)
+  - 18 DDDMP tests (text + binary formats)
+- ⏳ **Phase 2 (PENDING)**: ZDD Binary Serialization (2 functions)
+  - save_zdd_binary, load_zdd_binary
+  - Complete serialization story for all DD types
+- ⏳ **Phase 3 (PENDING)**: Enhanced Approximation (4 functions)
+  - bdd_biased_under_approx, bdd_biased_over_approx
+  - bdd_remap_under_approx, bdd_remap_over_approx
+  - Finer control over approximation quality
 
 **Previous Additions** (2025-11-18):
 - ✅ **v0.3.0 Phase 5**: Window permutation reordering (reorder_window)
@@ -39,9 +46,9 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
 ## Overview
 
 - **Original Code**: ~71k lines of C (cudd module)
-- **Translated So Far**: ~7.2k lines Rust (70-80% reduction from C equivalent)
-- **Functions Implemented**: 97 core operations
-- **Timeline**: v0.4.0 Phases 1-3 complete (ahead of schedule)
+- **Translated So Far**: ~7.5k lines Rust (70-80% reduction from C equivalent)
+- **Functions Implemented**: 101 core operations (target: 107 for v0.5.0)
+- **Timeline**: v0.5.0 Phase 1 complete, Phases 2-3 in progress (ahead of schedule)
 - **Approach**: Safe Rust first, zero unsafe in public API
 - **Code Quality**: Zero build warnings, 100% documented
 
@@ -63,29 +70,34 @@ Translating the CUDD (Colorado University Decision Diagram) library from C to sa
   - **I/O & Visualization** (DOT export, minterm printing for debugging)
   - **Variable reordering** (sifting, window permutation, autodyn, shuffle)
   - **Hook system** (pre/post GC, pre/post reordering, timeout, OOM handlers)
-- ✅ `dddmp/` - Serialization/deserialization (~800 lines)
-  - Text format save/load for BDD/ADD/ZDD
-  - **Binary format save/load for BDD/ADD** (compact and efficient)
+- ✅ `dddmp/` - Serialization/deserialization (~900 lines)
+  - **Text format save/load** for BDD/ADD/ZDD (human-readable)
+  - **Binary format save/load** for BDD/ADD (compact and efficient)
   - Header parsing and generation
   - Proper terminal node handling (ZERO/ONE distinction)
+  - Round-trip preservation verified
 
 ## Next Steps
 
 See `plan/NEXT_STEPS.md` for detailed roadmap.
 
-**Current Focus: v0.4.0 Development** 🎯
+**Current Focus: v0.5.0 Development** 🎯
 
+- ✅ **v0.4.0 Complete**: All 8 iterator functions implemented (2025-11-19)
 - ✅ **v0.3.0 Complete**: All 10 medium-priority functions implemented (2025-11-18)
 - ✅ **v0.2.0 Complete**: All 11 high-priority functions implemented
 - ✅ **v0.1.0 Released**: Stable base implementation
-- ✅ **v0.4.0 Planning Approved**: Iterator API chosen as next feature (2025-11-18)
-- ✅ **v0.4.0 Phases 1-3 Complete**: All 8 iterator functions implemented (2025-11-19)
-- **Next**: v0.4.0 Phase 4 - Documentation and final polish
-- **Timeline**: Ahead of schedule (3 phases completed in 1 day)
+- ✅ **v0.5.0 Phase 1 Complete**: Binary Serialization (BDD/ADD) fully implemented (2025-11-19)
+- ⏳ **v0.5.0 Phase 2 Pending**: ZDD Binary Serialization (2 functions, 2-3 days)
+- ⏳ **v0.5.0 Phase 3 Pending**: Enhanced Approximation (4 functions, 4-5 days)
+- **Next**: Complete v0.5.0 Phases 2-3, then plan v0.6.0 implementation
+- **Timeline**: Ahead of schedule (Phase 1 completed in <1 day)
 
 See planning documents:
-- `plan/V0.4.0_PLAN.md` - **v0.4.0 detailed implementation plan** (Iterator API - APPROVED)
-- `plan/V0.3.0_PLAN.md` - **v0.3.0 detailed implementation plan** (COMPLETE)
+- `plan/V0.5.0_PLAN.md` - **v0.5.0 detailed implementation plan** (Expanded scope - IN PROGRESS)
+- `plan/V0.6.0_PLAN.md` - **v0.6.0 detailed planning** (ZDD Advanced Ops + Performance - READY)
+- `plan/V0.4.0_PLAN.md` - v0.4.0 detailed implementation plan (Iterator API - COMPLETE)
+- `plan/V0.3.0_PLAN.md` - v0.3.0 detailed implementation plan (COMPLETE)
 - `plan/PERFORMANCE_BASELINE.md` - Benchmark results (Week 22 Phase 1)
 - `plan/PROFILING_ANALYSIS.md` - Profiling findings (Week 22 Phase 2)
 - `plan/API_COVERAGE_ANALYSIS.md` - **C CUDD API coverage analysis** (14% raw, 60-80% core)
@@ -106,7 +118,8 @@ See planning documents:
 12. ✅ ~~v0.4.0 Development (Iterator API)~~ (DONE - 2025-11-19)
 
 **Upcoming milestones:**
-13. 🎯 v0.5.0 Planning - Next feature set to be determined
+13. ⏳ v0.5.0 Development - Phase 1 DONE, Phases 2-3 pending (2025-11-19, 2-3 weeks)
+14. 🎯 v0.6.0 Planning COMPLETE - ZDD Advanced Operations + Performance Optimization (ready for implementation after v0.5.0)
 
 ## Documentation
 
@@ -147,11 +160,12 @@ cargo build
 cargo test
 cargo run --example simple_bdd     # BDD example
 cargo run --example simple_add     # ADD example
-cargo run --example simple_zdd     # ZDD example
-cargo run --example simple_reorder # Variable reordering example
-cargo run --example n_queens       # N-Queens problem solver
-cargo run --example iterator_demo  # Iterator API comprehensive demo
-cargo run --example cube_iteration # Cube iteration examples
+cargo run --example simple_zdd           # ZDD example
+cargo run --example simple_reorder       # Variable reordering example
+cargo run --example n_queens             # N-Queens problem solver
+cargo run --example iterator_demo        # Iterator API comprehensive demo
+cargo run --example cube_iteration       # Cube iteration examples
+cargo run --example binary_serialization # Binary format save/load demo
 ```
 
 ## Documentation

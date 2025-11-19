@@ -161,12 +161,23 @@ The Rust CUDD library provides the same core functionality as C CUDD, but with:
 
 ### Serialization (DDDMP)
 
+#### Text Format
+
 | C CUDD | Rust CUDD | Notes |
 |--------|-----------|-------|
-| `Dddmp_cuddBddStore(...)` | `mgr.save_bdd_text(path, node)` | Returns `Result<()>` |
-| `Dddmp_cuddBddLoad(...)` | `DdManager::load_bdd_text(path)` | Returns `Result<(DdManager, NodeRef)>` |
-| `Dddmp_cuddAddStore(...)` | `mgr.save_add_text(path, node)` | Returns `Result<()>` |
-| `Dddmp_cuddAddLoad(...)` | `DdManager::load_add_text(path)` | Returns `Result<(DdManager, NodeRef)>` |
+| `Dddmp_cuddBddStore(...)` | `dddmp::save_bdd_text(&mgr, node, path)` | Returns `Result<()>` |
+| `Dddmp_cuddBddLoad(...)` | `dddmp::load_bdd_text(path)` | Returns `Result<(DdManager, NodeRef)>` |
+| `Dddmp_cuddAddStore(...)` | `dddmp::save_add_text(&mgr, node, path)` | Returns `Result<()>` |
+| `Dddmp_cuddAddLoad(...)` | `dddmp::load_add_text(path)` | Returns `Result<(DdManager, NodeRef)>` |
+
+#### Binary Format (v0.5.0+)
+
+| C CUDD | Rust CUDD | Notes |
+|--------|-----------|-------|
+| `Dddmp_cuddBddStoreBinary(...)` | `dddmp::save_bdd_binary(&mgr, node, path)` | Returns `Result<()>`, more compact |
+| `Dddmp_cuddBddLoadBinary(...)` | `dddmp::load_bdd_binary(path)` | Returns `Result<(DdManager, NodeRef)>` |
+| `Dddmp_cuddAddStoreBinary(...)` | `dddmp::save_add_binary(&mgr, node, path)` | Returns `Result<()>`, more compact |
+| `Dddmp_cuddAddLoadBinary(...)` | `dddmp::load_add_binary(path)` | Returns `Result<(DdManager, NodeRef)>` |
 
 ## Migration Examples
 
@@ -447,9 +458,8 @@ The Rust version eliminates entire classes of bugs:
 
 The following C CUDD features are not yet in the Rust version:
 
-1. **Binary serialization** - Only text format is implemented
-2. **Advanced reordering** - Only sifting is implemented
-3. **Some specialized operations** - Will be added in future versions
+1. **Advanced reordering** - Only sifting and window permutation are implemented
+2. **Some specialized operations** - Will be added in future versions
 
 ## Getting Help
 
