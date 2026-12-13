@@ -452,6 +452,13 @@ impl CSide {
         unsafe { ffi::Cudd_DebugCheck(self.dd) }
     }
 
+    /// `Cudd_CheckZeroRef`: number of nodes with references (other than
+    /// the manager's own). Clears the death row, like the Rust side.
+    pub fn check_zero_ref(&self) -> i32 {
+        // SAFETY: plain C call.
+        unsafe { ffi::Cudd_CheckZeroRef(self.dd) }
+    }
+
     pub fn srandom(&mut self, seed: i32) {
         // SAFETY: plain C call.
         unsafe { ffi::Cudd_Srandom(self.dd, seed) }
@@ -766,6 +773,11 @@ impl RSide {
         self.dd.set_stdout(old);
         self.dd.debug_check() | ck
     }
+
+    /// `Cudd_CheckZeroRef` (see [`CSide::check_zero_ref`]).
+    pub fn check_zero_ref(&mut self) -> i32 {
+        self.dd.check_zero_ref()
+    }
 }
 
 impl Drop for RSide {
@@ -915,12 +927,14 @@ pub struct RunStats {
     pub diverged_at: Option<usize>,
 }
 
-impl Counters {
-    /// The address-independent part: live nodes (`keys - dead`), number of
-    /// variables and the variable order.
-    pub fn live(&self) -> (i64, i32, &[i32]) {
-        (self.keys as i64 - self.dead as i64, self.size, &self.perm)
-    }
+/// The address-independent state compared under the soft rule:
+/// `Cudd_CheckZeroRef` (nodes with references), number of variables and the
+/// variable order. `keys - dead` is not used: it also counts unreferenced
+/// nodes that were never counted dead, until a GC removes them, so it
+/// depends on GC timing. A leaked reference still shows as +1.
+fn soft_live(c: &CSide, r: &mut RSide) -> bool {
+    let (cc, rc) = (c.counters(), r.counters());
+    c.check_zero_ref() == r.check_zero_ref() && cc.size == rc.size && cc.perm == rc.perm
 }
 
 impl SoftCounters {
@@ -934,7 +948,8 @@ impl SoftCounters {
 /// after cache divergence" rule (see [`check_counters_soft`]): only the
 /// number of nodes freed by `cuddGarbageCollect` (`Op::GarbageCollect`),
 /// which is the dead count, and only once the run has diverged or, at this
-/// step, if the cache statistics differ, the live counts are equal and
+/// step, if the cache statistics differ, the live state (`soft_live`)
+/// is equal and
 /// `Cudd_DebugCheck` is clean on both sides (the step is then recorded).
 /// Every other result stays strict.
 pub fn soft_gc_result(c: &CSide, r: &mut RSide, op: &Op, step: usize, diverged_at: &mut Option<usize>) -> bool {
@@ -945,7 +960,7 @@ pub fn soft_gc_result(c: &CSide, r: &mut RSide, op: &Op, step: usize, diverged_a
         return true;
     }
     let cache_differs = c.soft_counters().cache_stats() != r.soft_counters().cache_stats();
-    let live_equal = c.counters().live() == r.counters().live();
+    let live_equal = soft_live(c, r);
     if cache_differs && live_equal && c.debug_check() == 0 && r.debug_check() == 0 {
         *diverged_at = Some(step);
         return true;
@@ -964,10 +979,12 @@ pub fn soft_gc_result(c: &CSide, r: &mut RSide, op: &Op, step: usize, diverged_a
 /// that die again, so `keys` and `dead` (and then GC timing, `slots`,
 /// `minDead`, the GC count and the peak) can differ while every result is
 /// the same. A difference is accepted only if the cache statistics differ,
-/// the live node counts (`keys - dead`), the number of variables and the
-/// order are equal, and `Cudd_DebugCheck` is clean on both sides; the step
-/// is recorded in `diverged_at`. From then on only the live part is compared
-/// (results, DagSize and printed text are compared by the callers as before).
+/// the referenced-node counts (`Cudd_CheckZeroRef`), the number of
+/// variables and the order are equal, and `Cudd_DebugCheck` is clean on both
+/// sides; the step is recorded in `diverged_at`. From then on only that live
+/// state is compared (results, DagSize and printed text are compared by the
+/// callers as before). `Cudd_CheckZeroRef` clears the death row; it is only
+/// called when the counters differ, and on both sides alike.
 pub fn check_counters_soft(
     c: &CSide,
     r: &mut RSide,
@@ -982,19 +999,23 @@ pub fn check_counters_soft(
     if diverged_at.is_none() {
         let cache_differs = c.soft_counters().cache_stats() != r.soft_counters().cache_stats();
         let (cd, rd) = (c.debug_check(), r.debug_check());
-        if cache_differs && cc.live() == rc.live() && cd == 0 && rd == 0 {
+        let (czr, rzr) = (c.check_zero_ref(), r.check_zero_ref());
+        if cache_differs && czr == rzr && cc.size == rc.size && cc.perm == rc.perm && cd == 0 && rd == 0 {
             *diverged_at = Some(step);
             return Ok(());
         }
         return Err(format!(
-            "counters differ (DebugCheck C {} Rust {}, cache stats differ: {}):\n  C    {:?}\n  Rust {:?}",
-            cd, rd, cache_differs, cc, rc
+            "counters differ (DebugCheck C {} Rust {}, cache stats differ: {}, CheckZeroRef C {} Rust {}):\n  C    {:?}\n  Rust {:?}",
+            cd, rd, cache_differs, czr, rzr, cc, rc
         ));
     }
-    if cc.live() != rc.live() {
+    let (czr, rzr) = (c.check_zero_ref(), r.check_zero_ref());
+    if czr != rzr || cc.size != rc.size || cc.perm != rc.perm {
         return Err(format!(
-            "live counters differ (after cache divergence at step {}):\n  C    {:?}\n  Rust {:?}",
+            "live state differs after cache divergence at step {} (CheckZeroRef C {} Rust {}):\n  C    {:?}\n  Rust {:?}",
             diverged_at.unwrap_or(0),
+            czr,
+            rzr,
             cc,
             rc
         ));

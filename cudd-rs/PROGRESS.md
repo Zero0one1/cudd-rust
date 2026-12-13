@@ -1720,3 +1720,19 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   BuildSubsetBdd (g5, step 547: cache stats differ and DebugCheck is clean, but the live counts
   differ, so the difference is rejected). `cargo test --workspace`: 59 targets, 263 passed, 0 failed;
   0 warnings.
+- 2026-12-13 flakefix v2 (`trans-v2-flakefix`, after the integrator's HOLD): merged trans-v2
+  (764ef97). The soft rule's live measure was `keys - dead`, which also counts unreferenced nodes
+  never counted dead until a GC removes them, so it depends on GC timing (salt 74001 x3, seed
+  74001106 step 2265: C one GC ahead, `keys - dead` 26566 vs 26612, `Cudd_CheckZeroRef` 26563 on both
+  sides). `check_counters_soft`/`soft_gc_result` now compare `Cudd_CheckZeroRef` (+ size and order);
+  it is only called when the hard counters differ, on both sides alike (it clears the death row).
+  Evidence: both small-table harnesses at salt 74001 x3 10/10 runs pass (divergence accepted in 4),
+  salt 70909 x3 10/10 (6), fresh salt 271828 x3 2/2; a leaked then-branch reference in
+  BuildSubsetBdd (local mutation, not committed) is caught at seed 70909100 step 547 with
+  CheckZeroRef C 1272 / Rust 1273, a wrong FindEssential condition at seed 70909900 step 78.
+  `cargo test --workspace`: 68 targets, 323 passed, 0 failed; 0 warnings. Separate, pre-existing
+  issue (not addressed): with salt 271828 x3, `lockstep_g1b_permuted_order` fails intermittently
+  at seed 271828509 step 2388, `Cudd_MinHammingDist(.., upperBound 3)` C 3 / Rust 2, with the hard
+  counters equal up to that step; it reproduces on 764ef97 without this change (1 of 3 runs).
+  C's result depends on `F->ref != 1` (which nodes enter its local table) and on reusing values
+  computed under smaller bounds, so it is not covered by the counter rule.
