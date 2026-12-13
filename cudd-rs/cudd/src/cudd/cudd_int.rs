@@ -386,8 +386,14 @@ pub struct DdManager {
     pub(crate) realign_z: i32,
     pub(crate) next_dyn: u32,
     pub(crate) count_dead: u32,
-    // TODO(P0-support/mtr): `tree` and `treeZ` (MtrNode) are not present yet;
-    // code paths that test `tree != NULL` are marked TODO(mtr).
+    /// Arena owning every variable group tree node of this manager
+    /// (`tree`, `tree_z`, and trees built by the application before
+    /// `set_tree`). Replaces C's individually malloc'ed `MtrNode`s.
+    pub(crate) mtr: crate::mtr::MtrArena,
+    /// `tree`: variable group tree for BDDs (`None` = C `NULL`).
+    pub(crate) tree: Option<crate::mtr::MtrNode>,
+    /// `treeZ`: variable group tree for ZDDs.
+    pub(crate) tree_z: Option<crate::mtr::MtrNode>,
     pub(crate) groupcheck: CuddAggregationType,
     pub(crate) recomb: i32,
     pub(crate) symmviolation: i32,

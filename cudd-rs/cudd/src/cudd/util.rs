@@ -1280,6 +1280,51 @@ impl DdManager {
         None
     }
 
+    /// Port of `cuddCollectNodes`: recursively collects all the nodes of a
+    /// DD in a symbol table. `f` must be regular. C stores `NULL` records;
+    /// here the record is `V::default()`. Returns 1 if successful; 0
+    /// otherwise.
+    ///
+    /// The table hashes the handle's pseudo-address, so iterating it later
+    /// visits nodes in a different order than C (see PROGRESS.md).
+    #[doc(alias = "cuddCollectNodes")]
+    pub(crate) fn cudd_collect_nodes<V: Default>(
+        &self,
+        f: DdNode,
+        visited: &mut crate::st::StTable<DdNode, V>,
+    ) -> i32 {
+        debug_assert!(!f.is_complement());
+
+        /* If already visited, nothing to do. */
+        if visited.is_member(&f) {
+            return 1;
+        }
+
+        /* Check for abnormal condition that should never happen. */
+        if f.is_null() {
+            return 0;
+        }
+
+        /* Mark node as visited. */
+        if visited.add_direct(f, V::default()) == crate::st::ST_OUT_OF_MEM {
+            return 0;
+        }
+
+        /* Check terminal case. */
+        let nd = &self.nodes[f.idx()];
+        if nd.index == CUDD_CONST_INDEX {
+            return 1;
+        }
+
+        /* Recursive calls. */
+        let (t, e) = (nd.t, nd.e.regular());
+        let retval = self.cudd_collect_nodes(t, visited);
+        if retval != 1 {
+            return retval;
+        }
+        self.cudd_collect_nodes(e, visited)
+    }
+
     /// Port of `ddDagInt`: performs the recursive step of `Cudd_DagSize`.
     /// Marks visited nodes by complementing their `next` field.
     #[doc(alias = "ddDagInt")]
@@ -1538,3 +1583,12 @@ impl DdManager {
 fn index_compare(a: &i32, b: &i32) -> std::cmp::Ordering {
     (a - b).cmp(&0)
 }
+
+/// Port of `cuddStCountfree`: the `st_foreach` callback that frees the
+/// minterm counts (`double *`) recorded in a visited table. Records are owned
+/// values here and are dropped with the table, so it only continues.
+#[doc(alias = "cuddStCountfree")]
+pub(crate) fn cudd_st_countfree<K, V>(_key: &K, _value: &mut V) -> crate::st::StRetval {
+    crate::st::StRetval::Continue
+}
+

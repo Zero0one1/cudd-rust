@@ -25,6 +25,21 @@ pub struct DdNode {
     _private: [u8; 0],
 }
 
+/// Opaque C `MtrNode`.
+#[repr(C)]
+pub struct MtrNode {
+    _private: [u8; 0],
+}
+
+/// `node->size` of a C `MtrNode` (third 32-bit `MtrHalfWord`: `flags`,
+/// `low`, `size`, `index`, then the pointers).
+///
+/// # Safety
+/// `n` must point to a live `MtrNode`.
+pub unsafe fn mtr_size(n: *mut MtrNode) -> u32 {
+    *(n as *const u32).add(2)
+}
+
 /// `Cudd_Regular`.
 pub fn regular(n: *mut DdNode) -> *mut DdNode {
     (n as usize & !1usize) as *mut DdNode
@@ -112,6 +127,12 @@ extern "C" {
         precision: c_int,
     ) -> c_int;
     pub fn Cudd_ApaPrintDensity(fp: *mut FILE, dd: *mut DdManager, node: *mut DdNode, nvars: c_int) -> c_int;
+    pub fn Cudd_ReadTree(dd: *mut DdManager) -> *mut MtrNode;
+    pub fn Cudd_SetTree(dd: *mut DdManager, tree: *mut MtrNode);
+    pub fn Cudd_FreeTree(dd: *mut DdManager);
+    pub fn Cudd_PrintGroupedOrder(dd: *mut DdManager, str_: *const c_char, data: *mut std::os::raw::c_void) -> c_int;
+    pub fn Mtr_InitGroupTree(lower: c_int, size: c_int) -> *mut MtrNode;
+    pub fn Mtr_MakeGroup(root: *mut MtrNode, low: c_uint, size: c_uint, flags: c_uint) -> *mut MtrNode;
     pub fn Cudd_EstimateCofactor(dd: *mut DdManager, f: *mut DdNode, i: c_int, phase: c_int) -> c_int;
     pub fn Cudd_SupportSize(dd: *mut DdManager, f: *mut DdNode) -> c_int;
     pub fn Cudd_Support(dd: *mut DdManager, f: *mut DdNode) -> *mut DdNode;
