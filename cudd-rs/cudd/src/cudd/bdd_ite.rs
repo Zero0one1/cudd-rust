@@ -424,6 +424,7 @@ impl DdManager {
     ///
     /// Returns the result if successful; `None` if the intermediate result
     /// blows up or if reordering occurs.
+    #[doc(alias = "cuddBddIteRecur")]
     pub(crate) fn cudd_bdd_ite_recur(&mut self, f: DdNode, g: DdNode, h: DdNode) -> Option<DdNode> {
         let (mut f, mut g, mut h) = (f, g, h);
 
@@ -567,6 +568,7 @@ impl DdManager {
 
     /// Port of `cuddBddIntersectRecur`: implements the recursive step of
     /// `Cudd_bddIntersect`.
+    #[doc(alias = "cuddBddIntersectRecur")]
     pub(crate) fn cudd_bdd_intersect_recur(&mut self, f: DdNode, g: DdNode) -> Option<DdNode> {
         let (mut f, mut g) = (f, g);
         let one = self.dd_one();
@@ -686,6 +688,7 @@ impl DdManager {
     ///
     /// Takes the conjunction of two BDDs. Returns the result if successful;
     /// `None` if the intermediate result blows up or if reordering occurs.
+    #[doc(alias = "cuddBddAndRecur")]
     pub(crate) fn cudd_bdd_and_recur(&mut self, f: DdNode, g: DdNode) -> Option<DdNode> {
         let (mut f, mut g) = (f, g);
         let one = self.dd_one();
@@ -814,6 +817,7 @@ impl DdManager {
 
     /// Port of `cuddBddXorRecur`: implements the recursive step of
     /// `Cudd_bddXor`.
+    #[doc(alias = "cuddBddXorRecur")]
     pub(crate) fn cudd_bdd_xor_recur(&mut self, f: DdNode, g: DdNode) -> Option<DdNode> {
         let (mut f, mut g) = (f, g);
         let one = self.dd_one();
@@ -938,6 +942,7 @@ impl DdManager {
     ///
     /// Reduces 2 variable expressions to canonical form. Returns
     /// `(comple, topf, topg, toph)`.
+    #[doc(alias = "bddVarToCanonical")]
     fn bdd_var_to_canonical(
         &self,
         fp: &mut DdNode,
@@ -1023,6 +1028,7 @@ impl DdManager {
     /// expressions. Assumes that no two arguments are the same or
     /// complementary, and no argument is constant. Returns
     /// `(comple, topf, topg, toph)`.
+    #[doc(alias = "bddVarToCanonicalSimple")]
     #[inline(always)]
     fn bdd_var_to_canonical_simple(
         &self,
@@ -1069,6 +1075,7 @@ impl DdManager {
 }
 
 /// Port of `bddVarToConst`: replaces variables with constants if possible.
+#[doc(alias = "bddVarToConst")]
 fn bdd_var_to_const(f: DdNode, gp: &mut DdNode, hp: &mut DdNode, one: DdNode) {
     let g = *gp;
     let h = *hp;
