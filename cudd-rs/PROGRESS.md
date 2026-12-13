@@ -55,6 +55,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | P0-support | st/, mtr/, epd/, util/ (cpu time, strings), cuddApa | verified (see notes) | Branch `trans-v2-support`. Ported: st.c (all functions), mtrBasic.c + mtrGroup.c (all), epd.c (all but EpdAlloc/EpdFree), util/ (see "P0-support API"), cuddApa.c (all). Gates: zero warnings, `cargo test --workspace` green (~6 s), no `unsafe` in `cudd`; ported testst.c (5/5 ok) and testmtr.c (matches `mtr/test.out` under the `test_mtr.test` filter); `support-difftest` vs libcudd.a all green with committed seeds and with salts 1/2/3/77 at scale 10 (numbers in Log; re-run instructions under "Re-running the differential tests"). Not verifiable against C: `util_cpu_time`/`util_cpu_ctime`/`util_print_cpu_stats`/`getSoftDataLimit` read `/proc` (format checked, values are machine state). `Cudd_ApaCountMinterm`/`PrintMinterm`/`PrintMintermExp`/`PrintDensity` are verified through `ApaDdView` over the C DAG; the `DdManager` impl of `ApaDdView` is pending (P0-core). |
 | G1-bdd | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (rest) | todo | |
 | G1a | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof | verified (BDD part + addConstrain); ADD part blocked | 57/73 api_map functions (54 ported + 3 `MarkCache*` replaced by a `HashMap` key). Blocked on G3 (`cuddAddIteRecur`, `cuddAddApplyRecur`, `cuddAddExistAbstractRecur`): `Cudd_addCompose`, `cuddAddComposeRecur`, `Cudd_addPermute`, `cuddAddPermuteRecur`, `Cudd_addSwapVariables`, `Cudd_addVectorCompose`, `cuddAddVectorComposeRecur`, `Cudd_addGeneralVectorCompose`, `cuddAddGeneralVectorComposeRecur`, `Cudd_addNonSimCompose`, `cuddAddNonSimComposeRecur`; on G3 + cuddLiteral (`Cudd_bddLiteralSetIntersection`): `Cudd_addRestrict`, `cuddAddRestrictRecur`; on G5: `Cudd_bddMinimize` (`Cudd_RemapOverApprox`), `Cudd_SubsetCompress` (`Cudd_SubsetShortPaths`, `Cudd_RemapUnderApprox`), `Cudd_SupersetCompress`. Tests: `cudd/tests/oracle_g1a.rs`, `gen_cof::tests`, `difftest/src/ops_g1a.rs`, `difftest/tests/lockstep_g1a.rs` |
+| G1b | cuddSat (rest), cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (G1-bdd rows not in P0-core) | verified | Branch `trans-v2-g1b` (merges `trans-v2-core`, `trans-v2-g1a` incl. G3). api_map rows of these 9 C files: **126/134** covered (coverage.py; some cuddUtil rows were ported by P0-core, e.g. `Cudd_EstimateCofactor`). The 8 uncovered rows are C memory/st-callback helpers with no Rust counterpart (tables are `HashMap`s / owned values dropped automatically): `CorrelCompare`, `CorrelHash`, `CorrelCleanUp`, `freePathPair`, `ddEpdFree`, `ddLdblFree`, `bitVectorFree`, `tlcInfoAlloc`. Blocked: none (`Cudd_addXeqy`, `Cudd_addHamming`, `Cudd_bddClosestCube` use G3; `Cudd_PrintSummary` uses the core's `ApaDdView`). Modules: `sat_g1.rs`, `literal.rs`, `essent.rs`, `clip.rs`, `priority.rs`, `sign.rs`, `solve.rs`, `bdd_corr.rs`, `util_g1.rs`. Tests: `cudd/tests/oracle_g1b.rs` (20 tests), `difftest/src/ops_g1b.rs` + `difftest/tests/lockstep_g1b.rs` (5 tests; C shim `difftest/csrc/g1b_shim.c` for the x87 `long double`). testcudd's `Cudd_ShortestPath` (see G3 note) can now use the real call. |
 | G2-reorder | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddLevelQ, cuddInteract | todo | |
 | G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | verified (see notes) | Branch `trans-v2-g3`. coverage.py: G3-add **77/77** (the 4 cuddAPI.c rows `Cudd_addNewVar/NewVarAtLevel/IthVar/Const` were already in P0-core), plus `Cudd_addComputeCube` (cuddUtil.c, in `util_add.rs`). **Also ported from cuddRead.c (G5-approx): `Cudd_addRead`, `Cudd_bddRead`** (`read.rs`, with `CFile`, an `fscanf` emulation over a `BufRead`, shared with `Cudd_addHarwell`); G5 must not port them again. Not ported: none. Gates: zero warnings, `cargo test` green; oracle `cudd/tests/oracle_g3.rs` (12 tests: every operator/function pointwise over all 2^n assignments, canonicity, DebugCheck/CheckKeys/zero refs after each test); difftest vs libcudd.a (`difftest/src/ops_g3.rs`, bin `difftest_g3`, `tests/lockstep_g3.rs`, `tests/readers_g3.rs`); testcudd ADD parts (`cudd/tests/testcudd_g3.rs`) match `r7x8.1.out` line by line. testcudd's `Cudd_ShortestPath` (G1) is replaced by the golden's cube `000000--` built with `Cudd_bddComputeCube`; G7 should switch to the real call once G1 lands. |
 | G4-zdd | cuddZddCount, cuddZddFuncs, cuddZddGroup, cuddZddIsop, cuddZddLin, cuddZddMisc, cuddZddPort, cuddZddReord, cuddZddSetop, cuddZddSymm, cuddZddUtil | todo | |
@@ -239,6 +240,54 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   `addLog` on a non-positive leaf creates NaN constants, which never match in
   `cuddUniqueConst`, so their count is also cache-dependent.
 
+### G1b (cuddSat rest, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil rest)
+
+Only where C has undefined behaviour, or where safe Rust has no equivalent type:
+
+- `computeClauses` (cuddEssent.c): `beforep` orders the end-of-list sentinel (0,+0) before a
+  clause whose first literal is `~x0`, so C steps past the sentinel and reads beyond the clause
+  array (seen as SIGSEGV in difftest). This can only happen when variable 0 is not the top
+  variable of f. The port never selects an exhausted list; in every other case the choice is
+  the one `beforep` makes. difftest skips `FindTwoLiteralClauses` on such f (11–16% of calls).
+- `Cudd_CofMinterm` on a constant reads `perm[CUDD_CONST_INDEX]` and `values[]` out of bounds in
+  C; the port fills the result with the constant's single value. difftest skips constants.
+- `bitVectorRead` with a NULL vector or an out-of-range index returns 0 (C reads the heap).
+- `Cudd_Decreasing`/`Increasing`: an interrupted (NULL) recursive result is propagated without
+  being cached (C caches NULL and would crash on a later hit). Only reachable with timeouts /
+  termination callbacks.
+- `Cudd_LdblCountMinterm`: C's x87 `long double` is emulated by `util_g1::LongDouble` (64-bit
+  significand, round-to-nearest-even, x87 exponent range with denormals, `HUGE_VALL`;
+  `LongDouble::OUT_OF_MEM` is `(long double) CUDD_OUT_OF_MEM`). difftest compares the 80-bit
+  encoding with C bit for bit (through a 10-line C shim, because Rust FFI has no `long double`).
+- `Cudd_bddClosestCube`: `(int)` of the "no pair" distance `CUDD_CONST_INDEX + 1.0` (out of the
+  `int` range, UB) follows x86-64 (`INT_MIN`, G3's `c_double_to_int`).
+- `Cudd_addXeqy`: C tests `w` instead of `u` after the last `Cudd_addIte` of its loop (then
+  references NULL); the port propagates the failure. Unreachable without allocation failure.
+- `Cudd_FirstPrime`/`NextPrime`: C's `gen->gen.primes.ub` is kept in `DdGen::stack[0]` (the core
+  `DdGen` has no field for it).
+- Memo `st_table`s that C only looks up / inserts and finally frees (ShortestPath/LargestCube
+  visited tables, CofMinterm, bddCorrelation, FindTwoLiteralClauses, Epd/LdblCountMinterm) are
+  `HashMap`s; no iteration order is observable. Hence no `CorrelCompare/Hash/CleanUp`,
+  `freePathPair`, `ddEpdFree`, `ddLdblFree`; `bitVectorFree`/`tlcInfoAlloc` are `Vec`/struct
+  construction.
+- `Cudd_EqualSupNorm` (pr > 0) prints pseudo-addresses (`DdNode::ptr`) like the core's printers.
+
+C behaviour that is reproduced (not a deviation, but surprising; documented for users):
+
+- `Cudd_MinHammingDist`: the memo table is keyed by node only, so a distance truncated by a
+  smaller residual bound can be reused under a larger one; the result can be smaller than the
+  true minimum when `upperBound` is small (exact when `upperBound > 2 * nvars`). Same in C
+  (difftest compares exact values).
+- `Cudd_bddClippingAnd`/`ClippingAndAbstract` (results computed at any depth are cached) and
+  `Cudd_bddClosestCube` (results computed under any distance bound are cached) depend on the
+  computed-table contents, i.e. on node addresses; C's results even vary from run to run (ASLR).
+  difftest checks them semantically on both sides instead of in lockstep (over/under-approximation
+  of f·g resp. ∃(f·g); minimum distance and every cube minterm in f at that distance). With the
+  committed seeds C and Rust happened to return identical results in all cases.
+- `Cudd_FindTwoLiteralClauses` merges clause lists sorted by variable index and assumes that
+  index order equals level order; with other orders the result is sound but not always the
+  complete set of implied two-literal clauses (C behaves the same; difftest compares exactly).
+
 ## Design issues
 
 - DESIGN §3 says hooks are closures. `Cudd_RemoveHook`/`Cudd_IsInHook` need hook identity, so
@@ -252,6 +301,15 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   cuddSubsetHB.c, cuddDecomp.c) cannot reproduce C's order; they will be deterministic but
   different. Where golden outputs are affected, compare modulo order (C's own tests already filter
   addresses).
+
+- G1b core-fix commits: `aac423f` (`DdGen` fields `pub(crate)`, needed by `Cudd_FirstPrime`/
+  `NextPrime` in `util_g1.rs`); `1110be0` (`ddDagInt` `pub(crate)`), superseded when the core
+  ported `Cudd_EstimateCofactor` itself (G1b's duplicate removed in the merge, `dd_dag_int` is
+  private again).
+- G1b depends on G1a (`cofactor`, `cudd_bdd_exist_abstract_recur`, `cudd_cofactor_recur`,
+  `cudd_bdd_compose_recur`, `cudd_bdd_restrict_recur`) and, through `trans-v2-g1a`, on G3
+  (`add_ite`, `bdd_to_add`, `add_apply`, `cudd_add_bdd_do_pattern`): merge G1a/G3 before G1b.
+- G1b's difftest `build.rs` compiles `difftest/csrc/g1b_shim.c` with `$CC` (default `cc`).
 
 ## Re-running the differential tests
 
@@ -344,3 +402,18 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   output lines of testcudd's ADD parts equal to `r7x8.1.out`. Merged `trans-v2-core` (e145a66):
   `cargo test` green, zero warnings; after the merge `difftest_g3` seeds 7000-7099 x 2000
   steps: 100/100 agree, 126,834 node results, no keys/dead divergence.
+- 2026-12-13 (G1b, branch `trans-v2-g1b`): ported cuddSat (rest), cuddLiteral, cuddEssent,
+  cuddClip, cuddPriority (incl. `Cudd_addXeqy`, `Cudd_addHamming`, `Cudd_bddClosestCube` after the
+  G3 merge), cuddSign, cuddSolve, cuddBddCorr and the G1-bdd rows of cuddUtil (`util_g1.rs`:
+  PrintSummary, bddPrintCover, EstimateCofactorSimple, Epd/LdblCountMinterm, EpdPrintMinterm,
+  bddPickOneMinterm, bddPickArbitraryMinterms, SubsetWithMaskVars, FirstPrime/NextPrime):
+  coverage 126/134 rows (8 = memory helpers, see row). Oracle: `oracle_g1b` 20 tests (brute force
+  over all assignments, canonicity, DebugCheck/CheckKeys/zero refs after each). difftest vs
+  libcudd.a, committed seeds: 30 seeds × 1500 steps (10 vars), 20 × 1500 (permuted orders),
+  10 × 2000 (8 unique / 64 cache slots, 14 vars), 40–50% G1b ops: 42019 G1b ops (36221 node results
+  compared by truth table + DagSize, 24872 exact scalar/text results, 1092 skipped C-UB cases),
+  hard counters equal after every step, DebugCheck every 100 steps; clipping 400 and closest-cube
+  500 semantic cases (all also identical to C). Fresh seeds: salts 3, 11 (×2), 5, 9 (×3), 20–23
+  (×5, release): all green. The first runs found the C UB cases above (essent sentinel, CofMinterm
+  on constants) and the address dependence of ClosestCube. `cargo test --workspace` green, zero
+  warnings.
