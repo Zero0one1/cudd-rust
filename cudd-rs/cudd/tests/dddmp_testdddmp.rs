@@ -12,9 +12,8 @@
 //!   (`tests/data/dddmp/testN.stdout`, recorded with the C build, paths
 //!   replaced by `@WHERE@` / `@DEST@`);
 //! * compares every file written by the script with the file written by the
-//!   C program (`tests/data/dddmp/c_out/`), except `4b.bdd.tmp`, which is
-//!   stored after a sifting reordering (the reordering algorithms are not
-//!   ported to the core yet, see `cudd/src/cudd/reorder.rs`).
+//!   C program (`tests/data/dddmp/c_out/`), including `4b.bdd.tmp`, which is
+//!   stored after a sifting reordering.
 //!
 //! Scratch files go to `CARGO_TARGET_TMPDIR`.
 
@@ -1238,9 +1237,6 @@ fn run_test(n: u32, expected_verdicts: &[(bool, bool)]) {
     let mut compared = 0;
     for w in written {
         let name = w.file_name().unwrap().to_str().unwrap().to_string();
-        if name == "4b.bdd.tmp" {
-            continue;
-        }
         let c = data_dir().join("c_out").join(&name);
         assert!(same_file(c.to_str().unwrap(), w.to_str().unwrap()), "test{}: {} differs from the C output", n, name);
         let a = std::fs::read(&c).unwrap();
