@@ -172,6 +172,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G5-approx | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddLCache, cuddExport, cuddRead | todo | |
 | G6-dddmp | dddmp/* | todo | |
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
+| X-cpp | cplusplus/cuddObj.hh, cuddObj.cc (+ testobj.cc, testmulti.cc) | ported (awaiting integrator) | Branch `trans-v2-xcpp`. Module `cudd::obj` (`Cudd`, `Bdd`, `Add`, `Zdd`, `CuddError`; design in `cudd/src/obj/DESIGN_OBJ.md`). api_map X-cpp rows: **410/496 ported** (353 methods matched by `#[doc(alias)]`, 57 constructors/destructors/operators/assignments as `Clone`/`Drop`/`std::ops`/`PartialEq`/`PartialOrd`), 5 not ported on purpose (empty constructors `BDD()`/`ADD()`/`ZDD()`/`ABDD()`, `DD::operator bool`), 81 pending because the C function is not on trans-v2: ZDD algebra/printing/tree/port + ZDD operators (G4a), approx/decomp/subset/dump/factored form + `operator<<` (G5), `ADD::Restrict` (`Cudd_addRestrict`). Every row whose C callees exist is ported. Tests: `cudd/tests/obj_testobj.rs` (testobj.cc; 209 of 602 filtered C-binary lines compared, 393 pending G4a/G5), `cudd/tests/obj_testmulti.rs` (equals `multi.out`), `cudd/tests/obj_refcount.rs` (12 tests). Examples `cudd/examples/{n_queens,reachability,add_arithmetic}.rs`; `cudd-rs/README.md` "Using cudd-rs" |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -474,6 +475,24 @@ and the unique-table link helpers `Link`, `link_get`, `link_set`, `find_link` (t
 `cudd_init_interact` (manager field `interact: Vec<u64>`); `cudd::linear`: `linear: Vec<u64>`
 persists across reorderings as in C.
 
+### X-cpp (RAII layer)
+
+- Errors: every method for which C++ calls `checkReturnValue` returns `Result<_, CuddError>`;
+  the handlers (`fn(&str)`) are still called with the C++ messages, the default handler does
+  nothing (the `Err` replaces the exception). Operators panic. Mixing managers calls the handler
+  and panics; `==` across managers is `false` (C++ throws).
+- C++ bugs fixed: `Cudd::Xeqy(vector<ADD>)` passes `x` twice; `IteConstant`/`EvalConst` wrap
+  `DD_NON_CONSTANT` and `Cudd_Ref` it (now `Option`); `Cudd::Read(.. vector<BDD>& y ..)` bounds
+  `y` by `x`'s length.
+- `testobj`: `test_obj.test.in`'s sed filter is invalid (`-e /[0-9][0-9]* ms//`), so the C
+  harness always passes; the port applies the intended filter against the C binary's output, which
+  differs from `test.out` at line 82 (`EpdPrintMinterm` prints no newline). Filtered lines 590/598 (the
+  "empty DD." exceptions, which cannot happen in Rust) are emulated; `bddVar(13)` reproduces the side
+  effect of the pending `Cudd_zddDumpDot` on the BDD variable count. C's own `Cudd_CheckKeys`
+  reports "Wrong number of total keys" after the out-of-memory test; the port reproduces it.
+- No empty DD: `BDD()`, `ADD()`, `ZDD()`, `DD::operator bool` are not ported.
+- `Add::value()` (`Cudd_V`) added; C++ has no accessor.
+
 ## Design issues
 
 - DESIGN §3 says hooks are closures. `Cudd_RemoveHook`/`Cudd_IsInHook` need hook identity, so
@@ -645,3 +664,11 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   golden results. Mutation checks detected: `sort_by` instead of `util_qsort` in cuddSifting,
   EXC_PROB 0.45 in annealing, `wheel[popsize-1]` in genetic roulette, `<=` in exact's updateUB,
   exact replaced by symmetric sifting.
+- 2026-12-13 (X-cpp, branch `trans-v2-xcpp`, merges trans-v2 incl. G2): `cudd::obj` ported, 410/496 api_map X-cpp rows (81 pending on G4a/G5/`Cudd_addRestrict`, 5 not ported on purpose). testobj: 209 of 602 filtered
+  lines of the C binary output compared and equal (207 produced, 2 emulated; 393 pending G4a/G5). testmulti: 4 threads,
+  output equals `multi.out` (node counts after SIFT/SIFT_CONVERGE, minterms, orders, random numbers). obj_refcount:
+  committed seeds 20 BDD sequences x 300 steps (truth tables over 6 vars, canonicity, `<=`) and 10 ADD sequences x 150
+  steps (value tables), CheckZeroRef/DebugCheck/CheckKeys clean after each; salts 7919/123456/99 at scale 5 (30000 BDD
+  + 7500 ADD steps each) green after bounding the ADD oracle to |v| <= 1e6 (CUDD leaves merge -0.0/0.0 and its
+  `0 * inf` terminal case differs from IEEE). Mutation check: Clone without `Cudd_Ref` fails 3 refcount tests.
+  `cargo test -p cudd`: 15 targets + doctest green, zero warnings.

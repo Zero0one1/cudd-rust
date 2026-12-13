@@ -89,8 +89,9 @@ distinct names:
 | `addVar()` / `addVar(int)` | `add_new_var()` / `add_var(i)` |
 | `Xeqy(vector<BDD>..)` / `Xeqy(vector<ADD>..)` | `xeqy` / `add_xeqy` |
 | `Read(.. vector<ADD>..)` / `Read(.. vector<BDD>..)` | `add_read` / `bdd_read` |
-| `computeCube(vector<BDD>)` / `computeCube(vector<ADD>)` | `compute_cube` / `add_compute_cube_vec` |
-| `PrintCover()` / `PrintCover(u)` | `print_cover()` / `print_cover_interval(u)` |
+| `computeCube(vector<BDD>)` / `computeCube(vector<ADD>)` | `compute_cube(&[D])`, generic over `Bdd`/`Add` |
+| `bddComputeCube(..)` / `addComputeCube(..)` | `bdd_compute_cube(vars, phase)` / `add_compute_cube(vars, phase)` |
+| `PrintCover()` / `PrintCover(u)` | `print_cover()` / `print_cover_with(u)` |
 | `DumpDot(vector<BDD/ADD/ZDD>)`, `SupportIndices`, `VectorSupport`, ... | one generic method over `&[D]` with `D: DdHandle` |
 | `SharingSize(DD*, int)` / `SharingSize(vector<BDD>)` | `sharing_size(&[D])` |
 
@@ -107,3 +108,57 @@ Default arguments become explicit parameters, plus a short form for the common c
   `None` meaning "not constant".
 - `Cudd::Read(.. vector<BDD>& y ..)` copies `y` with the bound of `x`. Rust copies `y`
   using its own length.
+
+## Other differences from C++
+
+- `Bdd::transfer(&dest)` borrows the source manager immutably and the destination
+  mutably, and reads the error code from the destination (where `Cudd_bddTransfer`
+  allocates). Transferring to the same manager returns a clone.
+- `Add::value()` (`Cudd_V`, `None` for a non-constant) is an addition: C++ code uses
+  `Cudd_V(f.getNode())`.
+- `MakeTreeNode` returns `Option<MtrNode>` (the group lives in the manager's `MtrArena`).
+  C++ returns a raw `MtrNode *` and does not check it, so `None` is not reported to the
+  handler.
+
+## Notes from the test ports
+
+- `tests/obj_testobj.rs` ports `testobj.cc`. The `test_obj.test.in` filter is broken in C:
+  `-e /[0-9][0-9]* ms//` is not a valid `sed` command, so the C harness always passes.
+  The port applies the intended filter. The reference is the output of the C binary
+  (`tests/data/obj/testobj_c.ref`). It differs from `test.out` at one line: the current
+  `EpdPrintMinterm` prints no newline, so "Two-literal clauses of f:" follows the number
+  on the same line.
+- `testErrorHandling` exhausts memory on purpose. Afterwards `Cudd_CheckKeys` reports
+  "Wrong number of total keys found" in C as well. This is a bug on CUDD's failure path,
+  and the port reproduces it. The failure is not counted in the return value.
+- In C++, `Cudd_zddDumpDot` grows the number of BDD variables from 7 to 14 in
+  `testZdd2`. While `zddDumpDot` is pending, the port creates `bddVar(13)` to reproduce
+  that side effect, so the later minterm lines keep 14 columns.
+- `tests/obj_testmulti.rs` ports `testmulti.cc`: four threads, each with its own manager,
+  automatic sifting and `ReduceHeap(SIFT_CONVERGE)`. Its output equals `multi.out` byte
+  for byte.
+
+## Pending (C function not on `trans-v2` yet)
+
+These C++ members are not ported because the C function they call is missing:
+
+- **ZDD algebra (G4a):** `ZDD::Ite`, `Union`, `Intersect`, `Diff`, `DiffConst`,
+  `Subset0`, `Subset1`, `Change`, `Product`, `UnateProduct`, `WeakDiv`, `Divide`,
+  `WeakDivF`, `DivideF`, `Count`, `CountDouble`, `CountMinterm`, `Support`,
+  `PrintMinterm`, `PrintCover`, `print`, `PortToBdd`; the ZDD operators
+  (`* & + | -`, their `op=` forms, and `<= >= < >`, which need `Cudd_zddDiffConst`);
+  `BDD::zddIsop`, `BDD::Isop`, `BDD::PortToZdd`; `Cudd::zddVarsFromBddVars`,
+  `ReadZddTree`, `SetZddTree`, `FreeZddTree`, `MakeZddTreeNode`, `zddShuffleHeap`,
+  `zddSymmProfile`, `zddPrintSubtable`, `DumpDot(vector<ZDD>)`.
+- **Approximation, decomposition, export (G5):** `BDD::UnderApprox`, `OverApprox`,
+  `RemapUnderApprox`, `RemapOverApprox`, `BiasedUnderApprox`, `BiasedOverApprox`,
+  `{Approx,Iter,Gen,Var}{Conj,Disj}Decomp`, `Minimize`, `SubsetCompress`,
+  `SupersetCompress`, `SplitSet`, `Subset/SupersetHeavyBranch`,
+  `Subset/SupersetShortPaths`, `PrintFactoredForm`, `FactoredFormString`;
+  `Cudd::DumpBlif`, `DumpDot`, `DumpDaVinci` (BDD and ADD), `DumpDDcal`,
+  `DumpFactoredForm`; `operator<<` (becomes `Display`, which needs
+  `Cudd_FactoredFormString`).
+- **`ADD::Restrict`:** `Cudd_addRestrict` is not ported yet (see G1a in `PROGRESS.md`).
+
+Deliberately not ported: the empty constructors `BDD()`, `ADD()`, `ZDD()`, `ABDD()`, and
+`DD::operator bool`. A Rust DD always has a node.
