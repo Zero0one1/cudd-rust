@@ -300,6 +300,7 @@ impl DdManager {
             population_size: 0,
             number_xovers: 0,
             randomize_order: 0,
+            local_caches: Vec::new(),
             hooks: None,
             pre_gc_hook: Vec::new(),
             post_gc_hook: Vec::new(),
