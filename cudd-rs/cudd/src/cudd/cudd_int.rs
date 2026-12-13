@@ -386,8 +386,14 @@ pub struct DdManager {
     pub(crate) realign_z: i32,
     pub(crate) next_dyn: u32,
     pub(crate) count_dead: u32,
-    // TODO(P0-support/mtr): `tree` and `treeZ` (MtrNode) are not present yet;
-    // code paths that test `tree != NULL` are marked TODO(mtr).
+    /// Arena owning every variable group tree node of this manager
+    /// (`tree`, `tree_z`, and trees built by the application before
+    /// `set_tree`). Replaces C's individually malloc'ed `MtrNode`s.
+    pub(crate) mtr: crate::mtr::MtrArena,
+    /// `tree`: variable group tree for BDDs (`None` = C `NULL`).
+    pub(crate) tree: Option<crate::mtr::MtrNode>,
+    /// `treeZ`: variable group tree for ZDDs.
+    pub(crate) tree_z: Option<crate::mtr::MtrNode>,
     pub(crate) groupcheck: CuddAggregationType,
     pub(crate) recomb: i32,
     pub(crate) symmviolation: i32,
@@ -395,7 +401,9 @@ pub struct DdManager {
     pub(crate) population_size: i32,
     pub(crate) number_xovers: i32,
     pub(crate) randomize_order: u32,
-    // TODO(G5): `localCaches` list (cuddLCache.c local caches).
+    /// Local caches currently in existence (`localCaches`); a slab indexed
+    /// by [`DdLocalCache`](super::lcache::DdLocalCache) handles.
+    pub(crate) local_caches: Vec<Option<super::lcache::DdLocalCacheData>>,
     pub(crate) hooks: Option<Box<dyn std::any::Any>>,
     pub(crate) pre_gc_hook: Vec<DdHfp>,
     pub(crate) post_gc_hook: Vec<DdHfp>,
@@ -618,5 +626,16 @@ impl DdManager {
                 self.timeout_handler = Some(h);
             }
         }
+    }
+}
+
+/// `st_ptrhash`/`st_ptrcmp` see a `DdNode *`; the handle's pseudo-address
+/// [`DdNode::ptr`] (`index << 4 | complement`) stands in for it, so st tables
+/// keyed by nodes hash like C up to the address values. Iteration order of
+/// such tables therefore differs from C (see PROGRESS.md, Design issues).
+impl crate::st::StKeyBits for DdNode {
+    #[inline]
+    fn st_bits(&self) -> usize {
+        self.ptr() as usize
     }
 }

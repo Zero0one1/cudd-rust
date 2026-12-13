@@ -1,7 +1,14 @@
 //! Faithful, 100% safe Rust port of CUDD 3.0.
 //!
 //! See `DESIGN.md` in the workspace root for the contract this port follows.
+//! The support libraries (`st`, `mtr`, `epd`, `util`) are top-level modules;
+//! everything ported from `cudd/*.c` lives in [`cudd`].
 #![forbid(unsafe_code)]
+
+pub mod epd;
+pub mod mtr;
+pub mod st;
+pub mod util;
 
 pub mod cudd;
 
