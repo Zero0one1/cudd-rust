@@ -4,7 +4,7 @@
 //!
 //! * `ops_retry_after_forced_reordering`: the public BDD entry points of
 //!   cuddBddIte.c, cuddBddAbs.c, cuddAndAbs.c, cuddCompose.c, cuddGenCof.c
-//!   and the `Cudd_addApply`/`Cudd_addConstrain`/
+//!   and the `Cudd_addApply`/`Cudd_addMonadicApply`/`Cudd_addConstrain`/
 //!   `Cudd_addGeneralVectorCompose` wrappers are each
 //!   called right after `Cudd_SetNextReordering(0)`, so automatic
 //!   reordering fires inside the operation and the C `do { reordered = 0;
@@ -18,7 +18,7 @@
 mod common;
 
 use common::*;
-use cudd::{CuddReorderingType as R, DdAop, DdManager, DdNode, DD_NON_CONSTANT};
+use cudd::{CuddReorderingType as R, DdAop, DdMaop, DdManager, DdNode, DD_NON_CONSTANT};
 
 const N: usize = 8;
 
@@ -316,6 +316,29 @@ fn ops_retry_after_forced_reordering() {
                 assert_eq!(eval(&dd, r, m), spec(2.0 * num(&ta, m), num(&tb, m)), "{}: wrong value", name);
             }
             dd.recursive_deref(r);
+        }
+        {
+            // Cudd_addMonadicApply(Cudd_addLog) on 2a + 1 + b (positive leaves).
+            let name = "add_monadic_apply(Log)";
+            let one_add = dd.add_const(1.0).unwrap();
+            dd.ref_(one_add);
+            let s1 = dd.add_apply(DdAop::Plus, fa2, one_add).unwrap();
+            dd.ref_(s1);
+            let pos = dd.add_apply(DdAop::Plus, s1, fb).unwrap();
+            dd.ref_(pos);
+            let before = dd.read_reorderings();
+            dd.set_next_reordering(0);
+            let r = dd.add_monadic_apply(DdMaop::Log, pos);
+            *reordered_in.entry(name).or_default() += dd.read_reorderings() - before;
+            let r = r.unwrap_or_else(|| panic!("{} returned NULL after a reordering", name));
+            dd.ref_(r);
+            for m in 0..1usize << N {
+                let want = (2.0 * num(&ta, m) + 1.0 + num(&tb, m)).ln();
+                assert_eq!(eval(&dd, r, m), want, "{}: wrong value", name);
+            }
+            for f in [r, pos, s1, one_add] {
+                dd.recursive_deref(f);
+            }
         }
         {
             let name = "add_constrain";
