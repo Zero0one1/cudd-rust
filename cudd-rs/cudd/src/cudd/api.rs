@@ -1,10 +1,7 @@
 //! Application interface functions (port of `cuddAPI.c`).
 //!
-//! Not ported yet (they need the `mtr` group trees or ZDD reordering):
-//! `Cudd_zddVarsFromBddVars`, `Cudd_ReadTree`, `Cudd_SetTree`,
-//! `Cudd_FreeTree`, `Cudd_ReadZddTree`, `Cudd_SetZddTree`, `Cudd_FreeZddTree`,
-//! the tree branch of `Cudd_PrintGroupedOrder`, and the static helpers
-//! `fixVarTree` and `addMultiplicityGroups`. `Cudd_InstallOutOfMemoryHandler`
+//! Not ported yet (they need ZDD reordering): `Cudd_zddVarsFromBddVars` and
+//! the static helper `addMultiplicityGroups`. `Cudd_InstallOutOfMemoryHandler`
 //! manipulates the global `MMoutOfMemory` of the util package and is left to
 //! that package.
 
@@ -92,13 +89,22 @@ pub fn std_post_reord_hook(dd: &mut DdManager, str_: &str, data: usize) -> i32 {
 /// variable order. It may be called before or after reordering. Prints on
 /// the manager's stdout a parenthesized list that describes the variable
 /// groups. Returns 1 if successful; 0 otherwise.
-///
-/// TODO(mtr): with a group tree C calls `Mtr_PrintGroupedOrder`; trees are
-/// not supported yet, so the flat order is always printed.
 #[doc(alias = "Cudd_PrintGroupedOrder")]
 pub fn print_grouped_order(dd: &mut DdManager, str_: &str, _data: usize) -> i32 {
     let is_bdd = str_ != "ZDD";
+    let tree = if is_bdd { dd.tree } else { dd.tree_z };
     let size = if is_bdd { dd.size } else { dd.size_z };
+    if let Some(tree) = tree {
+        // A group may extend past the existing variables (Cudd_MakeTreeNode
+        // allows it); C then prints unset `invperm` entries. Those levels
+        // are printed with the identity convention (level == index).
+        let invperm = if is_bdd { &dd.invperm } else { &dd.invperm_z };
+        let top = (dd.mtr[tree].low + dd.mtr[tree].size) as usize;
+        let inv: Vec<i32> = (0..top.max(size as usize))
+            .map(|l| if l < size as usize { invperm[l] } else { l as i32 })
+            .collect();
+        return dd.mtr.print_grouped_order(tree, &inv, &mut *dd.out);
+    }
     for i in 0..size as usize {
         let v = if is_bdd { dd.invperm[i] } else { dd.invperm_z[i] };
         if write!(dd.out, "{}{}", if i == 0 { '(' } else { ',' }, v).is_err() {
