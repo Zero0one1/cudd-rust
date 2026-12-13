@@ -147,6 +147,12 @@ pub trait Abdd: DdHandle + Sized {
 
 /// Port of class `Capsule`: the state shared by a [`Cudd`] handle, its clones and
 /// every DD built in it.
+///
+/// The C++ reference count (`Capsule::ref`, maintained by `Cudd::Cudd(const
+/// Cudd &)`, `Cudd::~Cudd` and `Cudd::operator=`) is the `Rc` count; when it
+/// drops to zero the capsule is dropped, and with it the manager (`Cudd_Quit`),
+/// which is what `Capsule::~Capsule` does.
+#[doc(alias = "Capsule::~Capsule", alias = "Cudd::~Cudd")]
 pub(crate) struct Capsule {
     manager: RefCell<DdManager>,
     error_handler: Cell<Pfc>,

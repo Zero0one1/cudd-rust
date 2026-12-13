@@ -32,8 +32,9 @@ impl Default for Cudd {
 
 impl Clone for Cudd {
     /// Port of the copy constructor `Cudd(const Cudd &)`: another handle to the
-    /// same manager.
-    #[doc(alias = "Cudd::Cudd")]
+    /// same manager. Assignment (`Cudd::operator=`) is `clone` followed by
+    /// dropping the old handle.
+    #[doc(alias = "Cudd::Cudd", alias = "Cudd::operator=")]
     fn clone(&self) -> Cudd {
         if self.verbose() {
             // Skipped during a `manager()` borrow, so that cloning never panics.
@@ -79,6 +80,7 @@ impl Cudd {
     /// Port of `Cudd::Cudd(numVars, numVarsZ, numSlots, cacheSize, maxMemory)`
     /// (`Cudd_Init`). Panics if the manager cannot be created (C++ calls the
     /// error handler with "Out of memory").
+    #[doc(alias = "Capsule::Capsule")]
     pub fn with_params(num_vars: u32, num_vars_z: u32, num_slots: u32, cache_size: u32, max_memory: usize) -> Cudd {
         let manager = match DdManager::init(num_vars, num_vars_z, num_slots, cache_size, max_memory) {
             Some(m) => m,
