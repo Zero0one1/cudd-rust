@@ -4,6 +4,8 @@
 //!   provides (handles, construction/read-back primitives, operations under test).
 //! * [`cimpl::CImpl`]: that interface for the C library, through hand-written FFI
 //!   ([`ffi`]); `unsafe` code is confined to this crate.
+//! * [`rimpl::RustImpl`]: the same interface for the safe-Rust port (`cudd` crate),
+//!   `rimpl_*.rs`.
 //! * `ops_*::checks::<I>()`: generic checks, one or more per operation, on seeded random
 //!   inputs plus edge cases; [`harness`] runs them and collects per-operation counts.
 //!
@@ -22,6 +24,11 @@ pub mod ops_bdd;
 pub mod ops_bdd_util;
 pub mod ops_zdd;
 
+pub mod rimpl;
+pub mod rimpl_bdd;
+pub mod rimpl_bdd_util;
+
 pub use cimpl::CImpl;
 pub use harness::{Cfg, Stats};
 pub use imp::DdImpl;
+pub use rimpl::RustImpl;

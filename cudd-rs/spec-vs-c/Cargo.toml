@@ -9,6 +9,7 @@ build = "build.rs"
 
 [dependencies]
 spec = { path = "../spec" }
+cudd = { path = "../cudd" }
 
 [[bin]]
 name = "conformance"

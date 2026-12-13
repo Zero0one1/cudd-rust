@@ -28,6 +28,11 @@ pub trait DdImpl: Sized {
     type Zdd: Copy + Eq + Debug;
     /// Name of the implementation (for reports).
     const NAME: &'static str;
+    /// Whether the ZDD primitives are available (checks skip their ZDD parts otherwise).
+    const HAS_ZDD: bool = true;
+    /// Operations (spec item names) the implementation does not provide yet; their checks
+    /// are skipped and reported as "not ported".
+    const UNPORTED: &'static [&'static str] = &[];
 
     /// A fresh manager with `nvars` BDD/ADD variables and `nzvars` ZDD variables.
     fn new(nvars: usize, nzvars: usize) -> Self;

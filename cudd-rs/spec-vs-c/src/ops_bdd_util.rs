@@ -875,6 +875,9 @@ fn check_subset_with_mask_vars<I: BddUtilOps>(cfg: &Cfg, st: &mut Stats) {
 }
 
 fn check_split_set<I: BddUtilOps>(cfg: &Cfg, st: &mut Stats) {
+    if I::UNPORTED.contains(&"split_set") {
+        return;
+    }
     split_set_cases::<I>(cfg, st, "split_set", false);
 }
 
@@ -1122,6 +1125,9 @@ fn check_restrict_family<I: BddUtilOps>(cfg: &Cfg, st: &mut Stats) {
         let got = rd!(d, d.bdd_li_compaction(bf, bc));
         let ok = got.as_ref().is_some_and(|g| s::bdd_li_compaction_ok(&f, &c, &order, g));
         st.record("bdd_li_compaction", ok, || format!("{tag} f={f:?} c={c:?} got={got:?}"));
+        if I::UNPORTED.contains(&"bdd_minimize") {
+            return;
+        }
         let got = rd!(d, d.bdd_minimize(bf, bc));
         let ok = got.as_ref().is_some_and(|g| s::bdd_minimize_ok(&f, &c, g));
         st.record("bdd_minimize", ok, || format!("{tag} f={f:?} c={c:?} got={got:?}"));

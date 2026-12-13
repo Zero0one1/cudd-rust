@@ -1395,6 +1395,9 @@ fn check_dag_sizes<I: DdImpl>(cfg: &Cfg, st: &mut Stats) {
         let aback = d.add_to_fn(ba);
         let (got, want) = (d.add_dag_size(ba), a.dag_size(&order));
         st.record("add_dag_size", aback == a && got == want, || format!("{tag} a={a:?} back={aback:?} size got={got} want={want}"));
+        if !I::HAS_ZDD {
+            return;
+        }
         let z = gen::family(r, d.nzvars());
         let bz = d.zdd_from_family(&z);
         let zback = d.zdd_to_family(bz);
