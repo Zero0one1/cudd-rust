@@ -84,6 +84,51 @@ pub trait Mgr: Sized {
     fn dag(&mut self, n: Self::N) -> i32;
     fn minterm(&mut self, n: Self::N, nvars: i32) -> f64;
     fn stats(&mut self) -> Stats;
+
+    /* Reordering. `method` is the C `Cudd_ReorderingType` value. */
+    /// `Cudd_ReduceHeap(dd, method, 0)`.
+    fn reduce_heap(&mut self, method: i32) -> i32;
+    /// `Cudd_AutodynEnable(dd, method)`.
+    fn autodyn(&mut self, method: i32);
+    fn reorderings(&mut self) -> u32;
+
+    /* ZDDs. Results are referenced; release them with `zd`. */
+    fn zdd_vars_from_bdd(&mut self, multiplicity: i32) -> i32;
+    /// `Cudd_zddIsop(L, U)`: (BDD, ZDD cover), both referenced.
+    fn zdd_isop(&mut self, l: Self::N, u: Self::N) -> (Self::N, Self::N);
+    fn zdd_var(&mut self, i: i32) -> Self::N;
+    /// `Cudd_ReadZddOne(dd, i)`, referenced.
+    fn zdd_one(&mut self, i: i32) -> Self::N;
+    fn zunion(&mut self, f: Self::N, g: Self::N) -> Self::N;
+    fn zinter(&mut self, f: Self::N, g: Self::N) -> Self::N;
+    fn zdiff(&mut self, f: Self::N, g: Self::N) -> Self::N;
+    fn zproduct(&mut self, f: Self::N, g: Self::N) -> Self::N;
+    fn zunate(&mut self, f: Self::N, g: Self::N) -> Self::N;
+    fn zweakdiv(&mut self, f: Self::N, g: Self::N) -> Self::N;
+    fn zchange(&mut self, f: Self::N, var: i32) -> Self::N;
+    fn zite(&mut self, f: Self::N, g: Self::N, h: Self::N) -> Self::N;
+    fn zd(&mut self, n: Self::N);
+    fn zcount(&mut self, n: Self::N) -> f64;
+    fn zdag(&mut self, n: Self::N) -> i32;
+    /// `Cudd_zddReduceHeap(dd, method, 0)`.
+    fn zreduce_heap(&mut self, method: i32) -> i32;
+    fn zperm(&mut self, i: i32) -> i32;
+    fn znode_count(&mut self) -> i64;
+
+    /* dddmp (in memory: C uses open_memstream/fmemopen). */
+    /// `Dddmp_cuddBddStore(dd, "f", f, NULL, NULL, mode, DDDMP_VARIDS, NULL, fp)`.
+    fn dddmp_store(&mut self, f: Self::N, binary: bool) -> Vec<u8>;
+    /// `Dddmp_cuddBddLoad(dd, DDDMP_VAR_MATCHIDS, .., mode, NULL, fp)`, referenced.
+    fn dddmp_load(&mut self, data: &[u8], binary: bool) -> Self::N;
+}
+
+/// `DDDMP_MODE_TEXT` / `DDDMP_MODE_BINARY`.
+fn dddmp_mode(binary: bool) -> i32 {
+    if binary {
+        b'B' as i32
+    } else {
+        b'A' as i32
+    }
 }
 
 /* ------------------------------------------------------------------------ */
@@ -244,6 +289,121 @@ impl Mgr for CMgr {
             }
         }
     }
+
+    fn reduce_heap(&mut self, method: i32) -> i32 {
+        unsafe { ffi::Cudd_ReduceHeap(self.dd, method, 0) }
+    }
+    fn autodyn(&mut self, method: i32) {
+        unsafe { ffi::Cudd_AutodynEnable(self.dd, method) }
+    }
+    fn reorderings(&mut self) -> u32 {
+        unsafe { ffi::Cudd_ReadReorderings(self.dd) }
+    }
+    fn zdd_vars_from_bdd(&mut self, multiplicity: i32) -> i32 {
+        unsafe { ffi::Cudd_zddVarsFromBddVars(self.dd, multiplicity) }
+    }
+    fn zdd_isop(&mut self, l: Self::N, u: Self::N) -> (Self::N, Self::N) {
+        let mut z: Self::N = std::ptr::null_mut();
+        let b = cref!(ffi::Cudd_zddIsop(self.dd, l, u, &mut z));
+        unsafe { ffi::Cudd_Ref(z) };
+        (b, z)
+    }
+    fn zdd_var(&mut self, i: i32) -> Self::N {
+        cref!(ffi::Cudd_zddIthVar(self.dd, i))
+    }
+    fn zdd_one(&mut self, i: i32) -> Self::N {
+        cref!(ffi::Cudd_ReadZddOne(self.dd, i))
+    }
+    fn zunion(&mut self, f: Self::N, g: Self::N) -> Self::N {
+        cref!(ffi::Cudd_zddUnion(self.dd, f, g))
+    }
+    fn zinter(&mut self, f: Self::N, g: Self::N) -> Self::N {
+        cref!(ffi::Cudd_zddIntersect(self.dd, f, g))
+    }
+    fn zdiff(&mut self, f: Self::N, g: Self::N) -> Self::N {
+        cref!(ffi::Cudd_zddDiff(self.dd, f, g))
+    }
+    fn zproduct(&mut self, f: Self::N, g: Self::N) -> Self::N {
+        cref!(ffi::Cudd_zddProduct(self.dd, f, g))
+    }
+    fn zunate(&mut self, f: Self::N, g: Self::N) -> Self::N {
+        cref!(ffi::Cudd_zddUnateProduct(self.dd, f, g))
+    }
+    fn zweakdiv(&mut self, f: Self::N, g: Self::N) -> Self::N {
+        cref!(ffi::Cudd_zddWeakDiv(self.dd, f, g))
+    }
+    fn zchange(&mut self, f: Self::N, var: i32) -> Self::N {
+        cref!(ffi::Cudd_zddChange(self.dd, f, var))
+    }
+    fn zite(&mut self, f: Self::N, g: Self::N, h: Self::N) -> Self::N {
+        cref!(ffi::Cudd_zddIte(self.dd, f, g, h))
+    }
+    fn zd(&mut self, n: Self::N) {
+        unsafe { ffi::Cudd_RecursiveDerefZdd(self.dd, n) }
+    }
+    fn zcount(&mut self, n: Self::N) -> f64 {
+        unsafe { ffi::Cudd_zddCountDouble(self.dd, n) }
+    }
+    fn zdag(&mut self, n: Self::N) -> i32 {
+        unsafe { ffi::Cudd_zddDagSize(n) }
+    }
+    fn zreduce_heap(&mut self, method: i32) -> i32 {
+        unsafe { ffi::Cudd_zddReduceHeap(self.dd, method, 0) }
+    }
+    fn zperm(&mut self, i: i32) -> i32 {
+        unsafe { ffi::Cudd_ReadPermZdd(self.dd, i) }
+    }
+    fn znode_count(&mut self) -> i64 {
+        unsafe { ffi::Cudd_zddReadNodeCount(self.dd) as i64 }
+    }
+    fn dddmp_store(&mut self, f: Self::N, binary: bool) -> Vec<u8> {
+        // SAFETY: open_memstream owns buf/size until fclose; we copy and free.
+        unsafe {
+            let mut buf: *mut std::os::raw::c_char = std::ptr::null_mut();
+            let mut size: usize = 0;
+            let fp = ffi::open_memstream(&mut buf, &mut size);
+            assert!(!fp.is_null());
+            let mut name = *b"f\0";
+            let ok = ffi::Dddmp_cuddBddStore(
+                self.dd,
+                name.as_mut_ptr() as *mut std::os::raw::c_char,
+                f,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                dddmp_mode(binary),
+                0, /* DDDMP_VARIDS */
+                std::ptr::null_mut(),
+                fp as *mut ffi::FILE,
+            );
+            assert_eq!(ok, 1, "Dddmp_cuddBddStore failed");
+            ffi::fclose(fp);
+            let out = std::slice::from_raw_parts(buf as *const u8, size).to_vec();
+            ffi::free(buf as *mut std::os::raw::c_void);
+            out
+        }
+    }
+    fn dddmp_load(&mut self, data: &[u8], binary: bool) -> Self::N {
+        // SAFETY: fmemopen reads from our private copy, closed before it is dropped.
+        unsafe {
+            let mut copy = data.to_vec();
+            let fp = ffi::fmemopen(copy.as_mut_ptr() as *mut std::os::raw::c_void, copy.len(), c"r".as_ptr());
+            assert!(!fp.is_null());
+            let r = ffi::Dddmp_cuddBddLoad(
+                self.dd,
+                0, /* DDDMP_VAR_MATCHIDS */
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                dddmp_mode(binary),
+                std::ptr::null_mut(),
+                fp,
+            );
+            ffi::fclose(fp);
+            drop(copy);
+            assert!(!r.is_null(), "Dddmp_cuddBddLoad failed");
+            r
+        }
+    }
 }
 
 /* ------------------------------------------------------------------------ */
@@ -364,4 +524,106 @@ impl Mgr for RMgr {
             hits: dd.read_cache_hits(),
         }
     }
+
+    fn reduce_heap(&mut self, method: i32) -> i32 {
+        self.dd.reduce_heap(reordering_type(method), 0)
+    }
+    fn autodyn(&mut self, method: i32) {
+        self.dd.autodyn_enable(reordering_type(method))
+    }
+    fn reorderings(&mut self) -> u32 {
+        self.dd.read_reorderings()
+    }
+    fn zdd_vars_from_bdd(&mut self, multiplicity: i32) -> i32 {
+        self.dd.zdd_vars_from_bdd_vars(multiplicity)
+    }
+    fn zdd_isop(&mut self, l: Self::N, u: Self::N) -> (Self::N, Self::N) {
+        let (b, z) = self.dd.zdd_isop(l, u).expect("Rust CUDD returned None");
+        self.dd.ref_(b);
+        self.dd.ref_(z);
+        (b, z)
+    }
+    fn zdd_var(&mut self, i: i32) -> Self::N {
+        rref!(self, self.dd.zdd_ith_var(i))
+    }
+    fn zdd_one(&mut self, i: i32) -> Self::N {
+        rref!(self, self.dd.read_zdd_one(i))
+    }
+    fn zunion(&mut self, f: Self::N, g: Self::N) -> Self::N {
+        rref!(self, self.dd.zdd_union(f, g))
+    }
+    fn zinter(&mut self, f: Self::N, g: Self::N) -> Self::N {
+        rref!(self, self.dd.zdd_intersect(f, g))
+    }
+    fn zdiff(&mut self, f: Self::N, g: Self::N) -> Self::N {
+        rref!(self, self.dd.zdd_diff(f, g))
+    }
+    fn zproduct(&mut self, f: Self::N, g: Self::N) -> Self::N {
+        rref!(self, self.dd.zdd_product(f, g))
+    }
+    fn zunate(&mut self, f: Self::N, g: Self::N) -> Self::N {
+        rref!(self, self.dd.zdd_unate_product(f, g))
+    }
+    fn zweakdiv(&mut self, f: Self::N, g: Self::N) -> Self::N {
+        rref!(self, self.dd.zdd_weak_div(f, g))
+    }
+    fn zchange(&mut self, f: Self::N, var: i32) -> Self::N {
+        rref!(self, self.dd.zdd_change(f, var))
+    }
+    fn zite(&mut self, f: Self::N, g: Self::N, h: Self::N) -> Self::N {
+        rref!(self, self.dd.zdd_ite(f, g, h))
+    }
+    fn zd(&mut self, n: Self::N) {
+        self.dd.recursive_deref_zdd(n)
+    }
+    fn zcount(&mut self, n: Self::N) -> f64 {
+        self.dd.zdd_count_double(n)
+    }
+    fn zdag(&mut self, n: Self::N) -> i32 {
+        self.dd.zdd_dag_size(n)
+    }
+    fn zreduce_heap(&mut self, method: i32) -> i32 {
+        self.dd.zdd_reduce_heap(reordering_type(method), 0)
+    }
+    fn zperm(&mut self, i: i32) -> i32 {
+        self.dd.read_perm_zdd(i)
+    }
+    fn znode_count(&mut self) -> i64 {
+        self.dd.zdd_read_node_count()
+    }
+    fn dddmp_store(&mut self, f: Self::N, binary: bool) -> Vec<u8> {
+        let mut buf: Vec<u8> = Vec::new();
+        let ok = cudd::dddmp::cudd_bdd_store(
+            &mut self.dd,
+            Some("f"),
+            f,
+            None,
+            None,
+            dddmp_mode(binary),
+            cudd::dddmp::DDDMP_VARIDS,
+            None,
+            Some(&mut buf),
+        );
+        assert_eq!(ok, cudd::dddmp::DDDMP_SUCCESS, "cudd_bdd_store failed");
+        buf
+    }
+    fn dddmp_load(&mut self, data: &[u8], binary: bool) -> Self::N {
+        let mut fp = cudd::dddmp::DddmpFile::from_bytes(data.to_vec());
+        cudd::dddmp::cudd_bdd_load(
+            &mut self.dd,
+            cudd::dddmp::DDDMP_VAR_MATCHIDS,
+            None,
+            None,
+            None,
+            dddmp_mode(binary),
+            None,
+            Some(&mut fp),
+        )
+        .expect("cudd_bdd_load failed")
+    }
+}
+
+/// The C `Cudd_ReorderingType` value as the Rust enum.
+fn reordering_type(method: i32) -> cudd::CuddReorderingType {
+    cudd::CuddReorderingType::from_i32(method).expect("reordering method")
 }

@@ -2,7 +2,7 @@
 
 #![allow(non_snake_case, dead_code)]
 
-use std::os::raw::{c_double, c_int, c_long, c_uint, c_void};
+use std::os::raw::{c_char, c_double, c_int, c_long, c_uint, c_void};
 
 #[repr(C)]
 pub struct DdManager {
@@ -80,8 +80,57 @@ extern "C" {
     /// `heuristic` is a `Cudd_ReorderingType` (4 = `CUDD_REORDER_SIFT`).
     pub fn Cudd_ReduceHeap(dd: *mut DdManager, heuristic: c_int, minsize: c_int) -> c_int;
     pub fn Cudd_ReadPerm(dd: *mut DdManager, i: c_int) -> c_int;
+    pub fn Cudd_AutodynEnable(dd: *mut DdManager, method: c_int);
+    pub fn Cudd_ReadReorderings(dd: *mut DdManager) -> c_uint;
+
+    /* ZDDs */
+    pub fn Cudd_zddVarsFromBddVars(dd: *mut DdManager, multiplicity: c_int) -> c_int;
+    pub fn Cudd_zddIsop(dd: *mut DdManager, L: *mut DdNode, U: *mut DdNode, zdd_I: *mut *mut DdNode)
+        -> *mut DdNode;
+    pub fn Cudd_zddIthVar(dd: *mut DdManager, i: c_int) -> *mut DdNode;
+    pub fn Cudd_ReadZddOne(dd: *mut DdManager, i: c_int) -> *mut DdNode;
+    pub fn Cudd_zddUnion(dd: *mut DdManager, P: *mut DdNode, Q: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_zddIntersect(dd: *mut DdManager, P: *mut DdNode, Q: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_zddDiff(dd: *mut DdManager, P: *mut DdNode, Q: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_zddProduct(dd: *mut DdManager, f: *mut DdNode, g: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_zddUnateProduct(dd: *mut DdManager, f: *mut DdNode, g: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_zddWeakDiv(dd: *mut DdManager, f: *mut DdNode, g: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_zddChange(dd: *mut DdManager, P: *mut DdNode, var: c_int) -> *mut DdNode;
+    pub fn Cudd_zddIte(dd: *mut DdManager, f: *mut DdNode, g: *mut DdNode, h: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_RecursiveDerefZdd(dd: *mut DdManager, n: *mut DdNode);
+    pub fn Cudd_zddCountDouble(dd: *mut DdManager, P: *mut DdNode) -> c_double;
+    pub fn Cudd_zddDagSize(p: *mut DdNode) -> c_int;
+    pub fn Cudd_zddReduceHeap(dd: *mut DdManager, heuristic: c_int, minsize: c_int) -> c_int;
+    pub fn Cudd_ReadPermZdd(dd: *mut DdManager, i: c_int) -> c_int;
+    pub fn Cudd_zddReadNodeCount(dd: *mut DdManager) -> c_long;
+
+    /* dddmp */
+    pub fn Dddmp_cuddBddStore(
+        dd: *mut DdManager,
+        ddname: *mut c_char,
+        f: *mut DdNode,
+        varnames: *mut *mut c_char,
+        auxids: *mut c_int,
+        mode: c_int,
+        varinfo: c_int,
+        fname: *mut c_char,
+        fp: *mut FILE,
+    ) -> c_int;
+    pub fn Dddmp_cuddBddLoad(
+        dd: *mut DdManager,
+        varMatchMode: c_int,
+        varmatchnames: *mut *mut c_char,
+        varmatchauxids: *mut c_int,
+        varcomposeids: *mut c_int,
+        mode: c_int,
+        file: *mut c_char,
+        fp: *mut FILE,
+    ) -> *mut DdNode;
 
     /* libc */
+    pub fn open_memstream(ptr: *mut *mut c_char, sizeloc: *mut usize) -> *mut FILE;
+    pub fn fmemopen(buf: *mut c_void, size: usize, mode: *const c_char) -> *mut FILE;
+    pub fn free(p: *mut c_void);
     pub fn tmpfile() -> *mut FILE;
     pub fn fflush(fp: *mut FILE) -> c_int;
     pub fn rewind(fp: *mut FILE);

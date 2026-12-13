@@ -832,45 +832,24 @@ impl DdManager {
     #[doc(alias = "cuddUniqueInterZdd")]
     pub(crate) fn cudd_unique_inter_zdd(&mut self, index: i32, t: DdNode, e: DdNode) -> Option<DdNode> {
         debug_assert_eq!(self.cache_misses_i, self.cache_misses as i64);
-        if 0x1ffffi64 & self.cache_misses_i == 0 {
-            if self.termination_requested() {
-                self.error_code = CuddErrorType::Termination;
-                return None;
-            }
-            if self.time_limit_expired() {
-                self.error_code = CuddErrorType::TimeoutExpired;
-                return None;
-            }
+        if 0x1ffffi64 & self.cache_misses_i == 0 && self.unique_inter_give_up() {
+            return None;
         }
-        if index >= self.size_z && !self.cudd_resize_table_zdd(index) {
+        if index >= self.size_z && !self.unique_inter_zdd_resize(index) {
             return None;
         }
 
         let level = self.perm_z[index as usize] as usize;
 
         if self.subtable_z[level].keys > self.subtable_z[level].max_keys {
-            if self.gc_enabled != 0
-                && ((self.dead_z > self.min_dead)
-                    || (10u32.wrapping_mul(self.subtable_z[level].dead)
-                        > 9u32.wrapping_mul(self.subtable_z[level].keys)))
-            {
-                /* too many dead */
-                if self.termination_requested() {
-                    self.error_code = CuddErrorType::Termination;
-                    return None;
-                }
-                if self.time_limit_expired() {
-                    self.error_code = CuddErrorType::TimeoutExpired;
-                    return None;
-                }
-                let _ = self.cudd_garbage_collect(1);
-            } else {
-                self.dd_rehash_zdd(level as i32);
+            if !self.unique_inter_zdd_make_room(level) {
+                return None;
             }
         }
 
-        let pos = dd_hash(uptr(t.ptr()), uptr(e.ptr()), self.subtable_z[level].shift) as usize;
-        let mut looking = self.subtable_z[level].nodelist[pos];
+        let st = &self.subtable_z[level];
+        let pos = dd_hash(uptr(t.ptr()), uptr(e.ptr()), st.shift) as usize;
+        let mut looking = st.nodelist[pos];
 
         while !looking.is_null() {
             let n = &self.nodes[looking.idx()];
@@ -887,16 +866,7 @@ impl DdManager {
         if self.auto_dyn_z != 0
             && self.keys_z.wrapping_sub(self.dead_z & self.count_dead) >= self.next_dyn
         {
-            let retval = self.zdd_reduce_heap(self.auto_method_z, 10); /* 10 = whatever */
-            if retval == 0 {
-                self.reordered = 2;
-            } else if self.termination_requested() {
-                self.error_code = CuddErrorType::Termination;
-                self.reordered = 0;
-            } else if self.time_limit_expired() {
-                self.error_code = CuddErrorType::TimeoutExpired;
-                self.reordered = 0;
-            }
+            self.unique_inter_zdd_reorder();
             return None;
         }
 
@@ -917,6 +887,60 @@ impl DdManager {
         self.cudd_ref(e);
 
         Some(looking)
+    }
+
+    /* Out-of-line slow paths of `cuddUniqueInterZdd`, the C code verbatim
+    ** (the periodic termination / time-limit check is shared with
+    ** `cuddUniqueInter`: `unique_inter_give_up`). */
+
+    /// `index >= unique->sizeZ` in `cuddUniqueInterZdd`. Returns false if C
+    /// returns `NULL`.
+    #[cold]
+    #[inline(never)]
+    fn unique_inter_zdd_resize(&mut self, index: i32) -> bool {
+        self.cudd_resize_table_zdd(index)
+    }
+
+    /// The "subtable is full" branch of `cuddUniqueInterZdd`: garbage
+    /// collects or rehashes. Returns false if C returns `NULL`.
+    #[cold]
+    #[inline(never)]
+    fn unique_inter_zdd_make_room(&mut self, level: usize) -> bool {
+        if self.gc_enabled != 0
+            && ((self.dead_z > self.min_dead)
+                || (10u32.wrapping_mul(self.subtable_z[level].dead) > 9u32.wrapping_mul(self.subtable_z[level].keys)))
+        {
+            /* too many dead */
+            if self.termination_requested() {
+                self.error_code = CuddErrorType::Termination;
+                return false;
+            }
+            if self.time_limit_expired() {
+                self.error_code = CuddErrorType::TimeoutExpired;
+                return false;
+            }
+            let _ = self.cudd_garbage_collect(1);
+        } else {
+            self.dd_rehash_zdd(level as i32);
+        }
+        true
+    }
+
+    /// The dynamic reordering branch of `cuddUniqueInterZdd` (the caller
+    /// then returns `NULL`).
+    #[cold]
+    #[inline(never)]
+    fn unique_inter_zdd_reorder(&mut self) {
+        let retval = self.zdd_reduce_heap(self.auto_method_z, 10); /* 10 = whatever */
+        if retval == 0 {
+            self.reordered = 2;
+        } else if self.termination_requested() {
+            self.error_code = CuddErrorType::Termination;
+            self.reordered = 0;
+        } else if self.time_limit_expired() {
+            self.error_code = CuddErrorType::TimeoutExpired;
+            self.reordered = 0;
+        }
     }
 
     /// Port of `cuddUniqueConst`: checks the unique table for the existence of

@@ -16,14 +16,26 @@ impl DdManager {
     /// `n`. If `n` dies, recursively decreases the reference counts of its
     /// children.
     #[doc(alias = "Cudd_RecursiveDeref")]
+    #[inline]
     pub fn recursive_deref(&mut self, n: DdNode) {
-        let mut sp: usize = 1;
-
         let live = self.keys.wrapping_sub(self.dead);
         if live > self.peak_live_nodes {
             self.peak_live_nodes = live;
         }
+        /* Inline fast path: the node does not die (the first iteration of
+        ** the C loop, which then pops the empty stack and stops). */
+        let nd = &mut self.nodes[n.idx()];
+        if nd.ref_ != 1 {
+            nd.ref_ = nd.ref_.wrapping_sub(1);
+            return;
+        }
+        self.recursive_deref_dies(n);
+    }
 
+    /// The rest of `Cudd_RecursiveDeref` when `n` dies.
+    #[inline(never)]
+    fn recursive_deref_dies(&mut self, n: DdNode) {
+        let mut sp: usize = 1;
         let mut nn = n.regular();
 
         /* Disjoint borrows of the fields the loop touches. */
@@ -62,14 +74,25 @@ impl DdManager {
     /// children. It cannot be used on ADDs (it assumes that no constant node
     /// will ever die).
     #[doc(alias = "Cudd_IterDerefBdd")]
+    #[inline]
     pub fn iter_deref_bdd(&mut self, n: DdNode) {
-        let mut sp: usize = 1;
-
         let live = self.keys.wrapping_sub(self.dead);
         if live > self.peak_live_nodes {
             self.peak_live_nodes = live;
         }
+        /* Inline fast path: the node does not die. */
+        let nd = &mut self.nodes[n.idx()];
+        if nd.ref_ != 1 {
+            nd.ref_ = nd.ref_.wrapping_sub(1);
+            return;
+        }
+        self.iter_deref_bdd_dies(n);
+    }
 
+    /// The rest of `Cudd_IterDerefBdd` when `n` dies.
+    #[inline(never)]
+    fn iter_deref_bdd_dies(&mut self, n: DdNode) {
+        let mut sp: usize = 1;
         let mut nn = n.regular();
 
         let DdManager { nodes, stack, perm, subtables, dead, .. } = self;
@@ -148,24 +171,42 @@ impl DdManager {
     /// node `n`; if `n` dies, recursively decreases the reference counts of
     /// its children.
     #[doc(alias = "Cudd_RecursiveDerefZdd")]
+    #[inline]
     pub fn recursive_deref_zdd(&mut self, n: DdNode) {
+        /* Inline fast path: the node does not die (the first iteration of
+        ** the C loop, which then pops the empty stack and stops). */
+        let nd = &mut self.nodes[n.idx()];
+        if nd.ref_ != 1 {
+            nd.ref_ = nd.ref_.wrapping_sub(1);
+            return;
+        }
+        self.recursive_deref_zdd_dies(n);
+    }
+
+    /// The rest of `Cudd_RecursiveDerefZdd` when `n` dies.
+    #[inline(never)]
+    fn recursive_deref_zdd_dies(&mut self, n: DdNode) {
         let mut sp: usize = 1;
         let mut nn = n;
 
-        loop {
-            let ni = nn.idx();
-            self.nodes[ni].ref_ = self.nodes[ni].ref_.wrapping_sub(1);
+        /* Disjoint field borrows: one bounds-checked node access per step. */
+        let DdManager { nodes, stack, perm_z, subtable_z, dead_z, .. } = self;
+        let (nodes, stack, perm_z) = (&mut nodes[..], &mut stack[..], &perm_z[..]);
 
-            if self.nodes[ni].ref_ == 0 {
-                self.dead_z += 1;
-                let ord = self.perm_z[self.nodes[ni].index as usize] as usize;
-                self.stack[sp] = self.nodes[ni].e;
+        loop {
+            let nd = &mut nodes[nn.idx()];
+            nd.ref_ = nd.ref_.wrapping_sub(1);
+
+            if nd.ref_ == 0 {
+                *dead_z += 1;
+                let ord = perm_z[nd.index as usize] as usize;
+                stack[sp] = nd.e;
                 sp += 1;
-                self.subtable_z[ord].dead += 1;
-                nn = self.nodes[ni].t;
+                subtable_z[ord].dead += 1;
+                nn = nd.t;
             } else {
                 sp -= 1;
-                nn = self.stack[sp];
+                nn = stack[sp];
             }
             if sp == 0 {
                 break;
