@@ -235,6 +235,27 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   seeds. The cache tag spacing core-fix (f4c5fa5) now reaches every package. Merged tree: 0 warnings, 216/216
   tests (31 ignored); all difftest and support-difftest suites with salt 70708 × 2 green; core
   difftest seeds 7950-8049 and difftest_g3 9000-9059 × 3000 identical to C.
+- 2026-12-13 perf 1125c25 (cudd-bench; handle = `index << 4 | complement`, 32-bit computed-table keys,
+  2^28-node arena cap, hot-path work) MERGED after g4a. No `unsafe` (`#![forbid(unsafe_code)]` kept).
+  `ptr()` values are unchanged (it now *is* the handle), so all hashing is as before. Raw-bit handle
+  uses outside `cudd_int.rs` were audited: dddmp's bit-0 visited marks, the dddmp node-index
+  encoding in `next` and `ddFindSupport`'s index stack (read back through `.0`) are layout-independent; the ZDD code
+  (g4a) has none. `cache_misses_i` stays in step with the f64 counter (debug_assert, exercised by all
+  runs with debug assertions). The perf agent's gate (`.temp/scratch-perf/verify.sh`, copied to
+  `.temp/integrator/perfgate/` so it runs on my trial tree): merged on pre-g4a trans-v2, VERIFY OK
+  (difftest 300/300 + 200/200 with GC pressure, difftest_g3 200/200, bench fingerprint of 26
+  workloads including the soft counters identical to the pre-perf baseline, so perf is behaviour-neutral). On
+  trans-v2 with g4a the fingerprint differs only in cache hits/reclaims and one workload's dead count
+  (g4a's tag spacing; all results equal). Merged tree: 0 warnings, 217/217 tests (31 ignored) incl.
+  testcudd golden; spec `rust_port` 5/5 (SPEC_SEED=70911, 120 cases); dddmp ×10 salt 70910: 8120 files
+  byte-identical; all difftest + support-difftest suites at salt 70909 × 3 green except
+  `lockstep_g1b_small_tables` / `lockstep_g5_16_vars_small_tables`. Those two are an existing harness flake, not
+  caused by perf: they fail 3/5 and 3/5 (and 3/5, 5/5 before g4a) at that salt without perf too. Rust's counters are the same
+  in every run (keys 57468, dead 25); C's vary (57466/23, 57469/26, 57468) even with ASLR off, so it is
+  C's address-keyed cache. The g1b/g5 harnesses compare keys/dead strictly and need the soft rule
+  that g3/g4a have. queens:10 spot check (9 alternating runs, load ~20): Rust/C 0.85 median, 0.84
+  best (RESULTS.md: 0.84). 0ab27aa is broken on its own (fixed by 285b3db); two merge
+  commits lack the trailer; history left as is.
 
 ## Work packages
 
@@ -257,6 +278,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
 | V-spec | executable spec `spec/` + `spec-vs-c/` (C and Rust adapters) | done for bdd, bdd_util, add (C and Rust); zdd, approx (C only) | Branch `trans-v2-spec`. 233 spec items, AMBIGUITIES.md 122 entries. Port divergence: `Cudd_bddIsVar(!x)` returns 1 (C: 0 via UB; doc: 0), fix suggested in api.rs:194. |
 | X-cpp | cplusplus/cuddObj.hh, cuddObj.cc (+ testobj.cc, testmulti.cc) | ported (awaiting integrator) | Branch `trans-v2-xcpp`. Module `cudd::obj` (`Cudd`, `Bdd`, `Add`, `Zdd`, `CuddError`; design in `cudd/src/obj/DESIGN_OBJ.md`). api_map X-cpp rows: **410/496 ported** (353 methods matched by `#[doc(alias)]`, 57 constructors/destructors/operators/assignments as `Clone`/`Drop`/`std::ops`/`PartialEq`/`PartialOrd`), 5 not ported on purpose (empty constructors `BDD()`/`ADD()`/`ZDD()`/`ABDD()`, `DD::operator bool`), 81 pending because the C function is not on trans-v2: ZDD algebra/printing/tree/port + ZDD operators (G4a), approx/decomp/subset/dump/factored form + `operator<<` (G5), `ADD::Restrict` (`Cudd_addRestrict`). Every row whose C callees exist is ported. Tests: `cudd/tests/obj_testobj.rs` (testobj.cc; 209 of 602 filtered C-binary lines compared, 393 pending G4a/G5), `cudd/tests/obj_testmulti.rs` (equals `multi.out`), `cudd/tests/obj_refcount.rs` (12 tests). Examples `cudd/examples/{n_queens,reachability,add_arithmetic}.rs`; `cudd-rs/README.md` "Using cudd-rs" |
+| PERF | (no C files; `bench/`) | done | Branch `trans-v2-perf`. `cudd-bench` crate (C vs Rust on identical workloads, FFI to libcudd.a; `cargo build -p cudd-bench --profile perf`). Rust/C wall time geomean 1.04 -> 0.91 over 28 workloads, peak RSS about 40% below C, instructions 1.59x -> 1.31x C. Behaviour gated by bit-identical bench fingerprints (all counters) plus tests and difftest. Details: `bench/RESULTS.md` |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -704,6 +726,14 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
 - No empty DD: `BDD()`, `ADD()`, `ZDD()`, `DD::operator bool` are not ported.
 - `Add::value()` (`Cudd_V`) added; C++ has no accessor.
 
+### PERF
+
+- The node arena is limited to `DD_MAX_ARENA_NODES` = 2^28 nodes (5 GiB of nodes), because handles
+  are `index << 4 | complement` in a `u32`. Reaching the limit takes C's failed-`ALLOC` path in
+  `cuddAllocNode` and `cuddDynamicAllocNode` (callbacks, stash, `CUDD_MEMORY_OUT`). C has no such
+  limit; before, the Rust handles silently wrapped beyond 2^31 nodes.
+- Computed-table entries keep 32-bit keys (16 bytes instead of C's 32). Lossless under the limit above.
+
 ## Design issues
 
 - V-spec: `bdd_is_var` (api.rs:194) returns 1 for a complemented projection function; C's
@@ -1004,3 +1034,7 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   Seed 59286 (salt 50000): 15 single-seed runs + 24 runs of seeds 59200–59299 × 3000, all pass
   (59286 diverged softly in 5 of the 24). New salts 314159 and 8675309: 300 seeds × 3000 = 900 000
   steps each, 0 failures (soft divergence in 2 and 1 seeds), one-shot 2962 + 2953 trials.
+- 2026-12-13 (PERF, branch `trans-v2-perf`): `cudd-bench` crate; 9 optimisation commits in
+  table/cache/refs/util (+ handle layout `index << 4`). Rust/C wall-time geomean 1.04 -> 0.91
+  (28 workloads, all results equal to C); every commit has bit-identical bench fingerprints,
+  green cudd/difftest tests and 700 difftest seeds. `bench/RESULTS.md`.
