@@ -48,6 +48,9 @@ extern "C" {
     fn fwrite(ptr: *const c_void, size: usize, n: usize, fp: *mut FILE) -> usize;
     fn fflush(fp: *mut FILE) -> c_int;
     pub fn malloc(size: usize) -> *mut c_void;
+    pub fn realloc(p: *mut c_void, size: usize) -> *mut c_void;
+    pub fn fgetc(fp: *mut FILE) -> c_int;
+    pub fn ungetc(c: c_int, fp: *mut FILE) -> c_int;
     pub fn free(p: *mut c_void);
 }
 

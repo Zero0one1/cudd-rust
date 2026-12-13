@@ -1,4 +1,4 @@
-cudd.h public functions: 468; generated 373, manual 78, stub (aborts) 17, not exported 0
+cudd.h public functions: 468; generated 373, manual 91, stub (aborts) 4, not exported 0
 generated  Cudd_addNewVar
 generated  Cudd_addNewVarAtLevel
 generated  Cudd_bddNewVar
@@ -91,11 +91,11 @@ generated  Cudd_ReadMaxGrowthAlternate
 generated  Cudd_SetMaxGrowthAlternate
 generated  Cudd_ReadReorderingCycle
 generated  Cudd_SetReorderingCycle
-stub       Cudd_ReadTree: exported, aborts when called
-stub       Cudd_SetTree: exported, aborts when called
+manual     Cudd_ReadTree
+manual     Cudd_SetTree
 generated  Cudd_FreeTree
-stub       Cudd_ReadZddTree: exported, aborts when called
-stub       Cudd_SetZddTree: exported, aborts when called
+manual     Cudd_ReadZddTree
+manual     Cudd_SetZddTree
 generated  Cudd_FreeZddTree
 generated  Cudd_NodeReadIndex
 generated  Cudd_ReadPerm
@@ -300,10 +300,10 @@ manual     Cudd_bddVarConjDecomp
 manual     Cudd_bddVarDisjDecomp
 generated  Cudd_FindEssential
 generated  Cudd_bddIsVarEssential
-stub       Cudd_FindTwoLiteralClauses: exported, aborts when called
-stub       Cudd_ReadIthClause: exported, aborts when called
+manual     Cudd_FindTwoLiteralClauses
+manual     Cudd_ReadIthClause
 manual     Cudd_PrintTwoLiteralClauses
-stub       Cudd_tlcInfoFree: exported, aborts when called
+manual     Cudd_tlcInfoFree
 generated  Cudd_DumpBlif
 generated  Cudd_DumpBlifBody
 generated  Cudd_DumpDot
@@ -324,8 +324,8 @@ generated  Cudd_bddInterpolate
 generated  Cudd_bddMinimize
 generated  Cudd_SubsetCompress
 generated  Cudd_SupersetCompress
-stub       Cudd_MakeTreeNode: exported, aborts when called
-stub       Cudd_addHarwell: exported, aborts when called
+manual     Cudd_MakeTreeNode
+manual     Cudd_addHarwell
 manual     Cudd_Init
 manual     Cudd_Quit
 generated  Cudd_PrintLinear
@@ -335,7 +335,7 @@ generated  Cudd_addMatrixMultiply
 generated  Cudd_addTimesPlus
 generated  Cudd_addTriangle
 generated  Cudd_addOuterSum
-stub       Cudd_PrioritySelect: exported, aborts when called
+manual     Cudd_PrioritySelect
 generated  Cudd_Xgty
 generated  Cudd_Xeqy
 generated  Cudd_addXeqy
@@ -348,8 +348,8 @@ generated  Cudd_CProjection
 generated  Cudd_addHamming
 generated  Cudd_MinHammingDist
 manual     Cudd_bddClosestCube
-stub       Cudd_addRead: exported, aborts when called
-stub       Cudd_bddRead: exported, aborts when called
+manual     Cudd_addRead
+manual     Cudd_bddRead
 generated  Cudd_Ref
 generated  Cudd_RecursiveDeref
 generated  Cudd_IterDerefBdd
@@ -393,7 +393,7 @@ manual     Cudd_SharingSize
 generated  Cudd_CountMinterm
 generated  Cudd_CountPath
 manual     Cudd_EpdCountMinterm
-stub       Cudd_LdblCountMinterm: exported, aborts when called
+manual     Cudd_LdblCountMinterm
 generated  Cudd_EpdPrintMinterm
 generated  Cudd_CountPathsToNonZero
 manual     Cudd_SupportIndices

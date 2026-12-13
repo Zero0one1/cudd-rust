@@ -7,6 +7,7 @@
 # Usage: run_diff.sh [program.c ...]       (default: all t_*.c)
 # Env:   CUDD_C_PREFIX (default /utils/trans_proj/.temp/cinstall)
 #        CAPI_LIB      (default <workspace>/target/debug/libcudd_capi.a)
+#        CUDD_SRC      (default <repo>/src_c; for the mtr.h header only)
 #        OUT           (default /utils/trans_proj/.temp/scratch-capi/ctests)
 # Exit status: number of programs whose outputs differ or that failed.
 set -u
@@ -16,17 +17,18 @@ prefix=${CUDD_C_PREFIX:-/utils/trans_proj/.temp/cinstall}
 capi=${CAPI_LIB:-$ws/target/debug/libcudd_capi.a}
 out=${OUT:-/utils/trans_proj/.temp/scratch-capi/ctests}
 mkdir -p "$out"
+src=${CUDD_SRC:-$(cd "$ws/../src_c" && pwd)}
 cc=${CC:-cc}
 syslibs="-lm -lpthread -ldl -lgcc_s -lc"
 
 if [ $# -eq 0 ]; then set -- "$here"/t_*.c; fi
 fail=0
-for src in "$@"; do
-    name=$(basename "$src" .c)
-    if ! $cc -O1 -g -I"$prefix/include" -I"$here" "$src" "$prefix/lib/libcudd.a" -lm -o "$out/$name.c.bin" 2> "$out/$name.c.cc.log"; then
+for prog in "$@"; do
+    name=$(basename "$prog" .c)
+    if ! $cc -O1 -g -I"$prefix/include" -I"$src/mtr" -I"$here" "$prog" "$prefix/lib/libcudd.a" -lm -o "$out/$name.c.bin" 2> "$out/$name.c.cc.log"; then
         echo "FAIL $name: C build (see $out/$name.c.cc.log)"; fail=$((fail+1)); continue
     fi
-    if ! $cc -O1 -g -I"$prefix/include" -I"$here" "$src" "$capi" $syslibs -o "$out/$name.rs.bin" 2> "$out/$name.rs.cc.log"; then
+    if ! $cc -O1 -g -I"$prefix/include" -I"$src/mtr" -I"$here" "$prog" "$capi" $syslibs -o "$out/$name.rs.bin" 2> "$out/$name.rs.cc.log"; then
         echo "FAIL $name: Rust build (see $out/$name.rs.cc.log)"; fail=$((fail+1)); continue
     fi
     "$out/$name.c.bin" > "$out/$name.c.out" 2>&1; cs=$?

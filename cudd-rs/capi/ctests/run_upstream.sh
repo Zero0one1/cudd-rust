@@ -1,7 +1,9 @@
 #!/bin/sh
-# The upstream C++ wrapper (src_c/cplusplus: cuddObj.cc, testobj.cc,
-# testmulti.cc) built against libcudd (C) and against libcudd_capi (Rust
-# port). Each output is compared with the golden test.out / multi.out using
+# Upstream test programs that need only the public headers, built against
+# libcudd (C) and against libcudd_capi (Rust port):
+#  * cudd/testextra.c (cudd.h, util.h macros), golden cudd/extra.out with the
+#    filter of cudd/test_cudd.test.in;
+#  * the C++ wrapper (src_c/cplusplus: cuddObj.cc, testobj.cc, testmulti.cc). Each output is compared with the golden test.out / multi.out using
 # the upstream filter of test_obj.test.in, and the C and Rust outputs with
 # each other (after the same filter, which drops times and the PrintInfo
 # statistics, and normalize.py --sort-dot).
@@ -70,6 +72,28 @@ run() { # name arg golden
         fail=$((fail+1))
     fi
 }
+
+# testextra (C): its own filter (cudd/test_cudd.test.in).
+xfilter() {
+    sed -r -e '2,3d' -e '/Cache used slots/d' -e '/Average distance/d' -e '/modifiable/,$d' \
+        -e 's/[0-9][0-9]*\.?[0-9]* sec//' -e '/so far/d' "$1"
+}
+for side in c rs; do
+    if [ $side = c ]; then lib="$prefix/lib/libcudd.a -lm"; else lib="$capi $syslibs"; fi
+    ${CC:-cc} -O1 -g $inc "$src/cudd/testextra.c" $lib -o "$out/testextra.$side.bin" 2> "$out/testextra.$side.cc.log" \
+        || { echo "FAIL testextra ($side): build, see $out/testextra.$side.cc.log"; fail=$((fail+1)); }
+done
+xfilter "$src/cudd/extra.out" > "$out/extra.flt"
+for side in c rs; do
+    [ -x "$out/testextra.$side.bin" ] || continue
+    "$out/testextra.$side.bin" 2 > "$out/testextra.$side.tst" 2>&1; st=$?
+    xfilter "$out/testextra.$side.tst" > "$out/testextra.$side.flt"
+    if [ $st -eq 0 ] && diff -b "$out/testextra.$side.flt" "$out/extra.flt" > "$out/testextra.$side.golden.diff"; then
+        echo "ok   testextra ($side) vs golden extra.out ($(wc -l < "$out/extra.flt") lines)"
+    else
+        echo "FAIL testextra ($side) vs golden (exit $st), see $out/testextra.$side.golden.diff"; fail=$((fail+1))
+    fi
+done
 
 filter "$src/cplusplus/test.out" > "$out/test.flt"
 filter "$src/cplusplus/multi.out" > "$out/multi.flt"

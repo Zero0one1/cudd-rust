@@ -10,7 +10,9 @@
 
 use crate::ffi::*;
 use cudd::cudd::add_apply::{DdAop, DdMaop};
+use cudd::cudd::essent::DdTlcInfo;
 use cudd::cudd::util::DdGen;
+use cudd::mtr::MtrNode;
 use cudd::{CuddHookType, DdManager, DdNode};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void, CString};
@@ -430,6 +432,43 @@ pub unsafe extern "C" fn Cudd_PrintTwoLiteralClauses(
     let mut w = CFile(fp);
     let fpo: Option<&mut dyn Write> = if fp.is_null() { None } else { Some(&mut w) };
     dd.print_two_literal_clauses(node_in(f), nr.as_deref(), fpo)
+}
+
+/// Writes the x87 80-bit encoding of `Cudd_LdblCountMinterm` into `out`.
+extern "C" fn ldbl_count_minterm_bits(dd: *mut DdManagerC, node: *mut DdNodeC, nvars: c_int, out: *mut [u8; 16]) {
+    let (m, _) = unsafe { mgr(dd) };
+    let (mant, se) = m.ldbl_count_minterm(node_in(node), nvars).to_x87_bits();
+    let mut b = [0u8; 16];
+    b[..8].copy_from_slice(&mant.to_le_bytes());
+    b[8..10].copy_from_slice(&se.to_le_bytes());
+    unsafe { put(out, b) };
+}
+
+/// `long double Cudd_LdblCountMinterm(const DdManager * manager, DdNode * node, int nvars)`.
+///
+/// Rust has no `long double`; the System V x86-64 ABI returns it in x87
+/// `st(0)`. This naked function keeps the three arguments in their
+/// registers, passes a 16-byte stack buffer as the fourth, lets
+/// [`ldbl_count_minterm_bits`] fill it, and loads it with `fld tbyte`.
+/// (At entry `rsp` is 8 mod 16; `sub rsp, 24` realigns it for the call.)
+#[cfg(target_arch = "x86_64")]
+#[unsafe(naked)]
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_LdblCountMinterm(_manager: *mut DdManagerC, _node: *mut DdNodeC, _nvars: c_int) {
+    std::arch::naked_asm!(
+        "sub rsp, 24",
+        "mov rcx, rsp",
+        "call {helper}",
+        "fld tbyte ptr [rsp]",
+        "add rsp, 24",
+        "ret",
+        helper = sym ldbl_count_minterm_bits,
+    )
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+unsupported_fns! {
+    Cudd_LdblCountMinterm(dd: *mut DdManagerC, node: *mut DdNodeC, nvars: c_int); "long double return only on x86-64"
 }
 
 /*---------------------------------------------------------------------------*/
@@ -869,6 +908,286 @@ pub unsafe extern "C" fn Cudd_ReadApplicationHook(dd: *mut DdManagerC) -> *mut c
 }
 
 /*---------------------------------------------------------------------------*/
+/* MtrNode * (variable group trees)                                          */
+/*---------------------------------------------------------------------------*/
+
+/// Base of fake `MtrNode *` values: `MTR_BASE | slot << 32 | id << 4`
+/// (non-canonical, never dereferenced; mtr.h keeps `MtrNode` opaque).
+const MTR_BASE: usize = 0xde00_0000_0000_0000;
+
+/// `MtrNode *` handed to C -> Rust handle.
+fn mtr_nodes() -> std::sync::MutexGuard<'static, HashMap<usize, MtrNode>> {
+    static H: LazyLock<Mutex<HashMap<usize, MtrNode>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+    H.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn mtr_out(slot: u32, t: Option<MtrNode>) -> *mut c_void {
+    match t {
+        None => std::ptr::null_mut(),
+        Some(t) => {
+            let p = MTR_BASE | (slot as usize) << 32 | (t.id() as usize) << 4;
+            mtr_nodes().insert(p, t);
+            p as *mut c_void
+        }
+    }
+}
+
+fn mtr_in(p: *mut c_void) -> Option<MtrNode> {
+    if p.is_null() {
+        return None;
+    }
+    match mtr_nodes().get(&(p as usize)) {
+        Some(&t) => Some(t),
+        None => unsupported("an MtrNode * not obtained from this library"),
+    }
+}
+
+/// `MtrNode * Cudd_MakeTreeNode(DdManager * dd, unsigned int low, unsigned int size, unsigned int type)`.
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_MakeTreeNode(dd: *mut DdManagerC, low: c_uint, size: c_uint, type_: c_uint) -> *mut c_void {
+    let (dd, s) = unsafe { mgr(dd) };
+    mtr_out(s, dd.make_tree_node(low, size, type_))
+}
+
+/// `MtrNode * Cudd_ReadTree(DdManager * dd)`.
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_ReadTree(dd: *mut DdManagerC) -> *mut c_void {
+    let (dd, s) = unsafe { mgr(dd) };
+    mtr_out(s, dd.read_tree())
+}
+
+/// `void Cudd_SetTree(DdManager * dd, MtrNode * tree)`: the tree must come
+/// from this manager (`Cudd_MakeTreeNode`/`Cudd_ReadTree`); trees built
+/// with the C mtr library are not supported.
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_SetTree(dd: *mut DdManagerC, tree: *mut c_void) {
+    let (dd, _) = unsafe { mgr(dd) };
+    dd.set_tree(mtr_in(tree));
+}
+
+/// `MtrNode * Cudd_ReadZddTree(DdManager * dd)`.
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_ReadZddTree(dd: *mut DdManagerC) -> *mut c_void {
+    let (dd, s) = unsafe { mgr(dd) };
+    mtr_out(s, dd.read_zdd_tree())
+}
+
+/// `void Cudd_SetZddTree(DdManager * dd, MtrNode * tree)` (as `Cudd_SetTree`).
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_SetZddTree(dd: *mut DdManagerC, tree: *mut c_void) {
+    let (dd, _) = unsafe { mgr(dd) };
+    dd.set_zdd_tree(mtr_in(tree));
+}
+
+/*---------------------------------------------------------------------------*/
+/* DdTlcInfo * (two-literal clauses)                                         */
+/*---------------------------------------------------------------------------*/
+
+/// `DdTlcInfo * Cudd_FindTwoLiteralClauses(DdManager * dd, DdNode * f)`: a boxed `DdTlcInfo`.
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_FindTwoLiteralClauses(dd: *mut DdManagerC, f: *mut DdNodeC) -> *mut c_void {
+    let (dd, _) = unsafe { mgr(dd) };
+    match dd.find_two_literal_clauses(node_in(f)) {
+        Some(t) => Box::into_raw(Box::new(t)) as *mut c_void,
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// `int Cudd_ReadIthClause(DdTlcInfo * tlc, int i, unsigned int * var1, unsigned int * var2, int * phase1, int * phase2)`.
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_ReadIthClause(
+    tlc: *mut c_void,
+    i: c_int,
+    var1: *mut c_uint,
+    var2: *mut c_uint,
+    phase1: *mut c_int,
+    phase2: *mut c_int,
+) -> c_int {
+    if tlc.is_null() {
+        return 0;
+    }
+    // SAFETY: `tlc` came from `Box::into_raw` in Cudd_FindTwoLiteralClauses.
+    let t = unsafe { &*(tlc as *const DdTlcInfo) };
+    match t.read_ith_clause(i) {
+        Some((a, b, p, q)) => {
+            unsafe {
+                put(var1, a);
+                put(var2, b);
+                put(phase1, p);
+                put(phase2, q);
+            }
+            1
+        }
+        None => 0,
+    }
+}
+
+/// `void Cudd_tlcInfoFree(DdTlcInfo * t)`.
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_tlcInfoFree(t: *mut c_void) {
+    if !t.is_null() {
+        // SAFETY: `t` came from `Box::into_raw` in Cudd_FindTwoLiteralClauses.
+        unsafe { Box::from_raw(t as *mut DdTlcInfo) }.tlc_info_free();
+    }
+}
+
+/*---------------------------------------------------------------------------*/
+/* Cudd_PrioritySelect                                                       */
+/*---------------------------------------------------------------------------*/
+
+/// C `DD_PRFP`.
+pub type DdPrfpC =
+    unsafe extern "C" fn(*mut DdManagerC, c_int, *mut *mut DdNodeC, *mut *mut DdNodeC, *mut *mut DdNodeC) -> *mut DdNodeC;
+
+/// `DdNode * Cudd_PrioritySelect(DdManager * dd, DdNode * R, DdNode ** x, DdNode ** y, DdNode ** z, DdNode * Pi, int n, DD_PRFP Pifunc)`:
+/// `Pifunc` must be `NULL` or one of the priority functions of cudd.h
+/// (`Cudd_Xgty`, `Cudd_Dxygtdxz`, `Cudd_Dxygtdyz`).
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_PrioritySelect(
+    dd: *mut DdManagerC,
+    R: *mut DdNodeC,
+    x: *mut *mut DdNodeC,
+    y: *mut *mut DdNodeC,
+    z: *mut *mut DdNodeC,
+    Pi: *mut DdNodeC,
+    n: c_int,
+    Pifunc: Option<DdPrfpC>,
+) -> *mut DdNodeC {
+    use crate::generated::{Cudd_Dxygtdxz, Cudd_Dxygtdyz, Cudd_Xgty};
+    let f: Option<cudd::cudd::priority::DdPrfp> = match Pifunc {
+        None => None,
+        Some(p) if p as usize == Cudd_Xgty as *const () as usize => Some(DdManager::xgty),
+        Some(p) if p as usize == Cudd_Dxygtdxz as *const () as usize => Some(DdManager::dxygtdxz),
+        Some(p) if p as usize == Cudd_Dxygtdyz as *const () as usize => Some(DdManager::dxygtdyz),
+        Some(_) => unsupported("Cudd_PrioritySelect with a user-defined priority function"),
+    };
+    let (dd, s) = unsafe { mgr(dd) };
+    let (xv, yv, zv) = unsafe { (nodes_in(x, n), nodes_in(y, n), opt_nodes_in(z, n)) };
+    node_opt_out(s, dd.priority_select(node_in(R), &xv, &yv, zv.as_deref(), node_opt_in(Pi), n, f))
+}
+
+/*---------------------------------------------------------------------------*/
+/* Matrix readers (FILE * input)                                             */
+/*---------------------------------------------------------------------------*/
+
+/// A C `FILE *` as `BufRead`, one byte at a time with `fgetc`. A byte that
+/// was peeked but not consumed is pushed back with `ungetc` on drop, so the
+/// C stream is left exactly after what the reader consumed.
+struct CRead {
+    fp: *mut FILE,
+    buf: [u8; 1],
+    full: bool,
+}
+
+impl std::io::Read for CRead {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        use std::io::BufRead;
+        let n = {
+            let b = self.fill_buf()?;
+            let n = b.len().min(out.len());
+            out[..n].copy_from_slice(&b[..n]);
+            n
+        };
+        self.consume(n);
+        Ok(n)
+    }
+}
+
+impl std::io::BufRead for CRead {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        if !self.full {
+            let c = unsafe { fgetc(self.fp) };
+            if c < 0 {
+                return Ok(&[]);
+            }
+            self.buf[0] = c as u8;
+            self.full = true;
+        }
+        Ok(&self.buf)
+    }
+    fn consume(&mut self, n: usize) {
+        if n > 0 {
+            self.full = false;
+        }
+    }
+}
+
+impl Drop for CRead {
+    fn drop(&mut self) {
+        if self.full {
+            unsafe { ungetc(self.buf[0] as c_int, self.fp) };
+        }
+    }
+}
+
+/// Reads the C in/out array `*p` of `*len` nodes (`*p` may be `NULL`).
+unsafe fn vars_in(p: *mut *mut *mut DdNodeC, len: *mut c_int) -> Vec<DdNode> {
+    let arr = unsafe { get(p) };
+    unsafe { nodes_in(arr, get(len)) }
+}
+
+/// Stores `v` back into `*p`, `realloc`ing it as C does.
+unsafe fn vars_out(s: u32, p: *mut *mut *mut DdNodeC, v: &[DdNode]) {
+    let old = unsafe { get(p) };
+    if v.is_empty() {
+        return;
+    }
+    let q = unsafe { realloc(old as *mut c_void, std::mem::size_of_val(v)) } as *mut *mut DdNodeC;
+    if q.is_null() {
+        return;
+    }
+    let out = unsafe { arr_out(q, v.len() as i32) };
+    for (o, &x) in out.iter_mut().zip(v) {
+        *o = node_out(s, x);
+    }
+    unsafe { put(p, q) };
+}
+
+macro_rules! matrix_reader {
+    ($cname:ident, $rname:ident, [$($xs:ident),*], $(, $pr:ident)?) => {
+        #[doc = concat!("`", stringify!($cname), "`: reads with `fgetc`; the variable arrays are `realloc`ed as in C.")]
+        #[no_mangle]
+        pub unsafe extern "C" fn $cname(
+            fp: *mut FILE, dd: *mut DdManagerC, E: *mut *mut DdNodeC,
+            $($xs: *mut *mut *mut DdNodeC,)*
+            nx: *mut c_int, ny: *mut c_int, m: *mut c_int, n: *mut c_int,
+            bx: c_int, sx: c_int, by: c_int, sy: c_int $(, $pr: c_int)?
+        ) -> c_int {
+            let (dd, s) = unsafe { mgr(dd) };
+            let mut lens = unsafe { [get(nx), get(ny), get(m), get(n)] };
+            let mut e = DdNode::default();
+            matrix_reader!(@vecs s, nx, ny, [$($xs),*]);
+            let mut rd = CRead { fp, buf: [0], full: false };
+            let r = {
+                let mut cf = cudd::cudd::read::CFile::new(&mut rd);
+                let [a, b, c, d] = &mut lens;
+                dd.$rname(&mut cf, &mut e, $(&mut $xs.1,)* a, b, c, d, bx, sx, by, sy $(, $pr)?)
+            };
+            drop(rd);
+            unsafe {
+                put(nx, lens[0]); put(ny, lens[1]); put(m, lens[2]); put(n, lens[3]);
+                $(vars_out(s, $xs.0, &$xs.1);)*
+                // C assigns *E as soon as it builds the matrix, also on a
+                // later error return.
+                if e != DdNode::default() { put(E, node_out(s, e)); }
+            }
+            r
+        }
+    };
+    (@vecs $s:ident, $nx:ident, $ny:ident, [$($xs:ident),*]) => {
+        $(let mut $xs = ($xs, unsafe { vars_in($xs, matrix_reader!(@len $xs, $nx, $ny)) });)*
+    };
+    (@len x, $nx:ident, $ny:ident) => { $nx };
+    (@len xn, $nx:ident, $ny:ident) => { $nx };
+    (@len y, $nx:ident, $ny:ident) => { $ny };
+    (@len yn_, $nx:ident, $ny:ident) => { $ny };
+}
+
+matrix_reader!(Cudd_addRead, add_read, [x, y, xn, yn_],);
+matrix_reader!(Cudd_bddRead, bdd_read, [x, y],);
+matrix_reader!(Cudd_addHarwell, add_harwell, [x, y, xn, yn_], , pr);
+
+/*---------------------------------------------------------------------------*/
 /* Arbitrary precision (DdApaNumber = DdApaDigit *, malloc'ed)               */
 /*---------------------------------------------------------------------------*/
 
@@ -1047,21 +1366,8 @@ macro_rules! unsupported_fns {
 }
 
 unsupported_fns! {
-    Cudd_ReadTree(dd: *mut DdManagerC) -> *mut c_void; "MtrNode * not mapped"
-    Cudd_SetTree(dd: *mut DdManagerC, tree: *mut c_void); "MtrNode * not mapped"
-    Cudd_ReadZddTree(dd: *mut DdManagerC) -> *mut c_void; "MtrNode * not mapped"
-    Cudd_SetZddTree(dd: *mut DdManagerC, tree: *mut c_void); "MtrNode * not mapped"
-    Cudd_MakeTreeNode(dd: *mut DdManagerC, low: c_uint, size: c_uint, type_: c_uint) -> *mut c_void; "MtrNode * not mapped"
     Cudd_MakeZddTreeNode(dd: *mut DdManagerC, low: c_uint, size: c_uint, type_: c_uint) -> *mut c_void; "not ported"
     Cudd_zddShuffleHeap(dd: *mut DdManagerC, permutation: *mut c_int) -> c_int; "not ported"
     Cudd_zddSymmProfile(dd: *mut DdManagerC, lower: c_int, upper: c_int); "not ported"
     Cudd_addRestrict(dd: *mut DdManagerC, f: *mut DdNodeC, c: *mut DdNodeC) -> *mut DdNodeC; "not ported"
-    Cudd_LdblCountMinterm(dd: *mut DdManagerC, node: *mut DdNodeC, nvars: c_int) -> f64; "long double return needs a C shim"
-    Cudd_FindTwoLiteralClauses(dd: *mut DdManagerC, f: *mut DdNodeC) -> *mut c_void; "DdTlcInfo * not mapped"
-    Cudd_ReadIthClause(tlc: *mut c_void, i: c_int, var1: *mut c_uint, var2: *mut c_uint, phase1: *mut c_int, phase2: *mut c_int) -> c_int; "DdTlcInfo * not mapped"
-    Cudd_tlcInfoFree(t: *mut c_void); "DdTlcInfo * not mapped"
-    Cudd_PrioritySelect(dd: *mut DdManagerC, R: *mut DdNodeC, x: *mut *mut DdNodeC, y: *mut *mut DdNodeC, z: *mut *mut DdNodeC, Pi: *mut DdNodeC, n: c_int, Pifunc: *mut c_void) -> *mut DdNodeC; "DD_PRFP callback not mapped"
-    Cudd_addRead(fp: *mut FILE, dd: *mut DdManagerC, E: *mut *mut DdNodeC, x: *mut c_void, y: *mut c_void, xn: *mut c_void, yn_: *mut c_void, nx: *mut c_int, ny: *mut c_int, m: *mut c_int, n: *mut c_int, bx: c_int, sx: c_int, by: c_int, sy: c_int) -> c_int; "reading a FILE * not mapped"
-    Cudd_bddRead(fp: *mut FILE, dd: *mut DdManagerC, E: *mut *mut DdNodeC, x: *mut c_void, y: *mut c_void, nx: *mut c_int, ny: *mut c_int, m: *mut c_int, n: *mut c_int, bx: c_int, sx: c_int, by: c_int, sy: c_int) -> c_int; "reading a FILE * not mapped"
-    Cudd_addHarwell(fp: *mut FILE, dd: *mut DdManagerC, E: *mut *mut DdNodeC, x: *mut c_void, y: *mut c_void, xn: *mut c_void, yn_: *mut c_void, nx: *mut c_int, ny: *mut c_int, m: *mut c_int, n: *mut c_int, bx: c_int, sx: c_int, by: c_int, sy: c_int, pr: c_int) -> c_int; "reading a FILE * not mapped"
 }

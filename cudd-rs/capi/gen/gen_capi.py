@@ -391,7 +391,7 @@ def main():
     mtext = open(MANUAL_RS).read() if os.path.exists(MANUAL_RS) else ''
     # `fn Cudd_X(` and `decomp!(Cudd_X, ..)`: real wrappers; the
     # `unsupported_fns! { .. }` block: stubs that abort.
-    stubs_block = mtext.split('unsupported_fns! {', 1)[1] if 'unsupported_fns! {' in mtext else ''
+    stubs_block = mtext.rsplit('unsupported_fns! {', 1)[1] if 'unsupported_fns! {' in mtext else ''
     stubs = set(re.findall(r'^\s*(Cudd_\w+)\s*\(', stubs_block, re.M))
     manual = set(re.findall(r'\bfn\s+(Cudd_\w+)\s*\(', mtext)) | \
         set(re.findall(r'^\w+!\((Cudd_\w+)\s*,', mtext, re.M))
