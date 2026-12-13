@@ -1,8 +1,8 @@
 [package]
 name = "cudd"
-description = "Faithful safe-Rust port of CUDD 3.0"
-version.workspace = true
+description = "Faithful safe-Rust port of the CUDD 3.0 decision diagram package"
 edition.workspace = true
 license.workspace = true
+version.workspace = true
 
 [dependencies]

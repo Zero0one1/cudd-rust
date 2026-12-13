@@ -1,0 +1,24 @@
+//! Port of `cudd/` (one Rust module per C file).
+
+// The core exposes crate-internal functions (`cudd*` internals, cache
+// variants, operator tags) that the later work packages call; until those
+// packages land, some of them have no caller yet.
+#![allow(dead_code)]
+
+pub mod cudd_h;
+pub mod cudd_int;
+pub(crate) mod port_util;
+
+pub mod api;
+pub mod bdd_ite;
+pub mod cache;
+pub mod apa;
+pub mod check;
+pub mod init;
+pub mod lcache;
+pub mod refs;
+pub mod reorder;
+pub mod sat;
+pub mod table;
+pub mod util;
+pub mod zdd_reord;

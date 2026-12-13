@@ -10,7 +10,7 @@ gates that apply pass). Never mark `verified` with failing or skipped checks.
 
 | WP | C files | Status | Owner / notes |
 |----|---------|--------|---------------|
-| P0-core | cuddInt.h, cudd.h types, cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI (manager/vars/ref/read/set), cuddBddIte, cuddUtil (core subset) | todo | |
+| P0-core | cuddInt.h, cudd.h types, cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI (manager/vars/ref/read/set), cuddBddIte, cuddUtil (core subset), cuddLCache | wip | API skeleton committed (`cudd/CORE_API.md`); all listed files ported except local caches; verification in progress |
 | P0-test | oracle helpers, `assert_invariants`, `difftest` crate + FFI + random-op generator | todo | with P0-core |
 | P0-support | st/, mtr/, epd/, util/ (cpu time, strings), cuddApa | verified (see notes) | Branch `trans-v2-support`. Ported: st.c (all functions), mtrBasic.c + mtrGroup.c (all), epd.c (all but EpdAlloc/EpdFree), util/ (see "P0-support API"), cuddApa.c (all). Gates: zero warnings, `cargo test --workspace` green (~6 s), no `unsafe` in `cudd`; ported testst.c (5/5 ok) and testmtr.c (matches `mtr/test.out` under the `test_mtr.test` filter); `support-difftest` vs libcudd.a all green (numbers in Log). Not verifiable against C: `util_cpu_time`/`util_cpu_ctime`/`util_print_cpu_stats`/`getSoftDataLimit` read `/proc` (format checked, values are machine state). `Cudd_ApaCountMinterm`/`PrintMinterm`/`PrintMintermExp`/`PrintDensity` are verified through `ApaDdView` over the C DAG; the `DdManager` impl of `ApaDdView` is pending (P0-core). |
 | G1-bdd | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (rest) | todo | |
@@ -94,6 +94,8 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
 - util: `util_cpu_time`, `util_cpu_ctime`, `util_print_cpu_stats`, `getSoftDataLimit` read
   `/proc` instead of calling `times`/`getrusage`/`getrlimit` (no libc in safe Rust); CLK_TCK is
   taken as 100 (Linux USER_HZ). Without `/proc`, CPU time falls back to a monotonic clock.
+- Hooks (`DD_HFP`) are plain `fn` pointers, not closures: `Cudd_RemoveHook`/`Cudd_IsInHook` identify hooks by function identity. The `void *` argument is a `usize`.
+- `ddReportRefMess` prints the C message and then panics (C calls `abort()`).
 
 ## Design issues
 
@@ -118,3 +120,4 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   arrays, printf 200000 values x 6 conversions, util_print_time 20000. Mutation checks: injected
   bugs in st rehash, mtr MakeGroup/ReorderGroups/SwapGroups, epd IsNanOrInf, apa conversion and
   rounding, util_qsort thresholds are all detected.
+- 2026-12-13: P0-core API skeleton (compiling, smoke test green) committed on `trans-v2-core`; see `cudd/CORE_API.md`.
