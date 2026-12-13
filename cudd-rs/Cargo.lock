@@ -7,6 +7,13 @@ name = "cudd"
 version = "0.1.0"
 
 [[package]]
+name = "difftest"
+version = "0.1.0"
+dependencies = [
+ "cudd",
+]
+
+[[package]]
 name = "support-difftest"
 version = "0.1.0"
 dependencies = [
