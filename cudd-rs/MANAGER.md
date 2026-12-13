@@ -273,6 +273,12 @@ rules, gates, hazards, conflict-avoidance).
 - 19:50 nanotrav: G6 and G4a stand-ins swapped (b796bf1, edf524d); still 11/13. C17 and s641 now fail at the ISOP test because
   zddVarsFromBddVars has a `TODO(G4b)` placeholder (the zddShuffleHeap path) that returns 0 quietly. g4b was asked to wire it
   (the only TODO(G4b) in the crate). dddmp -store/-loadfile is byte-identical to C.
+- 20:00 spec2 a7d40ed: **Rust runs all 272 spec items** (92k cases, 680k with seed 7). C and Rust differ on only 4:
+  cof_minterm, zdd_divide and zdd_divide_f fail only in C (C bugs the port fixes), and zdd_vars_from_bdd_vars fails only in
+  Rust (the same TODO(G4b) gap nanotrav hit). Two independent methods found the same gap. The manager updated REPORT.md
+  (d0a97e7). Integrator: merge spec2 up to d0a97e7. g4b: remove the gate entry when its fix lands.
+  Accepted deviation: the zddDivide dead-count fix. C's own DebugCheck fails there (internal accounting corruption), so it is
+  treated like the UB class.
 
 ## Lessons (verification)
 - Placeholders for unported cases must fail loudly (panic "not ported" or a dedicated error), not return a plausible
