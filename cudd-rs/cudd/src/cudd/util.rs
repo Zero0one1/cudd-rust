@@ -71,17 +71,17 @@ fn bang(f: DdNode) -> char {
 /// it is in use (as in C).
 #[derive(Clone, Debug)]
 pub struct DdGen {
-    type_: i32,
-    status: i32,
+    pub(crate) type_: i32,
+    pub(crate) status: i32,
     /* gen.cubes / gen.primes */
-    cube: Vec<i32>,
-    value: CuddValueType,
+    pub(crate) cube: Vec<i32>,
+    pub(crate) value: CuddValueType,
     /* gen.nodes */
-    size: i32,
+    pub(crate) size: i32,
     /* stack */
-    sp: usize,
-    stack: Vec<DdNode>,
-    node: DdNode,
+    pub(crate) sp: usize,
+    pub(crate) stack: Vec<DdNode>,
+    pub(crate) node: DdNode,
 }
 
 impl DdGen {

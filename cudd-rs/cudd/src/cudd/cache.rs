@@ -241,6 +241,11 @@ impl DdManager {
     }
 
     /// Port of `cuddCacheLookup2Zdd`.
+    ///
+    /// Deviation: an entry holding `DD_NON_CONSTANT` (stored by
+    /// `Cudd_zddDiffConst`) is returned without the reclaim test. C evaluates
+    /// `Cudd_Regular(DD_NON_CONSTANT)->ref`, a NULL dereference that crashes
+    /// (verified against the C library); here it would reclaim the sentinel.
     #[inline]
     pub(crate) fn cudd_cache_lookup2_zdd(&mut self, op: CacheOp, f: DdNode, g: DdNode) -> Option<DdNode> {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(g.ptr()), self.cache_shift) as usize;
@@ -248,7 +253,7 @@ impl DdManager {
         if !en.data.is_null() && en.f == f.ptr() && en.g == g.ptr() && en.h == op.h() {
             let data = en.data.regular();
             self.cache_hits += 1.0;
-            if self.nodes[data.idx()].ref_ == 0 {
+            if !data.is_null() && self.nodes[data.idx()].ref_ == 0 {
                 self.cudd_reclaim_zdd(data);
             }
             return Some(en.data);
