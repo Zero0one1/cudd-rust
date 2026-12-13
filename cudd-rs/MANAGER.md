@@ -417,6 +417,9 @@ rules, gates, hazards, conflict-avoidance).
   add/sub/compare/shift. The manager-level proofs (unique-table canonicity, ITE, GC) are intractable: one symbolic
   cuddUniqueInter step exceeds 8 GiB. 2 C defects found (Cudd_Prime wrap; ApaIntDivision through double; Kani produced
   the counterexample class). The manager saved verif/REPORT.md (9c90bae). Queued.
+- 22:35 **flakefix and verif merged**; trans-v2 = cd1cbae, 326/326 tests. g3fix is HOLD again, only for its new test (strict counters
+  fail at salt 79003 because of C cache hits), and was sent back for the soft rule. Integrator note: clipping AND is only
+  value-checked, so its ref counts are never compared with C (a gap). Forwarded to GAPS.
 
 ## Lessons (verification)
 - Kani/CBMC: pure kernels prove in seconds, division doesn't scale, and the full manager is the wall (Vec heap +
