@@ -258,6 +258,12 @@ rules, gates, hazards, conflict-avoidance).
   workloads), peak RAM about 40% lower (20-byte nodes, 16-byte cache entries), every counter fingerprint identical. It changed
   the handle layout and added a 2^28-node arena cap (a deviation). Queued to the integrator after spec2. In-flight branches
   must be told about the layout change after the merge.
+- 19:22 g4a fixed (97fa3ef: soft GC return value after cache divergence; zddIthVar C behaviour kept). Integrator order:
+  spec2 (merged, 8447a9d) → g4a → perf. verif checkpoint 87c9dfc: 11 Kani harnesses pass; told about the handle-layout change.
+- 19:30 Coverage: core/G2/G3/G6 100%, G1 95% (only addRestrict plus free helpers), support 93% (free/malloc helpers),
+  G5 76% (cuddLCache internals, replaced), G4 10% (in progress), X-cpp 65% (waits for G4a). No porting gap outside ZDD.
+  The rate dipped to about 3%/h (perf, spec2 and nanotrav finished). The 4 ZDD follow-ups resume after the g4a merge, so hold.
+  If still under 5%/h at 20:10, add a docs/usability agent (rustdoc, examples, publish dry-run) and an overnight soak run.
 
 ## Lessons (verification)
 
@@ -281,6 +287,7 @@ rules, gates, hazards, conflict-avoidance).
 | 16:59 | 7% | 10 |
 | 18:50 | 18% | 8 active. Average 6.5%/h since 16:48, projecting about 91%. On target. corefix2 merged (67fdc4f). verif is running CBMC (5.7 GB, timeout 20 min). |
 | 19:10 | 19% | 7 active. About 6.5%/h, projecting about 90%. On target. spec2 done; g4a fixing; verif quiet for 64 min (CBMC). |
+| 19:30 | 20% | 3%/h over the last 20 min (fewer agents); 5.6%/h average projects about 79%. ZDD follow-ups will raise it; re-check 20:10. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |
