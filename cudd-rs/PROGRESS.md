@@ -12,7 +12,7 @@ gates that apply pass). Never mark `verified` with failing or skipped checks.
 |----|---------|--------|---------------|
 | P0-core | cuddInt.h, cudd.h types, cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI (manager/vars/ref/read/set), cuddBddIte, cuddUtil (core subset), cuddLCache | wip | API skeleton committed (`cudd/CORE_API.md`); all listed files ported except local caches; verification in progress |
 | P0-test | oracle helpers, `assert_invariants`, `difftest` crate + FFI + random-op generator | todo | with P0-core |
-| P0-support | st/, mtr/, epd/, util/ (cpu time, strings), cuddApa | todo | |
+| P0-support | st/, mtr/, epd/, util/ (cpu time, strings), cuddApa | verified (see notes) | Branch `trans-v2-support`. Ported: st.c (all functions), mtrBasic.c + mtrGroup.c (all), epd.c (all but EpdAlloc/EpdFree), util/ (see "P0-support API"), cuddApa.c (all). Gates: zero warnings, `cargo test --workspace` green (~6 s), no `unsafe` in `cudd`; ported testst.c (5/5 ok) and testmtr.c (matches `mtr/test.out` under the `test_mtr.test` filter); `support-difftest` vs libcudd.a all green (numbers in Log). Not verifiable against C: `util_cpu_time`/`util_cpu_ctime`/`util_print_cpu_stats`/`getSoftDataLimit` read `/proc` (format checked, values are machine state). `Cudd_ApaCountMinterm`/`PrintMinterm`/`PrintMintermExp`/`PrintDensity` are verified through `ApaDdView` over the C DAG; the `DdManager` impl of `ApaDdView` is pending (P0-core). |
 | G1-bdd | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (rest) | todo | |
 | G2-reorder | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddLevelQ, cuddInteract | todo | |
 | G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | todo | |
@@ -21,16 +21,103 @@ gates that apply pass). Never mark `verified` with failing or skipped checks.
 | G6-dddmp | dddmp/* | todo | |
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
 
+## P0-support API (for core / ZDD / reordering agents)
+
+- `cudd::st`: `StTable<K, V>` with closures for compare (0 = equal) and hash (`0..modulus`).
+  `init_table`, `init_table_with_params`, `init_table_with_arg`, `..._with_params_and_arg`,
+  shorthands `new_num()`, `new_ptr()`, `new_str()`. Methods: `insert -> i32` (0 new / 1 existed),
+  `add_direct`, `lookup(&self) -> Option<&V>` (also covers `st_lookup_int`), `is_member`,
+  `find_or_add(key) -> (i32, &mut V)` (`V: Default` plays C's NULL record), `find -> Option<&mut V>`,
+  `delete(&K) -> Option<(K, V)>` (also `st_delete_int`), `count`, `copy`,
+  `foreach(|&K, &mut V| -> StRetval) -> i32`, `init_gen()`/`iter()` (generator with `gen()`, also an
+  `Iterator`). `st_numhash/st_ptrhash/st_numcmp/st_ptrcmp` are generic over `StKeyBits` (the
+  `uintptr_t` value of a key); **P0-core should `impl StKeyBits for DdNode`**. `ST_OUT_OF_MEM` is
+  kept as a constant but never returned. `st_free_table`/`st_free_gen` are `Drop`.
+- `cudd::mtr`: `MtrArena` holds any number of trees; `MtrNode` is a `Copy` handle (C `MtrNode *`),
+  `Option<MtrNode>` is a nullable pointer. Fields are public via `arena[node].low` etc.
+  (`MtrNodeData { flags, low, size, index, parent, child, elder, younger }`), with `test/set/reset`
+  for `MTR_TEST/SET/RESET`. Methods use the C names: `alloc_node`, `dealloc_node`, `init_tree`,
+  `free_tree(Option)`, `copy_tree(Option, expansion)` (+ `copy_tree_from(&other_arena, ..)`),
+  `make_first_child`, `make_last_child`, `create_first_child`, `create_last_child`,
+  `make_next_sibling`, `print_tree(Option, &mut dyn Write)`, `init_group_tree`, `make_group ->
+  Option`, `dissolve_group -> Option`, `find_group -> Option`, `swap_groups -> i32`,
+  `reorder_groups(node, &[i32])`, `print_groups(root, silent, &mut dyn Write)`,
+  `print_grouped_order(root, &[i32], &mut dyn Write) -> i32`, `read_groups(&mut dyn Read, n)`.
+  Constants `MTR_DEFAULT/TERMINAL/SOFT/FIXED/NEWNODE`, `MTR_MAXHIGH`, type `MtrHalfWord = u32`.
+  Suggested manager shape: one `MtrArena` plus `tree: Option<MtrNode>`, `tree_z: Option<MtrNode>`.
+- `cudd::epd`: `EpDouble { value: f64, exponent: i32 }` (`Copy`). Free functions named after C:
+  `epd_convert(v, &mut e)`, `epd_multiply(&mut e, v)`, `epd_multiply2(&mut e1, &e2)`,
+  `epd_multiply3(&e1, &e2, &mut e3)`, the `*_decimal`, divide, add, subtract variants likewise,
+  `epd_pow2(n, &mut e)`, `epd_get_string(&e) -> String`, `epd_get_value_and_decimal_exponent(&e) ->
+  (f64, i32)`, `epd_make_inf/zero/nan`, `epd_copy`, `epd_cmp`, `epd_is_*` and `is_*_double`
+  (return `i32` like C). C calls that alias arguments copy first (`EpDouble` is `Copy`).
+- `cudd::cudd::apa`: `DdApaDigit = u32`, `DdApaNumber = Vec<u32>`; free functions `apa_add`,
+  `apa_subtract`, `apa_short_division`, `apa_int_division`, `apa_shift_right`,
+  `apa_set_to_literal`, `apa_power_of_two`, `apa_compare`, `apa_compare_ratios`, `apa_copy`,
+  `new_apa_number`, `apa_number_of_digits`, `apa_print_hex/decimal/exponential(&mut dyn Write, ..)
+  -> i32`, `apa_string_decimal -> String`; in-place variants for C's aliasing calls
+  (`apa_add_in_place`, `apa_shift_right_in_place`, `apa_short_division_in_place`). Minterm
+  functions `apa_count_minterm(&M, node, nvars) -> Option<(DdApaNumber, digits)>`,
+  `apa_print_minterm`, `apa_print_minterm_exp`, `apa_print_density` are generic over the trait
+  `ApaDdView` (regular / is_complement / not / is_constant / then_child / else_child / ref_count /
+  background / one / dag_size). **P0-core: `impl ApaDdView for DdManager`** and add thin
+  `DdManager::apa_count_minterm(..)` etc. wrappers.
+- `cudd::util`: `util_cpu_time() -> i64`, `util_cpu_ctime`, `util_print_cpu_stats(&mut dyn Write)`,
+  `get_soft_data_limit() -> usize`, `util_print_time(u64) -> String`, `util_strsav`,
+  `util_tilde_expand`, `util_path_search`, `util_file_search`, `util_qsort(&mut [T], |a, b| -> i32)`
+  (exact UCB algorithm: **use it wherever C calls `util_qsort`**, `std` sorts order ties
+  differently), `CStringStream` (cstringstream.c), and `util::cfmt::{fmt_e, fmt_f, fmt_g, fmt_g6}`
+  = C `%.*e/%E`, `%.*f`, `%.*g/%#g/%G` (byte-identical to glibc, including its `%#g` carry quirk);
+  use them for every `%e/%f/%g` in printing code.
+- Skipped from util/ (no meaning in safe Rust): `MMalloc`, `MMrealloc`, `MMout_of_memory` /
+  `MMoutOfMemory` (the manager's out-of-memory closure replaces the global), `ALLOC/REALLOC/FREE`,
+  `util_pipefork` (unused by cudd/dddmp/nanotrav), `EpdAlloc`/`EpdFree`, `Cudd_FreeApaNumber`
+  (drop).
+
 ## Deviations from C (with reasons)
 
 - Hooks (`DD_HFP`) are plain `fn` pointers, not closures: `Cudd_RemoveHook`/`Cudd_IsInHook` identify hooks by function identity. The `void *` argument is a `usize`.
 - `ddReportRefMess` prints the C message and then panics (C calls `abort()`).
+All of these only change behaviour where C crashes, leaks or has undefined behaviour.
+
+- st: `st_delete` on tables with a non-zero `reorder_flag` unlinks through a stale pointer in C
+  after the move-to-front (corrupts the chain unless the entry was first); Rust unlinks correctly.
+  CUDD never creates such tables.
+- mtr: `Mtr_FindGroup` dereferences NULL when the range lies after the last child; Rust returns
+  `None`. `Mtr_ReadGroups` leaks the partial tree on an unknown flag letter; Rust frees it.
+  `Mtr_PrintTree` prints handle numbers where C prints addresses (the C test filters addresses).
+  `Mtr_PrintTree`/`Mtr_PrintGroups` take a writer instead of writing to `stdout`.
+- epd: `EpdGetString` and `EpdGetExponentDecimal` dereference NULL when `%e` has no `e`
+  (decimal mantissa NaN/inf: unrecognised NaNs, or binary exponents near -1074 where
+  `pow(10, -324)` underflows); Rust returns the `%e` text / 0.
+- apa: `Cudd_ApaPrintExponential` with `precision <= 0` may read `decimal[-1]`; Rust treats it as
+  even. `Cudd_ApaCountMinterm` hands out shared or fresh arrays and frees by reference count; Rust
+  returns owned copies (same values, same caching rule).
+- util: `util_cpu_time`, `util_cpu_ctime`, `util_print_cpu_stats`, `getSoftDataLimit` read
+  `/proc` instead of calling `times`/`getrusage`/`getrlimit` (no libc in safe Rust); CLK_TCK is
+  taken as 100 (Linux USER_HZ). Without `/proc`, CPU time falls back to a monotonic clock.
 
 ## Design issues
 
-(none yet)
+- st iteration order for tables keyed by `DdNode` follows `st_ptrhash` of the key bits, which in C
+  are heap addresses. Outputs that iterate such tables (`st_init_gen` in cuddExport.c DumpDot/
+  DumpDaVinci/DumpFactoredForm visited tables, cuddZddUtil.c, cuddBridge.c, cuddEssent.c,
+  cuddSubsetHB.c, cuddDecomp.c) cannot reproduce C's order; they will be deterministic but
+  different. Where golden outputs are affected, compare modulo order (C's own tests already filter
+  addresses).
 
 ## Log
 
 - 2026-12-13: branch, DESIGN.md, PROGRESS.md created. C reference built in `.temp/cinstall`.
 - 2026-12-13: P0-core API skeleton (compiling, smoke test green) committed on `trans-v2-core`; see `cudd/CORE_API.md`.
+- 2026-12-13 (P0-support, branch `trans-v2-support`): st, mtr, epd, util, cuddApa ported;
+  `support-difftest` crate added (links libcudd.a). Results: testst 5/5 ok; testmtr matches
+  `mtr/test.out`; st 120 tables x 1500 random ops (11400 full iteration-order comparisons) +
+  20000 hash checks; mtr 300 trees x 150 ops (45000 tree comparisons; 204 FindGroup requests
+  run on the Rust side only, where C would crash) + 200 constructor sequences + 3000 ReadGroups
+  inputs; epd 400000 random ops (bit-exact; ops whose C asserts would fire are skipped, ~3%) +
+  201060 strings + 6751 alignment pairs; apa 60000 random cases (all functions and printing) +
+  44000 rounding cases + 6310 minterm count/print/density checks on C BDDs/ADDs; util_qsort 20000
+  arrays, printf 200000 values x 6 conversions, util_print_time 20000. Mutation checks: injected
+  bugs in st rehash, mtr MakeGroup/ReorderGroups/SwapGroups, epd IsNanOrInf, apa conversion and
+  rounding, util_qsort thresholds are all detected.
