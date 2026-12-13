@@ -402,6 +402,12 @@ rules, gates, hazards, conflict-avoidance).
 - 21:55 (real) Disk: 123G free (−15G in 35 min). Ran manager-clean-finished-targets-2.py on 7 finished worktrees: 138G free.
   Asked the integrator to queue a cleanup of its 23G area. Usage 30% (6%/h recently; projecting about 75–80%).
   Six agents are active (verif, stress, perf2, gaps, g5-flakefix, g3fix); hold the agent count.
+- 22:10 Ran integrator-cleanup.py (20.7G; it saved uncommitted patches first), so 156G free. Resubmitted after the holds:
+  - g3fix 93c7030: a Minus negation NULL fails only on a reorder or a constant G; a new termination difftest
+    matches C on 7,475 cases. New C defect: cuddUniqueConst key count off by one on allocation failure.
+  - flakefix 537f27d: CheckZeroRef as the live measure; 10/10 at both problem salts; a leak is still caught.
+  - New flake: lockstep_g1b_permuted_order at salt 271828 (C MinHammingDist result is cache-dependent). The g1b agent is on
+    wt/g1b-flake with a model-based classification.
 
 ## Lessons (verification)
 - Mutation study: forcing auto-reordering inside every API call is the cheapest strong test; it killed mutants no difftest
