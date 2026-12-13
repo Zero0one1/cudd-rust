@@ -344,6 +344,37 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
       `zdd_symm_profile`, with the test `obj_refcount::zdd_shuffle_group_and_symm_profile`.
   - 39883ef: rustdoc had 7 private-link warnings (3 from G4b, 4 from capi), now 0.
   - Merged tree: 0 warnings, 283/283 tests (31 ignored).
+- 2026-12-13 flakefix 4cf7c2c HELD. At salt 74001 with scale 3,
+  `lockstep_g5_16_vars_small_tables` fails nondeterministically: 1 of 3 runs, then 1 of 7.
+  - The failure is at seed 74001106, step 2265 (NewVar), at the first divergence. C has 18 GCs,
+    Rust 17.
+  - `keys - dead` is 26566 in C and 26612 in Rust, while `Cudd_CheckZeroRef` (nodes with ref > 0)
+    is 26563 on both sides.
+  - Cause: `keys - dead` also counts nodes left at ref 0 by `cuddDeref` that were never counted
+    dead. A GC removes them, so after GC timing differs the measure is not live.
+  - Fix: use `Cudd_CheckZeroRef` (or `check_zero_ref`) as the live measure. It is exact, does not
+    depend on GC timing, and still catches a leaked ref as +1. The probe patch is in
+    `.temp/integrator/runs/ff_probe_checkzeroref.patch`.
+- 2026-12-13 ergo e9d48db (obj conveniences) MERGED (537839f).
+  - The faithful layer changes only additively:
+    - `DdManager::new`, `Default` and `with_vars`;
+    - `dddmp_cudd_dd_array_load_counting`, whose only change from the faithful loader is
+      `*unref_terminals += 1` at the binary TERMINAL code. `dddmp_cudd_dd_array_load` delegates
+      to it with a dummy counter, so the faithful loader behaves byte for byte as before.
+  - Dddmp difftest at salt 75003, scale 10: 300 seeds, 8030 files byte-identical, 0 DisplayBinary
+    skips. testdddmp 7/7.
+  - The four C bugs were checked against the C source:
+    - dddmpLoad.c:966 binary TERMINAL without `Cudd_Ref`, and the final deref loop at :1168;
+    - the ADD load's `Cudd_Ref`/`addIte`/`RecursiveDeref` of the projection node;
+    - `RestoreInUniqueRecurBdd`/`Add` setting a constant's `next = NULL`;
+    - `Cudd_zddDiffConst` cache revival.
+    They are now in the C-defect lists under Deviations: G6 (store/load) and G4a (DiffConst).
+  - No `unsafe`.
+  - Gates:
+    - `obj_ergo` 16/16 at salt 75003 ×10;
+    - `cargo doc` 0 warnings;
+    - all 9 examples exit 0;
+    - merged tree: 0 warnings, 311/311 tests (31 ignored, doc-tests included).
 
 ## Work packages
 
@@ -551,6 +582,12 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
 - `cuddCacheLookup2Zdd` skips the reclaim test for a cached `DD_NON_CONSTANT` (core-fix below);
   C dereferences `Cudd_Regular(DD_NON_CONSTANT)` and crashes on the second identical
   `Cudd_zddDiffConst` (repro: `.temp/scratch-g4a/c/diffconst.c`).
+- C defect kept (found by X-ergo): `Cudd_zddDiffConst` shares the cache with `cuddZddDiff`;
+  `cuddCacheLookup2Zdd` revives a dead cached result (`cuddReclaimZdd`) and returns it with
+  ref 0 and no dead count, so a caller that only compares the result (C++ `ZDD::operator<=`)
+  leaves a node that the next GC miscounts (`dead count != deleted`, abort). Sequence:
+  `d = zddDiff(a, b)`, deref `d`, `zddDiffConst(a, b)`, GC. The obj `Zdd::leq` references and
+  releases the result.
 - `Cudd_zddIthVar` with a non-identity ZDD order: C tests the *index* against `sizeZ - 1` but
   reads `univ[permZ[i] + 1]`. **C defect kept**: index `sizeZ - 1` at a level above the last
   gets `DD_ONE` as lower part (not the i-th variable function; C is defined here, the port
@@ -823,13 +860,20 @@ persists across reorderings as in C.
 ### G6-dddmp
 
 Faithfully replicated C bugs (each one is visible in the tests and identical on both sides):
-- Storing an ADD unlinks its constants from the constant table for numbering and relinks them
-  with `next` cut (`DddmpUnnumberAddNodes` sets `next = NULL`), so constant-table chains lose
-  their tails and later DebugCheck/CheckKeys report errors. Loading an ADD (e.g. `exp/1.add`)
-  already leaves a wrong dead count in a subtable ("difference=1"), in C and in Rust.
+- Storing a BDD or an ADD unlinks the stored nodes from the unique tables for numbering and
+  relinks constants with `next` cut (`RestoreInUniqueRecurBdd`/`Add` set `next = NULL`), so
+  constant-table chains lose their tails and later DebugCheck/CheckKeys report errors (X-ergo:
+  with 4000 constants an ADD store duplicates 9 of them at the next lookup). The obj stores save
+  and restore the constants' `next` fields.
+- Loading an ADD (e.g. `exp/1.add`) leaves a wrong dead count in a subtable ("difference=1"),
+  in C and in Rust. Cause (found by X-ergo): `DddmpCuddDdArrayLoad` does `Cudd_Ref(var)`,
+  `Cudd_addIte(var, T, E)`, `Cudd_RecursiveDeref(var)`, `cuddRef(result)`; when the result is the projection node and nothing else holds it, the deref kills it and
+  `cuddRef` revives it without a reclaim, so the dead count stays one too high (C aborts at the
+  next GC). The obj layer holds the projection nodes during ADD loads.
 - A binary load never references the constant one but dereferences it at the end: each binary
   load lowers its reference count by one (after a few loads in one manager C frees the constant
-  one and crashes; the difftest compensates with a `Cudd_Ref` on both sides).
+  one and crashes; the difftest compensates with a `Cudd_Ref` on both sides). The obj loads
+  count the terminal entries (`dddmp_cudd_dd_array_load_counting`) and give the references back.
 - CNF load: root clause ranges overlap (`toLine = rootids[i+1]`), so some clause BDDs are
   dereferenced twice; mode 2 returns unreferenced roots; mode 0/1 leak. DebugCheck fails
   afterwards in both (test6/test7 of testdddmp, compared with C).
