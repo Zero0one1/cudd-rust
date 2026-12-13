@@ -29,3 +29,15 @@ pub mod bdd_abs;
 pub mod cof;
 pub mod compose;
 pub mod gen_cof;
+pub mod add_abs; // G3-add
+pub mod add_apply; // G3-add
+pub mod add_find; // G3-add
+pub mod add_inv; // G3-add
+pub mod add_ite; // G3-add
+pub mod add_neg; // G3-add
+pub mod add_walsh; // G3-add
+pub mod bridge; // G3-add
+pub mod mat_mult; // G3-add
+pub mod util_add; // G3-add
+pub mod read; // G3-add (Cudd_addRead, Cudd_bddRead of cuddRead.c)
+pub mod harwell; // G3-add
