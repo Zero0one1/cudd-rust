@@ -77,6 +77,9 @@ extern "C" {
     pub fn Cudd_ReadCacheLookUps(dd: *mut DdManager) -> c_double;
     pub fn Cudd_ReadCacheHits(dd: *mut DdManager) -> c_double;
     pub fn Cudd_PrintInfo(dd: *mut DdManager, fp: *mut FILE) -> c_int;
+    /// `heuristic` is a `Cudd_ReorderingType` (4 = `CUDD_REORDER_SIFT`).
+    pub fn Cudd_ReduceHeap(dd: *mut DdManager, heuristic: c_int, minsize: c_int) -> c_int;
+    pub fn Cudd_ReadPerm(dd: *mut DdManager, i: c_int) -> c_int;
 
     /* libc */
     pub fn tmpfile() -> *mut FILE;

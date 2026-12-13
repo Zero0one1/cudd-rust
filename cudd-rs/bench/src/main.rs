@@ -40,6 +40,8 @@ const SUITE: &[&str] = &[
     "image:60",
     "addmm:7",
     "addmm:9",
+    "sift:11",
+    "sift:13",
     "queens:10:gc",
     "adder-bad:16:gc",
     "mult-good:12:gc",

@@ -77,6 +77,10 @@ pub trait Mgr: Sized {
     fn add_mm(&mut self, a: Self::N, b: Self::N, z: &[Self::N]) -> Self::N;
     fn bdd_to_add(&mut self, f: Self::N) -> Self::N;
 
+    /// `Cudd_ReduceHeap(dd, CUDD_REORDER_SIFT, 0)`.
+    fn sift(&mut self) -> i32;
+    fn perm(&mut self, i: i32) -> i32;
+
     fn dag(&mut self, n: Self::N) -> i32;
     fn minterm(&mut self, n: Self::N, nvars: i32) -> f64;
     fn stats(&mut self) -> Stats;
@@ -208,6 +212,12 @@ impl Mgr for CMgr {
     fn bdd_to_add(&mut self, f: Self::N) -> Self::N {
         cref!(ffi::Cudd_BddToAdd(self.dd, f))
     }
+    fn sift(&mut self) -> i32 {
+        unsafe { ffi::Cudd_ReduceHeap(self.dd, 4, 0) }
+    }
+    fn perm(&mut self, i: i32) -> i32 {
+        unsafe { ffi::Cudd_ReadPerm(self.dd, i) }
+    }
     fn dag(&mut self, n: Self::N) -> i32 {
         unsafe { ffi::Cudd_DagSize(n) }
     }
@@ -321,6 +331,12 @@ impl Mgr for RMgr {
     }
     fn bdd_to_add(&mut self, f: Self::N) -> Self::N {
         rref!(self, self.dd.bdd_to_add(f))
+    }
+    fn sift(&mut self) -> i32 {
+        self.dd.reduce_heap(cudd::CUDD_REORDER_SIFT, 0)
+    }
+    fn perm(&mut self, i: i32) -> i32 {
+        self.dd.read_perm(i)
     }
     fn dag(&mut self, n: Self::N) -> i32 {
         self.dd.dag_size(n)

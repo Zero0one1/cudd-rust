@@ -492,6 +492,48 @@ pub fn add_mm<M: Mgr>(m: &mut M, k: usize, entries: usize, seed: u64) -> String 
 
 /* ------------------------------------------------------------------------ */
 
+/// Sifting (`Cudd_ReduceHeap(CUDD_REORDER_SIFT)`) of the n low output bits
+/// of an n x n multiplier built in the bad order (all of a before all of
+/// b). Reports the shared size before and after and the final order.
+pub fn sift<M: Mgr>(m: &mut M, n: usize) -> String {
+    let a: Vec<M::N> = (0..n).map(|i| m.var(operand_var(i, 0, n, false))).collect();
+    let b: Vec<M::N> = (0..n).map(|i| m.var(operand_var(i, 1, n, false))).collect();
+    let zero = m.zero();
+    let mut acc: Vec<M::N> = (0..n)
+        .map(|_| {
+            m.r(zero);
+            zero
+        })
+        .collect();
+    for i in 0..n {
+        let row: Vec<M::N> = (0..n)
+            .map(|p| {
+                if p >= i {
+                    m.and(a[p - i], b[i])
+                } else {
+                    m.r(zero);
+                    zero
+                }
+            })
+            .collect();
+        let sum = add_vectors(m, &acc, &row, false);
+        for f in acc.into_iter().chain(row) {
+            m.d(f);
+        }
+        acc = sum;
+    }
+    let before: i64 = acc.iter().map(|&f| m.dag(f) as i64).sum();
+    let ok = m.sift();
+    let after: i64 = acc.iter().map(|&f| m.dag(f) as i64).sum();
+    let order: Vec<String> = (0..2 * n as i32).map(|i| m.perm(i).to_string()).collect();
+    for f in acc {
+        m.d(f);
+    }
+    format!("ok={} before={} after={} perm={}", ok, before, after, order.join(","))
+}
+
+/* ------------------------------------------------------------------------ */
+
 /// Runs the workload `kind:param[:gc]` on manager `M` (`:gc` selects the
 /// GC-heavy configuration). Returns (checksum, counters, seconds); the time
 /// covers the workload only, not `Cudd_Init`/`Cudd_Quit`.
@@ -507,6 +549,7 @@ pub fn dispatch<M: Mgr>(name: &str) -> (String, crate::mgr::Stats, f64) {
         "random" => p as u32,
         "image" => (2 * p) as u32,
         "addmm" => (3 * p) as u32,
+        "sift" => (2 * p) as u32,
         _ => panic!("unknown workload {}", kind),
     };
     let mut m = M::new(nvars, cfg.slots, cfg.cache, cfg.maxmem);
@@ -520,6 +563,7 @@ pub fn dispatch<M: Mgr>(name: &str) -> (String, crate::mgr::Stats, f64) {
         "random" => random_ops(&mut m, 12345, p, 3000, 64),
         "image" => image(&mut m, p, 1000),
         "addmm" => add_mm(&mut m, p, 400, 777),
+        "sift" => sift(&mut m, p),
         _ => unreachable!(),
     };
     let secs = t0.elapsed().as_secs_f64();
