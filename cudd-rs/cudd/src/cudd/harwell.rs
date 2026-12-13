@@ -221,7 +221,9 @@ impl DdManager {
         if nrhs == 0 {
             *n = ncol;
         } else {
-            *n = (1 << (lny - 1)) + nrhs;
+            /* C shifts by -1 when lny == 0 (one column, one right-hand
+            ** side); x86 masks the shift count to 31. */
+            *n = 1i32.wrapping_shl((lny - 1) as u32).wrapping_add(nrhs);
         }
 
         /* Read structure data */
@@ -285,7 +287,7 @@ impl DdManager {
 
         /* Read right-hand sides */
         for j in 0..nrhs {
-            let v = j + (1 << (lny - 1));
+            let v = j.wrapping_add(1i32.wrapping_shl((lny - 1) as u32));
             let cubey = match self.harwell_cube(one, v, lny, y, yn_) {
                 Some(c) => c,
                 None => return 0,
