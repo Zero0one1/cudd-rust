@@ -44,18 +44,6 @@ use cudd::{DdGen, DdManager, DdNode};
 /// the real one; it reports [`unimplemented_feature`] and returns C's
 /// failure value.
 pub trait Pending {
-    /// `Dddmp_cuddBddStore(dd, NULL, f, NULL, NULL, DDDMP_MODE_TEXT,
-    /// DDDMP_VARIDS, fname, NULL)` (G6, dddmp).
-    fn dddmp_cudd_bdd_store_text_varids(&mut self, _f: DdNode, _fname: Option<&str>) -> i32 {
-        unimplemented_feature("Dddmp_cuddBddStore");
-        0
-    }
-    /// `Dddmp_cuddBddLoad(dd, DDDMP_VAR_MATCHIDS, NULL, NULL, NULL,
-    /// DDDMP_MODE_DEFAULT, fname, NULL)` (G6, dddmp).
-    fn dddmp_cudd_bdd_load_matchids(&mut self, _fname: Option<&str>) -> Option<DdNode> {
-        unimplemented_feature("Dddmp_cuddBddLoad");
-        None
-    }
     /// `Cudd_zddVarsFromBddVars` (G4 / mtr, cuddAPI.c).
     fn zdd_vars_from_bdd_vars(&mut self, _multiplicity: i32) -> i32 {
         unimplemented_feature("Cudd_zddVarsFromBddVars");

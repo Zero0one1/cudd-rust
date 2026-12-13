@@ -124,6 +124,11 @@ extern "C" {
     pub fn Cudd_E(node: *mut DdNode) -> *mut DdNode;
     pub fn Cudd_NodeReadIndex(node: *mut DdNode) -> c_uint;
     pub fn Cudd_IsConstant(node: *mut DdNode) -> c_int;
+    pub fn Cudd_IsNonConstant(f: *mut DdNode) -> c_int;
+    pub fn Cudd_V(node: *mut DdNode) -> c_double;
+    pub fn Cudd_bddIsVar(dd: *mut DdManager, f: *mut DdNode) -> c_int;
+    pub fn Cudd_addIthVar(dd: *mut DdManager, i: c_int) -> *mut DdNode;
+    pub fn Cudd_ReadZero(dd: *mut DdManager) -> *mut DdNode;
     pub fn Cudd_ApaPrintMinterm(fp: *mut FILE, dd: *mut DdManager, node: *mut DdNode, nvars: c_int) -> c_int;
     pub fn Cudd_ApaPrintMintermExp(
         fp: *mut FILE,

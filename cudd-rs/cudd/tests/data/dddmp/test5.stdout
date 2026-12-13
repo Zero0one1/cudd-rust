@@ -1,0 +1,21 @@
+TestDddmp> Number of Variables: TestDddmp> File : TestDddmp> File : Which BDDs [0..19]: Loading @WHERE@/0.add ...
+Load:
+-01  2
+-1-  1
+TestDddmp> File : Which BDDs [0..19]: Storing @DEST@/0.add.tmp ...
+TestDddmp> Quitting CUDD Manager.
+TestDddmp> Number of Variables: TestDddmp> File : TestDddmp> File : Which BDDs [0..19]: Loading @WHERE@/1.add ...
+Load:
+-0001---------------------------------------------  1
+-0010---------------------------------------------  2
+-0100---------------------------------------------  1
+-0101---------------------------------------------  2
+-0111---------------------------------------------  1
+-1000---------------------------------------------  2
+-1010---------------------------------------------  1
+-1011---------------------------------------------  2
+-1101---------------------------------------------  1
+-1110---------------------------------------------  2
+TestDddmp> File : Which BDDs [0..19]: Storing @DEST@/1.add.tmp ...
+TestDddmp> Quitting CUDD Manager.
+TestDddmp> End of test.

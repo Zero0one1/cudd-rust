@@ -6,6 +6,7 @@
 
 use std::io::Write;
 
+use cudd::dddmp;
 use cudd::util::{util_cpu_time, util_print_time, util_qsort};
 use cudd::{DdManager, DdNode};
 
@@ -13,7 +14,6 @@ use crate::bnet::*;
 use crate::cio::fflush_stdout;
 use crate::ntr_h::*;
 use crate::ntr_heap::NtrHeap;
-use crate::pending::Pending;
 use crate::{eprintf, printf};
 
 const NTR_MAX_DEP_SIZE: i32 = 20;
@@ -662,7 +662,17 @@ pub fn ntr_trav(dd: &mut DdManager, net: &mut BnetNetwork, option: &NtrOptions) 
 
         // Dump current reached states if requested.
         if option.store == depth {
-            let ok = dd.dddmp_cudd_bdd_store_text_varids(reached, option.storefile.as_deref());
+            let ok = dddmp::cudd_bdd_store(
+                dd,
+                None,
+                reached,
+                None,
+                None,
+                dddmp::DDDMP_MODE_TEXT,
+                dddmp::DDDMP_VARIDS,
+                option.storefile.as_deref(),
+                None,
+            );
             if ok == 0 {
                 return 0;
             }
@@ -1107,7 +1117,16 @@ pub fn ntr_transitive_closure(dd: &mut DdManager, tr: &NtrPartTR, option: &NtrOp
 pub fn ntr_init_state(dd: &mut DdManager, net: &BnetNetwork, option: &NtrOptions) -> Option<DdNode> {
     let mut res;
     if option.load != 0 {
-        res = dd.dddmp_cudd_bdd_load_matchids(option.loadfile.as_deref())?;
+        res = dddmp::cudd_bdd_load(
+            dd,
+            dddmp::DDDMP_VAR_MATCHIDS,
+            None,
+            None,
+            None,
+            dddmp::DDDMP_MODE_DEFAULT,
+            option.loadfile.as_deref(),
+            None,
+        )?;
     } else {
         let one = dd.read_one();
         res = one;
