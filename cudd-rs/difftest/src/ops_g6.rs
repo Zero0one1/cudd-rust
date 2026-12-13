@@ -213,6 +213,13 @@ pub struct DddmpStats {
     /// CNF files (identical on both sides) that C cannot read back (see
     /// [`cnf_header_consistent`]).
     pub cnf_inconsistent_headers: usize,
+    /// `Dddmp_cuddBddDisplayBinary` calls not made in C because C would
+    /// abort: it decodes the `.rootnames`/`.nodes` header lines as node
+    /// codes, and a byte sequence there with five continuation bits trips
+    /// `assert(i<4)` in `DddmpReadInt` (dddmpBinary.c:226). The Rust port
+    /// replicates the assertion as a panic, which is caught and used as
+    /// the guard.
+    pub display_binary_c_aborts: usize,
 }
 
 /// Whether C can read a CNF file back: its `.nsuppvars` equals the number
@@ -630,11 +637,23 @@ impl<'a> Run<'a> {
         let bin = if mode == DDDMP_MODE_BINARY { cp.clone() } else { cq.clone() };
         if bin.exists() {
             let (cd, rd) = self.paths("dbg");
+            /* Rust first: where it panics on the replicated
+            ** `assert(i<4)` of DddmpReadInt, C would abort the whole
+            ** process, so C is not called (C defect, see
+            ** `DddmpStats::display_binary_c_aborts`). */
+            let (bs, rs) = (bin.to_str().unwrap().to_string(), rd.to_str().unwrap().to_string());
+            let rret = match std::panic::catch_unwind(move || cudd_bdd_display_binary(&bs, &rs)) {
+                Ok(r) => r,
+                Err(_) => {
+                    self.stats.display_binary_c_aborts += 1;
+                    self.check("BddStore")?;
+                    return Ok(());
+                }
+            };
             // SAFETY: valid file names.
             let cret = unsafe {
                 Dddmp_cuddBddDisplayBinary(cpath(&bin).as_ptr() as *mut c_char, cpath(&cd).as_ptr() as *mut c_char)
             };
-            let rret = cudd_bdd_display_binary(bin.to_str().unwrap(), rd.to_str().unwrap());
             if cret != rret {
                 return Err(self.err(format!("DisplayBinary returned C {} Rust {}", cret, rret)));
             }
@@ -1124,8 +1143,15 @@ impl<'a> Run<'a> {
             self.compare_roots(&cl, &rl, &format!("BddArrayLoadCnf mode {}", load_mode))?;
             if load_mode == 2 && n == nstored && edge_in_th == -1 && path_length_th == -1 && mode_i != 0 {
                 /* Maxterm-by-maxterm CNF of the roots: no auxiliary
-                ** variables, so the loaded roots are the stored ones. */
-                for (k, &rn) in rl.iter().enumerate() {
+                ** variables. Only the LAST root is guaranteed to be the
+                ** stored one: for root i < nRoots-1, C's DddmpCnfClauses2Bdd
+                ** reads the clauses `rootids[i]-1 .. rootids[i+1]-1`
+                ** inclusive (`toLine = rootids[i+1]`), i.e. also the first
+                ** clause of root i+1, so it returns a conjunction with that
+                ** clause (e.g. roots x7, x6 load as x6&x7, x6). The other
+                ** roots are compared with C's (compare_roots above), not
+                ** with the stored functions. */
+                for (k, &rn) in rl.iter().enumerate().skip(n.saturating_sub(1)) {
                     let rsize = self.r.dd.read_size() as usize;
                     let got: Vec<bool> = rows
                         .iter()
