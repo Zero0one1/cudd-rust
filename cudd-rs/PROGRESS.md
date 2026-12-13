@@ -383,6 +383,46 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 - 2026-12-13 san 7b33b9e (verif-san/ scripts + REPORT.md, one PROGRESS log line) MERGED (a655fdc).
   No library changes. `verif-san/` is not a workspace member and has no build.rs, so nothing in
   it runs under `cargo test`. Merged tree with e6a6db0: 0 warnings, 312/312 tests (31 ignored).
+- 2026-12-13 capi2 8c6bd96 MERGED (035b368).
+  - The last 3 stubs (`Cudd_zddShuffleHeap`, `Cudd_zddSymmProfile`, `Cudd_MakeZddTreeNode`) are
+    now real calls.
+  - Dump/print wrappers read only `inames[i]` for the indices of reachable nodes (`used_indices`
+    + `names_in_used`), as C does. Before this, they read `Cudd_ReadSize` entries: an out-of-bounds
+    read inside the shim's own `unsafe`, which segfaulted testobj at testBdd5.
+  - Reviewed: no other `unsafe` change.
+  - `run_diff.sh`: 7/7 identical to C, t_misc 414 and t_zddreord 100 lines included.
+  - `run_upstream.sh`:
+    - testobj: C and Rust identical (603 lines);
+    - testextra and testmulti match the golden files;
+    - testobj_noz2: 337 lines identical.
+  - Full workspace at salt 76021 (the agent hadn't run it): 311 passed. One failure, in the G4b
+    test `zdd_reorder_shrinks_subtables`: at salts 76021 and 76041 none of its four seeds shrank a
+    subtable (C and Rust agree, `freed == 0`). Fixed in 00ebe23, which tries up to 8 rounds of
+    seeds.
+- 2026-12-13 nanotrav 12f3d5f MERGED (971d662). As asked, the merge also:
+  - removed the empty `nanotrav/src/pending.rs` and `mod pending;`;
+  - untracked the committed `nanotrav/__pycache__/golden.cpython-312.pyc` (`git rm --cached`;
+    `__pycache__/` added to .gitignore).
+  `#![forbid(unsafe_code)]`. Golden: `golden.py` 13/13 (own release build). Stage-1 harness
+  (copy with its paths moved to `.temp/integrator/nanotrav/`) 486/486 identical. PROGRESS audit:
+  - Every merge reachable from trans-v2 (64) was checked for lines dropped from either side
+    (`.temp/integrator/audit/loss2.py`).
+  - The only trans-v2 content lost is the 18 lines of G4a core-fix and cache bullets. They were
+    dropped by the g7tests agent's own merge 959e818 (merging trans-v2 350e7ae), which I then
+    merged as 3dedfcb without noticing.
+  - The nanotrav merge restores all 18 (4/4 `core-fix (G4a)` bullets present).
+  - No other merge dropped lines kept by both sides.
+  - The nanotrav doc comment had 1 rustdoc warning; fixed in 176beb2.
+- 2026-12-13 mut 5d49889 MERGED (07cd014).
+  - `verif/` (report, harness, data, minus_reorder.c) and `cudd/tests/oracle_mutation_gaps.rs`;
+    the new test passes 5/5.
+  - Its three C defects were checked:
+    - `verif/minus_reorder.c` segfaults against libcudd;
+    - cuddGenCof.c:503 releases `vect[dd->invperm[j]]`;
+    - cuddCompose.c `cuddAddPermuteRecur` returns NULL without releasing T and E.
+    They are listed under Deviations, "VERIF-2 mutation study: C defects kept".
+  - Merged tree (capi2 + nanotrav + mut, salt 76041): 0 warnings, rustdoc 0 warnings, 322 passed.
+    The one failure is the shrink-test salt issue above (passes after 00ebe23).
 
 ## Work packages
 
@@ -795,6 +835,27 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   addresses vs. Rust handles); results, DagSize and live node counts always agree.
   `addLog` on a non-positive leaf creates NaN constants, which never match in
   `cuddUniqueConst`, so their count is also cache-dependent.
+
+### VERIF-2 mutation study: C defects kept
+
+These were found by the retry-after-reordering tests (`cudd/tests/oracle_mutation_gaps.rs`,
+`verif/MUTATION_REPORT.md` section 6). The integrator checked each one against the C source.
+- `Cudd_addApply(Cudd_addMinus, F, G)` with a reordering inside the call.
+  - When F is the zero constant, `Cudd_addMinus` returns `cuddAddNegateRecur(dd, G)` as its
+    terminal case. If that call returns NULL because of a reordering, `cuddAddApplyRecur`
+    reads it as "no terminal case" and keeps recursing with the old order's levels.
+  - C segfaults: `verif/minus_reorder.c` gives SIGSEGV against libcudd (integrator re-run).
+  - The port returns ADDs with wrong values. Since C crashes there, a port fix is assigned to the
+    g3 agent (`trans-v2-g3fix`).
+- `Cudd_bddCharToVect`: after a reordering, the clean-up loop releases `vect[dd->invperm[j]]` with
+  the new `invperm` (cuddGenCof.c:503), not the slots it filled.
+  - C dereferences uninitialised `malloc` memory there.
+  - The port releases placeholder slots and leaks the filled ones (4 references in 12 calls).
+    The results are correct.
+- `cuddAddPermuteRecur` (also behind `Cudd_addSwapVariables`): `var = cuddUniqueInter(..);
+  if (var == NULL) return(NULL);` returns without releasing `T` and `E`.
+  - The port does the same: 28 references leaked in 12 calls after forced reorderings. The result
+    after the retry is correct.
 
 ### G1b (cuddSat rest, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil rest)
 
