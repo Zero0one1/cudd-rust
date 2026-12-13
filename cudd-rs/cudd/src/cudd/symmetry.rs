@@ -12,6 +12,7 @@ use super::reorder::{IndexKey, MoveList};
 use crate::util::util_qsort;
 
 /// `ddSymmUniqueCompare`: orders variables by decreasing number of keys.
+#[doc(alias = "ddSymmUniqueCompare")]
 fn dd_symm_unique_compare(p_x: &IndexKey, p_y: &IndexKey) -> i32 {
     p_y.keys.wrapping_sub(p_x.keys)
 }
@@ -299,6 +300,7 @@ impl DdManager {
     /// and down between the boundaries. Finds the best position and does the
     /// required changes. Assumes that `x` is not part of a symmetry group.
     /// Returns 1 if successful; 0 otherwise.
+    #[doc(alias = "ddSymmSiftingAux")]
     fn dd_symm_sifting_aux(&mut self, x: i32, x_low: i32, x_high: i32) -> i32 {
         let mut x = x;
         let mut initial_size = self.keys.wrapping_sub(self.isolated) as i32;
@@ -564,6 +566,7 @@ impl DdManager {
     /// either an isolated variable or the bottom of a symmetry group. All
     /// symmetries may not have been found, because of exceeded growth limit.
     /// Returns 1 if successful; 0 otherwise.
+    #[doc(alias = "ddSymmSiftingConvAux")]
     fn dd_symm_sifting_conv_aux(&mut self, x: i32, x_low: i32, x_high: i32) -> i32 {
         let mut x = x;
         let mut initial_size = self.keys.wrapping_sub(self.isolated) as i32;
@@ -785,6 +788,7 @@ impl DdManager {
     /// the adjacent variables; if symmetry is found, the symmetry group of
     /// `x` is merged with the symmetry group of the other variable. Returns
     /// the set of moves in case of success; `None` if memory is full.
+    #[doc(alias = "ddSymmSiftingUp")]
     fn dd_symm_sifting_up(&mut self, y: i32, x_low: i32) -> Option<MoveList> {
         let mut y = y;
         let mut moves: MoveList = Vec::new();
@@ -886,6 +890,7 @@ impl DdManager {
     /// the bound (`xHigh`) or the size of the DD heap increases too much.
     /// Assumes that `x` is the bottom of a symmetry group. Returns the set
     /// of moves in case of success; `None` if memory is full.
+    #[doc(alias = "ddSymmSiftingDown")]
     fn dd_symm_sifting_down(&mut self, x: i32, x_high: i32) -> Option<MoveList> {
         let mut x = x;
         let mut moves: MoveList = Vec::new();
@@ -990,6 +995,7 @@ impl DdManager {
     /// bottom variable of the first group, `y` the top variable of the
     /// second group. Updates the list of moves. Returns the number of keys
     /// in the table if successful; 0 otherwise.
+    #[doc(alias = "ddSymmGroupMove")]
     fn dd_symm_group_move(&mut self, x: i32, y: i32, moves: &mut MoveList) -> i32 {
         let (mut x, mut y) = (x, y);
         let mut size = 0;
@@ -1051,6 +1057,7 @@ impl DdManager {
 
     /// Port of `ddSymmGroupMoveBackward`: undoes the swap of two groups.
     /// Returns the number of keys in the table if successful; 0 otherwise.
+    #[doc(alias = "ddSymmGroupMoveBackward")]
     fn dd_symm_group_move_backward(&mut self, x: i32, y: i32) -> i32 {
         let (mut x, mut y) = (x, y);
         let mut size = self.keys.wrapping_sub(self.isolated) as i32;
@@ -1106,6 +1113,7 @@ impl DdManager {
     /// heap to the position giving the minimum size. In case of ties,
     /// returns to the closest position giving the minimum size. Returns 1
     /// in case of success; 0 otherwise.
+    #[doc(alias = "ddSymmSiftingBackward")]
     fn dd_symm_sifting_backward(&mut self, moves: &MoveList, size: i32) -> i32 {
         let mut size = size;
         for m in moves.iter().rev() {
@@ -1136,6 +1144,7 @@ impl DdManager {
 
     /// Port of `ddSymmSummary`: counts numbers of symmetric variables and
     /// symmetry groups. Returns `(symvars, symgroups)`.
+    #[doc(alias = "ddSymmSummary")]
     fn dd_symm_summary(&self, lower: i32, upper: i32) -> (i32, i32) {
         let mut total_symm = 0;
         let mut total_symm_groups = 0;

@@ -37,7 +37,8 @@ fn get_max_binomial(n: i32) -> i32 {
 /// Port of `getMatrix`: allocates a two-dimensional matrix of
 /// `DdHalfWord`s (as a vector of rows). Returns `None` if `rows * cols`
 /// is 0.
-#[doc(alias = "getMatrix")]
+/// `freeMatrix` has no counterpart: the matrix is dropped.
+#[doc(alias = "getMatrix", alias = "freeMatrix")]
 fn get_matrix(rows: i32, cols: i32) -> Option<Vec<Vec<u32>>> {
     if cols * rows == 0 {
         return None;

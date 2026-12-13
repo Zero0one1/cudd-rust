@@ -135,6 +135,7 @@ impl DdManager {
 
     /// Port of `ddWindow2`: reorders by applying a sliding window of width
     /// 2. Returns 1 in case of success; 0 otherwise.
+    #[doc(alias = "ddWindow2")]
     fn dd_window2(&mut self, low: i32, high: i32) -> i32 {
         debug_assert!(low >= 0 && high < self.size);
 
@@ -167,6 +168,7 @@ impl DdManager {
     /// For `high - low < 1` C calls itself with the same arguments (infinite
     /// recursion, a crash); the port returns `ddWindow2`'s answer for that
     /// case, 0. See PROGRESS.md, deviations.
+    #[doc(alias = "ddWindowConv2")]
     fn dd_window_conv2(&mut self, low: i32, high: i32) -> i32 {
         debug_assert!(low >= 0 && high < self.size);
 
@@ -240,6 +242,7 @@ impl DdManager {
     /// Port of `ddPermuteWindow3`: tries all the permutations of the three
     /// variables `x`, `x+1` and `x+2` and retains the best. Returns the best
     /// permutation code (1..6) if successful; 0 otherwise.
+    #[doc(alias = "ddPermuteWindow3")]
     fn dd_permute_window3(&mut self, x: i32) -> i32 {
         debug_assert!(self.dead == 0);
         debug_assert!(x + 2 < self.size);
@@ -280,6 +283,7 @@ impl DdManager {
 
     /// Port of `ddWindow3`: sliding window of width 3. Returns 1 in case of
     /// success; 0 otherwise.
+    #[doc(alias = "ddWindow3")]
     fn dd_window3(&mut self, low: i32, high: i32) -> i32 {
         debug_assert!(low >= 0 && high < self.size);
 
@@ -301,6 +305,7 @@ impl DdManager {
 
     /// Port of `ddWindowConv3`: sliding window of width 3 to convergence,
     /// event driven. Returns 1 in case of success; 0 otherwise.
+    #[doc(alias = "ddWindowConv3")]
     fn dd_window_conv3(&mut self, low: i32, high: i32) -> i32 {
         debug_assert!(low >= 0 && high < self.size);
 
@@ -367,6 +372,7 @@ impl DdManager {
     /// Port of `ddPermuteWindow4`: tries all the permutations of the four
     /// variables `w`, `w+1`, `w+2` and `w+3` and retains the best. Returns
     /// the best permutation code (1..24) if successful; 0 otherwise.
+    #[doc(alias = "ddPermuteWindow4")]
     fn dd_permute_window4(&mut self, w: i32) -> i32 {
         debug_assert!(self.dead == 0);
         debug_assert!(w + 3 < self.size);
@@ -442,6 +448,7 @@ impl DdManager {
 
     /// Port of `ddWindow4`: sliding window of width 4. Returns 1 in case of
     /// success; 0 otherwise.
+    #[doc(alias = "ddWindow4")]
     fn dd_window4(&mut self, low: i32, high: i32) -> i32 {
         debug_assert!(low >= 0 && high < self.size);
 
@@ -463,6 +470,7 @@ impl DdManager {
 
     /// Port of `ddWindowConv4`: sliding window of width 4 to convergence,
     /// event driven. Returns 1 in case of success; 0 otherwise.
+    #[doc(alias = "ddWindowConv4")]
     fn dd_window_conv4(&mut self, low: i32, high: i32) -> i32 {
         debug_assert!(low >= 0 && high < self.size);
 

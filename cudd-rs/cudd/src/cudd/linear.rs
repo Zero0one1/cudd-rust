@@ -21,6 +21,7 @@ const BPL: i32 = 64;
 const LOGBPL: i32 = 6;
 
 /// `ddLinearUniqueCompare`: orders variables by decreasing number of keys.
+#[doc(alias = "ddLinearUniqueCompare")]
 fn dd_linear_unique_compare(p_x: &IndexKey, p_y: &IndexKey) -> i32 {
     p_y.keys.wrapping_sub(p_x.keys)
 }
@@ -467,6 +468,7 @@ impl DdManager {
     /// up and down between the boundaries, trying linear transformations at
     /// each step. Finds the best position and does the required changes.
     /// Returns 1 if successful; 0 otherwise.
+    #[doc(alias = "ddLinearAndSiftingAux")]
     fn dd_linear_and_sifting_aux(&mut self, x: i32, x_low: i32, x_high: i32) -> i32 {
         let initial_size = self.keys.wrapping_sub(self.isolated) as i32;
 
@@ -558,6 +560,7 @@ impl DdManager {
     /// (`xLow`) or the size of the DD heap increases too much. The new moves
     /// are prepended to `prev_moves`. Returns the set of moves in case of
     /// success; `None` if memory is full.
+    #[doc(alias = "ddLinearAndSiftingUp")]
     fn dd_linear_and_sifting_up(&mut self, y: i32, x_low: i32, prev_moves: MoveList) -> Option<MoveList> {
         let mut y = y;
         let mut moves = prev_moves;
@@ -641,6 +644,7 @@ impl DdManager {
     /// bound (`xHigh`) or the size of the DD heap increases too much. The
     /// new moves are prepended to `prev_moves`. Returns the set of moves in
     /// case of success; `None` if memory is full.
+    #[doc(alias = "ddLinearAndSiftingDown")]
     fn dd_linear_and_sifting_down(&mut self, x: i32, x_high: i32, prev_moves: MoveList) -> Option<MoveList> {
         let mut x = x;
         let mut moves = prev_moves;
@@ -725,6 +729,7 @@ impl DdManager {
     /// the DD heap to the order giving the minimum size. In case of ties,
     /// returns to the closest position giving the minimum size. Returns 1
     /// in case of success; 0 otherwise.
+    #[doc(alias = "ddLinearAndSiftingBackward")]
     fn dd_linear_and_sifting_backward(&mut self, size: i32, moves: &MoveList) -> i32 {
         let mut size = size;
         for m in moves.iter().rev() {
@@ -762,6 +767,7 @@ impl DdManager {
     /// the order in effect before the moves. Returns a list of the inverse
     /// moves (in the order in which they were applied) if successful;
     /// `None` otherwise.
+    #[doc(alias = "ddUndoMoves")]
     fn dd_undo_moves(&mut self, moves: &MoveList) -> Option<MoveList> {
         let mut invmoves: MoveList = Vec::new();
 
@@ -821,6 +827,7 @@ impl DdManager {
 
     /// Port of `cuddXorLinear`: XORs two rows of the linear transform
     /// matrix and replaces the first row with the result.
+    #[doc(alias = "cuddXorLinear")]
     fn cudd_xor_linear(&mut self, x: i32, y: i32) {
         let nvars = self.size;
         let words_per_row = ((nvars - 1) >> LOGBPL) + 1;

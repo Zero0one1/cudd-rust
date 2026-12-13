@@ -98,6 +98,7 @@ pub(crate) fn find_link(list: &[DdNode], nodes: &[DdNodeData], posn: usize, t: D
 }
 
 /// `ddUniqueCompare`: orders variables by decreasing number of keys.
+#[doc(alias = "ddUniqueCompare")]
 pub(crate) fn dd_unique_compare(p_x: &IndexKey, p_y: &IndexKey) -> i32 {
     p_y.keys.wrapping_sub(p_x.keys)
 }
@@ -876,6 +877,7 @@ impl DdManager {
 
     /// Port of `ddSwapAny`: swaps any two variables. Returns the set of
     /// moves, or `None` if memory is exhausted.
+    #[doc(alias = "ddSwapAny")]
     fn dd_swap_any(&mut self, x: i32, y: i32) -> Option<MoveList> {
         let (mut x, mut y) = (x, y);
         if x > y {
@@ -950,6 +952,7 @@ impl DdManager {
     /// Port of `ddSiftingAux`: given `xLow <= x <= xHigh` moves `x` up and
     /// down between the boundaries. Finds the best position and does the
     /// required changes. Returns 1 if successful; 0 otherwise.
+    #[doc(alias = "ddSiftingAux")]
     fn dd_sifting_aux(&mut self, x: i32, x_low: i32, x_high: i32) -> i32 {
         let mut x = x;
         let initial_size = self.keys.wrapping_sub(self.isolated) as i32;
@@ -1042,6 +1045,7 @@ impl DdManager {
     /// Moves `y` up until either it reaches the bound (`xLow`) or the size of
     /// the DD heap increases too much. Returns the set of moves in case of
     /// success; `None` if memory is full.
+    #[doc(alias = "ddSiftingUp")]
     fn dd_sifting_up(&mut self, y: i32, x_low: i32) -> Option<MoveList> {
         let mut y = y;
         let mut moves: MoveList = Vec::new();
@@ -1102,6 +1106,7 @@ impl DdManager {
     /// Moves `x` down until either it reaches the bound (`xHigh`) or the size
     /// of the DD heap increases too much. Returns the set of moves in case of
     /// success; `None` if memory is full.
+    #[doc(alias = "ddSiftingDown")]
     fn dd_sifting_down(&mut self, x: i32, x_high: i32) -> Option<MoveList> {
         let mut x = x;
         let mut moves: MoveList = Vec::new();
@@ -1156,6 +1161,7 @@ impl DdManager {
     /// to the position giving the minimum size. In case of ties, returns to
     /// the closest position giving the minimum size. Returns 1 in case of
     /// success; 0 otherwise.
+    #[doc(alias = "ddSiftingBackward")]
     fn dd_sifting_backward(&mut self, size: i32, moves: &MoveList) -> i32 {
         let mut size = size;
         for m in moves.iter().rev() {
@@ -1185,6 +1191,7 @@ impl DdManager {
     /// initializes the number of isolated projection functions; and
     /// initializes the interaction matrix. Returns 1 in case of success; 0
     /// otherwise.
+    #[doc(alias = "ddReorderPreprocess")]
     pub(crate) fn dd_reorder_preprocess(&mut self) -> i32 {
         /* Clear the cache. */
         self.cudd_cache_flush();
@@ -1212,6 +1219,7 @@ impl DdManager {
 
     /// Port of `ddReorderPostprocess`: cleans up at the end of reordering
     /// (frees the interaction matrix).
+    #[doc(alias = "ddReorderPostprocess")]
     pub(crate) fn dd_reorder_postprocess(&mut self) -> i32 {
         /* Free interaction matrix. */
         self.interact = Vec::new();
@@ -1227,6 +1235,7 @@ impl DdManager {
     /// present and that the interaction matrix is properly initialized. The
     /// reordering is achieved by a series of upward sifts. Returns 1 if
     /// successful; 0 otherwise.
+    #[doc(alias = "ddShuffle")]
     pub(crate) fn dd_shuffle(&mut self, permutation: &[i32]) -> i32 {
         self.dd_total_number_swapping = 0;
 
@@ -1249,6 +1258,7 @@ impl DdManager {
     /// Takes a variable from position `x` and sifts it up to position
     /// `xLow`; `xLow` should be less than or equal to `x`. Returns 1 if
     /// successful; 0 otherwise.
+    #[doc(alias = "ddSiftUp")]
     pub(crate) fn dd_sift_up(&mut self, x: i32, x_low: i32) -> i32 {
         let mut x = x;
         let mut y = self.cudd_next_low(x);
@@ -1266,6 +1276,7 @@ impl DdManager {
     /// Port of `bddFixTree`: fixes the BDD variable group tree after a
     /// shuffle. Assumes that the order of the variables in a terminal node
     /// has not been changed.
+    #[doc(alias = "bddFixTree")]
     fn bdd_fix_tree(&mut self, treenode: Option<MtrNode>) {
         let Some(t) = treenode else { return };
         let index = self.mtr[t].index;
@@ -1288,6 +1299,7 @@ impl DdManager {
 
     /// Port of `ddUpdateMtrTree`: updates the BDD variable group tree before
     /// a shuffle. Returns 1 if successful; 0 otherwise.
+    #[doc(alias = "ddUpdateMtrTree")]
     fn dd_update_mtr_tree(&mut self, treenode: Option<MtrNode>, perm: &[i32], invperm: &[i32]) -> i32 {
         let Some(t) = treenode else { return 1 };
 
@@ -1352,6 +1364,7 @@ impl DdManager {
 
     /// Port of `ddCheckPermuation`: checks the BDD variable group tree before
     /// a shuffle. Returns 1 if successful; 0 otherwise.
+    #[doc(alias = "ddCheckPermuation")]
     fn dd_check_permuation(&self, treenode: Option<MtrNode>, perm: &[i32], invperm: &[i32]) -> i32 {
         let Some(t) = treenode else { return 1 };
 

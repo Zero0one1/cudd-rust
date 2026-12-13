@@ -26,22 +26,26 @@ const DD_SIFT_DOWN: i32 = 0;
 const DD_SIFT_UP: i32 = 1;
 
 /// `ddUniqueCompareGroup`: orders variables by decreasing number of keys.
+#[doc(alias = "ddUniqueCompareGroup")]
 fn dd_unique_compare_group(p_x: &IndexKey, p_y: &IndexKey) -> i32 {
     p_y.keys.wrapping_sub(p_x.keys)
 }
 
 /// Port of `ddNoCheck`: pretends to check two variables for aggregation.
 /// Always returns 0.
+#[doc(alias = "ddNoCheck")]
 fn dd_no_check(_table: &mut DdManager, _x: i32, _y: i32) -> i32 {
     0
 }
 
 /// Port of `ddExtSymmCheck` as a `DD_CHKFP`.
+#[doc(alias = "ddExtSymmCheck")]
 fn dd_ext_symm_check_fp(table: &mut DdManager, x: i32, y: i32) -> i32 {
     table.dd_ext_symm_check(x, y)
 }
 
 /// Port of `ddVarGroupCheck` as a `DD_CHKFP`.
+#[doc(alias = "ddVarGroupCheck")]
 fn dd_var_group_check_fp(table: &mut DdManager, x: i32, y: i32) -> i32 {
     table.dd_var_group_check(x, y)
 }
@@ -168,6 +172,7 @@ impl DdManager {
 
     /// Port of `ddTreeSiftingAux`: visits the group tree and reorders each
     /// group in postorder fashion. Returns 1 if successful; 0 otherwise.
+    #[doc(alias = "ddTreeSiftingAux")]
     fn dd_tree_sifting_aux(&mut self, treenode: Option<MtrNode>, method: CuddReorderingType) -> i32 {
         let mut auxnode = treenode;
         while let Some(a) = auxnode {
@@ -221,6 +226,7 @@ impl DdManager {
     /// After reordering puts all the variables in the group and/or its
     /// descendents in a single group. If the variables in the group do not
     /// exist yet, simply does nothing. Returns 1 if successful; 0 otherwise.
+    #[doc(alias = "ddReorderChildren")]
     fn dd_reorder_children(&mut self, treenode: MtrNode, method: CuddReorderingType) -> i32 {
         let (lower, upper) = self.dd_find_node_hi_lo(treenode);
         /* If upper == -1 these variables do not exist yet. */
@@ -314,6 +320,7 @@ impl DdManager {
     /// Port of `ddFindNodeHiLo`: finds the lower and upper bounds of the
     /// group represented by `treenode`. Returns `(lower, upper)`; `upper ==
     /// -1` means that the variables do not exist yet.
+    #[doc(alias = "ddFindNodeHiLo")]
     fn dd_find_node_hi_lo(&self, treenode: MtrNode) -> (i32, i32) {
         let tn = &self.mtr[treenode];
         /* Check whether no variables in this group already exist.
@@ -378,6 +385,7 @@ impl DdManager {
     /// the end of the initial sifting. If a group is created, it is then
     /// sifted again. After sifting one variable, the group that contains it
     /// is dissolved. Returns 1 in case of success; 0 otherwise.
+    #[doc(alias = "ddGroupSifting")]
     fn dd_group_sifting(&mut self, lower: i32, upper: i32, check_function: DdChkFp, lazy_flag: i32) -> i32 {
         let nvars = self.size;
 
@@ -511,6 +519,7 @@ impl DdManager {
 
     /// Port of `ddCreateGroup`: creates a group encompassing variables from
     /// `x` to `y` in the DD table (`y == x + 1`).
+    #[doc(alias = "ddCreateGroup")]
     fn dd_create_group(&mut self, x: i32, y: i32) {
         debug_assert!(y == x + 1);
 
@@ -528,6 +537,7 @@ impl DdManager {
     /// Port of `ddGroupSiftingAux`: sifts one variable up and down until it
     /// has taken all possible positions. Groups are dealt with as a unit.
     /// Returns 1 if successful; 0 otherwise.
+    #[doc(alias = "ddGroupSiftingAux")]
     fn dd_group_sifting_aux(
         &mut self,
         x: i32,
@@ -714,6 +724,7 @@ impl DdManager {
     /// for aggregation to the adjacent variables. Records all the moves that
     /// are appended to the list of moves received as input. Returns 1 in
     /// case of success; 0 otherwise.
+    #[doc(alias = "ddGroupSiftingUp")]
     fn dd_group_sifting_up(&mut self, y: i32, x_low: i32, check_function: DdChkFp, moves: &mut MoveList) -> i32 {
         let mut y = y;
         let yindex = self.invperm[y as usize];
@@ -817,6 +828,7 @@ impl DdManager {
     ///
     /// Assumes that `x` is the bottom of a group (or a singleton). Records
     /// all the moves. Returns 1 in case of success; 0 otherwise.
+    #[doc(alias = "ddGroupSiftingDown")]
     fn dd_group_sifting_down(&mut self, x: i32, x_high: i32, check_function: DdChkFp, moves: &mut MoveList) -> i32 {
         let mut x = x;
 
@@ -945,6 +957,7 @@ impl DdManager {
     /// Port of `ddGroupMove`: swaps two groups and records the move.
     /// Returns the number of keys in the DD table in case of success; 0
     /// otherwise.
+    #[doc(alias = "ddGroupMove")]
     fn dd_group_move(&mut self, x: i32, y: i32, moves: &mut MoveList) -> i32 {
         let (mut x, mut y) = (x, y);
         let mut swapx = 0;
@@ -1006,6 +1019,7 @@ impl DdManager {
 
     /// Port of `ddGroupMoveBackward`: undoes the swap of two groups. Returns
     /// 1 in case of success; 0 otherwise.
+    #[doc(alias = "ddGroupMoveBackward")]
     fn dd_group_move_backward(&mut self, x: i32, y: i32) -> i32 {
         let (mut x, mut y) = (x, y);
         debug_assert!(x < y);
@@ -1058,6 +1072,7 @@ impl DdManager {
     /// Port of `ddGroupSiftingBackward`: determines the best position for a
     /// variable and returns it there. Returns 1 in case of success; 0
     /// otherwise.
+    #[doc(alias = "ddGroupSiftingBackward")]
     fn dd_group_sifting_backward(&mut self, moves: &MoveList, size: i32, up_flag: i32, lazy_flag: i32) -> i32 {
         let mut size = size;
         /* Position (in `moves`) of the C `end_move`; None is NULL. */
@@ -1149,6 +1164,7 @@ impl DdManager {
 
     /// Port of `ddMergeGroups`: creates a single group from `low` to `high`
     /// and adjusts the index field of the tree node.
+    #[doc(alias = "ddMergeGroups")]
     fn dd_merge_groups(&mut self, treenode: MtrNode, low: i32, high: i32) {
         /* Merge all variables from low to high in one group, unless
         ** this is the topmost group. In such a case we do not merge lest
@@ -1177,6 +1193,7 @@ impl DdManager {
     /// Port of `ddDissolveGroup`: dissolves a group in the DD table. `x` and
     /// `y` are variables in a group to be cut in two; the cut passes between
     /// them.
+    #[doc(alias = "ddDissolveGroup")]
     fn dd_dissolve_group(&mut self, x: i32, y: i32) {
         /* find top and bottom of the two groups */
         let mut boty = y;
@@ -1193,6 +1210,7 @@ impl DdManager {
     /// Port of `ddSecDiffCheck`: checks two variables for aggregation, based
     /// on the second difference of the number of nodes as a function of the
     /// layer. Returns 1 if the two variables pass the test; 0 otherwise.
+    #[doc(alias = "ddSecDiffCheck")]
     fn dd_sec_diff_check(&mut self, x: i32, y: i32) -> i32 {
         if x == 0 {
             return 0;
@@ -1217,6 +1235,7 @@ impl DdManager {
 
     /// Port of `ddExtSymmCheck`: checks for extended symmetry of `x` and
     /// `y`. Returns 1 in case of extended symmetry; 0 otherwise.
+    #[doc(alias = "ddExtSymmCheck")]
     fn dd_ext_symm_check(&mut self, x: i32, y: i32) -> i32 {
         let xindex = self.invperm[x as usize];
         let yindex = self.invperm[y as usize];
@@ -1305,6 +1324,7 @@ impl DdManager {
 
     /// Port of `ddVarGroupCheck`: checks for grouping of `x` and `y` (lazy
     /// sifting). Returns 1 in case of grouping; 0 otherwise.
+    #[doc(alias = "ddVarGroupCheck")]
     fn dd_var_group_check(&mut self, x: i32, y: i32) -> i32 {
         let xindex = self.invperm[x as usize];
         let yindex = self.invperm[y as usize];
@@ -1326,6 +1346,7 @@ impl DdManager {
 
     /// Port of `ddSetVarHandled`: sets a variable to already handled (lazy
     /// sifting).
+    #[doc(alias = "ddSetVarHandled")]
     fn dd_set_var_handled(&mut self, index: i32) -> i32 {
         if index >= self.size || index < 0 {
             return 0;
@@ -1337,6 +1358,7 @@ impl DdManager {
 
     /// Port of `ddResetVarHandled`: resets a variable to be processed (lazy
     /// sifting).
+    #[doc(alias = "ddResetVarHandled")]
     fn dd_reset_var_handled(&mut self, index: i32) -> i32 {
         if index >= self.size || index < 0 {
             return 0;
@@ -1348,6 +1370,7 @@ impl DdManager {
 
     /// Port of `ddIsVarHandled`: checks whether a variable is already
     /// handled (lazy sifting).
+    #[doc(alias = "ddIsVarHandled")]
     fn dd_is_var_handled(&self, index: i32) -> i32 {
         if index >= self.size || index < 0 {
             return -1;

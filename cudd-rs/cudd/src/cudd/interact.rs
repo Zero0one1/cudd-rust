@@ -90,6 +90,7 @@ impl DdManager {
 
     /// Port of `ddSuppInteract`: finds the support of `f`, using the
     /// complement bit of the then pointer as visited flag.
+    #[doc(alias = "ddSuppInteract")]
     fn dd_supp_interact(&mut self, f: DdNode, support: &mut [u8]) {
         if self.is_constant_int(f) || self.nodes[f.idx()].t.is_complement() {
             return;
@@ -108,6 +109,7 @@ impl DdManager {
 
     /// Port of `ddClearLocal`: performs a DFS from `f`, clearing the LSB of
     /// the then pointers.
+    #[doc(alias = "ddClearLocal")]
     fn dd_clear_local(&mut self, f: DdNode) {
         if self.is_constant_int(f) || !self.nodes[f.idx()].t.is_complement() {
             return;
@@ -122,6 +124,7 @@ impl DdManager {
 
     /// Port of `ddUpdateInteract`: marks as interacting all pairs of
     /// variables that appear in `support`, and clears `support`.
+    #[doc(alias = "ddUpdateInteract")]
     fn dd_update_interact(&mut self, support: &mut [u8]) {
         let n = self.size;
 
@@ -140,6 +143,7 @@ impl DdManager {
 
     /// Port of `ddClearGlobal` (cuddInteract.c): scans the DD and clears the
     /// LSB of the next pointers.
+    #[doc(alias = "ddClearGlobal")]
     fn dd_clear_global_interact(&mut self) {
         for i in 0..self.size as usize {
             let slots = self.subtables[i].slots as usize;
