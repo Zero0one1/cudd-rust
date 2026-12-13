@@ -100,9 +100,17 @@ pub trait Dd: Sized {
 
     fn autodyn(&mut self, m: CuddReorderingType, next: u32);
     fn autodyn_disable(&mut self);
+    fn set_next_reordering(&mut self, next: u32);
     fn reduce_heap(&mut self, m: CuddReorderingType) -> i32;
 
     fn check_zero_ref(&mut self) -> i32;
+    /// Leak oracle that also holds after linear sifting (whose projection
+    /// functions are no longer single nodes, so that `Cudd_CheckZeroRef` is
+    /// not 0 even without leaks): returns `ReadNodeCount - (SharingSize(all
+    /// projection functions) - number of projection functions with ref 1)`,
+    /// i.e. the number of live nodes not reachable from a projection
+    /// function. 0 when nothing but the projection functions is referenced.
+    fn unreachable_live(&mut self) -> i64;
     /// `Cudd_DebugCheck | Cudd_CheckKeys` (0 when clean).
     fn debug_check(&mut self) -> i32;
     /// Like [`Dd::debug_check`], also returning what the two functions
@@ -380,11 +388,17 @@ impl Dd for CDd {
     fn autodyn_disable(&mut self) {
         unsafe { cffi::Cudd_AutodynDisable(self.dd) }
     }
+    fn set_next_reordering(&mut self, next: u32) {
+        unsafe { cffi::Cudd_SetNextReordering(self.dd, next) }
+    }
     fn reduce_heap(&mut self, m: CuddReorderingType) -> i32 {
         unsafe { cffi::Cudd_ReduceHeap(self.dd, m as c_int, 0) }
     }
     fn check_zero_ref(&mut self) -> i32 {
         unsafe { cffi::Cudd_CheckZeroRef(self.dd) }
+    }
+    fn unreachable_live(&mut self) -> i64 {
+        c_unreachable_live(self.dd)
     }
     fn debug_check(&mut self) -> i32 {
         unsafe { cffi::Cudd_DebugCheck(self.dd) | cffi::Cudd_CheckKeys(self.dd) }
@@ -422,6 +436,27 @@ pub fn c_debug_check_text(dd: *mut ffi::DdManager) -> (i32, String) {
         ffi::fclose(tmp);
         (rc, strip_chain_lengths(&String::from_utf8_lossy(&out)))
     }
+}
+
+/// [`Dd::unreachable_live`] on a C manager.
+pub fn c_unreachable_live(dd: *mut ffi::DdManager) -> i64 {
+    // SAFETY: plain C calls; the projection functions are live nodes.
+    unsafe {
+        let n = cffi::Cudd_ReadSize(dd);
+        let mut vars: Vec<CN> = (0..n).map(|i| ffi::Cudd_bddIthVar(dd, i)).collect();
+        let isolated = vars.iter().filter(|&&v| ffi::node_ref(v) == 1).count() as i64;
+        let sharing = cffi::Cudd_SharingSize(vars.as_mut_ptr(), n) as i64;
+        cffi::Cudd_ReadNodeCount(dd) as i64 - (sharing - isolated)
+    }
+}
+
+/// [`Dd::unreachable_live`] on a Rust manager.
+pub fn r_unreachable_live(dd: &mut DdManager) -> i64 {
+    let n = dd.read_size();
+    let vars: Vec<DdNode> = (0..n).map(|i| dd.bdd_ith_var(i).expect("existing variable")).collect();
+    let isolated = vars.iter().filter(|&&v| dd.node_ref_count(v) == 1).count() as i64;
+    let sharing = dd.sharing_size(&vars) as i64;
+    dd.read_node_count() - (sharing - isolated)
 }
 
 /// Drops `Cudd_CheckKeys`'s "Average length of non-empty lists" line: the
@@ -664,11 +699,17 @@ impl Dd for RDd {
     fn autodyn_disable(&mut self) {
         self.dd.autodyn_disable()
     }
+    fn set_next_reordering(&mut self, next: u32) {
+        self.dd.set_next_reordering(next)
+    }
     fn reduce_heap(&mut self, m: CuddReorderingType) -> i32 {
         self.dd.reduce_heap(m, 0)
     }
     fn check_zero_ref(&mut self) -> i32 {
         self.dd.check_zero_ref()
+    }
+    fn unreachable_live(&mut self) -> i64 {
+        r_unreachable_live(&mut self.dd)
     }
     fn debug_check(&mut self) -> i32 {
         self.dd.debug_check() | self.dd.check_keys()

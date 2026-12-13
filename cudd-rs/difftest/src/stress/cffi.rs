@@ -84,6 +84,7 @@ extern "C" {
     pub fn Cudd_addExistAbstract(dd: *mut DdManager, f: *mut DdNode, cube: *mut DdNode) -> *mut DdNode;
     pub fn Cudd_addBddStrictThreshold(dd: *mut DdManager, f: *mut DdNode, value: c_double) -> *mut DdNode;
     pub fn Cudd_ReadZero(dd: *mut DdManager) -> *mut DdNode;
+    pub fn Cudd_SharingSize(nodes: *mut *mut DdNode, n: c_int) -> c_int;
     pub fn Cudd_bddNewVar(dd: *mut DdManager) -> *mut DdNode;
     pub fn fopen(path: *const c_char, mode: *const c_char) -> *mut FILE;
     pub fn fclose(fp: *mut FILE) -> c_int;

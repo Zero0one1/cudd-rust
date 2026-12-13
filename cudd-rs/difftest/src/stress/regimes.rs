@@ -34,8 +34,12 @@ pub struct LimitSpec {
     pub cache: u32,
     pub max_cache_hard: Option<u32>,
     pub autodyn: Option<(CuddReorderingType, u32)>,
+    /// See [`Vm::storm`].
+    pub storm: Option<u32>,
     /// Per-operation counters in the outcome (strong lockstep check).
     pub trace: bool,
+    /// Also `Cudd_DagSize` of every result in the trace.
+    pub trace_dag: bool,
 }
 
 impl LimitSpec {
@@ -47,7 +51,9 @@ impl LimitSpec {
             cache: cudd::CUDD_CACHE_SLOTS,
             max_cache_hard: None,
             autodyn: None,
+            storm: None,
             trace: true,
+            trace_dag: false,
         }
     }
 }
@@ -58,14 +64,16 @@ pub struct Outcome {
     pub mem_at_setup: usize,
     pub fail: Option<Fail>,
     /// Counters, `Cudd_CheckZeroRef`, `DebugCheck|CheckKeys` and their
-    /// printout after the failed run released all its references.
-    pub after_fail: Option<(Snap, i32, i32, String)>,
+    /// printout, and [`Dd::unreachable_live`] after the failed run released
+    /// all its references.
+    pub after_fail: Option<(Snap, i32, i32, String, i64)>,
     /// Second run without the limit: summary of the outputs or failure.
     pub retry: Result<Vec<String>, Fail>,
     pub final_counters: crate::Counters,
     pub final_zero_ref: i32,
     pub final_debug: i32,
     pub final_debug_text: String,
+    pub final_unreachable: i64,
     pub node_count: i64,
     pub trace: Vec<String>,
 }
@@ -79,6 +87,8 @@ pub fn limit_run<D: Dd>(spec: &LimitSpec) -> Outcome {
     if spec.trace {
         vm.trace = Some(Vec::new());
     }
+    vm.trace_dag = spec.trace_dag;
+    vm.storm = spec.storm;
     if let Some(n) = spec.max_cache_hard {
         vm.dd.set_max_cache_hard(n);
     }
@@ -103,7 +113,8 @@ pub fn limit_run<D: Dd>(spec: &LimitSpec) -> Outcome {
         let snap = vm.dd.snap();
         let zr = vm.dd.check_zero_ref();
         let (dc, text) = vm.dd.debug_check_text();
-        after_fail = Some((snap, zr, dc, text));
+        let un = vm.dd.unreachable_live();
+        after_fail = Some((snap, zr, dc, text, un));
     }
     // Lift the limit and run again in the same manager.
     match spec.limit {
@@ -119,6 +130,7 @@ pub fn limit_run<D: Dd>(spec: &LimitSpec) -> Outcome {
     vm.release_all();
     let final_zero_ref = vm.dd.check_zero_ref();
     let (final_debug, final_debug_text) = vm.dd.debug_check_text();
+    let final_unreachable = vm.dd.unreachable_live();
     let node_count = vm.dd.node_count();
     Outcome {
         mem_at_setup,
@@ -129,6 +141,7 @@ pub fn limit_run<D: Dd>(spec: &LimitSpec) -> Outcome {
         final_zero_ref,
         final_debug,
         final_debug_text,
+        final_unreachable,
         node_count,
         trace: vm.trace.take().unwrap_or_default(),
     }
@@ -146,14 +159,23 @@ pub fn only_unique_const_drift(text: &str) -> bool {
     !bad.is_empty() && bad.iter().all(|l| l.contains("in constants") || l.contains("constant table"))
 }
 
+/// True for the linear-sifting methods, after which the projection
+/// functions are no longer single nodes, so that `Cudd_CheckZeroRef` counts
+/// their other nodes (C and Rust alike). Leaks are then checked with
+/// [`Dd::unreachable_live`] only.
+pub fn is_linear(m: Option<CuddReorderingType>) -> bool {
+    matches!(m, Some(CuddReorderingType::Linear | CuddReorderingType::LinearConverge))
+}
+
 /// Oracle checks of one [`Outcome`] (independent of the other side).
 /// Returns `Ok(true)` if the manager is inconsistent only by the known C
-/// `cuddUniqueConst` key drift (see [`only_unique_const_drift`]).
-pub fn check_outcome(o: &Outcome, reference: Option<&Vec<String>>) -> Result<bool, String> {
+/// `cuddUniqueConst` key drift (see [`only_unique_const_drift`]). `linear`:
+/// see [`is_linear`].
+pub fn check_outcome(o: &Outcome, reference: Option<&Vec<String>>, linear: bool) -> Result<bool, String> {
     let mut drift = false;
-    if let Some((_, zr, dc, text)) = &o.after_fail {
-        if *zr != 0 {
-            return Err(format!("{} references left after the failed run", zr));
+    if let Some((_, zr, dc, text, un)) = &o.after_fail {
+        if *un != 0 || (*zr != 0 && !linear) {
+            return Err(format!("references left after the failed run: CheckZeroRef {}, unreachable live nodes {}", zr, un));
         }
         if *dc != 0 {
             if !only_unique_const_drift(text) {
@@ -162,8 +184,8 @@ pub fn check_outcome(o: &Outcome, reference: Option<&Vec<String>>) -> Result<boo
             drift = true;
         }
     }
-    if o.final_zero_ref != 0 {
-        return Err(format!("final CheckZeroRef {}", o.final_zero_ref));
+    if o.final_unreachable != 0 || (o.final_zero_ref != 0 && !linear) {
+        return Err(format!("final CheckZeroRef {}, unreachable live nodes {}", o.final_zero_ref, o.final_unreachable));
     }
     if o.final_debug != 0 {
         if !only_unique_const_drift(&o.final_debug_text) {
@@ -301,4 +323,153 @@ pub fn reference_summary<D: Dd>(workload: &str) -> Vec<String> {
     let s = vm.summary(&ids, n);
     vm.release_all();
     s
+}
+
+/* ------------------------------------------------------------------------ */
+/* Cudd_addNonSimCompose with reordering inside the recursion (Rust only)   */
+/* ------------------------------------------------------------------------ */
+
+/// Random 0-1 ADD over `n` variables built from BDD operations.
+fn rand_bdd(dd: &mut cudd::DdManager, rng: &mut super::work::Rng, n: i32) -> cudd::DdNode {
+    let mut f = dd.read_one().not();
+    dd.ref_(f);
+    for _ in 0..3 {
+        let mut c = dd.read_one();
+        dd.ref_(c);
+        for _ in 0..3 {
+            let v = dd.bdd_ith_var(rng.below(n as usize) as i32).unwrap();
+            let lit = if rng.below(2) == 0 { v } else { v.not() };
+            let t = dd.bdd_and(c, lit).unwrap();
+            dd.ref_(t);
+            dd.recursive_deref(c);
+            c = t;
+        }
+        let t = dd.bdd_or(f, c).unwrap();
+        dd.ref_(t);
+        dd.recursive_deref(f);
+        dd.recursive_deref(c);
+        f = t;
+    }
+    f
+}
+
+fn rand_bdd_odd(dd: &mut cudd::DdManager, rng: &mut super::work::Rng, n: i32) -> cudd::DdNode {
+    let mut f = dd.read_one().not();
+    dd.ref_(f);
+    for _ in 0..3 {
+        let mut c = dd.read_one();
+        dd.ref_(c);
+        for _ in 0..2 {
+            let v = dd.bdd_ith_var(1 + 2 * rng.below(n as usize / 2) as i32).unwrap();
+            let lit = if rng.below(2) == 0 { v } else { v.not() };
+            let t = dd.bdd_and(c, lit).unwrap();
+            dd.ref_(t);
+            dd.recursive_deref(c);
+            c = t;
+        }
+        let t = dd.bdd_or(f, c).unwrap();
+        dd.ref_(t);
+        dd.recursive_deref(f);
+        dd.recursive_deref(c);
+        f = t;
+    }
+    f
+}
+
+fn add_value(dd: &mut cudd::DdManager, f: cudd::DdNode, x: &[i32]) -> f64 {
+    let c = dd.eval(f, x);
+    dd.v(c)
+}
+
+/// Outcome of [`nonsim_compose_rust`].
+#[derive(Clone, Debug, Default)]
+pub struct NonSimOutcome {
+    pub calls: usize,
+    /// Results that differ from the pointwise composition.
+    pub wrong: usize,
+    /// NULL results, with their error codes.
+    pub nulls: Vec<cudd::CuddErrorType>,
+    pub reorderings: u32,
+    pub debug_check: i32,
+    pub zero_ref: i32,
+}
+
+/// Rust only: `Cudd_addNonSimCompose` with automatic reordering armed so
+/// that it fires inside the `Cudd_addIthVar` call that
+/// `cuddAddNonSimComposeRecur` makes in the middle of its recursion (C bug:
+/// that call consumes the `reordered` flag, the recursion continues with a
+/// stale order and C can pass a cleared vector entry, NULL, to
+/// `cuddAddIteRecur` and crash). The vectors are non-interacting (the
+/// replacements of the even variables depend on odd ones only), so every
+/// result is checked pointwise against f(vector(x)).
+pub fn nonsim_compose_rust(seed: u64, calls: usize, next: u32) -> NonSimOutcome {
+    let n = 8i32;
+    let mut dd = cudd::DdManager::init(n as u32, 0, 256, 1 << 16, 0).unwrap();
+    dd.set_stderr(Box::new(std::io::sink()));
+    let mut rng = super::work::Rng::new(seed);
+    let mut o = NonSimOutcome { calls, ..Default::default() };
+    for _ in 0..calls {
+        dd.autodyn_disable();
+        // f = sum of three 0-1 ADDs (values 0..3)
+        let mut f = dd.add_const(0.0).unwrap();
+        dd.ref_(f);
+        for _ in 0..3 {
+            let b = rand_bdd(&mut dd, &mut rng, n);
+            let a = dd.bdd_to_add(b).unwrap();
+            dd.ref_(a);
+            dd.recursive_deref(b);
+            let t = dd.add_apply(cudd::DdAop::Plus, f, a).unwrap();
+            dd.ref_(t);
+            dd.recursive_deref(f);
+            dd.recursive_deref(a);
+            f = t;
+        }
+        // Substituted variables: the even ones; replacements depend on the
+        // odd ones only (non-interacting, so the composition order does not
+        // matter).
+        let mut vector = Vec::new();
+        for i in 0..n {
+            let v = if i % 2 == 0 {
+                let b = rand_bdd_odd(&mut dd, &mut rng, n);
+                let a = dd.bdd_to_add(b).unwrap();
+                dd.ref_(a);
+                dd.recursive_deref(b);
+                a
+            } else {
+                let a = dd.add_ith_var(i).unwrap();
+                dd.ref_(a);
+                a
+            };
+            vector.push(v);
+        }
+        dd.autodyn_enable(cudd::CuddReorderingType::Sift);
+        let live = dd.read_keys() - dd.read_dead();
+        dd.set_next_reordering(live + next);
+        match dd.add_non_sim_compose(f, &vector) {
+            None => {
+                o.nulls.push(dd.read_error_code());
+                dd.clear_error_code();
+            }
+            Some(r) => {
+                dd.ref_(r);
+                for a in 0..(1usize << n) {
+                    let x: Vec<i32> = (0..n).map(|i| ((a >> i) & 1) as i32).collect();
+                    let y: Vec<i32> = vector.iter().map(|&g| add_value(&mut dd, g, &x) as i32).collect();
+                    if add_value(&mut dd, r, &x) != add_value(&mut dd, f, &y) {
+                        o.wrong += 1;
+                        break;
+                    }
+                }
+                dd.recursive_deref(r);
+            }
+        }
+        dd.recursive_deref(f);
+        for g in vector {
+            dd.recursive_deref(g);
+        }
+    }
+    o.reorderings = dd.read_reorderings();
+    o.debug_check = dd.debug_check();
+    o.zero_ref = dd.check_zero_ref();
+    o
 }

@@ -50,11 +50,15 @@ pub struct Vm<D: Dd> {
     pub trace: Option<Vec<String>>,
     /// Record `Cudd_DagSize` of every result in the trace (slower).
     pub trace_dag: bool,
+    /// After every operation set the next reordering threshold to
+    /// `keys + storm`, so that automatic reordering fires inside almost
+    /// every operation that creates that many nodes.
+    pub storm: Option<u32>,
 }
 
 impl<D: Dd> Vm<D> {
     pub fn new(dd: D) -> Vm<D> {
-        Vm { dd, pool: Vec::new(), free: Vec::new(), steps: 0, trace: None, trace_dag: false }
+        Vm { dd, pool: Vec::new(), free: Vec::new(), steps: 0, trace: None, trace_dag: false, storm: None }
     }
 
     pub fn get(&self, a: Id) -> D::N {
@@ -93,6 +97,10 @@ impl<D: Dd> Vm<D> {
     fn done(&mut self, op: &'static str, r: Option<D::N>) -> Result<Id, Fail> {
         self.steps += 1;
         let code = if r.is_none() { self.dd.err() } else { 0 };
+        if let Some(d) = self.storm {
+            let k = self.dd.snap().keys;
+            self.dd.set_next_reordering(k + d);
+        }
         if self.trace.is_some() {
             let s: Snap = self.dd.snap();
             let size = match r {

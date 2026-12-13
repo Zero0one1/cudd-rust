@@ -521,6 +521,9 @@ impl CSide {
 
     /// Applies a G1b operation; node results are referenced.
     pub fn apply_g1b(&mut self, op: &G1bOp) -> G1bResult<*mut CDdNode> {
+        if crate::stress::cfg::skip_named(crate::stress::cfg::variant_name(&format!("{:?}", op))) {
+            return G1bResult::scalar("skipped (stress config)".to_string());
+        }
         let dd = self.dd;
         let size = unsafe { ffi::Cudd_ReadSize(dd) } as usize;
         // SAFETY: all nodes come from this manager and are referenced; the
@@ -935,6 +938,9 @@ impl RSide {
 
     /// Applies a G1b operation; node results are referenced.
     pub fn apply_g1b(&mut self, op: &G1bOp) -> G1bResult<DdNode> {
+        if crate::stress::cfg::skip_named(crate::stress::cfg::variant_name(&format!("{:?}", op))) {
+            return G1bResult::scalar("skipped (stress config)".to_string());
+        }
         let size = self.dd.read_size() as usize;
         macro_rules! node {
             ($e:expr) => {{

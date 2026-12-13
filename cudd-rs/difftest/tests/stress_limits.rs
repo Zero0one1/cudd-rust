@@ -38,8 +38,8 @@ fn both(spec: &LimitSpec, reference: Option<&Vec<String>>) -> bool {
     if let Err(e) = compare_outcomes(&c, &r) {
         panic!("{:?} (salt {}): {}", spec, salt(), e);
     }
-    let dc = check_outcome(&c, reference).unwrap_or_else(|e| panic!("C {:?}: {}", spec, e));
-    let dr = check_outcome(&r, reference).unwrap_or_else(|e| panic!("Rust {:?}: {}", spec, e));
+    let dc = check_outcome(&c, reference, is_linear(spec.autodyn.map(|a| a.0))).unwrap_or_else(|e| panic!("C {:?}: {}", spec, e));
+    let dr = check_outcome(&r, reference, is_linear(spec.autodyn.map(|a| a.0))).unwrap_or_else(|e| panic!("Rust {:?}: {}", spec, e));
     assert_eq!(dc, dr);
     r.fail.is_some()
 }
@@ -62,8 +62,8 @@ fn sweep(limits: &[Limit], wls: Vec<String>) -> (usize, usize, std::collections:
             if let Err(e) = compare_outcomes(&c, &r) {
                 panic!("{:?} (salt {}): {}", spec, salt(), e);
             }
-            let dc = check_outcome(&c, Some(&reference)).unwrap_or_else(|e| panic!("C {:?}: {}", spec, e));
-            let dr = check_outcome(&r, Some(&reference)).unwrap_or_else(|e| panic!("Rust {:?}: {}", spec, e));
+            let dc = check_outcome(&c, Some(&reference), false).unwrap_or_else(|e| panic!("C {:?}: {}", spec, e));
+            let dr = check_outcome(&r, Some(&reference), false).unwrap_or_else(|e| panic!("Rust {:?}: {}", spec, e));
             assert_eq!(dc, dr);
             drift += dr as usize;
             if let Some(f) = &r.fail {
@@ -147,8 +147,8 @@ fn tiny_tables() {
                 runs += 1;
                 let c = limit_run::<CDd>(&spec);
                 let r = limit_run::<RDd>(&spec);
-                let dr = check_outcome(&r, Some(&reference)).unwrap_or_else(|e| panic!("Rust {:?}: {}", spec, e));
-                let dc = check_outcome(&c, Some(&reference)).unwrap_or_else(|e| panic!("C {:?}: {}", spec, e));
+                let dr = check_outcome(&r, Some(&reference), false).unwrap_or_else(|e| panic!("Rust {:?}: {}", spec, e));
+                let dc = check_outcome(&c, Some(&reference), false).unwrap_or_else(|e| panic!("C {:?}: {}", spec, e));
                 assert_eq!(dc, dr);
                 match compare_outcomes(&c, &r) {
                     Ok(()) => exact += 1,

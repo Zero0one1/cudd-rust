@@ -43,6 +43,9 @@ pub struct StressCfg {
     /// Record `Cudd_CheckZeroRef`, `Cudd_DebugCheck | Cudd_CheckKeys` and
     /// counters right before `Cudd_Quit`.
     pub final_checks: bool,
+    /// G1b/G5 operations to skip on both sides, by name (`G5Op::name`,
+    /// the variant name of a `G1bOp`).
+    pub skip_ops: Vec<String>,
 }
 
 /// State recorded right before a manager is quit.
@@ -52,6 +55,9 @@ pub struct Final {
     pub debug_check: i32,
     /// What `Cudd_DebugCheck` and `Cudd_CheckKeys` printed.
     pub debug_text: String,
+    /// Live nodes not reachable from a projection function
+    /// ([`super::dd::Dd::unreachable_live`]).
+    pub unreachable: i64,
     pub keys: u32,
     pub dead: u32,
     pub gcs: i32,
@@ -102,6 +108,16 @@ pub fn with_cfg<T>(cfg: StressCfg, f: impl FnOnce() -> T) -> (T, Report) {
 /// True if the generated operation must be skipped (on both sides).
 pub fn skip_op(op: &crate::Op) -> bool {
     matches!(op, crate::Op::Tree(0, ..) | crate::Op::Tree(2, ..)) && cfg().is_some_and(|c| c.skip_tree_ops)
+}
+
+/// True if the operation `name` must be skipped (on both sides).
+pub fn skip_named(name: &str) -> bool {
+    STATE.with(|s| s.borrow().cfg.as_ref().is_some_and(|c| c.skip_ops.iter().any(|n| n == name)))
+}
+
+/// Variant name of an operation's `Debug` form (`"And"` for `And(1, 2)`).
+pub fn variant_name(debug: &str) -> &str {
+    debug.split(['(', ' ', '{']).next().unwrap_or(debug)
 }
 
 /* ---- C ---------------------------------------------------------------- */
@@ -201,12 +217,14 @@ pub fn before_quit_c(dd: *mut ffi::DdManager) {
     // SAFETY: plain C calls on a live manager.
     let zero_ref = unsafe { cffi::Cudd_CheckZeroRef(dd) };
     let (debug_check, debug_text) = super::dd::c_debug_check_text(dd);
+    let unreachable = super::dd::c_unreachable_live(dd);
     // SAFETY: plain C calls on a live manager.
     let f = unsafe {
         Final {
             zero_ref,
             debug_check,
             debug_text,
+            unreachable,
             keys: cffi::Cudd_ReadKeys(dd),
             dead: cffi::Cudd_ReadDead(dd),
             gcs: cffi::Cudd_ReadGarbageCollections(dd),
@@ -308,10 +326,12 @@ pub fn before_quit_r(dd: &mut DdManager) {
     // Same call order as `before_quit_c`.
     let zero_ref = dd.check_zero_ref();
     let (debug_check, debug_text) = super::dd::r_debug_check_text(dd);
+    let unreachable = super::dd::r_unreachable_live(dd);
     let f = Final {
         zero_ref,
         debug_check,
         debug_text,
+        unreachable,
         keys: dd.read_keys(),
         dead: dd.read_dead(),
         gcs: dd.read_garbage_collections(),

@@ -1002,6 +1002,9 @@ mod add {
 
     /// Applies a G1a ADD step on the C side (result unreferenced).
     pub fn apply_c(c: &G3C, op: &G1aAddOp) -> Option<*mut CDdNode> {
+        if crate::stress::cfg::skip_named(op.name()) {
+            return None;
+        }
         let dd = c.side.dd;
         let p = &c.pools;
         let g = |i: usize| g_of(&p.add, &p.add01, i);
@@ -1084,6 +1087,9 @@ mod add {
 
     /// Applies a G1a ADD step on the Rust side (result referenced).
     pub fn apply_r(r: &mut G3R, op: &G1aAddOp) -> Option<DdNode> {
+        if crate::stress::cfg::skip_named(op.name()) {
+            return None;
+        }
         let (add, add01) = (r.pools.add.clone(), r.pools.add01.clone());
         let g = |i: usize| g_of(&add, &add01, i);
         let z = |i: usize| add01[i % add01.len()];
