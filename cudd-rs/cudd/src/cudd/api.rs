@@ -1452,6 +1452,31 @@ impl DdManager {
         hook.iter().any(|&h| std::ptr::fn_addr_eq(h, f)) as i32
     }
 
+    /// The hook traversal loop of `cuddGarbageCollect`, `Cudd_ReduceHeap`
+    /// and `Cudd_zddReduceHeap`:
+    /// `hook = list; while (hook != NULL) { if (!(hook->f)(..)) return 0;
+    /// hook = hook->next; }`. Returns 0 as soon as a hook returns 0; 1
+    /// otherwise.
+    ///
+    /// The list is the live one, as in C: a hook added by a running hook is
+    /// appended at the tail and runs in the same traversal; a later hook
+    /// removed by a running hook does not run. After each call the traversal
+    /// continues after the position the called hook now has. (A hook that
+    /// removes itself makes C read the `next` field of the freed item;
+    /// here the traversal continues with the hook that followed it.)
+    pub(crate) fn run_hooks(&mut self, where_: CuddHookType, s: &str, data: usize) -> i32 {
+        let mut i = 0;
+        while let Some(&h) = hook_list(self, where_).get(i) {
+            if h(self, s, data) == 0 {
+                return 0;
+            }
+            if let Some(p) = hook_list(self, where_).iter().position(|&g| std::ptr::fn_addr_eq(g, h)) {
+                i = p + 1;
+            }
+        }
+        1
+    }
+
     /// Port of `Cudd_EnableReorderingReporting`: enables reporting of
     /// reordering stats. Returns 1 if successful; 0 otherwise.
     #[doc(alias = "Cudd_EnableReorderingReporting")]
