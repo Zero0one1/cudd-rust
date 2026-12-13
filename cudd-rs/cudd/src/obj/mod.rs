@@ -43,12 +43,15 @@ use crate::cudd::cudd_int::{DdManager, DdNode};
 mod abdd;
 mod add;
 mod bdd;
+mod dddmp_io; // Rust convenience: dddmp store/load of obj DDs
+mod extra; // Rust conveniences beyond cuddObj (DESIGN_OBJ.md)
 mod manager;
 mod ops;
 mod zdd;
 
 pub use add::Add;
 pub use bdd::Bdd;
+pub use dddmp_io::{DddmpError, DddmpMode, LoadOptions, StoreOptions, VarMatch};
 pub use zdd::Zdd;
 
 /// Error-handler type (C++ `PFC`, `void (*)(std::string)`).
