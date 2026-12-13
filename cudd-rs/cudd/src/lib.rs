@@ -167,6 +167,9 @@
 //!   statistics, cache size and memory-in-use figures can differ slightly,
 //!   and printed node IDs and `st` table iteration order (e.g. in `DumpDot`)
 //!   differ from C's address-based ones.
+//! - **At most 2^28 nodes** per manager (handles are 32 bits). Beyond that,
+//!   node allocation fails with `CUDD_MEMORY_OUT`, as a failed allocation
+//!   does in C.
 //! - **Undefined behaviour in C is defined here.** Where C reads out of
 //!   bounds, dereferences `NULL` or uses an uninitialised value, the port does
 //!   the evident intended thing or panics, and the entry in `PROGRESS.md`
