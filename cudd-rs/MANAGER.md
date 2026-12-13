@@ -386,6 +386,11 @@ rules, gates, hazards, conflict-avoidance).
   - GAPS (a10b3dda57d1bb9ca, wt/gaps): mutation-study gaps: fault injection for error paths, cache contract, the ZDD paths
     no test runs, memory_in_use, and a re-run of the survivor list.
   Merged so far: san + st_strhash core-fix (e6a6db0). Integrator queue: flakefix, ergo, capi2, nanotrav, mut.
+- 21:45 verif cc28f2d: L3–L5 recorded as intractable (cuddUniqueInter step out of memory at 8 GiB, 340–446 s). FFI proofs are done
+  for ddHash, the cache slots, Cudd_Prime (<2^8) and ApaCompare; Kani found that ApaIntDivision is inexact (C defect, kept).
+  g1a-flake 6b666f4: a model of the C recursion classifies each NonSimCompose call as cache-(in)dependent; the strict
+  comparison is stronger than before.
+  g3fix 5e4a7df: ADD apply operators propagate terminal-case failure (fixes the C segfault on Minus under reorder); queued.
 
 ## Lessons (verification)
 - Mutation study: forcing auto-reordering inside every API call is the cheapest strong test; it killed mutants no difftest
