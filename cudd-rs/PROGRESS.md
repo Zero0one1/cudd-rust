@@ -121,6 +121,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G1-bdd | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (rest) | todo | |
 | G1a | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof | verified (BDD part + addConstrain); ADD part blocked | 57/73 api_map functions (54 ported + 3 `MarkCache*` replaced by a `HashMap` key). Blocked on G3 (`cuddAddIteRecur`, `cuddAddApplyRecur`, `cuddAddExistAbstractRecur`): `Cudd_addCompose`, `cuddAddComposeRecur`, `Cudd_addPermute`, `cuddAddPermuteRecur`, `Cudd_addSwapVariables`, `Cudd_addVectorCompose`, `cuddAddVectorComposeRecur`, `Cudd_addGeneralVectorCompose`, `cuddAddGeneralVectorComposeRecur`, `Cudd_addNonSimCompose`, `cuddAddNonSimComposeRecur`; on G3 + cuddLiteral (`Cudd_bddLiteralSetIntersection`): `Cudd_addRestrict`, `cuddAddRestrictRecur`; on G5: `Cudd_bddMinimize` (`Cudd_RemapOverApprox`), `Cudd_SubsetCompress` (`Cudd_SubsetShortPaths`, `Cudd_RemapUnderApprox`), `Cudd_SupersetCompress`. Tests: `cudd/tests/oracle_g1a.rs`, `gen_cof::tests`, `difftest/src/ops_g1a.rs`, `difftest/tests/lockstep_g1a.rs` |
 | G1b | cuddSat (rest), cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (G1-bdd rows not in P0-core) | verified | Branch `trans-v2-g1b` (merges `trans-v2-core`, `trans-v2-g1a` incl. G3). api_map rows of these 9 C files: **126/134** covered (coverage.py; some cuddUtil rows were ported by P0-core, e.g. `Cudd_EstimateCofactor`). The 8 uncovered rows are C memory/st-callback helpers with no Rust counterpart (tables are `HashMap`s / owned values dropped automatically): `CorrelCompare`, `CorrelHash`, `CorrelCleanUp`, `freePathPair`, `ddEpdFree`, `ddLdblFree`, `bitVectorFree`, `tlcInfoAlloc`. Blocked: none (`Cudd_addXeqy`, `Cudd_addHamming`, `Cudd_bddClosestCube` use G3; `Cudd_PrintSummary` uses the core's `ApaDdView`). Modules: `sat_g1.rs`, `literal.rs`, `essent.rs`, `clip.rs`, `priority.rs`, `sign.rs`, `solve.rs`, `bdd_corr.rs`, `util_g1.rs`. Tests: `cudd/tests/oracle_g1b.rs` (20 tests), `difftest/src/ops_g1b.rs` + `difftest/tests/lockstep_g1b.rs` (5 tests; C shim `difftest/csrc/g1b_shim.c` for the x87 `long double`). testcudd's `Cudd_ShortestPath` (see G3 note) can now use the real call. |
+| G1a (update) | cuddCompose ADD part | verified; supersedes the row above | 68/73 api_map functions (65 ported + 3 `MarkCache*` replaced). cuddCompose.c 24/24 (all 11 ADD functions ported after merging G3). Still blocked: `Cudd_addRestrict`, `cuddAddRestrictRecur` (need `Cudd_bddLiteralSetIntersection`; it exists on `trans-v2-g1b`, but merging that branch duplicates core's `estimate_cofactor`/`cudd_estimate_cofactor`/`cudd_unique_lookup` (util.rs vs util_g1.rs), so it waits for the g1b integration); on G5: `Cudd_bddMinimize`, `Cudd_SubsetCompress`, `Cudd_SupersetCompress`. Tests: `cudd/tests/oracle_g1a_add.rs`, `difftest` `run_g1a_add`/`run_non_sim_interacting` |
 | G2-reorder | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddLevelQ, cuddInteract | todo | |
 | G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | verified (see notes) | Branch `trans-v2-g3`. coverage.py: G3-add **77/77** (the 4 cuddAPI.c rows `Cudd_addNewVar/NewVarAtLevel/IthVar/Const` were already in P0-core), plus `Cudd_addComputeCube` (cuddUtil.c, in `util_add.rs`). **Also ported from cuddRead.c (G5-approx): `Cudd_addRead`, `Cudd_bddRead`** (`read.rs`, with `CFile`, an `fscanf` emulation over a `BufRead`, shared with `Cudd_addHarwell`); G5 must not port them again. Not ported: none. Gates: zero warnings, `cargo test` green; oracle `cudd/tests/oracle_g3.rs` (12 tests: every operator/function pointwise over all 2^n assignments, canonicity, DebugCheck/CheckKeys/zero refs after each test); difftest vs libcudd.a (`difftest/src/ops_g3.rs`, bin `difftest_g3`, `tests/lockstep_g3.rs`, `tests/readers_g3.rs`); testcudd ADD parts (`cudd/tests/testcudd_g3.rs`) match `r7x8.1.out` line by line. testcudd's `Cudd_ShortestPath` (G1) is replaced by the golden's cube `000000--` built with `Cudd_bddComputeCube`; G7 should switch to the real call once G1 lands. |
 | G4-zdd | cuddZddCount, cuddZddFuncs, cuddZddGroup, cuddZddIsop, cuddZddLin, cuddZddMisc, cuddZddPort, cuddZddReord, cuddZddSetop, cuddZddSymm, cuddZddUtil | todo | |
@@ -268,6 +269,16 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   (`MarkCacheKey` with `MarkCacheHash`/`MarkCacheCompare`/`MarkCacheCleanUp`) are `HashMap`s. C never
   enumerates them (only to free keys), so behaviour is identical.
 - G1a `Cudd_bddConstrainDecomp`/`Cudd_bddCharToVect` return `Vec<DdNode>` (C: malloc'ed array).
+- G1a `cuddAddNonSimComposeRecur`: C allocates the cofactor arrays with `lastsub` entries but
+  indexes them with the index of the top variable, which is `>= lastsub` when an unsubstituted
+  variable lies above a substituted one in the order (heap overflow; it crashed the difftest).
+  The port sizes the arrays to cover that index and uses the projection function for such
+  (never substituted) variables, which gives the documented result.
+- G1a `Cudd_addNonSimCompose` C defect, kept: when a substituted function depends on a
+  substituted variable, both cofactors w.r.t. that variable recur with the same cache key (the
+  replacement relation with the variable abstracted), so the else branch can get the then
+  branch's result (f = x1, x1 := x0, x0 := x2 gives 1 instead of x2, in C too). The result then
+  depends on cache contents, so C and Rust may differ when slot collisions differ.
 ### G3-add
 
 - Operators of `Cudd_addApply`/`Cudd_addMonadicApply` are the enums `DdAop` (16 operators) and
@@ -453,6 +464,19 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   `lockstep_g1a_limits_hit` drives 14-var operands: 3200 limit calls per salt, 29-34 NULL results
   (salts 0-3) with identical error codes and counters; the oracle also checks NULL + TOO_MANY_NODES
   and recovery (`limit_variants_fail_and_recover`).
+- 2026-12-13 G1a (trans-v2-g1a), ADD part: merged trans-v2-core and trans-v2-g3 (kept all `CacheOp`
+  variants); ported addCompose, addPermute, addSwapVariables, addVectorCompose,
+  addGeneralVectorCompose, addNonSimCompose and their 5 recursive steps (cuddCompose.c 24/24). No
+  core-fix. Oracle `oracle_g1a_add` (7 tests, 0.2 s release): value vectors on 3-6 vars, identity
+  and random orders, canonicity by handle, no leaks, CheckZeroRef 0; GeneralVectorCompose against the
+  recursive on/off expansion; NonSim against the documented deepest-first spec on non-interacting
+  vectors plus a pinned regression of the C defect (C result checked against libcudd). Difftest
+  `lockstep_g1a_add_*` (G1a ADD ops at 40% between exact-mode G3 ops, vars at random levels):
+  default 66k steps + salts 11-14 at scale 3 (≈790k steps, ≈315k G1a ADD calls): values,
+  DagSize and all hard counters identical to C at every step; NonSim with interacting vectors on
+  fresh managers (2^20 cache): 600 + 4×1800 managers, identical. Mismatch rate of that case vs cache
+  size (3000 seeds, 7 vars): 478 at 32 slots, 110 at 4096, 0 at default/2^20 (collision artefacts).
+  Mutation (one RecursiveDeref -> Deref in cuddAddGeneralVectorComposeRecur) caught by both.
 - 2026-12-13 (G3-add, branch `trans-v2-g3`): ADDs and the BDD<->ADD bridge ported (77/77
   G3-add rows, plus `Cudd_addRead`/`Cudd_bddRead` from cuddRead.c). No core-fix commits (only
   new `CacheOp` variants, per CORE_API.md). Verification: `oracle_g3` 12 tests green;

@@ -796,3 +796,683 @@ pub fn run_g1a_stats(cfg: &RunConfig, g1a_percent: usize) -> Result<(RunStats, G
     }
     result.map(|_| (stats, g1a))
 }
+
+/* ------------------------------------------------------------------------ */
+/* ADD part (cuddCompose.c ADD functions, Cudd_addConstrain).               */
+/* ------------------------------------------------------------------------ */
+
+mod add {
+    //! Lockstep runs of the G1a ADD operations on top of the G3 ADD state
+    //! ([`crate::ops_g3::G3C`] / [`crate::ops_g3::G3R`]): G3 operations
+    //! (exact mode, see [`crate::ops_g3::gen_op`]) build the pools of general
+    //! ADDs, 0-1 ADDs and BDDs, and [`G1aAddOp`] steps compose them. Variables
+    //! are created at random levels, so the order is not the identity.
+
+    #![allow(non_snake_case)]
+
+    use std::os::raw::c_int;
+
+    use cudd::{DdManager, DdNode};
+
+    use crate::ffi::{self, DdManager as CDdManager, DdNode as CDdNode};
+    use crate::ops_g3::{gen_op, AOp, G3Result, G3C, G3R, Kind};
+    use crate::{Counters, Mismatch, Op, Rng};
+
+    extern "C" {
+        fn Cudd_addIthVar(dd: *mut CDdManager, i: c_int) -> *mut CDdNode;
+        fn Cudd_addCmpl(dd: *mut CDdManager, f: *mut CDdNode) -> *mut CDdNode;
+        fn Cudd_addCompose(dd: *mut CDdManager, f: *mut CDdNode, g: *mut CDdNode, v: c_int) -> *mut CDdNode;
+        fn Cudd_addPermute(dd: *mut CDdManager, f: *mut CDdNode, permut: *mut c_int) -> *mut CDdNode;
+        fn Cudd_addSwapVariables(
+            dd: *mut CDdManager,
+            f: *mut CDdNode,
+            x: *mut *mut CDdNode,
+            y: *mut *mut CDdNode,
+            n: c_int,
+        ) -> *mut CDdNode;
+        fn Cudd_addVectorCompose(dd: *mut CDdManager, f: *mut CDdNode, vector: *mut *mut CDdNode) -> *mut CDdNode;
+        fn Cudd_addGeneralVectorCompose(
+            dd: *mut CDdManager,
+            f: *mut CDdNode,
+            on: *mut *mut CDdNode,
+            off: *mut *mut CDdNode,
+        ) -> *mut CDdNode;
+        fn Cudd_addNonSimCompose(dd: *mut CDdManager, f: *mut CDdNode, vector: *mut *mut CDdNode) -> *mut CDdNode;
+        fn Cudd_addConstrain(dd: *mut CDdManager, f: *mut CDdNode, c: *mut CDdNode) -> *mut CDdNode;
+        fn Cudd_addConst(dd: *mut CDdManager, c: f64) -> *mut CDdNode;
+        fn Cudd_addIte(dd: *mut CDdManager, f: *mut CDdNode, g: *mut CDdNode, h: *mut CDdNode) -> *mut CDdNode;
+    }
+
+    /// One G1a ADD step. `F`/`G` operands index the general ADDs followed by
+    /// the 0-1 ADDs, `Z` operands the 0-1 ADDs. Vector entries are `None`
+    /// for "no substitution" (projection function, or for
+    /// `GeneralVectorCompose` the pair x_i, `Cudd_addCmpl(x_i)`).
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum G1aAddOp {
+        /// `Cudd_addCompose(F, Z, v)`.
+        Compose(usize, usize, usize),
+        /// `Cudd_addPermute(F, permut)`.
+        Permute(usize, Vec<i32>),
+        /// `Cudd_addSwapVariables(F, x, y)` with ADD projection functions.
+        Swap(usize, Vec<usize>, Vec<usize>),
+        /// `Cudd_addVectorCompose(F, [Z or projection])`.
+        VectorCompose(usize, Vec<Option<usize>>),
+        /// `Cudd_addGeneralVectorCompose(F, on, off)` with G entries.
+        GeneralVectorCompose(usize, Vec<Option<(usize, usize)>>),
+        /// `Cudd_addNonSimCompose(F, [Z or projection])`.
+        NonSimCompose(usize, Vec<Option<usize>>),
+        /// `Cudd_addConstrain(F, Z)`.
+        Constrain(usize, usize),
+    }
+
+    impl G1aAddOp {
+        fn name(&self) -> &'static str {
+            match self {
+                G1aAddOp::Compose(..) => "Compose",
+                G1aAddOp::Permute(..) => "Permute",
+                G1aAddOp::Swap(..) => "Swap",
+                G1aAddOp::VectorCompose(..) => "VectorCompose",
+                G1aAddOp::GeneralVectorCompose(..) => "GeneralVectorCompose",
+                G1aAddOp::NonSimCompose(..) => "NonSimCompose",
+                G1aAddOp::Constrain(..) => "Constrain",
+            }
+        }
+    }
+
+    /// Names of all ADD operations (for coverage checks).
+    pub const ADD_OP_NAMES: [&str; 7] =
+        ["Compose", "Permute", "Swap", "VectorCompose", "GeneralVectorCompose", "NonSimCompose", "Constrain"];
+
+    fn shuffled(rng: &mut Rng, n: usize) -> Vec<usize> {
+        let mut v: Vec<usize> = (0..n).collect();
+        for i in (1..n).rev() {
+            let j = rng.below(i + 1);
+            v.swap(i, j);
+        }
+        v
+    }
+
+    /// Restricts a `Cudd_addNonSimCompose` vector to inputs on which C is
+    /// defined and deterministic:
+    ///
+    /// 1. entries that are the projection function of their variable (not
+    ///    substitutions for C) become `None`;
+    /// 2. no substituted function may depend on a substituted variable:
+    ///    otherwise the result of C depends on the computed-table contents
+    ///    (the key of both cofactors w.r.t. a substituted variable is the
+    ///    abstracted replacement relation, which does not distinguish the
+    ///    two cofactored vectors; see `oracle_g1a_add.rs`), and the
+    ///    contents legitimately differ between C and Rust (node hashes are
+    ///    addresses in C). Such substitutions are dropped (lowest index
+    ///    first); `lockstep_g1a_add_non_sim_interacting` covers them on
+    ///    fresh managers instead;
+    /// 3. C indexes arrays of `lastsub` entries with the index of the top
+    ///    variable, so every variable with index `>= lastsub` must lie
+    ///    below all substituted variables; substitutions are dropped
+    ///    (deepest level first) until this holds.
+    fn non_sim_filter(r: &G3R, mut v: Vec<Option<usize>>, drop_interacting: bool) -> Vec<Option<usize>> {
+        let dd = &r.side.dd;
+        let n = v.len();
+        let perm: Vec<i32> = (0..n as i32).map(|i| dd.read_perm(i)).collect();
+        let add01 = &r.pools.add01;
+        for (i, e) in v.iter_mut().enumerate() {
+            if let Some(k) = *e {
+                let g = add01[k % add01.len()];
+                if dd.is_constant(g) == 0
+                    && dd.node_read_index(g) == i as u32
+                    && dd.t(g) == dd.read_one()
+                    && dd.e(g) == dd.read_zero()
+                {
+                    *e = None;
+                }
+            }
+        }
+        let vals: Vec<Option<Vec<String>>> = v.iter().map(|e| e.map(|k| r.values(add01[k % add01.len()]))).collect();
+        let depends = |t: &[String], j: usize| (0..t.len()).any(|a| t[a] != t[a ^ (1 << j)]);
+        while let Some(i) = (0..n).find(|&i| {
+            drop_interacting &&
+            v[i].is_some() && (0..n).any(|j| v[j].is_some() && depends(vals[i].as_ref().unwrap(), j))
+        }) {
+            v[i] = None;
+        }
+        loop {
+            let lastsub = match v.iter().rposition(|e| e.is_some()) {
+                None => return v,
+                Some(l) => l + 1,
+            };
+            let deepest = (0..lastsub).filter(|&i| v[i].is_some()).max_by_key(|&i| perm[i]).unwrap();
+            if (lastsub..v.len()).all(|j| perm[j] > perm[deepest]) {
+                return v;
+            }
+            v[deepest] = None;
+        }
+    }
+
+    /// Generates a G1a ADD step. `NonSimCompose` vectors must still go
+    /// through `non_sim_filter`.
+    pub fn gen_add_op(rng: &mut Rng, nvars: usize) -> G1aAddOp {
+        let a = rng.below(1 << 16);
+        let b = rng.below(1 << 16);
+        let p_sub = [10, 40, 80, 100][rng.below(4)];
+        let entries = |rng: &mut Rng| -> Vec<Option<usize>> {
+            (0..nvars).map(|_| if rng.below(100) < p_sub { Some(rng.below(1 << 16)) } else { None }).collect()
+        };
+        match rng.below(14) {
+            0..=1 => G1aAddOp::Compose(a, b, rng.below(nvars)),
+            2..=3 => G1aAddOp::Permute(a, shuffled(rng, nvars).into_iter().map(|x| x as i32).collect()),
+            4 => {
+                let idx = shuffled(rng, nvars);
+                let k = rng.below(nvars / 2 + 1);
+                G1aAddOp::Swap(a, idx[..k].to_vec(), idx[k..2 * k].to_vec())
+            }
+            5..=6 => G1aAddOp::VectorCompose(a, entries(rng)),
+            7..=8 => {
+                let e = entries(rng).into_iter().map(|e| e.map(|x| (x, rng.below(1 << 16)))).collect();
+                G1aAddOp::GeneralVectorCompose(a, e)
+            }
+            9..=11 => {
+                let e = entries(rng);
+                G1aAddOp::NonSimCompose(a, e)
+            }
+            _ => G1aAddOp::Constrain(a, b),
+        }
+    }
+
+    fn g_of<N: Copy>(add: &[N], add01: &[N], i: usize) -> N {
+        let k = i % (add.len() + add01.len());
+        if k < add.len() {
+            add[k]
+        } else {
+            add01[k - add.len()]
+        }
+    }
+
+    /// Applies a G1a ADD step on the C side (result unreferenced).
+    pub fn apply_c(c: &G3C, op: &G1aAddOp) -> Option<*mut CDdNode> {
+        let dd = c.side.dd;
+        let p = &c.pools;
+        let g = |i: usize| g_of(&p.add, &p.add01, i);
+        let z = |i: usize| p.add01[i % p.add01.len()];
+        // SAFETY: all nodes come from this manager and are referenced (pool
+        // entries) or referenced here (projection functions and their
+        // complements, released after the call with the result protected).
+        unsafe {
+            let mut temps: Vec<*mut CDdNode> = Vec::new();
+            let proj = |i: usize, temps: &mut Vec<*mut CDdNode>| {
+                let v = Cudd_addIthVar(dd, i as c_int);
+                ffi::Cudd_Ref(v);
+                temps.push(v);
+                v
+            };
+            let r = match op {
+                G1aAddOp::Compose(f, gg, v) => Cudd_addCompose(dd, g(*f), z(*gg), *v as c_int),
+                G1aAddOp::Permute(f, perm) => {
+                    let mut perm = perm.clone();
+                    Cudd_addPermute(dd, g(*f), perm.as_mut_ptr())
+                }
+                G1aAddOp::Swap(f, xs, ys) => {
+                    let mut x: Vec<_> = xs.iter().map(|&i| proj(i, &mut temps)).collect();
+                    let mut y: Vec<_> = ys.iter().map(|&i| proj(i, &mut temps)).collect();
+                    Cudd_addSwapVariables(dd, g(*f), x.as_mut_ptr(), y.as_mut_ptr(), x.len() as c_int)
+                }
+                G1aAddOp::VectorCompose(f, e) | G1aAddOp::NonSimCompose(f, e) => {
+                    let mut v: Vec<_> = e
+                        .iter()
+                        .enumerate()
+                        .map(|(i, e)| match e {
+                            Some(k) => z(*k),
+                            None => proj(i, &mut temps),
+                        })
+                        .collect();
+                    if let G1aAddOp::VectorCompose(..) = op {
+                        Cudd_addVectorCompose(dd, g(*f), v.as_mut_ptr())
+                    } else {
+                        Cudd_addNonSimCompose(dd, g(*f), v.as_mut_ptr())
+                    }
+                }
+                G1aAddOp::GeneralVectorCompose(f, e) => {
+                    let mut on = Vec::new();
+                    let mut off = Vec::new();
+                    for (i, e) in e.iter().enumerate() {
+                        match e {
+                            Some((k1, k0)) => {
+                                on.push(g(*k1));
+                                off.push(g(*k0));
+                            }
+                            None => {
+                                let x = proj(i, &mut temps);
+                                let nx = Cudd_addCmpl(dd, x);
+                                assert!(!nx.is_null());
+                                ffi::Cudd_Ref(nx);
+                                temps.push(nx);
+                                on.push(x);
+                                off.push(nx);
+                            }
+                        }
+                    }
+                    Cudd_addGeneralVectorCompose(dd, g(*f), on.as_mut_ptr(), off.as_mut_ptr())
+                }
+                G1aAddOp::Constrain(f, cc) => Cudd_addConstrain(dd, g(*f), z(*cc)),
+            };
+            if !r.is_null() {
+                ffi::Cudd_Ref(r);
+            }
+            for t in temps {
+                ffi::Cudd_RecursiveDeref(dd, t);
+            }
+            if r.is_null() {
+                None
+            } else {
+                Some(r)
+            }
+        }
+    }
+
+    /// Applies a G1a ADD step on the Rust side (result referenced).
+    pub fn apply_r(r: &mut G3R, op: &G1aAddOp) -> Option<DdNode> {
+        let (add, add01) = (r.pools.add.clone(), r.pools.add01.clone());
+        let g = |i: usize| g_of(&add, &add01, i);
+        let z = |i: usize| add01[i % add01.len()];
+        let dd: &mut DdManager = &mut r.side.dd;
+        let mut temps: Vec<DdNode> = Vec::new();
+        let proj = |dd: &mut DdManager, i: usize, temps: &mut Vec<DdNode>| {
+            let v = dd.add_ith_var(i as i32).unwrap();
+            dd.ref_(v);
+            temps.push(v);
+            v
+        };
+        let res = match op {
+            G1aAddOp::Compose(f, gg, v) => dd.add_compose(g(*f), z(*gg), *v as i32),
+            G1aAddOp::Permute(f, perm) => dd.add_permute(g(*f), perm),
+            G1aAddOp::Swap(f, xs, ys) => {
+                let x: Vec<_> = xs.iter().map(|&i| proj(dd, i, &mut temps)).collect();
+                let y: Vec<_> = ys.iter().map(|&i| proj(dd, i, &mut temps)).collect();
+                dd.add_swap_variables(g(*f), &x, &y, x.len() as i32)
+            }
+            G1aAddOp::VectorCompose(f, e) | G1aAddOp::NonSimCompose(f, e) => {
+                let v: Vec<_> = e
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| match e {
+                        Some(k) => z(*k),
+                        None => proj(dd, i, &mut temps),
+                    })
+                    .collect();
+                if let G1aAddOp::VectorCompose(..) = op {
+                    dd.add_vector_compose(g(*f), &v)
+                } else {
+                    dd.add_non_sim_compose(g(*f), &v)
+                }
+            }
+            G1aAddOp::GeneralVectorCompose(f, e) => {
+                let mut on = Vec::new();
+                let mut off = Vec::new();
+                for (i, e) in e.iter().enumerate() {
+                    match e {
+                        Some((k1, k0)) => {
+                            on.push(g(*k1));
+                            off.push(g(*k0));
+                        }
+                        None => {
+                            let x = proj(dd, i, &mut temps);
+                            let nx = dd.add_cmpl(x).unwrap();
+                            dd.ref_(nx);
+                            temps.push(nx);
+                            on.push(x);
+                            off.push(nx);
+                        }
+                    }
+                }
+                dd.add_general_vector_compose(g(*f), &on, &off)
+            }
+            G1aAddOp::Constrain(f, cc) => dd.add_constrain(g(*f), z(*cc)),
+        };
+        if let Some(n) = res {
+            dd.ref_(n);
+        }
+        for t in temps {
+            dd.recursive_deref(t);
+        }
+        res
+    }
+
+    /// Parameters of a G1a ADD run.
+    #[derive(Clone, Debug)]
+    pub struct AddConfig {
+        pub seed: u64,
+        pub steps: usize,
+        pub nvars: usize,
+        /// Percentage of G1a ADD steps (the others are G3 steps).
+        pub percent: usize,
+        pub check_every: usize,
+        pub verbose: bool,
+    }
+
+    impl AddConfig {
+        pub fn new(seed: u64, steps: usize) -> AddConfig {
+            AddConfig { seed, steps, nvars: 7, percent: 40, check_every: 100, verbose: false }
+        }
+    }
+
+    /// Summary of a G1a ADD run.
+    #[derive(Clone, Debug, Default)]
+    pub struct AddStats {
+        pub steps: usize,
+        /// Per operation name: (calls, node results, NULL results).
+        pub per_op: std::collections::BTreeMap<&'static str, (usize, usize, usize)>,
+        /// Number of substituted entries passed to `Cudd_addNonSimCompose`.
+        pub non_sim_substitutions: usize,
+        pub final_counters: Option<Counters>,
+    }
+
+    /// Runs one lockstep sequence; returns the first mismatch, if any.
+    ///
+    /// Compared after every step: value vectors (truth tables for BDDs) and
+    /// `Cudd_DagSize` of new results, scalar results, NULL results, and all
+    /// manager counters (keys, dead, slots, minDead, GCs, peak, order).
+    pub fn run_g1a_add(cfg: &AddConfig) -> Result<AddStats, Mismatch> {
+        let n = cfg.nvars;
+        let mut rng = Rng::new(cfg.seed ^ 0x6A1A_ADD0);
+        let mut c = G3C::new(0);
+        let mut r = G3R::new(0);
+        let fail = |step: usize, what: String| Mismatch { seed: cfg.seed, step, op: Op::NewVar, what };
+        let mut stats = AddStats::default();
+
+        /* Variables at random levels. */
+        for i in 0..n {
+            let level = rng.below(i + 1) as c_int;
+            // SAFETY: plain C call.
+            unsafe { ffi::Cudd_bddNewVarAtLevel(c.side.dd, level) };
+            r.side.dd.bdd_new_var_at_level(level).unwrap();
+        }
+        c.nvars = n;
+        r.nvars = n;
+
+        /* Initial pools: ADD projection functions, constants, BDD vars. */
+        let mut init: Vec<AOp> = (0..n).map(AOp::IthVar).collect();
+        init.extend((0..3).map(AOp::Const));
+        for op in init {
+            if let (G3Result::Node(k, Some(cn)), G3Result::Node(_, Some(rn))) = (c.apply(&op), r.apply(&op)) {
+                push(&mut c.pools, k, cn);
+                push(&mut r.pools, k, rn);
+            }
+        }
+        for i in 0..n {
+            // SAFETY: plain C calls on the C manager.
+            let cv = unsafe {
+                let v = ffi::Cudd_bddIthVar(c.side.dd, i as c_int);
+                ffi::Cudd_Ref(v);
+                v
+            };
+            c.pools.bdd.push(cv);
+            let rv = r.side.dd.bdd_ith_var(i as i32).unwrap();
+            r.side.dd.ref_(rv);
+            r.pools.bdd.push(rv);
+        }
+
+        for step in 1..=cfg.steps {
+            if rng.below(100) < cfg.percent {
+                let mut op = gen_add_op(&mut rng, n);
+                if let G1aAddOp::NonSimCompose(f, e) = op {
+                    op = G1aAddOp::NonSimCompose(f, non_sim_filter(&r, e, true));
+                }
+                if cfg.verbose {
+                    eprintln!("step {} {:?}", step, op);
+                }
+                if let G1aAddOp::NonSimCompose(_, e) = &op {
+                    stats.non_sim_substitutions += e.iter().filter(|e| e.is_some()).count();
+                }
+                let what = |m: String| fail(step, format!("{:?}: {}", op, m));
+                let cn = apply_c(&c, &op);
+                let rn = apply_r(&mut r, &op);
+                let entry = stats.per_op.entry(op.name()).or_default();
+                entry.0 += 1;
+                match (cn, rn) {
+                    (None, None) => entry.2 += 1,
+                    (Some(cn), Some(rn)) => {
+                        entry.1 += 1;
+                        let (cv, rv) = (c.values(cn), r.values(rn));
+                        if cv != rv {
+                            return Err(what(format!("ADD values differ:\n  C    {:?}\n  Rust {:?}", cv, rv)));
+                        }
+                        let cs = c.side.dag_size(cn);
+                        let rs = r.side.dd.dag_size(rn);
+                        if cs != rs {
+                            return Err(what(format!("DagSize C {} Rust {}", cs, rs)));
+                        }
+                        /* Same pool policy as run_g3: no infinite values in
+                        ** operand pools. */
+                        if rv.iter().any(|v| v.contains("inf") || v == "nan") {
+                            c.pools.sink.push(cn);
+                            r.pools.sink.push(rn);
+                        } else {
+                            c.pools.add.push(cn);
+                            r.pools.add.push(rn);
+                        }
+                    }
+                    (cn, rn) => return Err(what(format!("NULL mismatch: C {:?} Rust {:?}", cn.is_some(), rn.is_some()))),
+                }
+            } else {
+                let mut op = gen_op(&mut rng, &r.pools, n, 0, true);
+                if let AOp::Transfer(a) = op {
+                    op = AOp::Cmpl(a);
+                }
+                if cfg.verbose {
+                    eprintln!("step {} {:?}", step, op);
+                }
+                let what = |m: String| fail(step, format!("{:?}: {}", op, m));
+                match (c.apply(&op), r.apply(&op)) {
+                    (G3Result::Node(k, cn), G3Result::Node(_, rn)) => match (cn, rn) {
+                        (None, None) => {}
+                        (Some(cn), Some(rn)) => {
+                            let mut kind = k;
+                            if k == Kind::Bdd {
+                                if c.side.truth_table(cn, n) != r.side.truth_table(rn, n) {
+                                    return Err(what("BDD truth tables differ".into()));
+                                }
+                            } else {
+                                let (cv, rv) = (c.values(cn), r.values(rn));
+                                if cv != rv {
+                                    return Err(what(format!("ADD values differ:\n  C    {:?}\n  Rust {:?}", cv, rv)));
+                                }
+                                if rv.iter().any(|v| v.contains("inf") || v == "nan") {
+                                    kind = Kind::Sink;
+                                }
+                            }
+                            let cs = c.side.dag_size(cn);
+                            let rs = r.side.dd.dag_size(rn);
+                            if cs != rs {
+                                return Err(what(format!("DagSize C {} Rust {}", cs, rs)));
+                            }
+                            push(&mut c.pools, kind, cn);
+                            push(&mut r.pools, kind, rn);
+                        }
+                        (cn, rn) => {
+                            return Err(what(format!("NULL mismatch: C {:?} Rust {:?}", cn.is_some(), rn.is_some())))
+                        }
+                    },
+                    (G3Result::Scalar(cs), G3Result::Scalar(rs)) => {
+                        if cs != rs {
+                            return Err(what(format!("result C {} Rust {}", cs, rs)));
+                        }
+                    }
+                    (G3Result::Unit, G3Result::Unit) => {}
+                    (co, ro) => return Err(what(format!("result kinds differ: {:?} / {:?}", co, ro))),
+                }
+            }
+            let cc = c.side.counters();
+            let rc = r.side.counters();
+            if cc != rc {
+                return Err(fail(step, format!("counters differ:\n  C    {:?}\n  Rust {:?}", cc, rc)));
+            }
+            if (cfg.check_every != 0 && step % cfg.check_every == 0) || step == cfg.steps {
+                let cd = c.side.debug_check();
+                let rd = r.side.debug_check();
+                if cd != 0 || rd != 0 {
+                    return Err(fail(step, format!("DebugCheck C {} Rust {}", cd, rd)));
+                }
+            }
+            stats.steps = step;
+        }
+        stats.final_counters = Some(r.side.counters());
+        Ok(stats)
+    }
+
+    /// Builds (referenced) the ADD of a value vector on the C side.
+    fn build_c(c: &G3C, t: &[f64]) -> *mut CDdNode {
+        let dd = c.side.dd;
+        // SAFETY: plain C calls on this manager; operands are referenced.
+        unsafe {
+            let k = t.len().trailing_zeros() as usize;
+            if k == 0 {
+                let r = Cudd_addConst(dd, t[0]);
+                ffi::Cudd_Ref(r);
+                return r;
+            }
+            let lo = build_c(c, &t[..t.len() / 2]);
+            let hi = build_c(c, &t[t.len() / 2..]);
+            let x = Cudd_addIthVar(dd, (k - 1) as c_int);
+            ffi::Cudd_Ref(x);
+            let r = Cudd_addIte(dd, x, hi, lo);
+            assert!(!r.is_null());
+            ffi::Cudd_Ref(r);
+            for t in [x, lo, hi] {
+                ffi::Cudd_RecursiveDeref(dd, t);
+            }
+            r
+        }
+    }
+
+    /// Builds (referenced) the ADD of a value vector on the Rust side.
+    fn build_r(r: &mut G3R, t: &[f64]) -> DdNode {
+        let k = t.len().trailing_zeros() as usize;
+        if k == 0 {
+            let n = r.side.dd.add_const(t[0]).unwrap();
+            r.side.dd.ref_(n);
+            return n;
+        }
+        let lo = build_r(r, &t[..t.len() / 2]);
+        let hi = build_r(r, &t[t.len() / 2..]);
+        let dd = &mut r.side.dd;
+        let x = dd.add_ith_var((k - 1) as i32).unwrap();
+        dd.ref_(x);
+        let n = dd.add_ite(x, hi, lo).unwrap();
+        dd.ref_(n);
+        for t in [x, lo, hi] {
+            dd.recursive_deref(t);
+        }
+        n
+    }
+
+    /// `Cudd_SetVarMap(dd, NULL, NULL, 0)` on both sides: once the map
+    /// exists, this clears the computed table (public API on both sides).
+    fn flush_caches(c: &G3C, r: &mut G3R) {
+        // SAFETY: n = 0, the arrays are not read.
+        let ok = unsafe { super::Cudd_SetVarMap(c.side.dd, std::ptr::null_mut(), std::ptr::null_mut(), 0) };
+        assert_eq!(ok, 1);
+        assert_eq!(r.side.dd.set_var_map(&[], &[], 0), 1);
+    }
+
+    /// `Cudd_addNonSimCompose` with substituted functions that depend on
+    /// substituted variables (`calls` calls on one manager with `nvars`
+    /// variables at random levels; the computed table is cleared on both
+    /// sides before each call through `Cudd_SetVarMap`).
+    ///
+    /// C's result then depends on the computed-table contents (see
+    /// [`non_sim_filter`]): within one call, whether the entry stored for
+    /// one cofactor is still there when the other cofactor looks it up
+    /// depends on slot collisions, i.e. on node addresses in C and arena
+    /// indices in Rust, and on the cache size. The mismatch rate falls with
+    /// the cache size (3000 seeds, 7 variables, one call: 478 mismatches
+    /// with 32 slots, 110 with 4096, none with the default size or 2^20;
+    /// later calls on the same manager occasionally differ even with the
+    /// default size), so the test uses one call per fresh manager with
+    /// `cache_size = 2^20` (`0`: default). Returns the number of calls
+    /// whose substituted functions interact, and the first mismatch, if
+    /// any (values, `Cudd_DagSize`, NULL results, counters).
+    pub fn run_non_sim_interacting(seed: u64, nvars: usize, calls: usize, cache_size: u32) -> Result<usize, Mismatch> {
+        let n = nvars;
+        let mut rng = Rng::new(seed ^ 0x6A1A_5157);
+        let mut c = G3C::new(0);
+        let mut r = G3R::new(0);
+        if cache_size != 0 {
+            c.side = crate::CSide::with_sizes(0, ffi::CUDD_UNIQUE_SLOTS, cache_size);
+            r.side = crate::RSide::with_sizes(0, cudd::CUDD_UNIQUE_SLOTS, cache_size);
+        }
+        let fail = |step: usize, what: String| Mismatch { seed, step, op: Op::NewVar, what };
+        for i in 0..n {
+            let level = rng.below(i + 1) as c_int;
+            // SAFETY: plain C call.
+            unsafe { ffi::Cudd_bddNewVarAtLevel(c.side.dd, level) };
+            r.side.dd.bdd_new_var_at_level(level).unwrap();
+        }
+        c.nvars = n;
+        r.nvars = n;
+        flush_caches(&c, &mut r);
+        let rows = 1usize << n;
+        let mut interacting = 0;
+        for step in 1..=calls {
+            let dom = [0.0, 1.0, 2.0, 3.0, -1.0];
+            let fv: Vec<f64> = (0..rows).map(|_| dom[rng.below(dom.len())]).collect();
+            let (cf, rf) = (build_c(&c, &fv), build_r(&mut r, &fv));
+            c.pools.add.push(cf);
+            r.pools.add.push(rf);
+            let fpos = r.pools.add.len() - 1;
+            let mut entries = Vec::new();
+            for _ in 0..n {
+                if rng.below(100) < 70 {
+                    let mask = rng.below(rows);
+                    let base: Vec<f64> = (0..rows).map(|_| rng.below(2) as f64).collect();
+                    let gv: Vec<f64> = (0..rows).map(|a| base[a & mask]).collect();
+                    let (cg, rg) = (build_c(&c, &gv), build_r(&mut r, &gv));
+                    c.pools.add01.push(cg);
+                    r.pools.add01.push(rg);
+                    entries.push(Some(r.pools.add01.len() - 1));
+                } else {
+                    entries.push(None);
+                }
+            }
+            let entries = non_sim_filter(&r, entries, false);
+            if non_sim_filter(&r, entries.clone(), true) != entries {
+                interacting += 1;
+            }
+            let op = G1aAddOp::NonSimCompose(fpos, entries);
+            let what = |m: String| fail(step, format!("{:?}: {}", op, m));
+            flush_caches(&c, &mut r);
+            match (apply_c(&c, &op), apply_r(&mut r, &op)) {
+                (Some(cn), Some(rn)) => {
+                    let (cv, rv) = (c.values(cn), r.values(rn));
+                    c.pools.add.push(cn);
+                    r.pools.add.push(rn);
+                    if cv != rv {
+                        return Err(what(format!("ADD values differ:\n  C    {:?}\n  Rust {:?}", cv, rv)));
+                    }
+                    if c.side.dag_size(cn) != r.side.dd.dag_size(rn) {
+                        return Err(what("DagSize differs".into()));
+                    }
+                }
+                (None, None) => {}
+                (cn, rn) => return Err(what(format!("NULL mismatch: C {:?} Rust {:?}", cn.is_some(), rn.is_some()))),
+            }
+            let (cc, rc) = (c.side.counters(), r.side.counters());
+            if cc != rc {
+                return Err(what(format!("counters differ:\n  C    {:?}\n  Rust {:?}", cc, rc)));
+            }
+        }
+        if c.side.debug_check() != 0 || r.side.debug_check() != 0 {
+            return Err(fail(calls, "DebugCheck failed".into()));
+        }
+        Ok(interacting)
+    }
+
+    fn push<N>(p: &mut crate::ops_g3::Pools<N>, k: Kind, n: N) {
+        match k {
+            Kind::Add => p.add.push(n),
+            Kind::Add01 => p.add01.push(n),
+            Kind::Bdd => p.bdd.push(n),
+            Kind::Sink => p.sink.push(n),
+        }
+    }
+}
+
+pub use add::{gen_add_op, run_g1a_add, run_non_sim_interacting, AddConfig, AddStats, G1aAddOp, ADD_OP_NAMES};

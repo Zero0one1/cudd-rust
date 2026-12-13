@@ -1037,9 +1037,10 @@ impl DdManager {
     /// cofactor arrays have `lastsub` entries but are indexed with the index
     /// of the top variable, which can be `>= lastsub` when a variable that is
     /// not substituted lies above a substituted one in the order (a heap
-    /// overflow in C). The port sizes the arrays to cover that index and
-    /// reads such entries as NULL; for these inputs C's behaviour is
-    /// undefined.
+    /// overflow in C, whose behaviour is undefined for these inputs). The
+    /// port sizes the arrays to cover that index and, since a variable with
+    /// index `>= lastsub` is never substituted, uses its projection function
+    /// there (what `vector[index]` holds at the top level call).
     #[doc(alias = "cuddAddNonSimComposeRecur")]
     fn cudd_add_non_sim_compose_recur(
         &mut self,
@@ -1157,24 +1158,47 @@ impl DdManager {
         /* Retrieve the 0-1 ADD for the current top variable from vector,
         ** and call cuddAddIteRecur with the T and E we just created.
         */
-        let vi = vector.get(index as usize).copied().unwrap_or(DdNode::NULL);
+        let mut vi = vector.get(index as usize).copied().unwrap_or(DdNode::NULL);
+        let mut proj = DdNode::NULL;
         if vi.is_null() {
-            // C would pass NULL (or read out of bounds) to cuddAddIteRecur
-            // and crash; only reachable through the undefined case above.
-            self.recursive_deref(t);
-            self.recursive_deref(e);
-            self.error_code = CuddErrorType::InternalError;
-            return None;
+            if (index as i32) < lastsub {
+                // Unreachable: only the processed index is cleared.
+                self.recursive_deref(t);
+                self.recursive_deref(e);
+                self.error_code = CuddErrorType::InternalError;
+                return None;
+            }
+            // Deviation (C reads out of bounds here): the variable is not
+            // substituted, so its entry is the projection function.
+            let (one, zero) = (self.dd_one(), self.dd_zero());
+            match self.cudd_unique_inter(index as i32, one, zero) {
+                Some(p) => {
+                    self.cudd_ref(p);
+                    proj = p;
+                    vi = p;
+                }
+                None => {
+                    self.recursive_deref(t);
+                    self.recursive_deref(e);
+                    return None;
+                }
+            }
         }
         let r = match self.cudd_add_ite_recur(vi, t, e) {
             Some(r) => r,
             None => {
+                if !proj.is_null() {
+                    self.recursive_deref(proj);
+                }
                 self.recursive_deref(t);
                 self.recursive_deref(e);
                 return None;
             }
         };
         self.cudd_ref(r);
+        if !proj.is_null() {
+            self.recursive_deref(proj);
+        }
         self.recursive_deref(t);
         self.recursive_deref(e);
         self.cudd_deref(r);
