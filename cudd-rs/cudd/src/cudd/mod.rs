@@ -21,6 +21,7 @@ pub mod reorder;
 pub mod interact;
 pub mod group;
 pub mod window;
+pub mod symmetry;
 pub mod sat;
 pub mod table;
 pub mod util;

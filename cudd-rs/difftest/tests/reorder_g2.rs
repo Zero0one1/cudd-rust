@@ -219,3 +219,18 @@ fn group_sift_conv() {
     grouped_sweep(R::GroupSiftConv, 10);
     grouped_sweep(R::Window3, 10);
 }
+
+#[test]
+fn symm_sift() {
+    method_sweep(R::SymmSift, 25, true);
+    method_sweep(R::SymmSiftConv, 20, false);
+    grouped_sweep(R::SymmSift, 10);
+}
+
+#[test]
+fn autodyn_other_methods() {
+    autodyn_sweep(R::SymmSift, 8);
+    autodyn_sweep(R::GroupSift, 8);
+    autodyn_sweep(R::Window3Conv, 6);
+    autodyn_sweep(R::RandomPivot, 6);
+}

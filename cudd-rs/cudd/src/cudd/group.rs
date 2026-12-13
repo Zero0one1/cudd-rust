@@ -1358,8 +1358,6 @@ impl DdManager {
 
 // TEMPORARY stubs (replaced as the method modules land).
 impl DdManager {
-    pub(crate) fn cudd_symm_sifting(&mut self, _l: i32, _u: i32) -> i32 { 0 }
-    pub(crate) fn cudd_symm_sifting_conv(&mut self, _l: i32, _u: i32) -> i32 { 0 }
     pub(crate) fn cudd_annealing(&mut self, _l: i32, _u: i32) -> i32 { 0 }
     pub(crate) fn cudd_ga(&mut self, _l: i32, _u: i32) -> i32 { 0 }
     pub(crate) fn cudd_linear_and_sifting(&mut self, _l: i32, _u: i32) -> i32 { 0 }
