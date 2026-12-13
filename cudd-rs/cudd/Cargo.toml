@@ -4,6 +4,8 @@ description = "Faithful, 100% safe Rust port of CUDD 3.0, the Colorado Universit
 edition.workspace = true
 license.workspace = true
 version.workspace = true
+# Oldest supported compiler: std::ptr::fn_addr_eq (hooks) is stable since 1.85.
+rust-version = "1.85"
 repository = "https://github.com/Zero0one1/cudd-rust"
 readme = "../README.md"
 keywords = ["bdd", "decision-diagram", "cudd", "zdd", "verification"]
