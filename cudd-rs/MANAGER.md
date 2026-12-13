@@ -289,6 +289,10 @@ rules, gates, hazards, conflict-avoidance).
     testobj/testmulti, own C programs) on the Rust port. It serves compatibility and gives a second differential harness.
   - DOCS (a30ec16e238f3dc71, wt/docs): crate docs, 7 examples, doc-tests, publish dry-run, README status.
   Disk: /utils 93% used (134G free); .temp is 36G. Watch it.
+- 20:05 **perf merged** (5f8783b). Told g4b, verif, capi and docs to merge trans-v2.
+  xcpp2 done (efdbabb): obj layer has the G4a/G5 wrappers, testobj compares all 602 lines (176 in a fresh manager because of
+  the G4b gap; a third detection of the same gap), callback panics no longer leak, and clone-while-borrowed is deferred.
+  X-cpp 486/496 by hand. New C defect: Cudd_SplitSet leaks refs (53 of 2000 calls in libcudd). Queued after g7tests.
 
 ## Lessons (verification)
 - Placeholders for unported cases must fail loudly (panic "not ported" or a dedicated error), not return a plausible
