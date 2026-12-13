@@ -31,6 +31,20 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   trees×150 ops (450000 comparisons) + 30000 ReadGroups inputs, epd 4.0M ops + ~1.98M strings +
   ~67300 alignment pairs, apa 600000 cases + 440000 rounding + ~63000 minterm pairs, util_qsort
   200000 arrays, printf 2.0M values; plus 8× longer sequences (st 12000 ops, mtr 1200 ops).
+- 2026-12-13 `trans-v2-support` (8f3d0d5, review fixes) **merged**. 0 warnings, 29/29 tests (on the
+  branch and again on trans-v2 after the merge), `#![forbid(unsafe_code)]`, all test RNGs salted via
+  `Rng::seeded`. New salts 4711 and 987654321 at `CUDD_DIFFTEST_SCALE=10`, release with overflow
+  checks: all green; per salt st 1200 tables / 114000 order comparisons, mtr 450000 tree
+  comparisons + 30000 ReadGroups inputs (3528 / 3608 accepted, 2967 / 3073 skipped as >32-char
+  tokens), epd 4.0M ops + ~1.98M strings + ~67350 alignment pairs, apa 600000 + 440000 rounding +
+  ~62700 minterm pairs, util_qsort 200000, printf 2.0M. The Mtr_ReadGroups deviation entry matches
+  the integrator's objdump and probe findings.
+- 2026-12-13 `trans-v2-apimap` (4080005) **merged**. api_map.csv: only the signature column
+  changed (445 C++ rows gain `const`). coverage.py now counts multi-alias attrs and same-named
+  fns: on trans-v2, P0-support **130/139 (93.5%)**, 2979/3098 LoC. The 9 missing are the
+  documented skips (EpdAlloc/EpdFree, st_free_table/st_free_gen, deleteStringStream,
+  util_pipefork, MMalloc/MMrealloc/MMout_of_memory). The 15 "unknown alias" warnings are
+  macros and types (FIND_ENTRY, st_table, ...) that the map does not list.
 
 ## Work packages
 
