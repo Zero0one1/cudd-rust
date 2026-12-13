@@ -58,19 +58,19 @@ Not specified:
 
 | category | C: names / cases / failing | Rust: names / cases / failing |
 |---|---|---|
-| bdd | 79 / 23 072 / 7 | 78 / 22 712 / 8 |
-| bdd_util | 51 / 18 223 / 8 | 49 / 17 494 / 7 |
+| bdd | 79 / 23 072 / 7 | 78 / 22 712 / 7 |
+| bdd_util | 51 / 18 223 / 8 | 51 / 18 223 / 7 |
 | add | 74 / 25 268 / 9 | 73 / 24 899 / 9 |
 | zdd | 32 / 11 715 / 3 | not ported yet |
-| approx | 35 / 13 097 / 8 (4 of them "informative") | not ported yet |
-| **total** | 272 / 92 015 / 35 | 200 / 65 105 / 24 |
+| approx | 35 / 13 097 / 8 (4 of them "informative") | 35 / 13 097 / 8 (same 4 informative) |
+| **total** | 272 / 92 015 / 35 | 237 / 78 931 / 31 |
 
 - **Names** are recorded spec items, including edge-case sub-items such as `inequality/N=0` or `add_round_off@second_n`.
 - **Why Rust has fewer names:**
-  - `zdd_dag_size`, the ZDD part of the `dag_size` check, is not run;
-  - `Cudd_SplitSet`, `Cudd_bddMinimize` and `Cudd_addRestrict` are not ported.
+  - the ZDD category and `zdd_dag_size`, the ZDD part of the `dag_size` check, are not run (ZDD adapters wait for G4a);
+  - `Cudd_addRestrict` is not ported yet. `Cudd_SplitSet` and `Cudd_bddMinimize` are now checked (spec2, 163c706).
 - **Informative names:** `approx/informative:*` names measure properties the docs do not promise. They never count as deviations.
-- **Larger run:** seed 7 with 300 cases per n covers bdd, bdd_util and add with 491 043 C cases and 480 225 Rust cases. It fails exactly the same names.
+- **Larger run:** seed 7 with 300 cases per n covers all categories with 680 389 C cases (37 failing names) and 583 325 Rust cases (33 failing names). Apart from `cof_minterm` and the C-only ZDD names, they fail exactly the same names.
 
 ### 3.2 C and Rust side by side (every failing name; default config, pass/fail)
 
@@ -78,8 +78,7 @@ Not specified:
 |---|---:|---:|---|
 | inequality/N=0 | 31/132 | 31/132 | both: C bug, kept by the port |
 | bdd_{and,or,xnor,ite,exist_abstract,and_abstract}_limit/uint_max | 10/38 | 10/38 | both: C bug, kept |
-| bdd_is_var | 369/0 | 344/25 | **Rust only: port divergence** (C UB) |
-| cof_minterm | 245/124 | 369/0 | **C only: C bug fixed in the port** |
+| cof_minterm | 246/123 | 369/0 | **C only: C bug fixed in the port** |
 | bdd_np_and | 327/33 | 327/33 | both: C vs doc |
 | subset_with_mask_vars | 309/60 | 309/60 | both: C bug |
 | bdd_char_to_vect | 252/117 | 252/117 | both: C vs doc |
@@ -98,14 +97,15 @@ Not specified:
 | add_new_var_at_level@beyond | 0/14 | 0/14 | both: C vs doc |
 | zdd_dag_size | 9/360 | n/a | C: doc error ("duplicates Cudd_DagSize") |
 | zdd_divide, zdd_divide_f | 284/3, 285/2 | n/a | C bug (dead-node counters) |
-| subset_short_paths, superset_short_paths | 341/28, 694/26 | n/a | C bug (hardlimit not enforced) |
-| subset_compress, superset_compress | 361/8, 351/9 | n/a | inherited from ShortPaths (threshold 0) |
+| subset_short_paths, superset_short_paths | 341/28, 694/26 | 341/28, 694/26 | both: C bug (hardlimit not enforced), kept |
+| subset_compress, superset_compress | 361/8, 351/9 | 361/8, 351/9 | both: inherited from ShortPaths (threshold 0) |
+| approx informative rows (biased_under_approx, subset_heavy_branch, subset_short_paths ×3, bdd_clipping_and_abstract) | | | identical counts on both sides |
 
-Everything else passes for both implementations. `tests/rust_port.rs` turns this table into a regression gate. It fails if C and Rust ever fail different names, apart from the two documented differences.
+Everything else passes for both implementations. `tests/rust_port.rs` turns this table into a regression gate. It fails if C and Rust ever fail different names, apart from the documented `cof_minterm` difference. `rust_unported_list_is_current` fails if the unported list goes stale.
 
 ### 3.3 Rust port findings
 
-The port violates the spec exactly where C does, with two exceptions. Both come from C memory errors.
+The port violates the spec exactly where C does, with one remaining exception, which comes from a C memory error. A second one (`bdd_is_var`) was fixed in the port after the spec found it.
 
 1. **`Cudd_bddIsVar` on a complemented projection function (port divergence).**
    - `bdd_is_var(!x)` returns 1 in Rust. C returns 0, and the spec (B-21) requires 0.
@@ -114,17 +114,19 @@ The port violates the spec exactly where C does, with two exceptions. Both come 
    - The port's `cudd_t` ignores the complement bit, so it reads the real children of `x`.
    - The port follows the C source and the C binary follows the UB. Only the spec says which one is right.
    - Reproducer: n = 1, `f = Not(bddIthVar(0))`. It fails in 25 of 369 default cases.
-   - Suggested fix, forwarded to the core agent: return 0 for complemented `f` in `cudd/src/cudd/api.rs:194`.
+   - **Fixed** in the port by corefix2 (67fdc4f): `bdd_is_var` returns 0 for complemented `f`. The gate now requires both sides to pass.
 2. **`Cudd_CofMinterm` on a constant (C bug, fixed by the port).**
    - C reads `values[size-1]` of a 1-element array (cuddSign.c:126-135) and gets garbage.
    - Its pass count varies from run to run (244 or 245 of 369).
    - The port allocates `size + 1` entries and passes every case.
 
-There is no other difference in 65 105 Rust cases (480 225 with seed 7). The port reproduces every ADD defect of C case for case, including the cache-key bugs and the CountMinterm constant-table pollution. This is strong evidence that the port is faithful on these packages.
+There is no other difference in 78 931 Rust cases (583 325 with seed 7). The port reproduces every ADD defect of C case for case, including the cache-key bugs and the CountMinterm constant-table pollution. This is strong evidence that the port is faithful on these packages.
+
+The approximation package matches C case for case, including the clipping functions whose results depend on cache contents, and the shared ShortPaths hardlimit bug.
 
 Not checked for Rust:
-- the ZDD and approximation packages, which are not merged;
-- `Cudd_SplitSet`, `Cudd_bddMinimize` and `Cudd_addRestrict`, which are not ported.
+- the ZDD package, which is not merged yet;
+- `Cudd_addRestrict`, which is not ported yet.
 
 The adapters for these panic with "not ported", and the checks skip them through `DdImpl::HAS_ZDD` and `DdImpl::UNPORTED`.
 
@@ -298,7 +300,7 @@ A faithful port reproduces every defect that lives in the C source. C and Rust t
   - C-only categories: the ShortPaths hard limit, zddDagSize, zddVarsFromBddVars.
 - **One existing oracle encoded the bug.** The G1a oracle tests specified NPAnd as "the functional spec of the C recursion", so they captured the C behaviour rather than the doc.
 
-The spec also decides **who is right when C and Rust differ because of UB**. `bdd_is_var` differs between the C binary and the port. Differential testing could only report the mismatch. The spec shows that the port is the side that violates the doc.
+The spec also decides **who is right when C and Rust differ because of UB**. `bdd_is_var` differed between the C binary and the port. Differential testing could only report the mismatch. The spec showed that the port was the side that violated the doc, and the port was fixed (corefix2).
 
 ### 6.3 Strengths and limits of each method
 
@@ -322,4 +324,4 @@ The `rust_port` test makes this classification permanent.
 - **Small sizes only:** n <= 8, or 12 for the limit checks. Behaviour that needs large DDs or memory pressure is not exercised: timeouts, `maxLive`, real `limit` enforcement.
 - **Identity variable order** except where a check shuffles explicitly. Reordering is not specified.
 - **Quality claims are not enforced.** Relations accept every result the doc allows, so claims such as "small" or "tries to" are only measured, as informative rows.
-- **Rust adapters still to add.** Once the ZDD and approximation packages are merged into `trans-v2`, add `rimpl_zdd.rs` and `rimpl_approx.rs`, following `rimpl_bdd.rs`.
+- **Rust adapters still to add.** `rimpl_approx.rs` is done. Once the ZDD package is merged into `trans-v2`, add `rimpl_zdd.rs`, following `rimpl_bdd.rs`.
