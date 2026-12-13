@@ -6,8 +6,8 @@
 //! `&self` while some port functions (`dag_size`) take `&mut self`.
 //!
 //! ZDD operations are not yet merged into the port's integration branch: the ZDD
-//! primitives panic with "not ported", and the ZDD / approximation check lists are not run
-//! for this implementation.
+//! primitives panic with "not ported", and the ZDD check list is not run for this
+//! implementation.
 
 use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
@@ -81,7 +81,7 @@ impl DdImpl for RustImpl {
     type Zdd = DdNode;
     const NAME: &'static str = "Rust port (cudd crate)";
     const HAS_ZDD: bool = false;
-    const UNPORTED: &'static [&'static str] = &["split_set", "bdd_minimize", "add_restrict"];
+    const UNPORTED: &'static [&'static str] = &["add_restrict"];
 
     fn new(nvars: usize, nzvars: usize) -> Self {
         let mut dd = DdManager::init(nvars as u32, nzvars as u32, cudd::CUDD_UNIQUE_SLOTS, 1 << 12, 0)

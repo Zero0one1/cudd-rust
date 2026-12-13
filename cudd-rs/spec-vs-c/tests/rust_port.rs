@@ -3,24 +3,19 @@
 //! The port is meant to be faithful to the C source, so it should violate the spec exactly
 //! where C does (shared C defects / doc issues) and nowhere else. `rust_vs_c_*` assert that
 //! the set of failing spec items is the same for both implementations, except for the
-//! documented differences below. Categories without a port yet (ZDD, approximation) are
-//! not run.
+//! documented differences below. The ZDD category (no port yet) is not run.
+//!
+//! History: `bdd_is_var` used to be a Rust-only failure (the port read the children of a
+//! complemented handle where C relies on UB); fixed by corefix2 (67fdc4f), so it is no longer
+//! listed and the gate now requires both sides to pass it.
 
 use std::collections::BTreeSet;
 
 use spec_vs_c::harness::{run_checks, Check};
-use spec_vs_c::{ops_add, ops_bdd, ops_bdd_util, CImpl, Cfg, RustImpl, Stats};
+use spec_vs_c::{ops_add, ops_approx, ops_bdd, ops_bdd_util, CImpl, Cfg, RustImpl, Stats};
 
 /// Spec items where C and Rust disagree, with the reason. `(item, failing side)`.
 const DOCUMENTED_DIFFERENCES: &[(&str, &str, &str)] = &[
-    (
-        "bdd_is_var",
-        "rust",
-        "Cudd_bddIsVar(dd, Not(x)): C evaluates cuddT/cuddE on the complemented (misaligned) pointer \
-         (cuddAPI.c:241, undefined behaviour) and in practice returns 0; the port's cudd_t/cudd_e ignore the \
-         complement bit, so it returns 1 for the complement of a projection function. Spec (B-21): only \
-         positive projection functions are variables.",
-    ),
     (
         "cof_minterm",
         "c",
@@ -71,4 +66,17 @@ fn rust_vs_c_bdd_util() {
 fn rust_vs_c_add() {
     let (c, r) = run(ops_add::checks::<CImpl>(), ops_add::checks::<RustImpl>());
     compare("add", &c, &r);
+}
+
+#[test]
+fn rust_vs_c_approx() {
+    let (c, r) = run(ops_approx::checks::<CImpl>(), ops_approx::checks::<RustImpl>());
+    compare("approx", &c, &r);
+}
+
+/// Items checked for C but not for Rust must be exactly the declared unported ones.
+#[test]
+fn rust_unported_list_is_current() {
+    use spec_vs_c::DdImpl;
+    assert_eq!(<RustImpl as DdImpl>::UNPORTED, &["add_restrict"]);
 }
