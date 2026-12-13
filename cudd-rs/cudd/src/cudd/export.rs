@@ -3,7 +3,7 @@
 //!
 //! Node names: C prints `(ptruint) f / sizeof(DdNode)` (possibly masked to
 //! the hex digits in which the addresses of the dumped nodes differ). Here
-//! the address is the handle's pseudo-address [`DdNode::ptr`]
+//! the address is the handle's pseudo-address `DdNode::ptr`
 //! (`index << 4 | complement`) and the node size is 16, so a printed name
 //! is the arena index of the node (the same IDs as `Cudd_PrintDebug`).
 //! The text is therefore identical to C's after renaming the node names.

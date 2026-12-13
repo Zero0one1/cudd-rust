@@ -3,9 +3,9 @@
 //! C stores the per-node counts in pages of doubles and ints and keeps
 //! pointers into those pages in a `NodeData` struct per visited node
 //! (`ResizeNodeDataPages`, `ResizeCountMintermPages`,
-//! `ResizeCountNodePages` grow the pages). Here each [`HbNodeData`] owns
+//! `ResizeCountNodePages` grow the pages). Here each `HbNodeData` owns
 //! its counts and lives in a growable `Vec`; the `st_table`s are the ported
-//! [`StTable`](crate::st::StTable) keyed by the node handle. The only
+//! `StTable` keyed by the node handle. The only
 //! iteration over a table is the final dereferencing of the stored nodes,
 //! whose order does not affect the result (every count ends the same).
 

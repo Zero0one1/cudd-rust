@@ -58,7 +58,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G2-reorder | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddLevelQ, cuddInteract | todo | |
 | G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | verified (see notes) | Branch `trans-v2-g3`. coverage.py: G3-add **77/77** (the 4 cuddAPI.c rows `Cudd_addNewVar/NewVarAtLevel/IthVar/Const` were already in P0-core), plus `Cudd_addComputeCube` (cuddUtil.c, in `util_add.rs`). **Also ported from cuddRead.c (G5-approx): `Cudd_addRead`, `Cudd_bddRead`** (`read.rs`, with `CFile`, an `fscanf` emulation over a `BufRead`, shared with `Cudd_addHarwell`); G5 must not port them again. Not ported: none. Gates: zero warnings, `cargo test` green; oracle `cudd/tests/oracle_g3.rs` (12 tests: every operator/function pointwise over all 2^n assignments, canonicity, DebugCheck/CheckKeys/zero refs after each test); difftest vs libcudd.a (`difftest/src/ops_g3.rs`, bin `difftest_g3`, `tests/lockstep_g3.rs`, `tests/readers_g3.rs`); testcudd ADD parts (`cudd/tests/testcudd_g3.rs`) match `r7x8.1.out` line by line. testcudd's `Cudd_ShortestPath` (G1) is replaced by the golden's cube `000000--` built with `Cudd_bddComputeCube`; G7 should switch to the real call once G1 lands. |
 | G4-zdd | cuddZddCount, cuddZddFuncs, cuddZddGroup, cuddZddIsop, cuddZddLin, cuddZddMisc, cuddZddPort, cuddZddReord, cuddZddSetop, cuddZddSymm, cuddZddUtil | todo | |
-| G5-approx | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddLCache, cuddExport, cuddRead | todo | |
+| G5-approx | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddLCache, cuddExport, cuddRead | verified (all G5 rows except cuddRead/cuddLCache, see notes) | Branch `trans-v2-g5`. Ported (api_map rows with `doc(alias)`): cuddApprox 20/20, cuddSubsetHB 12/12, cuddSubsetSP 11/11, cuddDecomp 18/18, cuddSplit 5/5, cuddExport 12/12; also cuddLevelQ 9/9 (api_map says G2-reorder; ported here because cuddApprox needs it, `pub(crate) mod level_q`) and, for G1a, `Cudd_bddMinimize`/`Cudd_SubsetCompress`/`Cudd_SupersetCompress` (gen_cof.rs, api_map G1-bdd rows). Not ported here: cuddRead (`Cudd_addRead`/`Cudd_bddRead` ported by G3), cuddLCache (core). Tests: `cudd/tests/oracle_g5.rs`, `difftest/src/ops_g5.rs`, `difftest/tests/lockstep_g5.rs` |
 | G6-dddmp | dddmp/* | todo | |
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
 
@@ -202,6 +202,38 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   (`MarkCacheKey` with `MarkCacheHash`/`MarkCacheCompare`/`MarkCacheCleanUp`) are `HashMap`s. C never
   enumerates them (only to free keys), so behaviour is identical.
 - G1a `Cudd_bddConstrainDecomp`/`Cudd_bddCharToVect` return `Vec<DdNode>` (C: malloc'ed array).
+### G5-approx
+
+- Page-allocated node records (cuddApprox `NodeData`, cuddSubsetHB `NodeData_t` with its minterm/node/
+  light-child pages, cuddSubsetSP `NodeDist_t` and queue pages) are `Vec`s; the `Resize*Pages`
+  functions are aliases of `Vec` growth. The pointer-keyed `st_table`s/`DdHashTable`s map nodes to
+  indices into these vectors. cuddLevelQ is a generic arena-based queue (`DdLevelQueue<T>`, items by
+  u32 handle) with the same bucket hash (on `DdNode::ptr`) and the same queue order.
+- Decompositions return `(i32, Vec<DdNode>)` (C: `int` + malloc'ed `DdNode ***`); cuddDecomp's
+  `Conjuncts` are passed by value.
+- C quirks kept and verified against C: `Cudd_SplitSet` leaks references
+  (`selectMintermsFromUniverse` returns its result referenced and the callers reference it again;
+  node counters equal C's in the difftest); `ddDoDumpFactoredForm` closes a non-variable else factor
+  with `(`; the h2 == NULL failure path of cuddConjunctsAux dereferences twice as in C (memory-out
+  only); `Cudd_SubsetShortPaths` with `hardlimit = 1` may exceed the threshold when
+  `threshold == numVars` (no subtraction in C) and returns NULL with "All computations are bogus..."
+  when the threshold is below the shortest path.
+- cuddSubsetHB `StoreNodes` tests `Cudd_IsConstantInt(dd)` on the manager pointer (always false in
+  C); the dead test is omitted. `lightChildNodesPointer` starts at 0 where C leaves it
+  uninitialized until the counting pass sets it (never read before).
+- Where C would continue with an uninitialized pointer or dereference NULL on an impossible path
+  (BuildSubsetBdd node missing from the quality table, `cuddUniqueInter`/`Cudd_ReadVars` failing for
+  a projection function), the port panics.
+- Exports: node names are `DdNode::ptr() / 16` (= arena index; C prints address /
+  `sizeof(DdNode)`), masked as in C. Names are `Option<&[&str]>`, so a NULL entry inside `inames`
+  (accepted by DumpDot/DumpDDcal) cannot be expressed. Write errors return 0 like C's `EOF` checks.
+  `Cudd_DumpDot` lists the nodes of each level in unique-table bucket order, which depends on
+  addresses: in the coverage run 63 of 123 dot dumps had a different raw line order than C; after
+  canonical renaming (DFS from the outputs) and sorting within each block they are identical. All
+  other dumps are DFS traversals and equal to C's text after renaming addresses by first
+  appearance. The difftest also dumps ADDs (`Cudd_BddToAdd`, and doubled to 0/2 leaves, for which
+  blif and DDcal fail with 0 as in C: 42 such failures in the coverage run, identical).
+
 ### G3-add
 
 - Operators of `Cudd_addApply`/`Cudd_addMonadicApply` are the enums `DdAop` (16 operators) and
@@ -344,3 +376,28 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   output lines of testcudd's ADD parts equal to `r7x8.1.out`. Merged `trans-v2-core` (e145a66):
   `cargo test` green, zero warnings; after the merge `difftest_g3` seeds 7000-7099 x 2000
   steps: 100/100 agree, 126,834 node results, no keys/dead divergence.
+- 2026-12-13 G5-approx (trans-v2-g5): cuddApprox.c 20/20, cuddSubsetHB.c 12/12, cuddSubsetSP.c
+  11/11, cuddDecomp.c 18/18, cuddSplit.c 5/5, cuddExport.c 12/12, cuddLevelQ.c 9/9 and G1a's blocked
+  `Cudd_bddMinimize`/`Cudd_SubsetCompress`/`Cudd_SupersetCompress`. No core-fix commits. Merged
+  `trans-v2-core` and `trans-v2-g1a` (incl. G3). Oracle `oracle_g5` (6 tests, 4-8 vars, identity and
+  random orders): 3941 approximation results (12 subset/superset functions + SP hardlimit 0/1)
+  are subsets/supersets of f, 1895 differ from f, 259 NULL only with C's "All computations are
+  bogus" message; `Superset(f) == !Subset(!f)`; DagSize(f) <= threshold returns f for
+  UA/OA/RUA/ROA/BUA/BOA/HB; SP hardlimit 3307 cases within the limit for threshold > numVars (144
+  over it at threshold == numVars, C behaviour); all 8 decompositions recombine exactly (g&h = f,
+  g|h = f, parts implied by / implying f); SplitSet returns exactly m minterms of S (> 500 cases,
+  NULL for m > 2^n); bddMinimize agrees with f on c; FactoredFormString evaluates to f and the
+  blif/dot/daVinci/DDcal dumps have one entry per node; DebugCheck/CheckKeys clean, no leaks
+  except SplitSet's C leak. Difftest `lockstep_g5` (31 ops interleaved 40-60% with the core ops;
+  results compared by truth table, DagSize, error code and stderr text, decomposition parts, dump
+  text after the address filter; keys/dead/slots/minDead/GCs/peak after every step, DebugCheck
+  every 100 steps): default 30 seeds x 1500 (10 vars) + 16 seeds x 1500 (16 vars, 16 unique slots,
+  64 cache) + 10 x 1000 coverage = 79k steps; salts 1-3 at scale 3 (~650k steps, before the
+  g1a merge) and salts 0, 4, 5 at scale 2 (~430k steps, after it, with ADD dumps): identical to C.
+  Coverage run per op: 200-300 approximation calls each, 30-60 % of them changing f, 50-75 per
+  decomposition, 109-160 per export function (BDDs and ADDs). Mutation checks: 7 of 10 injected bugs caught by the
+  default run (export edge style, factored-form operator, decomposition random choice, UA quality,
+  HB light-child count, SplitSet minterm scaling (crash), Minimize care-set quality); SP hardlimit inversion caught
+  only at scale 6 (seed 21 step 1581); export mask choice is invisible after the address filter by
+  design, DBL_MAX_EXP-1 in the numVars=0 default is not observable. `cargo test` green, zero
+  warnings.
