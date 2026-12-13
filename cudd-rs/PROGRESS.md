@@ -235,6 +235,27 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   seeds. The cache tag spacing core-fix (f4c5fa5) now reaches every package. Merged tree: 0 warnings, 216/216
   tests (31 ignored); all difftest and support-difftest suites with salt 70708 × 2 green; core
   difftest seeds 7950-8049 and difftest_g3 9000-9059 × 3000 identical to C.
+- 2026-12-13 perf 1125c25 (cudd-bench; handle = `index << 4 | complement`, 32-bit computed-table keys,
+  2^28-node arena cap, hot-path work) MERGED after g4a. No `unsafe` (`#![forbid(unsafe_code)]` kept).
+  `ptr()` values are unchanged (it now *is* the handle), so all hashing is as before. Raw-bit handle
+  uses outside `cudd_int.rs` were audited: dddmp's bit-0 visited marks, the dddmp node-index
+  encoding in `next` and `ddFindSupport`'s index stack (read back through `.0`) are layout-independent; the ZDD code
+  (g4a) has none. `cache_misses_i` stays in step with the f64 counter (debug_assert, exercised by all
+  runs with debug assertions). The perf agent's gate (`.temp/scratch-perf/verify.sh`, copied to
+  `.temp/integrator/perfgate/` so it runs on my trial tree): merged on pre-g4a trans-v2, VERIFY OK
+  (difftest 300/300 + 200/200 with GC pressure, difftest_g3 200/200, bench fingerprint of 26
+  workloads including the soft counters identical to the pre-perf baseline, so perf is behaviour-neutral). On
+  trans-v2 with g4a the fingerprint differs only in cache hits/reclaims and one workload's dead count
+  (g4a's tag spacing; all results equal). Merged tree: 0 warnings, 217/217 tests (31 ignored) incl.
+  testcudd golden; spec `rust_port` 5/5 (SPEC_SEED=70911, 120 cases); dddmp ×10 salt 70910: 8120 files
+  byte-identical; all difftest + support-difftest suites at salt 70909 × 3 green except
+  `lockstep_g1b_small_tables` / `lockstep_g5_16_vars_small_tables`. Those two are an existing harness flake, not
+  caused by perf: they fail 3/5 and 3/5 (and 3/5, 5/5 before g4a) at that salt without perf too. Rust's counters are the same
+  in every run (keys 57468, dead 25); C's vary (57466/23, 57469/26, 57468) even with ASLR off, so it is
+  C's address-keyed cache. The g1b/g5 harnesses compare keys/dead strictly and need the soft rule
+  that g3/g4a have. queens:10 spot check (9 alternating runs, load ~20): Rust/C 0.85 median, 0.84
+  best (RESULTS.md: 0.84). 0ab27aa is broken on its own (fixed by 285b3db); two merge
+  commits lack the trailer; history left as is.
 
 ## Work packages
 
