@@ -120,6 +120,8 @@ pub struct Counters {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SoftCounters {
     pub cache_slots: u32,
+    pub cache_look_ups: u64,
+    pub cache_hits: u64,
     pub memory_in_use: usize,
 }
 
@@ -301,6 +303,8 @@ impl CSide {
         unsafe {
             SoftCounters {
                 cache_slots: ffi::Cudd_ReadCacheSlots(self.dd),
+                cache_look_ups: ffi::Cudd_ReadCacheLookUps(self.dd) as u64,
+                cache_hits: ffi::Cudd_ReadCacheHits(self.dd) as u64,
                 memory_in_use: ffi::Cudd_ReadMemoryInUse(self.dd),
             }
         }
@@ -525,7 +529,12 @@ impl RSide {
     }
 
     pub fn soft_counters(&self) -> SoftCounters {
-        SoftCounters { cache_slots: self.dd.read_cache_slots(), memory_in_use: self.dd.read_memory_in_use() }
+        SoftCounters {
+            cache_slots: self.dd.read_cache_slots(),
+            cache_look_ups: self.dd.read_cache_look_ups() as u64,
+            cache_hits: self.dd.read_cache_hits() as u64,
+            memory_in_use: self.dd.read_memory_in_use(),
+        }
     }
 
     pub fn truth_table(&self, f: DdNode, n: usize) -> Vec<bool> {

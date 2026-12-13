@@ -52,6 +52,8 @@ extern "C" {
     pub fn Cudd_ReadMinDead(dd: *mut DdManager) -> c_uint;
     pub fn Cudd_ReadSlots(dd: *mut DdManager) -> c_uint;
     pub fn Cudd_ReadCacheSlots(dd: *mut DdManager) -> c_uint;
+    pub fn Cudd_ReadCacheLookUps(dd: *mut DdManager) -> c_double;
+    pub fn Cudd_ReadCacheHits(dd: *mut DdManager) -> c_double;
     pub fn Cudd_ReadNodeCount(dd: *mut DdManager) -> c_long;
     pub fn Cudd_ReadPeakNodeCount(dd: *mut DdManager) -> c_long;
     pub fn Cudd_ReadPeakLiveNodeCount(dd: *mut DdManager) -> c_int;
