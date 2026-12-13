@@ -207,30 +207,42 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G4-zdd | cuddZddCount, cuddZddFuncs, cuddZddGroup, cuddZddIsop, cuddZddLin, cuddZddMisc, cuddZddPort, cuddZddReord, cuddZddSetop, cuddZddSymm, cuddZddUtil | todo | |
 | G5-approx | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddLCache, cuddExport, cuddRead | verified (all G5 rows except cuddRead/cuddLCache, see notes) | Branch `trans-v2-g5`. Ported (api_map rows with `doc(alias)`): cuddApprox 20/20, cuddSubsetHB 12/12, cuddSubsetSP 11/11, cuddDecomp 18/18, cuddSplit 5/5, cuddExport 12/12; also cuddLevelQ 9/9 (api_map says G2-reorder; ported here because cuddApprox needs it, `pub(crate) mod level_q`) and, for G1a, `Cudd_bddMinimize`/`Cudd_SubsetCompress`/`Cudd_SupersetCompress` (gen_cof.rs, api_map G1-bdd rows). Not ported here: cuddRead (`Cudd_addRead`/`Cudd_bddRead` ported by G3), cuddLCache (core). Tests: `cudd/tests/oracle_g5.rs`, `difftest/src/ops_g5.rs`, `difftest/tests/lockstep_g5.rs` |
 | G6-dddmp | dddmp/* | todo | |
-| G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | wip | Branch `trans-v2-nanotrav`. nanotrav **ported** (all of main.c, bnet.c, ntr.c, ntrHeap.c, ntrBddTest.c, ntrZddTest.c, ntrShort.c, ntrMflow.c; ucbqsort.c is `cudd::util::util_qsort`). Package functions the port lacks are called under their DESIGN §4 names through the stand-in trait `nanotrav/src/pending.rs` (prints `nanotrav: unimplemented feature: Cudd_xxx (not ported yet)` and returns C's failure value; functions without a failure value exit 2). Remove each stand-in when the owning WP lands. Stage 1 (options, BLIF reader, printing): 486/486 runs identical to the C binary. Golden tests: 1/13 (table below). testcudd.c/testextra.c: todo. |
+| G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | wip | Branch `trans-v2-nanotrav`. nanotrav **ported** (all of main.c, bnet.c, ntr.c, ntrHeap.c, ntrBddTest.c, ntrZddTest.c, ntrShort.c, ntrMflow.c; ucbqsort.c is `cudd::util::util_qsort`). Package functions the port lacks are called under their DESIGN §4 names through the stand-in trait `nanotrav/src/pending.rs` (prints `nanotrav: unimplemented feature: Cudd_xxx (not ported yet)` and returns C's failure value; functions without a failure value exit 2). Remove each stand-in when the owning WP lands. Stage 1 (options, BLIF reader, printing): 486/486 runs identical to the C binary. Golden tests: 11/13 (table below; the two failures are the ZDD parts of C17 and s641, waiting for G4a). Remaining stand-ins: the ZDD functions and dddmp (G6). testcudd.c/testextra.c: todo. |
 
 ## nanotrav golden tests
 
 Run with `python3 -I cudd-rs/nanotrav/golden.py` (needs `cargo build --release -p nanotrav`):
-`-p 1 ARGS NAME.blif`, the sed filter of `test_ntrv.test.in` on both sides, then `diff -b`.
-The same runner passes 13/13 on the C binary. "First blocker" is the first missing function
-nanotrav hits (it stops there); the other functions the run needs are listed after it.
+`-p 1 ARGS NAME.blif`, the sed filter of `test_ntrv.test.in` on both sides, then `diff -b`; each
+run is bounded (default 600 s). The same runner passes 13/13 on the C binary. State after merging
+trans-v2 406de0d (core, G1a, G1b, G2, G3, G5, corefix1); G4a (ZDD) not merged yet. All 13 runs
+take 26 s in total (release).
 
-| Test | Arguments | Status | First blocker / also needed |
-|------|-----------|--------|-----------------------------|
-| C17 | `-cover` | fail (output differs from line 5) | G4: `Cudd_zddVarsFromBddVars`; then zddPortFromBdd/ToBdd, zddPrintDebug, zddIsop, zddFirstPath/NextPath, zddCoverPathToString, zddPrintCover, zddIte/Intersect/Diff/Union. BDD build and order printing already match. |
-| C880 | `-ordering dfs -autodyn -automethod sifting -reordering sifting -drop` | fail (line 3) | G2: sifting in `Cudd_ReduceHeap` (core stub returns without reordering) |
-| s27 | `-ordering hw -reordering annealing -trav` | fail (exit 2) | G1: `Cudd_bddAndAbstract`; then SetVarMap/bddVarMap, bddExistAbstract; G2 annealing |
-| s27b | `-ordering dfs -reordering win4 -verify s27.blif` | **pass** | (win4 does not change the s27 order in C either, so the reordering stub is not visible) |
-| s27c | `-trav -image depend -depend` | fail (exit 2) | G1: `Cudd_SetVarMap`; then bddVarMap, bddAndAbstract, bddExistAbstract, bddVarIsDependent; see design issue on `ntrPartCompare` |
-| mult32a | `-autodyn -reordering sifting -trav` | fail (timeout) | G2: sifting. Without reordering the BDDs blow up (131M nodes after 300 s) |
-| s382 | `-trav -image part -autodyn -automethod sifting -drop -scc -shortpaths bellman` | fail (exit 2) | G1: `Cudd_SetVarMap`; then bddAndAbstract, bddSwapVariables, G2 sifting, G3 BddToAdd/addIte/addXeqy/addTriangle/addSwapVariables/addApply(addMinimum, addDiff) |
-| s641 | `-trav -autodyn -automethod group -drop -clauses -density -decomp -zdd` | fail (exit 2) | G1: `Cudd_bddAndAbstract`; then G2 group sifting, G1 PrintTwoLiteralClauses, G5 approx/subset/decomposition functions, ApaPrintMinterm (`ApaDdView` for DdManager), G4 ZDD |
-| closest | `-reordering genetic -drop -closest` | fail (exit 2) | G1: `Cudd_bddClosestCube`; then bddPickOneMinterm, MinHammingDist; G2 genetic |
-| adj49 | `-ordering dfs -reordering cogroup -drop -char2vect -cofest` | fail (exit 2) | G1: `Cudd_bddCharToVect`; then bddVectorCompose, Cofactor, EstimateCofactorSimple; G2 cogroup |
-| ham01 | `-reordering linear` | fail (line 6) | G2: linear sifting |
-| miniFirst | `-second miniSecond.blif` | fail (exit 2) | G1: `Cudd_bddLICompaction`; then bddMinimize, bddRestrict, bddConstrain, bddSqueeze, bddNPAnd (bddMinimize also needs G5 RemapOverApprox) |
-| rcn25 | `-envelope` | fail (exit 2) | G1: `Cudd_bddAndAbstract`; then SetVarMap/bddVarMap, bddExistAbstract |
+| Test | Arguments | Status | Notes |
+|------|-----------|--------|-------|
+| C17 | `-cover` | fail (line 5) | ZDD only: `Cudd_zddVarsFromBddVars` stand-in (G4a). Everything before the ZDD test matches. |
+| C880 | `-ordering dfs -autodyn -automethod sifting -reordering sifting -drop` | **pass** | |
+| s27 | `-ordering hw -reordering annealing -trav` | **pass** | |
+| s27b | `-ordering dfs -reordering win4 -verify s27.blif` | **pass** | |
+| s27c | `-trav -image depend -depend` | **pass** | |
+| mult32a | `-autodyn -reordering sifting -trav` | **pass** | |
+| s382 | `-trav -image part -autodyn -automethod sifting -drop -scc -shortpaths bellman` | **pass** | |
+| s641 | `-trav -autodyn -automethod group -drop -clauses -density -decomp -zdd` | fail (line 1247) | ZDD only: lines 1–1246 (traversal, clauses, density, decomposition) match; the `-zdd` part hits `Cudd_zddVarsFromBddVars` (G4a). |
+| closest | `-reordering genetic -drop -closest` | **pass** | |
+| adj49 | `-ordering dfs -reordering cogroup -drop -char2vect -cofest` | **pass** | |
+| ham01 | `-reordering linear` | **pass** | |
+| miniFirst | `-second miniSecond.blif` | **pass** | |
+| rcn25 | `-envelope` | **pass** | |
+
+Beyond the golden filter (scratch scripts, C binary vs Rust, same arguments): the full `-p 1`
+output, including the statistics after "modifiable" that the filter drops, is identical except
+for (a) times and process statistics (`util_print_cpu_stats`: resident size, page faults, input
+blocks, context switches) and (b) the address-dependent soft counters documented under
+"Deviations" (cache look-ups/hits/insertions/collisions/deletions, "Cache used slots", and
+"Used buckets in unique table", which counts non-empty unique-table buckets and so depends on the
+pseudo-address hash). All hard counters (nodes, peak, dead, GCs, reorderings, swaps) match. At
+`-p 2` the same holds, plus one address artefact: `-depend` dumps the dependency BDDs as BLIF,
+and `Cudd_DumpBlif` names nodes by address (`.names 2bc57345f5b` in C, `.names 1` in Rust; see
+the export deviation).
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -607,8 +619,10 @@ persists across reorderings as in C.
 
 - nanotrav `ntrPartCompare` (ntr.c, `-image depend` / quantification schedule) sorts parts by
   `DdNode *` address (`util_qsort` on pointers). The port compares `DdNode` handles, which follow
-  allocation order but not C's heap addresses, so the clustering order (and the `s27c` output) may
-  differ once the needed G1 functions exist. Same for the `st` iteration-order issue above.
+  allocation order but not C's heap addresses, so the clustering order may differ. It is used by
+  `ntrEliminateDependencies` (`-depend`); the order only decides which group of identical parts is
+  extracted first. `s27c` (`-trav -image depend -depend`) is identical to C at `-p 1` and `-p 2`, so
+  no golden output is affected. Same for the `st` iteration-order issue above.
 
 ## Re-running the differential tests
 
