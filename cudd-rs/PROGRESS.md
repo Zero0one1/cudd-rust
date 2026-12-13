@@ -290,6 +290,13 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   (`ADD::Restrict`, now that g1a-r is in) plus `add_restrict_agrees_on_care_set` (300 cases, result
   equals f on the care set, references balanced); removed from DESIGN_OBJ "Pending". Merged tree: 0 warnings,
   238/238 tests (31 ignored).
+- 2026-12-13 docs 6a84364 (documentation, 9 examples, 26 doc-tests, publish metadata, LICENSE and the
+  `cudd/LICENSE` symlink, README rewrite) MERGED after xcpp2. Every change to library and difftest `.rs` files
+  is a comment or doc attribute (checked: no other changed lines). Conflicts: README (kept xcpp2's RefCell/callback
+  text, as asked), PROGRESS (union); obj/zdd.rs and DESIGN_OBJ.md merged cleanly, "Pending" is xcpp2's
+  (without `ADD::Restrict`). `cargo doc --workspace --no-deps`: 0 warnings. All 9 examples run (exit 0,
+  sensible output: 8 queens 92 solutions, adder equivalence and counterexample, sifting 2047 -> 21 nodes).
+  Doc-tests 26/26. Merged tree: 0 warnings, 263/263 tests (31 ignored).
 
 ## Work packages
 
