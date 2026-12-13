@@ -13,12 +13,11 @@
 //! * `testWalsh`: `Cudd_addWalsh` and `Cudd_addMatrixMultiply` (`walsh1`,
 //!   `wtw`).
 //!
-//! Not reproduced here (other work packages): the prime/XOR/Hamming/
-//! selection/inequality/essential/support tests and `Cudd_ShortestPath`.
-//! The shortest path of `M` is therefore rebuilt from the cube printed by
-//! the golden output (`:5: shortP`, "000000--") with `Cudd_bddComputeCube`;
-//! the `Cudd_BddToAdd`/`Cudd_addEvalConst`/`Cudd_addIteConstant` steps that
-//! follow are the ported ones.
+//! Not reproduced here: the prime/XOR/Hamming/selection/inequality/
+//! essential/support tests. The complete program is ported in
+//! `ctests/src/bin/testcudd.rs` and compared with the whole golden file by
+//! `ctests/tests/golden.rs` (G7-tests); this test only keeps the ADD
+//! sections inside the `cudd` crate's own test suite.
 
 mod common;
 
@@ -142,11 +141,13 @@ fn testcudd_add_parts_match_golden() {
     let part2 = std::mem::take(&mut *buf.borrow_mut());
 
     /* Test Cudd_addEvalConst and Cudd_addIteConstant on the shortest path
-    ** of M (rebuilt from the golden ":5: shortP" cube 000000--). */
-    let path_vars: Vec<DdNode> = (0..6).map(|i| dd.read_vars(i).unwrap()).collect();
-    let phase = vec![0; 6];
-    let short_p = dd.bdd_compute_cube(&path_vars, Some(&phase), 6).unwrap();
+    ** of M (Cudd_ShortestPath; the golden ":5: shortP" cube is 000000--). */
+    let (short_p, _length) = dd.shortest_path(mm, None, None);
+    let short_p = short_p.unwrap();
     dd.ref_(short_p);
+    let path_vars: Vec<DdNode> = (0..6).map(|i| dd.read_vars(i).unwrap()).collect();
+    let expect_p = dd.bdd_compute_cube(&path_vars, Some(&[0; 6]), 6).unwrap();
+    assert_eq!(short_p, expect_p, "Cudd_ShortestPath(M) is not the golden cube 000000--");
     let short_a = dd.bdd_to_add(short_p).unwrap();
     dd.ref_(short_a);
     dd.recursive_deref(short_p);

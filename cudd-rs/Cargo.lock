@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "ctests"
+version = "0.1.0"
+dependencies = [
+ "cudd",
+]
+
+[[package]]
 name = "cudd"
 version = "0.1.0"
 
