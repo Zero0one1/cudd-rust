@@ -208,7 +208,7 @@ impl DdManager {
     /// with three operands. The operator tag (see the `DD_*_TAG` constants) is
     /// stored into unused bits of the first two pointers.
     #[doc(alias = "cuddCacheInsert")]
-    #[inline]
+    #[inline(always)]
     pub(crate) fn cudd_cache_insert(&mut self, op: u64, f: DdNode, g: DdNode, h: DdNode, data: DdNode) {
         let uf = uptr(f.ptr()) | (op & 0xe) as u32;
         let ug = uptr(g.ptr()) | (op >> 4) as u32;
@@ -229,7 +229,7 @@ impl DdManager {
     /// Port of `cuddCacheInsert2`: inserts a result in the cache for a
     /// function with two operands.
     #[doc(alias = "cuddCacheInsert2")]
-    #[inline]
+    #[inline(always)]
     pub(crate) fn cudd_cache_insert2(&mut self, op: CacheOp, f: DdNode, g: DdNode, data: DdNode) {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(g.ptr()), self.cache_shift) as usize;
         let entry = &mut self.cache[posn];
@@ -248,7 +248,7 @@ impl DdManager {
     /// Port of `cuddCacheInsert1`: inserts a result in the cache for a
     /// function with one operand.
     #[doc(alias = "cuddCacheInsert1")]
-    #[inline]
+    #[inline(always)]
     pub(crate) fn cudd_cache_insert1(&mut self, op: CacheOp, f: DdNode, data: DdNode) {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(f.ptr()), self.cache_shift) as usize;
         let entry = &mut self.cache[posn];
@@ -278,7 +278,7 @@ impl DdManager {
     /// Port of `cuddCacheLookup`: looks up in the cache for the result of op
     /// applied to f, g, and h. Returns the result if found; `None` otherwise.
     #[doc(alias = "cuddCacheLookup")]
-    #[inline]
+    #[inline(always)]
     pub(crate) fn cudd_cache_lookup(&mut self, op: u64, f: DdNode, g: DdNode, h: DdNode) -> Option<DdNode> {
         let uf = uptr(f.ptr()) | (op & 0xe) as u32;
         let ug = uptr(g.ptr()) | (op >> 4) as u32;
@@ -303,7 +303,7 @@ impl DdManager {
     /// Port of `cuddCacheLookupZdd`: like [`DdManager::cudd_cache_lookup`] for
     /// ZDDs (reclaims with `cuddReclaimZdd`).
     #[doc(alias = "cuddCacheLookupZdd")]
-    #[inline]
+    #[inline(always)]
     pub(crate) fn cudd_cache_lookup_zdd(&mut self, op: u64, f: DdNode, g: DdNode, h: DdNode) -> Option<DdNode> {
         let uf = uptr(f.ptr()) | (op & 0xe) as u32;
         let ug = uptr(g.ptr()) | (op >> 4) as u32;
@@ -328,7 +328,7 @@ impl DdManager {
     /// Port of `cuddCacheLookup2`: looks up in the cache for the result of op
     /// applied to f and g.
     #[doc(alias = "cuddCacheLookup2")]
-    #[inline]
+    #[inline(always)]
     pub(crate) fn cudd_cache_lookup2(&mut self, op: CacheOp, f: DdNode, g: DdNode) -> Option<DdNode> {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(g.ptr()), self.cache_shift) as usize;
         let en = self.cache[posn];
@@ -349,7 +349,7 @@ impl DdManager {
     /// Port of `cuddCacheLookup1`: looks up in the cache for the result of op
     /// applied to f.
     #[doc(alias = "cuddCacheLookup1")]
-    #[inline]
+    #[inline(always)]
     pub(crate) fn cudd_cache_lookup1(&mut self, op: CacheOp, f: DdNode) -> Option<DdNode> {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(f.ptr()), self.cache_shift) as usize;
         let en = self.cache[posn];
@@ -369,7 +369,7 @@ impl DdManager {
 
     /// Port of `cuddCacheLookup2Zdd`.
     #[doc(alias = "cuddCacheLookup2Zdd")]
-    #[inline]
+    #[inline(always)]
     pub(crate) fn cudd_cache_lookup2_zdd(&mut self, op: CacheOp, f: DdNode, g: DdNode) -> Option<DdNode> {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(g.ptr()), self.cache_shift) as usize;
         let en = self.cache[posn];
@@ -389,7 +389,7 @@ impl DdManager {
 
     /// Port of `cuddCacheLookup1Zdd`.
     #[doc(alias = "cuddCacheLookup1Zdd")]
-    #[inline]
+    #[inline(always)]
     pub(crate) fn cudd_cache_lookup1_zdd(&mut self, op: CacheOp, f: DdNode) -> Option<DdNode> {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(f.ptr()), self.cache_shift) as usize;
         let en = self.cache[posn];
@@ -412,7 +412,7 @@ impl DdManager {
     /// `Cudd_bddIteConstant`) is only interested in whether the result is
     /// constant or not; does not reclaim.
     #[doc(alias = "cuddConstantLookup")]
-    #[inline]
+    #[inline(always)]
     pub(crate) fn cudd_constant_lookup(&mut self, op: u64, f: DdNode, g: DdNode, h: DdNode) -> Option<DdNode> {
         let uf = uptr(f.ptr()) | (op & 0xe) as u32;
         let ug = uptr(g.ptr()) | (op >> 4) as u32;
