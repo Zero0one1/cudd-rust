@@ -1,0 +1,16 @@
+[package]
+name = "spec-vs-c"
+description = "Checks the C CUDD library (via FFI) against the executable spec"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+spec = { path = "../spec" }
+cudd = { path = "../cudd" }
+
+[[bin]]
+name = "conformance"
+path = "src/bin/conformance.rs"

@@ -221,6 +221,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G6-dddmp | dddmp/* | ported (awaiting integrator) | Branch `trans-v2-g6`, module `cudd::dddmp`. api_map: 111/111 functions ported (all 13 C files), plus the macros `Dddmp_Warning`/`Dddmp_CheckAndReturn`/`Dddmp_CheckAndGotoLabel`; not ported: `Dddmp_Assert` (only under `DDDMP_DEBUG`), `DDDMP_ALLOC`/`DDDMP_FREE` (Vec). Gates: zero warnings; testdddmp.c ported (`cudd/tests/dddmp_testdddmp.rs`, scripts test1-7: all diff checks pass, transcripts equal to the C program, every written file byte-identical to C, DebugCheck/CheckKeys verdicts equal to C); `cudd/tests/oracle_g6.rs` (11 tests); `difftest/src/ops_g6.rs` + `difftest/tests/dddmp_g6.rs` against libcudd.a. Depends on two **temporary shims** (see Design issues): `Cudd_addIte` (G3) and `Cudd_bddExistAbstract` (G1). |
 | G6-dddmp (update) | dddmp/* | ported (awaiting integrator); supersedes the row above | Merged `trans-v2` (core, g1a, g1b, g3, g2, g5, corefix1). `shim.rs` now only forwards to the real `DdManager::add_ite` (G3) and `DdManager::bdd_exist_abstract` (G1); no temporary ports left. With G2's real reordering, testdddmp's `4b.bdd.tmp` (stored after sifting) is byte-identical to C and now compared (22 files). Two difftest harness defects fixed (see Deviations/G6-dddmp and Log). |
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
+| V-spec | executable spec `spec/` + `spec-vs-c/` (C and Rust adapters) | done for bdd, bdd_util, add (C and Rust); zdd, approx (C only) | Branch `trans-v2-spec`. 233 spec items, AMBIGUITIES.md 122 entries. Port divergence: `Cudd_bddIsVar(!x)` returns 1 (C: 0 via UB; doc: 0), fix suggested in api.rs:194. |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -623,6 +624,9 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
 
 ## Design issues
 
+- V-spec: `bdd_is_var` (api.rs:194) returns 1 for a complemented projection function; C's
+  cuddAPI.c:241 reads the complemented pointer (UB) and returns 0, which the doc and the spec
+  require. Suggested core-fix: `!f.is_complement() && ...`. Found by `spec-vs-c` (`rust_port` test).
 - DESIGN §3 says hooks are closures. `Cudd_RemoveHook`/`Cudd_IsInHook` need hook identity, so
   `DD_HFP` hooks are `fn` pointers compared with `std::ptr::fn_addr_eq`. The termination
   and timeout callbacks are closures as specified.
@@ -866,3 +870,7 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   6545 / 6616 / 6580 / 6657 DebugCheck+CheckKeys verdicts equal (875 / 879 / 902 / 871 failing
   on both sides; 6 / 4 / 13 / 7 C DebugChecks skipped), DisplayBinary C calls skipped 0 / 1 / 0 / 1.
   `cargo test --workspace` green, zero warnings.
+- 2026-12-13 V-spec: spec conformance, default seed: C 272 names / 92 015 cases, 35 failing (all
+  documented deviations or informative); Rust (bdd, bdd_util, add) 200 names / 65 105 cases, 24
+  failing = C's set minus `cof_minterm` (C OOB, fixed in port) plus `bdd_is_var` (port divergence).
+  Seed 7 x 300 cases: 491 043 C / 480 225 Rust cases, same failing sets.
