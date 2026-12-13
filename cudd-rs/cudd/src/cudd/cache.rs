@@ -68,9 +68,18 @@ impl CacheOp {
     /// Value stored in the `h` field of the cache entry (the C function
     /// pointer). It is a multiple of 16, like a function address, and is never
     /// confused with a three-operand entry because those have bit 1 of `f` set.
+    ///
+    /// The tags are spaced `1 << 20` apart. The hash adds `h` to the
+    /// pseudo-pointer `f` (`index << 4`); with tags only 16 apart, the keys
+    /// `(f, op)` and `(f - 16, op + 1)` always hashed to the same slot,
+    /// whatever the cache size. That made the Rust cache miss where C hits
+    /// (C's function addresses are far from node addresses), and after a GC
+    /// a recomputation re-creates intermediate nodes, so even `keys`/`dead`
+    /// drifted from C in long ZDD runs. With this spacing such aliasing needs
+    /// arena indices 65536 apart.
     #[inline(always)]
     pub(crate) fn h(self) -> u64 {
-        (self as u64) << 4
+        (self as u64) << 20
     }
 }
 
