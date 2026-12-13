@@ -283,7 +283,7 @@ pub enum G1bOp {
     /// `Cudd_CProjection(R, Y)` with Y the cube of the given literals.
     CProjection(usize, Vec<(usize, i32)>),
     /// `Cudd_MinHammingDist(f, minterm, upperBound)` (scalar; checked
-    /// against [`MhdModel`]: exactly when the result is cache-independent,
+    /// against `MhdModel`: exactly when the result is cache-independent,
     /// else against the set of values the C algorithm can produce).
     MinHammingDist(usize, Vec<i32>, i32),
     /// `Cudd_bddPrintCover(f & g, f | g)` (scalar: the printed cover).
@@ -1478,7 +1478,7 @@ impl<'a> MhdModel<'a> {
     }
 }
 
-/// Checks a `Cudd_MinHammingDist` result pair against [`MhdModel`]: if the
+/// Checks a `Cudd_MinHammingDist` result pair against `MhdModel`: if the
 /// model proves the result cache-independent, C = Rust = `min(d, ub)`;
 /// otherwise both must lie in the model's set of possible results. The
 /// model's `min(d, ub)` is itself checked against the truth table `rows`
@@ -1585,7 +1585,7 @@ fn check_min_hamming_with(
 /// `Cudd_MinHammingDist` on random functions of fresh managers, built by
 /// lockstep core operations so that many nodes are shared (`ref != 1`) and
 /// the C local hash table can return values computed under other bounds.
-/// Each call is checked by [`check_min_hamming`] against the full truth
+/// Each call is checked by `check_min_hamming` against the full truth
 /// table. Returns the counts of both kinds of check.
 pub fn min_hamming_semantic(seed: u64, cases: usize, nvars: usize) -> Result<G1bStats, String> {
     fn push(c: &mut CSide, r: &mut RSide, op: Op) -> usize {
