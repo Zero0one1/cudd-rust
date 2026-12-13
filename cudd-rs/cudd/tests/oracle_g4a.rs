@@ -341,6 +341,15 @@ fn new_cover_manager(nb: usize, rng: &mut Rng, shuffle: bool) -> DdManager {
     }
     assert_eq!(dd.zdd_vars_from_bdd_vars(2), 1);
     assert_eq!(dd.read_zdd_size(), 2 * nb as i32);
+    // Cudd_zddIthVar on the (possibly permuted) order: all sets containing i.
+    let nz = 2 * nb;
+    for i in 0..nz as i32 {
+        let v = dd.zdd_ith_var(i).unwrap();
+        dd.ref_(v);
+        let want: Fam = universe(nz).into_iter().filter(|s| s & (1 << i) != 0).collect();
+        assert_eq!(family(&dd, v), want, "zddIthVar({})", i);
+        dd.recursive_deref_zdd(v);
+    }
     for i in 0..nb as i32 {
         for j in 0..2 {
             assert_eq!(dd.read_perm_zdd(2 * i + j), 2 * dd.read_perm(i) + j, "permZ");
@@ -660,6 +669,21 @@ fn print_functions_format() {
     got.sort();
     assert_eq!(got, vec!["-0 1", "1- 1"]);
     dd.recursive_deref_zdd(c);
+    // Cudd_zddPrintSubtable: one line per node of the ZDD unique table (the
+    // "subtable[i]:" headers go to the process stdout, as in C).
+    let keep = build(&mut dd, &[0b0011, 0b0101].into_iter().collect());
+    dd.zdd_print_subtable();
+    let out = buf.take();
+    let nlines = out.lines().filter(|l| l.starts_with("ID = 0x") && l.contains("\tindex = ")).count();
+    let mut info = Vec::new();
+    dd.print_info(&mut info);
+    let info = String::from_utf8(info).unwrap();
+    let keys_z: usize = info
+        .lines()
+        .find_map(|l| l.strip_prefix("Number of ZDD nodes:").map(|r| r.trim().parse().unwrap()))
+        .unwrap();
+    assert_eq!(nlines, keys_z, "zddPrintSubtable prints every ZDD node");
+    dd.recursive_deref_zdd(keep);
     assert_invariants(&mut dd);
 }
 
