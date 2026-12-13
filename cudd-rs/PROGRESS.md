@@ -292,6 +292,14 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   `HashMap`/`HashSet` instead of a pointer-keyed `st_table` (lookups only, no iteration, so no
   visible difference). `Cudd_CountMinterm` uses the ported `DdHashTable`.
 - `DdHashTable` keeps C's resize quirk (1-key items are rehashed with `ddLCHash2(k,k)`).
+- `Cudd_bddIsVar` on a complemented handle (`!x`): C applies `cuddT`/`cuddE` without
+  `Cudd_Regular`, i.e. reads through a misaligned pointer (UB, cuddAPI.c:241), and returns 0
+  in practice; Rust returns 0 explicitly, as documented (fixed on `trans-v2-corefix2`; it used
+  to ignore the complement bit and return 1). Checked the other node accessors
+  (`Cudd_IsConstant`, `Cudd_IsNonConstant`, `Cudd_NodeReadIndex`, `Cudd_T/E/V`): C uses
+  `Cudd_Regular` and so does Rust; all other `Cudd_Read*`/`Cudd_*Is*` take the manager or
+  an index. `Cudd_bddVarIsDependent(f, var)` with a complemented `var` also reads
+  `var->index` misaligned in C (UB, misuse); Rust uses the regular node's index.
 - `cuddEstimateCofactor` keeps C's `Cudd_Complement` (sets the bit, does not toggle) where a
   toggle might be intended; difftest found the difference.
 - Allocation-failure paths (`MMalloc` returning NULL, `CUDD_MEMORY_OUT` from alloc) are kept
@@ -745,3 +753,9 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   only at scale 6 (seed 21 step 1581); export mask choice is invisible after the address filter by
   design, DBL_MAX_EXP-1 in the numVars=0 default is not observable. `cargo test` green, zero
   warnings.
+- 2026-12-13 (`trans-v2-corefix2`, reported by spec-conformance): `bdd_is_var` returned 1 for
+  `!x`; now 0 as documented and as observed in C (UB there, see Deviations). Regression test
+  `difftest/tests/node_accessors.rs` compares `bddIsVar`, `IsConstant`, `IsNonConstant`,
+  `NodeReadIndex`, `T`, `E`, `V` with C on regular and complemented BDD variables, a new
+  variable, a conjunction, an ADD variable and both constants; it fails on the old code.
+

@@ -189,11 +189,15 @@ impl DdManager {
     }
 
     /// Port of `Cudd_bddIsVar`: returns 1 if the given node is a BDD
-    /// variable; 0 otherwise.
+    /// variable; 0 otherwise (also for a complemented variable `!x`).
+    ///
+    /// C applies `cuddT`/`cuddE` to `f` without `Cudd_Regular`; for a
+    /// complemented handle that reads through a misaligned pointer (UB) and
+    /// in practice yields 0. Here complemented handles return 0 explicitly.
     #[doc(alias = "Cudd_bddIsVar")]
     pub fn bdd_is_var(&self, f: DdNode) -> i32 {
         let one = self.dd_one();
-        (!f.is_null() && self.cudd_t(f) == one && self.cudd_e(f) == one.not()) as i32
+        (!f.is_null() && !f.is_complement() && self.cudd_t(f) == one && self.cudd_e(f) == one.not()) as i32
     }
 
     /// Port of `Cudd_addIthVar`: returns the ADD variable with index i.
