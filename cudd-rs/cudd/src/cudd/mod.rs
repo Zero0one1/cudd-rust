@@ -19,6 +19,14 @@ pub mod init;
 pub mod lcache;
 pub mod refs;
 pub mod reorder;
+pub mod interact;
+pub mod group;
+pub mod window;
+pub mod symmetry;
+pub mod linear;
+pub mod anneal;
+pub mod genetic;
+pub mod exact;
 pub mod sat;
 pub mod table;
 pub mod util;
@@ -31,3 +39,39 @@ pub mod zdd_misc;
 pub mod zdd_port;
 pub mod zdd_setop;
 pub mod zdd_util;
+// G1a: cuddBddAbs.c, cuddAndAbs.c, cuddCof.c, cuddCompose.c, cuddGenCof.c
+pub mod and_abs;
+pub mod bdd_abs;
+pub mod cof;
+pub mod compose;
+pub mod gen_cof;
+// G5: cuddApprox.c, cuddSubsetHB.c, cuddSubsetSP.c, cuddLevelQ.c, cuddDecomp.c, cuddSplit.c, cuddExport.c
+pub mod approx;
+pub(crate) mod level_q;
+pub mod subset_hb;
+pub mod subset_sp;
+pub mod decomp;
+pub mod split;
+pub mod export;
+pub mod add_abs; // G3-add
+pub mod add_apply; // G3-add
+pub mod add_find; // G3-add
+pub mod add_inv; // G3-add
+pub mod add_ite; // G3-add
+pub mod add_neg; // G3-add
+pub mod add_walsh; // G3-add
+pub mod bridge; // G3-add
+pub mod mat_mult; // G3-add
+pub mod util_add; // G3-add
+pub mod read; // G3-add (Cudd_addRead, Cudd_bddRead of cuddRead.c)
+pub mod harwell; // G3-add
+// G1-bdd (G1b): analysis and utility functions.
+pub mod sat_g1;
+pub mod literal;
+pub mod essent;
+pub mod clip;
+pub mod sign;
+pub mod bdd_corr;
+pub mod solve;
+pub mod priority;
+pub mod util_g1;

@@ -472,8 +472,13 @@ impl DdManager {
     /// function (the closure captures its own argument). Passing `None`
     /// unregisters a previously registered handler.
     #[doc(alias = "Cudd_RegisterTimeoutHandler")]
+    ///
+    /// A handler may (un)register handlers while it runs, as in C; the last
+    /// registration wins. While a handler runs, `read_timeout_handler`
+    /// returns `None` (the closure is borrowed by the call).
     pub fn register_timeout_handler(&mut self, handler: Option<DdTohfp>) {
         self.timeout_handler = handler;
+        self.timeout_handler_gen = self.timeout_handler_gen.wrapping_add(1);
     }
 
     /// Port of `Cudd_ReadTimeoutHandler`: reads the current timeout handler
