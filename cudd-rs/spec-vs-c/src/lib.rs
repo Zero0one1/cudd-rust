@@ -1,0 +1,27 @@
+//! Checks an implementation of CUDD against the executable spec (`spec` crate).
+//!
+//! * [`imp::DdImpl`] + the per-category `*Ops` traits: the interface an implementation
+//!   provides (handles, construction/read-back primitives, operations under test).
+//! * [`cimpl::CImpl`]: that interface for the C library, through hand-written FFI
+//!   ([`ffi`]); `unsafe` code is confined to this crate.
+//! * `ops_*::checks::<I>()`: generic checks, one or more per operation, on seeded random
+//!   inputs plus edge cases; [`harness`] runs them and collects per-operation counts.
+//!
+//! To check another implementation, implement `DdImpl` and the `*Ops` traits for it and
+//! run the same check lists (see `src/bin/conformance.rs`).
+
+pub mod cimpl;
+pub mod ffi;
+pub mod gen;
+pub mod harness;
+pub mod imp;
+
+pub mod ops_add;
+pub mod ops_approx;
+pub mod ops_bdd;
+pub mod ops_bdd_util;
+pub mod ops_zdd;
+
+pub use cimpl::CImpl;
+pub use harness::{Cfg, Stats};
+pub use imp::DdImpl;

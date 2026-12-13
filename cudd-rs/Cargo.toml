@@ -1,7 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["cudd"]
+members = ["cudd", "spec", "spec-vs-c"]
 # "difftest" and "nanotrav" are added once they exist.
+# spec: executable specification (no CUDD dependency); spec-vs-c: checks C CUDD against it.
 
 [workspace.package]
 edition = "2021"
