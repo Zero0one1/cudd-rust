@@ -157,6 +157,7 @@ extern "C" {
 
     /* cuddCheck.c */
     pub fn Cudd_DebugCheck(table: *mut DdManager) -> c_int;
+    pub fn Cudd_CheckZeroRef(table: *mut DdManager) -> c_int;
 
     pub fn Cudd_PrintDebug(dd: *mut DdManager, f: *mut DdNode, n: c_int, pr: c_int) -> c_int;
     pub fn Cudd_PrintMinterm(manager: *mut DdManager, node: *mut DdNode) -> c_int;

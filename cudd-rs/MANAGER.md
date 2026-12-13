@@ -69,6 +69,8 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | capi | (done) C-ABI | .temp/wt/capi | 19:52 | 20:45 | 343k | MERGED a1d8ce3 |
 | perf2 | 2nd perf pass | .temp/wt/perf2 | 21:32 | | | |
 | gaps | mutation-gap tests | .temp/wt/gaps | 21:32 | | | |
+| panic | public-API panic/robustness audit | .temp/wt/panic | 22:12 | | | |
+| g1b (g1b-flake) | MinHammingDist harness | .temp/wt/g1b-flake | 22:05 | | | |
 | g3 (g3fix) | addApply NULL-on-reorder fix | .temp/wt/g3fix | 21:28 | | | |
 | g1a (g1a-flake) | NonSimCompose harness flake | .temp/wt/g1a-flake | 21:20 | | | |
 | review | old-attempt review.md (text) | .temp/wt/review (read-only) | 20:56 | | | |
@@ -399,8 +401,29 @@ rules, gates, hazards, conflict-avoidance).
   - HOLD g3fix: the Minus negation failure without a reorder is defined in C ("not terminal, continue"); narrow the fix to
     reordered==1. Sent back to g3.
   The integrator's careful holds are paying off: both were subtle.
+- 21:55 (real) Disk: 123G free (−15G in 35 min). Ran manager-clean-finished-targets-2.py on 7 finished worktrees: 138G free.
+  Asked the integrator to queue a cleanup of its 23G area. Usage 30% (6%/h recently; projecting about 75–80%).
+  Six agents are active (verif, stress, perf2, gaps, g5-flakefix, g3fix); hold the agent count.
+- 22:10 Ran integrator-cleanup.py (20.7G; it saved uncommitted patches first), so 156G free. Resubmitted after the holds:
+  - g3fix 93c7030: a Minus negation NULL fails only on a reorder or a constant G; a new termination difftest
+    matches C on 7,475 cases. New C defect: cuddUniqueConst key count off by one on allocation failure.
+  - flakefix 537f27d: CheckZeroRef as the live measure; 10/10 at both problem salts; a leak is still caught.
+  - New flake: lockstep_g1b_permuted_order at salt 271828 (C MinHammingDist result is cache-dependent). The g1b agent is on
+    wt/g1b-flake with a model-based classification.
+- 22:12 Usage 32% (6%/h; projecting about 79%). Launched PANIC (a91d0d630af73c155, wt/panic): reachable panics in the public
+  API, a hostile-input fuzzer (both layers), compared against C error codes; fix (a)/(c) and graceful obj errors.
+- 22:20 **VERIF-1 done** (293k, about 4 h). 12 Rust-only and 12 C-vs-Rust Kani harnesses are proven: handle algebra, hash bounds,
+  the rehash split law, cache-key injectivity, and C≡Rust for ddHash, the cache slots, Cudd_Prime(<2^8) and Apa
+  add/sub/compare/shift. The manager-level proofs (unique-table canonicity, ITE, GC) are intractable: one symbolic
+  cuddUniqueInter step exceeds 8 GiB. 2 C defects found (Cudd_Prime wrap; ApaIntDivision through double; Kani produced
+  the counterexample class). The manager saved verif/REPORT.md (9c90bae). Queued.
+- 22:35 **flakefix and verif merged**; trans-v2 = cd1cbae, 326/326 tests. g3fix is HOLD again, only for its new test (strict counters
+  fail at salt 79003 because of C cache hits), and was sent back for the soft rule. Integrator note: clipping AND is only
+  value-checked, so its ref counts are never compared with C (a gap). Forwarded to GAPS.
 
 ## Lessons (verification)
+- Kani/CBMC: pure kernels prove in seconds, division doesn't scale, and the full manager is the wall (Vec heap +
+  field sensitivity). Prove an abstract model and refine to it; use exhaustive concrete testing for small n.
 - Mutation study: forcing auto-reordering inside every API call is the cheapest strong test; it killed mutants no difftest
   reached and exposed 2 C defects. Run every suite rather than scaling up one.
 - Label every call in a probe and use a watchdog that names the running op. Classify a hang by RSS: flat means a loop,
@@ -443,6 +466,8 @@ rules, gates, hazards, conflict-avoidance).
 | 20:50 | 25% | about 3%/h recently, 5%/h on average; projecting 60–70%. Added REVIEW and STRESS. |
 | 21:10 | 27% | 6%/h; projecting about 80%. The g4b follow-ups (nanotrav, xcpp, capi) will add more. Hold. |
 | 21:30 | 28% | 3%/h recently, 4.9%/h average; projecting about 70%. Added PERF2 and GAPS. |
+| 21:50 | 30% | 6%/h; projecting about 79%. 6 agents active. Plan a final synthesis agent around 01:00 if still under. |
+| 22:10 | 32% | 6%/h; projecting about 79%. Added PANIC. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |

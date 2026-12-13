@@ -76,7 +76,12 @@ fn lockstep_g1b_small_tables() {
         cfg.max_vars = 14;
         cfg.pool_max = 80;
         match run_g1b(&cfg, 45) {
-            Ok((_, st)) => total.merge(&st),
+            Ok((rs, st)) => {
+                if let Some(d) = rs.diverged_at {
+                    eprintln!("seed {}: keys/dead soft after cache divergence at step {}", cfg.seed, d);
+                }
+                total.merge(&st)
+            }
             Err(m) => panic!("{}", m),
         }
     }

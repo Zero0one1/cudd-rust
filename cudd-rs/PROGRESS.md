@@ -450,6 +450,44 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   - Suggested narrowing: `Failed` only when `self.reordered == 1`; otherwise `NotTerminal`, as in
     C. `cudd_unique_const` failures can stay `Failed`: with two constants C goes on to read
     `cuddT` of a constant and crashes.
+- 2026-12-13 flakefix 537f27d (resubmitted) MERGED (428e9f4). The live measure is now
+  `Cudd_CheckZeroRef` plus size and order.
+  - g1b and g5 lockstep at scale 3: 8/8 runs green (salt 74001 ×5, 79101 ×2, 79102).
+  - Leak injection: I injected a ref leak (env-gated, the missing `cuddDeref(res2)` in
+    `cuddCProjectionRecur`). It is caught in 3 of 5 g1b tests, both before divergence
+    (CheckZeroRef 282 vs 285) and after it ("live state differs after cache divergence",
+    434 vs 436).
+  - Workspace at salt 79111: 323/323.
+  - A first leak injection into clipping AND went unnoticed. That is not a flakefix issue:
+    clipping is only checked semantically (`clipping_semantic`), never in lockstep, so its
+    reference counts are not compared.
+- 2026-12-13 g3fix 93c7030 (resubmitted, narrowed) HELD, for the new test only.
+  - The library change is right. A failed negation in Minus is a failure only after a
+    reordering or for a constant G; otherwise C's continuation is kept.
+  - I confirmed the new C defect: cuddTable.c increments `keys`/`constants.keys` before
+    `cuddAllocNode`.
+  - `minus_termination_g3` passes at salts 79001/79002 ×3 (about 450 cases each). It fails
+    deterministically at salt 79003 ×50, case 1509 (slots 8, F random):
+    - the callback is never reached, and result, error code and DebugCheck are equal;
+    - only `slots`/`minDead` differ: C 672, Rust 688.
+  - The same Rust result comes from trans-v2's add_apply.rs, so this is not caused by the fix.
+  - Cause: cache hits C 42 vs Rust 45 (same 857 look-ups). This is the known address-dependent
+    cache, and the test compares hard counters strictly whenever no give-up point was reached.
+  - Needed: apply the soft rule (`check_counters_soft` or equivalent) when the cache statistics
+    differ.
+- 2026-12-13 verif 9c90bae (VERIF-1) MERGED (c6f272e).
+  - The non-Kani changes are `#[cfg(kani)]`-gated (`verif_kani` module, `DD_MEM_CHUNK`) plus a
+    check-cfg lint entry.
+  - `verif/` has its own `[workspace]` and is not a member. A workspace build creates nothing
+    in `verif/`. Its auto-discovered target is only `src/lib.rs`, so the mut files (`data/`,
+    `harness/`, `MUTATION_REPORT.md`, `minus_reorder.c`) are not picked up; no file names
+    collide.
+  - A standalone `cargo check` in verif/ succeeds. That creates an untracked
+    `verif/Cargo.lock`, which is not committed.
+  - `verif_c_defects` 3/3.
+  - Workspace at salt 79121: 326/326.
+  - rustdoc had 2 warnings, from g1a-flake (private `NonSimModel` links; my miss at that
+    merge). I fixed them in the commit after the merge; rustdoc is at 0.
 
 ## Work packages
 
@@ -542,6 +580,7 @@ dddmp (`-store N -storefile F`, `-loadfile F`, not part of the golden set), chec
 s641: the stored text files are byte-identical to C's, and loading C's file gives the same
 output as C. Loading a missing file prints dddmp's fatal error in both; C then crashes
 (SIGSEGV), Rust exits with status 2.
+| VERIF-1 | (no C files; `cudd/src/verif_kani.rs`, `verif/`) | partial (L1, L2, L6 proven; L3-L5 intractable with Kani, see notes) | Branch `trans-v2-verif`. Kani 0.68 / CBMC 6.11 bounded proofs. Proven for all inputs: handle algebra and the `index<<4` pseudo-pointer encoding (5 harnesses), unique-table and cache hashes stay in bounds for every valid shift plus the rehash split law (4), cache keys of 3-operand tags are injective and never equal 2-/1-operand keys, tags distinct (3); C-vs-Rust (CBMC, real C macros/sources via `-Z c-ffi`): `ddHash`, unique-table slot, both cache slots, `Cudd_ApaAdd/Subtract/Compare/ShiftRight/PowerOfTwo` (2-digit numbers) equal on all inputs, `Cudd_Prime` for p < 2^8; `Cudd_ApaShortDivision`/`IntDivision` equivalence timed out (20 min, divider circuits). Manager-level harnesses (unique-table canonicity, ite/and truth tables, GC safety) are written but out of reach: a concrete `Cudd_Init` alone costs 213 s / 3.7 GB, one symbolic `cuddUniqueInter` exceeds 8 GB. Two C defects kept (Deviations). Kani-only hook `DD_MEM_CHUNK = 16` (Design issues). Write-up: `verif/REPORT.md` |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -1202,6 +1241,15 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
 - dddmp tests (not done): testdddmp.c includes dddmpInt.h and needs a C ABI for dddmp.h (~50
   functions over `cudd::dddmp`); same approach as cudd.h, not started.
 
+- VERIF-1, C defects kept (pinned by `cudd/tests/verif_c_defects.rs`):
+  `Cudd_Prime` tests divisors while `(unsigned)(i * i) <= p`; above 65535^2 the square wraps, so
+  every prime there is rejected and the search wraps past 2^32: `Cudd_Prime(4294967291) == 1` in
+  libcudd.a and in the port (also `Cudd_Prime(2) == 3` and `Cudd_Prime(0) == 1`). Unused near
+  2^32 inside CUDD. `Cudd_ApaIntDivision` (deprecated in C) divides through `double`: with
+  2-digit dividends the quotient digit can round up to 2^32 and wrap to 0
+  (`0xfffffffe_ffffffff / 0xffffffff` gives q = 0, r = 0 in C and Rust); found by the Kani
+  harness `apa_int_division_exact`. Not called inside CUDD (only by `Cudd_ApaCompareRatios`).
+
 ## Design issues
 
 - X-capi core-fix (`2c2dc6d`): `DdNode::from_raw(u32)`, the public inverse of `raw()`, in the new
@@ -1211,6 +1259,12 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   the core stub returning 1, pending G4b). C programs get a different ZDD order silently
   (`capi/ctests/t_zddreord.c`: C sifts 24 -> 15 nodes, the port keeps 24). Until G4b lands,
   consider returning 0 there. (Resolved: G4b merged in e795315; t_zddreord now identical.)
+- VERIF-1 Kani hook: `DD_MEM_CHUNK` is 16 under `cfg(kani)` (1022 otherwise; normal builds are
+  unchanged). With 1022 the model checker must unroll 1022-iteration allocation and GC loops and
+  a concrete `Cudd_Init` did not finish in 20 min (> 5.5 GB). Only chunk-granular memory
+  accounting differs, which matters to table policies far beyond the bounded scenarios.
+  `cudd/src/lib.rs` has `#[cfg(kani)] pub mod verif_kani` (exports for `verif/`), and
+  `cudd/Cargo.toml` declares `cfg(kani)` for `check-cfg`.
 - V-spec: `bdd_is_var` (api.rs:194) returns 1 for a complemented projection function; C's
   cuddAPI.c:241 reads the complemented pointer (UB) and returns 0, which the doc and the spec
   require. Suggested core-fix: `!f.is_complement() && ...`. Found by `spec-vs-c` (`rust_port` test).
@@ -1749,6 +1803,48 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   deterministic calls, 153 cache-dependent of which 1 differs) passes 10 out of 10 runs; fresh salts
   31-33 pass with 0 cache-dependent mismatches. An injected wrong Rust result (one value) and a
   recursion mutation (swapped f cofactors) are both caught. Workspace: 0 warnings, all tests pass.
+- 2026-12-13 flakefix (`trans-v2-flakefix`): `lockstep_g1b_small_tables` and
+  `lockstep_g5_16_vars_small_tables` failed ~3/5 runs at salt 70909 x3 (C's keys/dead vary from run
+  to run because C's computed table hashes heap addresses; Rust is deterministic). Both harnesses now
+  use the g3/g4a "soft keys/dead after cache divergence" rule through shared helpers in
+  `difftest/src/lib.rs`: `check_counters_soft` (a counter difference is accepted only when the cache
+  statistics differ, live nodes `keys - dead`, size and order are equal and `Cudd_DebugCheck` is clean
+  on both sides; the step goes to `RunStats::diverged_at`, after which live nodes/size/order stay
+  strict) and `soft_gc_result` (only the freed-node count of `cuddGarbageCollect` may then differ;
+  every other result, truth table and DagSize stays strict). Evidence: 20/20 runs of both harnesses at
+  salt 70909 x3 pass (divergence accepted in 18 runs, at most 2 seeds per run); fresh salts 31337 and
+  524287 x3 pass for all of lockstep_g1b and lockstep_g5. Local mutations (not committed) are still
+  caught at salt 70909: a wrong FindEssential condition (g1b, step 78, truth tables differ), a wrong
+  heavy-branch light-child count (g5, truth tables differ) and a leaked then-branch reference in
+  BuildSubsetBdd (g5, step 547: cache stats differ and DebugCheck is clean, but the live counts
+  differ, so the difference is rejected). `cargo test --workspace`: 59 targets, 263 passed, 0 failed;
+  0 warnings.
+- 2026-12-13 flakefix v2 (`trans-v2-flakefix`, after the integrator's HOLD): merged trans-v2
+  (764ef97). The soft rule's live measure was `keys - dead`, which also counts unreferenced nodes
+  never counted dead until a GC removes them, so it depends on GC timing (salt 74001 x3, seed
+  74001106 step 2265: C one GC ahead, `keys - dead` 26566 vs 26612, `Cudd_CheckZeroRef` 26563 on both
+  sides). `check_counters_soft`/`soft_gc_result` now compare `Cudd_CheckZeroRef` (+ size and order);
+  it is only called when the hard counters differ, on both sides alike (it clears the death row).
+  Evidence: both small-table harnesses at salt 74001 x3 10/10 runs pass (divergence accepted in 4),
+  salt 70909 x3 10/10 (6), fresh salt 271828 x3 2/2; a leaked then-branch reference in
+  BuildSubsetBdd (local mutation, not committed) is caught at seed 70909100 step 547 with
+  CheckZeroRef C 1272 / Rust 1273, a wrong FindEssential condition at seed 70909900 step 78.
+  `cargo test --workspace`: 68 targets, 323 passed, 0 failed; 0 warnings. Separate, pre-existing
+  issue (not addressed): with salt 271828 x3, `lockstep_g1b_permuted_order` fails intermittently
+  at seed 271828509 step 2388, `Cudd_MinHammingDist(.., upperBound 3)` C 3 / Rust 2, with the hard
+  counters equal up to that step; it reproduces on 764ef97 without this change (1 of 3 runs).
+  C's result depends on `F->ref != 1` (which nodes enter its local table) and on reusing values
+  computed under smaller bounds, so it is not covered by the counter rule.
+- 2026-12-13 (VERIF-1, branch `trans-v2-verif`): Kani 0.68 / CBMC 6.11 bounded proofs. 12 Rust-only
+  harnesses verified (handles, hash bounds, rehash split, cache keys; 7-24 s, about 0.4 GB each);
+  12 C-vs-Rust harnesses verified through `-Z c-ffi` (ddHash x2, cache slots x2, Cudd_Prime p < 2^8,
+  Apa add/subtract/compare/shift/power-of-two; 1-37 s, < 0.6 GB). `apa_int_division_exact` fails
+  as intended (C-deprecated inexactness, reproduced in C). Timeouts (20 min): Apa short/int
+  division equivalence, Cudd_Prime with p < 2^10 / unwind 40. Manager level: concrete Cudd_Init
+  verifies in 213 s / 3.7 GB only with chunk 16 + `--max-field-sensitivity-array-size 4096`;
+  one symbolic cuddUniqueInter step hits the 8 GiB cap (3 configurations, 340-446 s), so
+  canonicity / ite / GC harnesses (written, in `verif_kani.rs`) are recorded as intractable.
+  `cargo test -p cudd --test verif_c_defects`: 3 passed.
 - 2026-12-13 (G3 fix, branch `trans-v2-g3fix`): ADD apply operators propagate failures of their
   terminal cases (mutation-study finding: `Cudd_addMinus` + reordering, C segfaults; see
   Deviations, G3-add). New `oracle_g3_reorder` (8 rounds x 18 calls with sifting forced inside
