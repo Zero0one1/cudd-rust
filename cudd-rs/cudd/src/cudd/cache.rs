@@ -80,6 +80,8 @@ pub(crate) enum CacheOp {
     BddNPAnd,
     /// `Cudd_addConstrain` (used by `cuddAddConstrainRecur`).
     AddConstrain,
+    /// `Cudd_addRestrict` (used by `cuddAddRestrictRecur`).
+    AddRestrict,
     /// `cuddBddCharToVect`.
     BddCharToVect,
     /// `Cudd_bddSqueeze` (used by `cuddBddSqueeze`).
