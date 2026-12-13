@@ -28,6 +28,23 @@ fn lockstep_g5_10_vars() {
 }
 
 #[test]
+fn lockstep_g5_16_vars_small_tables() {
+    // More variables (sampled truth tables, exact DagSize and counters) and
+    // tiny unique table and cache, so that GC and table resizing happen
+    // inside the G5 operations.
+    let (salt, scale) = (salt(), scale());
+    for seed in 100..=115u64 {
+        let mut cfg = difftest::RunConfig::new(seed + salt * 1000, 1500 * scale);
+        cfg.max_vars = 16;
+        cfg.unique_slots = 16;
+        cfg.cache_size = 64;
+        if let Err(m) = difftest::ops_g5::run_g5(&cfg, 50) {
+            panic!("{}", m);
+        }
+    }
+}
+
+#[test]
 fn lockstep_g5_coverage() {
     // Every G5 operation must actually be exercised, with node results.
     let mut total = difftest::ops_g5::G5Stats::default();
