@@ -1428,3 +1428,43 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   with salts 0/911/31337/4242/77 at scale 5. Gates: `cargo build --workspace --all-targets`
   0 warnings; `cargo doc --workspace --no-deps` 0 warnings; `cargo test --workspace` 291 passed,
   0 failed, 31 ignored.
+- 2026-12-13 (SAN: C under ASan+UBSan as a C-bug finder). Built an instrumented C CUDD into
+  `.temp/cbuild-san` / `.temp/cinstall-san` (`-O1 -g -fsanitize=address,undefined,float-cast-overflow
+  -fsanitize-recover=all`; configure needs `unset LD_PRELOAD` so libasan comes first). Helpers in
+  `cudd-rs/verif-san/`: `build-c-san.sh`, `run-san.sh` (links libasan/libubsan into the Rust test
+  bins via RUSTFLAGS `-lasan -lubsan` + LD_PRELOAD, LeakSanitizer off since CUDD frees on Quit),
+  `known-defects.c` (unguarded minimal triggers of every known C defect), `dedup-san.py`,
+  `run-all.sh`. Separate CARGO_TARGET_DIR `.temp/scratch-san/target`, logs in `.temp/scratch-san/logs2`
+  (full dedup in `.temp/scratch-san/dedup-final.txt`). **Upstream `make check` 30/30 PASS under
+  sanitizers; zero memory errors** in testcudd/testextra/testdddmp/testmtr/testst/testobj/testmulti.
+  The only reports from the C suite are benign signed-overflow-in-hashing UB in nanotrav/testst
+  (st_strhash st.c:923, MarkCacheHash cuddGenCof.c:1885, array_hash testst.c:372 / cuddGenetic.c:647:
+  the hash is masked to the modulus, result deterministic — not a wrong answer). 50 deduplicated
+  signatures total. Every real memory-corruption defect ASan flagged under the differential/spec
+  harnesses is one the port already documents and does **not** reproduce (no `unsafe` in `cudd`):
+  CofMinterm OOB (cuddSign.c:137/140, conformance+bdd_util), cuddExact subtables[-1]
+  (cuddExact.c:241, reorder_g2), Harwell UB shift (cuddHarwell.c:359/496, readers_g3), addDoIthBit/
+  addBddDoIthBit float-cast (cuddAddFind.c:258/cuddBridge.c:771, difftest_g3), zddDiffConst NULL deref
+  (cuddCache.c:558, spec-vs-c zdd), zddVarsFromBddVars (addMultiplicityGroups cuddAPI.c, spec-vs-c
+  zdd), AndAbstract negative cube (cuddBddAbs.c:390, spec-vs-c bdd B-1), Cudd_bddIsVar misaligned
+  (cuddAPI.c:241, conformance), ApaIntDivision float-cast (cuddApa.c:327, diff_apa). New UBSan finds
+  not previously in the defect list: the shift UB behind the known `Cudd_Inequality`/`Cudd_Disequality`
+  N=0 bug (cuddPriority.c:724/764/779/794/912/951/966/981, conformance; port uses `wrapping_shl`), and
+  a latent `st_strhash` INT_MIN heap overflow — a string hashing to exactly INT_MIN makes
+  `((val<0)?-val:val)%modulus` negative, so `st_insert` writes to `bins[-2]` (crafted `sth.c`, and a
+  6-char BLIF name crashes nanotrav: SIGSEGV at st.c:536); the routine overflow above is harmless, this
+  value is not (port uses wrapping arithmetic and would panic on the bin index, never corrupt memory).
+  **Defects ASan does NOT flag under our harnesses, only under `known-defects.c`** (the harnesses skip
+  the exact inputs that trigger the C UB, by design): Mtr_ReadGroups overflow (diff_mtr skips >32-char
+  tokens), addNonSimCompose heap overflow cuddCompose.c:1547 (non_sim_filter drops the index>=lastsub
+  vector), cuddEssent two-literal-clause overrun cuddEssent.c:793-825/1368 (difftest skips f with var0
+  not on top), ddWindowConv2 infinite recursion cuddWindow.c:237 (harness windows are non-degenerate),
+  genetic roulette overrun cuddGenetic.c:882 (harness keeps population>=nvars), ApaPrintExponential
+  negative precision cuddApa.c:691 (diff_apa avoids it), dddmp LoadCnf `*rootsPtrPtr[i]`
+  dddmpLoadCnf.c:123 (harness drives ArrayLoad, not the single-root wrapper), zddIthVar out-of-order
+  universe cuddAPI.c:356 (difftest skips), group-past-size ddCheckPermuation cuddReorder.c:2047
+  (difftest defines groups within size). All difftest/spec-vs-c/support-difftest binaries and bins run
+  green under ASan (difftest seeds 1-100 and 5001-5100 x3000, difftest_g3 1-200, difftest_g4a 50 seeds
+  x100000 steps + 197 oneshots, reorder_g2/g1a/g1b/g5/g4a, conformance s1+s2, support-difftest salts
+  1/3). Reproduce: `verif-san/build-c-san.sh && verif-san/run-san.sh build && verif-san/run-all.sh &&
+  python3 -I verif-san/dedup-san.py .temp/scratch-san/logs2`.
