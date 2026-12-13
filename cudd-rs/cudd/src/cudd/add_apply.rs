@@ -117,12 +117,20 @@ impl DdMaop {
 /// terminal computation itself fails (`Cudd_addMinus` calls
 /// `cuddAddNegateRecur`, which returns NULL when a reordering, a timeout or
 /// a termination request interrupts it; `cuddUniqueConst` returns NULL on a
-/// timeout or termination request). `cuddAddApplyRecur` and
-/// `cuddAddMonadicApplyRecur` read every NULL as "not terminal" and keep
-/// recursing, which after a reordering builds nodes with the old order (C
-/// crashes; see PROGRESS.md, Deviations, G3-add). The port keeps the two
-/// cases apart and propagates the failure, so the `reordered` retry loop of
-/// the caller recomputes the result.
+/// timeout, a termination request or a failed allocation).
+/// `cuddAddApplyRecur` and `cuddAddMonadicApplyRecur` read every NULL as
+/// "not terminal" and keep recursing. Where that is undefined in C, the port
+/// reports `Failed` and the recursion returns NULL, so the `reordered` retry
+/// loop of the caller recomputes the result (see PROGRESS.md, Deviations,
+/// G3-add):
+/// * a failed `cuddUniqueConst` on two constants (C recurses into the
+///   "children" of constants and crashes);
+/// * a negation in Minus aborted by a reordering, or with G constant
+///   (C builds nodes in the old order / crashes).
+///
+/// A negation that fails without reordering on a non-constant G stays
+/// `NotTerminal`, exactly as in C: the recursion continues and can finish
+/// with a correct result while the error code stays set.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum AopTerm {
     /// Terminal case: the result.
@@ -372,16 +380,37 @@ impl DdManager {
         self.add_minus_term(f, g).into_c()
     }
 
-    /// Body of [`DdManager::add_minus`] (see [`AopTerm`]). A NULL from
-    /// `cuddAddNegateRecur` (reordering, timeout, termination) is a failure,
-    /// not a non-terminal case.
+    /// Body of [`DdManager::add_minus`] (see [`AopTerm`]).
+    ///
+    /// When `cuddAddNegateRecur` returns NULL, C reads it as "not a terminal
+    /// case" and keeps recursing. The port does the same, except where C
+    /// then works on an invalid state:
+    /// * a reordering happened inside the negation (`reordered == 1`, or a
+    ///   reordering followed by a termination request / timeout, which C
+    ///   reports with `reordered == 0`): the pending recursion levels would
+    ///   build nodes with the old variable order (C segfaults);
+    /// * G is a constant: the failed call was `cuddUniqueConst`, and C
+    ///   would recurse into the "children" of two constants.
+    ///
+    /// Both are reported as failures, so the caller's `reordered` retry
+    /// loop recomputes (or the error code is returned with NULL). A timeout
+    /// or termination without reordering on a non-constant G keeps C's
+    /// behaviour: the recursion continues and may finish with a correct
+    /// result while the error code stays set.
     fn add_minus_term(&mut self, f: &mut DdNode, g: &mut DdNode) -> AopTerm {
         let (ff, gg) = (*f, *g);
         if ff == gg {
             return AopTerm::Terminal(self.dd_zero());
         }
         if ff == self.dd_zero() {
-            return AopTerm::computed(self.cudd_add_negate_recur(gg));
+            let reorderings = self.reorderings;
+            return match self.cudd_add_negate_recur(gg) {
+                Some(r) => AopTerm::Terminal(r),
+                None if self.reordered == 1 || self.reorderings != reorderings || self.is_constant_int(gg) => {
+                    AopTerm::Failed
+                }
+                None => AopTerm::NotTerminal,
+            };
         }
         if gg == self.dd_zero() {
             return AopTerm::Terminal(ff);

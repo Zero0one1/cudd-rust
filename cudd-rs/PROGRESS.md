@@ -881,6 +881,27 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   in the ADD files is a cache look-up. Behaviour is unchanged wherever C does not crash.
   Regression test: `cudd/tests/oracle_g3_reorder.rs` (sifting forced inside each of the 16
   operators and Log; values vs. specification and canonicity).
+- **Narrowed after the integrator's hold (supersedes the Minus part of the entry above).** A
+  NULL from `cuddAddNegateRecur` in Minus's terminal case counts as a failure only if a
+  reordering happened during it (`reordered == 1`, or the `Cudd_ReadReorderings` count
+  changed: `cuddUniqueInter` reports a reordering followed by a termination request / timeout
+  with `reordered == 0`, and the pending levels would still build nodes in the old order) or
+  if G is a constant (the failed call was `cuddUniqueConst`; C then recurses into two
+  constants and segfaults). A timeout / termination without reordering on a non-constant G
+  stays "not terminal", exactly as in C: the recursion continues and can return a correct
+  result with `CUDD_TERMINATION` / `CUDD_TIMEOUT_EXPIRED` set. A failed `cuddUniqueConst` on
+  two constants (Plus, Times, Divide, Minus, Log) remains a failure (C crashes there).
+  Difftest: `difftest/tests/minus_termination_g3.rs` (fire-once termination callback, consulted
+  at deterministic points: an empty free list in `cuddAllocNode`, the GC paths of
+  `cuddUniqueInter`/`cuddUniqueConst`; cache cannot resize, cases whose miss count reaches a
+  `checkWhetherToGiveUp` point would be cache-dependent and are only checked for correctness;
+  C runs in child processes because it segfaults on some inputs). Compared with C: NULL status,
+  values, DagSize, error code, number of callback calls, DebugCheck, hard counters.
+- C defect found by that test, kept (core, not G3): `cuddUniqueConst` increments `keys` and
+  `constants.keys` *before* `cuddAllocNode`, so when the allocation fails (termination /
+  timeout / memory) the constant table's key count is one too high and `Cudd_DebugCheck`
+  reports "wrong number of keys found in the constant table". The port does the same (C and
+  Rust agree on it in the difftest). `cuddUniqueInter` counts after the allocation.
 
 ### VERIF-2 mutation study: C defects kept
 
@@ -1290,6 +1311,11 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
 - X-ergo: `cargo clippy -W clippy::incompatible_msrv` with `rust-version = "1.84"` flags only
   `std::ptr::fn_addr_eq` (api.rs, 3 uses); at 1.85 it reports nothing. Edition 2021, no
   supertrait objects (no trait upcasting), so no newer language feature is used either.
+- (G3 fix, for the core owner) `cuddUniqueConst` counts the new key before `cuddAllocNode`; a
+  failed allocation (termination / timeout / memory) leaves `keys` and `constants.keys` one
+  too high (C defect, ported faithfully; `Cudd_DebugCheck` then reports the constant table).
+  A sane-behaviour fix would move the two increments after the allocation, as in
+  `cuddUniqueInter`; it would change the hard counters only on that failure path.
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
@@ -1731,3 +1757,13 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   0 warnings, `cargo test --workspace` 67 suites / 313 tests green; fresh salt 8675309 x5:
   lockstep_g3 30 seeds / 95,041 node results, readers_g3 1500 inputs; `difftest_g3` seeds
   9100-9299 x 2000 steps: 200/200 agree with C, 253,815 node results, no keys/dead divergence.
+- 2026-12-13 (G3 fix, narrowed after the integrator's hold; trans-v2 764ef97 merged): Minus's
+  negation failure is a failure only after a reordering or on a constant G; otherwise C's
+  "not terminal, continue" is kept. New `minus_termination_g3` difftest (C in child processes):
+  salts 0, 1, 2, 31337, 271828 at scale 10 = 7475 cases compared with C, 1225 of them finish
+  with a correct result and `CUDD_TERMINATION` set (C continued after the NULL), 25 cases
+  where C segfaults (Rust returns NULL), 0 cache-dependent cases; the 5e4a7df rule fails it
+  (NULL where C returns the result). `oracle_g3_reorder` still green (salt 271828 x10: 1440
+  results). Gates: 0 warnings, `cargo test --workspace` 70 suites / 325 tests; fresh salt
+  271828 x5: lockstep_g3 30 seeds / 95,017 node results, readers_g3 1500 inputs; `difftest_g3`
+  seeds 9400-9599 x 2000: 200/200 agree with C, 253,756 node results, no divergence.
