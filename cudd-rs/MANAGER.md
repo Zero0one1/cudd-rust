@@ -426,8 +426,14 @@ rules, gates, hazards, conflict-avoidance).
   SPEC3 (ab6b733798876d456, wt/spec3): spec items for reordering properties, dddmp round-trip, counting/IO, limits and hooks,
   and any remaining documented functions. Added two rules to COMMON.md: rustdoc must have 0 warnings, and difftests use the
   shared soft rule. Plan: a final synthesis agent (VERIFICATION.md, text) around 01:30–02:00.
+- 22:45 g3fix merged (a7fd7a3; trans-v2 415c4e5, 329 tests). **PERF2 done** (367k): 24 new workloads (reordering, ZDD, dddmp);
+  Rust/C geomean over 52 workloads 0.96 → 0.93; instructions 1.49 → 1.32 of C; peak RAM still about 40% below C.
+  **Found a G2 port bug** (5b9fde0): WINDOW*_CONV ran C's DD_DEBUG-only second pass. Results were the same, but the unique table
+  grew. The reorder_g2 sweeps were too small to see it; bench-scale workloads found it. Queued.
 
 ## Lessons (verification)
+- Bigger, realistic workloads catch what small random lockstep sweeps miss (WINDOW_CONV debug pass: identical results, different
+  table growth). Run hard-counter fingerprints on bench-scale workloads too.
 - Kani/CBMC: pure kernels prove in seconds, division doesn't scale, and the full manager is the wall (Vec heap +
   field sensitivity). Prove an abstract model and refine to it; use exhaustive concrete testing for small n.
 - Mutation study: forcing auto-reordering inside every API call is the cheapest strong test; it killed mutants no difftest
