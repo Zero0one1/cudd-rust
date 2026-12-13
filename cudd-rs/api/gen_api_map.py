@@ -340,6 +340,8 @@ class Extractor:
             f.sig = f"{f.qual}({args})"
         else:
             f.sig = f"{c.result_type.spelling} {f.qual}({args})"
+        if c.kind in (CK.CXX_METHOD, CK.CONVERSION_FUNCTION) and c.is_const_method():
+            f.sig += " const"
         f.calls, f.refs, f.globals, f.macros, f.types = [], [], [], set(), set()
         f.tags = []
         f.hazards = collections.Counter()
