@@ -59,13 +59,13 @@ pub(crate) const CUDD_INVERSE_TRANSFORM_MOVE: u32 = 2;
 /// Position of a pointer in a collision list (C `DdNodePtr *previousP`):
 /// either a bucket of the list being edited or the `next` field of a node.
 #[derive(Clone, Copy)]
-enum Link {
+pub(crate) enum Link {
     Slot(usize),
     Node(DdNode),
 }
 
 #[inline(always)]
-fn link_get(list: &[DdNode], nodes: &[DdNodeData], l: Link) -> DdNode {
+pub(crate) fn link_get(list: &[DdNode], nodes: &[DdNodeData], l: Link) -> DdNode {
     match l {
         Link::Slot(i) => list[i],
         Link::Node(n) => nodes[n.idx()].next,
@@ -73,7 +73,7 @@ fn link_get(list: &[DdNode], nodes: &[DdNodeData], l: Link) -> DdNode {
 }
 
 #[inline(always)]
-fn link_set(list: &mut [DdNode], nodes: &mut [DdNodeData], l: Link, v: DdNode) {
+pub(crate) fn link_set(list: &mut [DdNode], nodes: &mut [DdNodeData], l: Link, v: DdNode) {
     match l {
         Link::Slot(i) => list[i] = v,
         Link::Node(n) => nodes[n.idx()].next = v,
@@ -83,7 +83,7 @@ fn link_set(list: &mut [DdNode], nodes: &mut [DdNodeData], l: Link, v: DdNode) {
 /// Finds the insertion point of `(t, e)` in the sorted collision list that
 /// starts at `list[posn]` (the two `while` loops of C).
 #[inline(always)]
-fn find_link(list: &[DdNode], nodes: &[DdNodeData], posn: usize, t: DdNode, e: DdNode) -> (Link, DdNode) {
+pub(crate) fn find_link(list: &[DdNode], nodes: &[DdNodeData], posn: usize, t: DdNode, e: DdNode) -> (Link, DdNode) {
     let mut previous_p = Link::Slot(posn);
     let mut tmp = list[posn];
     while t < nodes[tmp.idx()].t {

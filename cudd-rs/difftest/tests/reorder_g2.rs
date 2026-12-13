@@ -234,3 +234,10 @@ fn autodyn_other_methods() {
     autodyn_sweep(R::Window3Conv, 6);
     autodyn_sweep(R::RandomPivot, 6);
 }
+
+#[test]
+fn linear_sift() {
+    method_sweep(R::Linear, 25, true);
+    method_sweep(R::LinearConverge, 15, false);
+    autodyn_sweep(R::Linear, 6);
+}

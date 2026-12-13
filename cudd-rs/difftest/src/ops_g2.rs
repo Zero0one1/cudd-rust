@@ -355,6 +355,18 @@ fn pool_tables(c: &CSide, r: &RSide, rows: &[Vec<i32>]) -> (Vec<Vec<bool>>, Vec<
     (ct, rt)
 }
 
+/// `Cudd_CountMinterm` of every pool function, on both sides (it creates
+/// constant nodes, so it must run in lockstep). Panics if C and Rust differ.
+fn pool_minterms(c: &mut CSide, r: &mut RSide) -> Vec<f64> {
+    let n = r.dd.read_size();
+    let pool = r.pool.clone();
+    let rm: Vec<f64> = pool.iter().map(|&f| r.dd.count_minterm(f, n)).collect();
+    // SAFETY: pool nodes belong to the C manager.
+    let cm: Vec<f64> = c.pool.iter().map(|&f| unsafe { ffi::Cudd_CountMinterm(c.dd, f, n) }).collect();
+    assert_eq!(cm, rm, "Cudd_CountMinterm differs between C and Rust");
+    rm
+}
+
 fn c_node_count(c: &CSide) -> i64 {
     // SAFETY: read-only accessor.
     unsafe { cffi::Cudd_ReadNodeCount(c.dd) as i64 }
@@ -366,6 +378,8 @@ fn compare_after_reorder(
     r: &mut RSide,
     rows: &[Vec<i32>],
     before: &[Vec<bool>],
+    minterms_before: &[f64],
+    linear: bool,
     what: &str,
 ) -> Result<(), String> {
     let cc = c.counters();
@@ -382,8 +396,41 @@ fn compare_after_reorder(
     if ct != rt {
         return Err(format!("{}: pool truth tables differ between C and Rust", what));
     }
-    if rt != before {
-        return Err(format!("{}: a function changed during reordering (Rust)", what));
+    if !linear {
+        if rt != before {
+            return Err(format!("{}: a function changed during reordering (Rust)", what));
+        }
+    } else {
+        // Linear sifting replaces variables by linear combinations: each
+        // function f becomes g with f(a) = g(T(a)) for an affine bijection
+        // T. Its number of minterms is invariant (and so is the truth table
+        // as a multiset; compared on all rows when n <= 10).
+        let n = r.dd.read_size();
+        let after = pool_minterms(c, r);
+        for (k, (ma, mb)) in after.iter().zip(minterms_before).enumerate() {
+            if ma != mb {
+                return Err(format!("{}: pool[{}] minterm count changed from {} to {}", what, k, mb, ma));
+            }
+        }
+        if n as usize <= crate::FULL_TABLE_VARS {
+            for (k, (b, a)) in before.iter().zip(&rt).enumerate() {
+                let (nb, na) = (b.iter().filter(|&&v| v).count(), a.iter().filter(|&&v| v).count());
+                if nb != na {
+                    return Err(format!("{}: pool[{}] true rows changed from {} to {}", what, k, nb, na));
+                }
+            }
+        }
+        // The linear transform matrices agree.
+        for i in 0..n {
+            for j in 0..n {
+                // SAFETY: the C matrix exists after linear sifting.
+                let cv = unsafe { cffi::Cudd_ReadLinear(c.dd, i, j) };
+                let rv = r.dd.read_linear(i, j);
+                if cv != rv {
+                    return Err(format!("{}: linear matrix ({},{}) C {} Rust {}", what, i, j, cv, rv));
+                }
+            }
+        }
     }
     for (k, (&cf, &rf)) in c.pool.iter().zip(&r.pool).enumerate() {
         let (cs, rs) = (c.dag_size(cf), r.dd.dag_size(rf));
@@ -441,6 +488,7 @@ pub fn run_reorder(cfg: &ReorderConfig) -> Result<ReorderStats, String> {
         let n = r.dd.read_size() as usize;
         let rows = assignments(n, cfg.seed.wrapping_add(step as u64));
         let (_, before) = pool_tables(&c, &r, &rows);
+        let minterms = pool_minterms(&mut c, &mut r);
         let perm_before = r.counters().perm;
 
         // SAFETY: plain C call.
@@ -450,7 +498,11 @@ pub fn run_reorder(cfg: &ReorderConfig) -> Result<ReorderStats, String> {
         if cres != rres {
             return Err(format!("{}: return value C {} Rust {}", what, cres, rres));
         }
-        compare_after_reorder(&mut c, &mut r, &rows, &before, &what)?;
+        let linear = matches!(cfg.method, CuddReorderingType::Linear | CuddReorderingType::LinearConverge);
+        compare_after_reorder(&mut c, &mut r, &rows, &before, &minterms, linear, &what)?;
+        // Shuffling preserves the functions as they are now.
+        let (_, before) = pool_tables(&c, &r, &rows);
+        let minterms = pool_minterms(&mut c, &mut r);
         stats.reorders += 1;
         stats.functions_checked += r.pool.len();
         if r.counters().perm != perm_before {
@@ -472,7 +524,7 @@ pub fn run_reorder(cfg: &ReorderConfig) -> Result<ReorderStats, String> {
             if cres != rres {
                 return Err(format!("{}: return value C {} Rust {}", what, cres, rres));
             }
-            compare_after_reorder(&mut c, &mut r, &rows, &before, &what)?;
+            compare_after_reorder(&mut c, &mut r, &rows, &before, &minterms, false, &what)?;
             stats.shuffles += 1;
         }
     }

@@ -1360,6 +1360,5 @@ impl DdManager {
 impl DdManager {
     pub(crate) fn cudd_annealing(&mut self, _l: i32, _u: i32) -> i32 { 0 }
     pub(crate) fn cudd_ga(&mut self, _l: i32, _u: i32) -> i32 { 0 }
-    pub(crate) fn cudd_linear_and_sifting(&mut self, _l: i32, _u: i32) -> i32 { 0 }
     pub(crate) fn cudd_exact(&mut self, _l: i32, _u: i32) -> i32 { 0 }
 }

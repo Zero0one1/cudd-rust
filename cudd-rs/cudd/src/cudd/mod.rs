@@ -22,6 +22,7 @@ pub mod interact;
 pub mod group;
 pub mod window;
 pub mod symmetry;
+pub mod linear;
 pub mod sat;
 pub mod table;
 pub mod util;
