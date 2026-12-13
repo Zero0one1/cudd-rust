@@ -1134,7 +1134,7 @@ impl DdManager {
 
     /// Port of `ddDagInt`: performs the recursive step of `Cudd_DagSize`.
     /// Marks visited nodes by complementing their `next` field.
-    fn dd_dag_int(&mut self, n: DdNode) -> i32 {
+    pub(crate) fn dd_dag_int(&mut self, n: DdNode) -> i32 {
         let nd = &mut self.nodes[n.idx()];
         if nd.next.is_complement() {
             return 0;
