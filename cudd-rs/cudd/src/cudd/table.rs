@@ -83,59 +83,62 @@ impl DdManager {
     /// Returns a new node if successful; `None` if memory is full (or a limit
     /// has been exceeded).
     #[doc(alias = "cuddAllocNode")]
+    #[inline]
     pub(crate) fn cudd_alloc_node(&mut self) -> Option<DdNode> {
-        if self.next_free.is_null() {
-            /* free list is empty */
-            /* Check for exceeded limits. */
-            if self.termination_requested() {
-                self.error_code = CuddErrorType::Termination;
-                return None;
-            }
-            if self.time_limit_expired() {
-                self.error_code = CuddErrorType::TimeoutExpired;
-                return None;
-            }
-            if (self.keys.wrapping_sub(self.dead))
-                .wrapping_add(self.keys_z.wrapping_sub(self.dead_z))
-                > self.max_live
-            {
-                self.error_code = CuddErrorType::TooManyNodes;
-                return None;
-            }
-            if !self.stash || self.memused > self.maxmemhard {
-                let _ = self.cudd_garbage_collect(1);
-            }
-            if self.next_free.is_null() {
-                if self.memused > self.maxmemhard {
-                    self.error_code = CuddErrorType::MaxMemExceeded;
-                    return None;
-                }
-                /* Allocate a new block (cannot fail in safe Rust). */
-                self.memused += (DD_MEM_CHUNK + 1) * SIZEOF_DDNODE;
-                let start = self.nodes.len();
-                self.nodes.reserve(DD_MEM_CHUNK);
-                for i in 1..=DD_MEM_CHUNK {
-                    let next = if i < DD_MEM_CHUNK {
-                        DdNode::from_idx(start + i)
-                    } else {
-                        DdNode::NULL
-                    };
-                    self.nodes.push(DdNodeData {
-                        index: 0,
-                        ref_: 0,
-                        next,
-                        t: DdNode::NULL,
-                        e: DdNode::NULL,
-                    });
-                }
-                self.memory_list.push(start as u32);
-                self.next_free = DdNode::from_idx(start);
-            }
+        if self.next_free.is_null() && !self.cudd_alloc_node_refill() {
+            return None;
         }
         self.allocated += 1.0;
         let node = self.next_free;
         self.next_free = self.nodes[node.idx()].next;
         Some(node)
+    }
+
+    /// The "free list is empty" branch of `cuddAllocNode`, kept out of line
+    /// so that the common path stays small. Returns false where C returns
+    /// `NULL`.
+    #[cold]
+    #[inline(never)]
+    fn cudd_alloc_node_refill(&mut self) -> bool {
+        /* free list is empty */
+        /* Check for exceeded limits. */
+        if self.termination_requested() {
+            self.error_code = CuddErrorType::Termination;
+            return false;
+        }
+        if self.time_limit_expired() {
+            self.error_code = CuddErrorType::TimeoutExpired;
+            return false;
+        }
+        if (self.keys.wrapping_sub(self.dead))
+            .wrapping_add(self.keys_z.wrapping_sub(self.dead_z))
+            > self.max_live
+        {
+            self.error_code = CuddErrorType::TooManyNodes;
+            return false;
+        }
+        if !self.stash || self.memused > self.maxmemhard {
+            let _ = self.cudd_garbage_collect(1);
+        }
+        if self.next_free.is_null() {
+            if self.memused > self.maxmemhard {
+                self.error_code = CuddErrorType::MaxMemExceeded;
+                return false;
+            }
+            /* Allocate a new block (cannot fail in safe Rust). */
+            self.memused += (DD_MEM_CHUNK + 1) * SIZEOF_DDNODE;
+            let start = self.nodes.len();
+            self.nodes.extend((1..=DD_MEM_CHUNK).map(|i| DdNodeData {
+                index: 0,
+                ref_: 0,
+                next: if i < DD_MEM_CHUNK { DdNode::from_idx(start + i) } else { DdNode::NULL },
+                t: DdNode::NULL,
+                e: DdNode::NULL,
+            }));
+            self.memory_list.push(start as u32);
+            self.next_free = DdNode::from_idx(start);
+        }
+        true
     }
 
     /// Port of `cuddInitTable`: creates and initializes the unique table.
@@ -577,21 +580,11 @@ impl DdManager {
     /// if a timeout expired, or if reordering took place.
     #[doc(alias = "cuddUniqueInter")]
     pub(crate) fn cudd_unique_inter(&mut self, index: i32, t: DdNode, e: DdNode) -> Option<DdNode> {
-        if 0x1ffffi64 & (self.cache_misses as i64) == 0 {
-            if self.termination_requested() {
-                self.error_code = CuddErrorType::Termination;
-                return None;
-            }
-            if self.time_limit_expired() {
-                self.error_code = CuddErrorType::TimeoutExpired;
-                return None;
-            }
+        if 0x1ffffi64 & (self.cache_misses as i64) == 0 && self.unique_inter_give_up() {
+            return None;
         }
-        if index >= self.size {
-            let amount = std::cmp::max(DD_DEFAULT_RESIZE, self.size / 20);
-            if !self.dd_resize_table(index, amount) {
-                return None;
-            }
+        if index >= self.size && !self.unique_inter_resize(index) {
+            return None;
         }
 
         let level = self.perm[index as usize] as usize;
@@ -610,50 +603,13 @@ impl DdManager {
             && self.keys.wrapping_sub(self.dead & self.count_dead) >= self.next_dyn
             && self.max_reorderings > 0
         {
-            let retval = self.reduce_heap(self.auto_method, 10); /* 10 = whatever */
-            self.max_reorderings = self.max_reorderings.wrapping_sub(1);
-            if retval == 0 {
-                self.reordered = 2;
-            } else if self.termination_requested() {
-                self.error_code = CuddErrorType::Termination;
-                self.reordered = 0;
-            } else {
-                let cpu_time = if self.time_limit != u64::MAX { util_cpu_time() } else { 0 };
-                if self.time_limit != u64::MAX
-                    && cpu_time.wrapping_sub(self.start_time) > self.time_limit
-                {
-                    self.error_code = CuddErrorType::TimeoutExpired;
-                    self.reordered = 0;
-                } else if self.time_limit != u64::MAX
-                    && self.time_limit - (cpu_time.wrapping_sub(self.start_time)) < self.reord_time
-                {
-                    /* If the remaining time is less than the time spent on
-                     * reordering so far, we disable reordering.  */
-                    self.auto_dyn = 0;
-                }
-            }
+            self.unique_inter_reorder();
             return None;
         }
 
         if self.subtables[level].keys > self.subtables[level].max_keys {
-            if self.gc_enabled != 0
-                && ((self.dead > self.min_dead)
-                    || ((self.dead > self.min_dead / 2)
-                        && (self.subtables[level].dead as f64
-                            > self.subtables[level].keys as f64 * 0.95)))
-            {
-                /* too many dead */
-                if self.termination_requested() {
-                    self.error_code = CuddErrorType::Termination;
-                    return None;
-                }
-                if self.time_limit_expired() {
-                    self.error_code = CuddErrorType::TimeoutExpired;
-                    return None;
-                }
-                let _ = self.cudd_garbage_collect(1);
-            } else {
-                self.cudd_rehash(level as i32);
+            if !self.unique_inter_make_room(level) {
+                return None;
             }
             /* Update pointer to insertion point. In the case of rehashing,
             ** the slot may have changed. In the case of garbage collection,
@@ -690,6 +646,87 @@ impl DdManager {
         self.cudd_ref(e);
 
         Some(looking)
+    }
+
+    /* Out-of-line slow paths of `cuddUniqueInter`. They are the C code
+    ** verbatim, split off so that the lookup path stays small. */
+
+    /// The periodic termination / time-limit check of `cuddUniqueInter`.
+    /// Returns true (after setting the error code) if C returns `NULL`.
+    #[cold]
+    #[inline(never)]
+    fn unique_inter_give_up(&mut self) -> bool {
+        if self.termination_requested() {
+            self.error_code = CuddErrorType::Termination;
+            return true;
+        }
+        if self.time_limit_expired() {
+            self.error_code = CuddErrorType::TimeoutExpired;
+            return true;
+        }
+        false
+    }
+
+    /// `index >= unique->size` in `cuddUniqueInter`: grows the table.
+    /// Returns false if C returns `NULL`.
+    #[cold]
+    #[inline(never)]
+    fn unique_inter_resize(&mut self, index: i32) -> bool {
+        let amount = std::cmp::max(DD_DEFAULT_RESIZE, self.size / 20);
+        self.dd_resize_table(index, amount)
+    }
+
+    /// The dynamic reordering branch of `cuddUniqueInter` (the caller then
+    /// returns `NULL`).
+    #[cold]
+    #[inline(never)]
+    fn unique_inter_reorder(&mut self) {
+        let retval = self.reduce_heap(self.auto_method, 10); /* 10 = whatever */
+        self.max_reorderings = self.max_reorderings.wrapping_sub(1);
+        if retval == 0 {
+            self.reordered = 2;
+        } else if self.termination_requested() {
+            self.error_code = CuddErrorType::Termination;
+            self.reordered = 0;
+        } else {
+            let cpu_time = if self.time_limit != u64::MAX { util_cpu_time() } else { 0 };
+            if self.time_limit != u64::MAX && cpu_time.wrapping_sub(self.start_time) > self.time_limit {
+                self.error_code = CuddErrorType::TimeoutExpired;
+                self.reordered = 0;
+            } else if self.time_limit != u64::MAX
+                && self.time_limit - (cpu_time.wrapping_sub(self.start_time)) < self.reord_time
+            {
+                /* If the remaining time is less than the time spent on
+                 * reordering so far, we disable reordering.  */
+                self.auto_dyn = 0;
+            }
+        }
+    }
+
+    /// The "subtable is full" branch of `cuddUniqueInter`: garbage collects
+    /// or rehashes. Returns false if C returns `NULL`.
+    #[cold]
+    #[inline(never)]
+    fn unique_inter_make_room(&mut self, level: usize) -> bool {
+        if self.gc_enabled != 0
+            && ((self.dead > self.min_dead)
+                || ((self.dead > self.min_dead / 2)
+                    && (self.subtables[level].dead as f64 > self.subtables[level].keys as f64 * 0.95)))
+        {
+            /* too many dead */
+            if self.termination_requested() {
+                self.error_code = CuddErrorType::Termination;
+                return false;
+            }
+            if self.time_limit_expired() {
+                self.error_code = CuddErrorType::TimeoutExpired;
+                return false;
+            }
+            let _ = self.cudd_garbage_collect(1);
+        } else {
+            self.cudd_rehash(level as i32);
+        }
+        true
     }
 
     /// Port of `cuddUniqueInterIVO`: wrapper for `cuddUniqueInter` that is
