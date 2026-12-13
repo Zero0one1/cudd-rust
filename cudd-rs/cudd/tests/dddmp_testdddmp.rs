@@ -15,7 +15,11 @@
 //!   C program (`tests/data/dddmp/c_out/`), including `4b.bdd.tmp`, which is
 //!   stored after a sifting reordering.
 //!
-//! Scratch files go to `CARGO_TARGET_TMPDIR`.
+//! Scratch files go to `CARGO_TARGET_TMPDIR`. Like the C scripts (`dest=.`),
+//! the scripts run from a working directory, `CARGO_TARGET_TMPDIR/dddmp_cwd`,
+//! with short relative paths (`WHERE.d` = a copy of `src_c/dddmp/exp`,
+//! `DEST<n>.d`), so the 79-character input lines of testdddmp do not depend
+//! on where the repository or the target directory are.
 
 mod common;
 
@@ -1135,6 +1139,35 @@ fn data_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/dddmp")
 }
 
+/// `${where}` in the scripts: relative to the working directory set by
+/// [`enter_work_dir`].
+const WHERE: &str = "WHERE.d";
+
+/// `${dest}` of test `n`, relative to the working directory.
+fn dest_name(n: u32) -> String {
+    format!("DEST{}.d", n)
+}
+
+/// Makes `CARGO_TARGET_TMPDIR/dddmp_cwd` the working directory of the test
+/// process (once; every test uses the same one) and refreshes its copy of
+/// `src_c/dddmp/exp` in [`WHERE`]. Returns the absolute working directory.
+fn enter_work_dir() -> PathBuf {
+    static SETUP: std::sync::Once = std::sync::Once::new();
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("dddmp_cwd");
+    SETUP.call_once(|| {
+        let w = base.join(WHERE);
+        std::fs::create_dir_all(&w).unwrap();
+        for e in std::fs::read_dir(exp_dir()).unwrap() {
+            let e = e.unwrap();
+            if e.file_type().unwrap().is_file() {
+                std::fs::copy(e.path(), w.join(e.file_name())).unwrap();
+            }
+        }
+        std::env::set_current_dir(&base).unwrap();
+    });
+    base
+}
+
 /// One `../testdddmp$EXE << END ... END` invocation or one
 /// `diff --strip-trailing-cr --brief A B` of a test script.
 enum Step {
@@ -1143,11 +1176,9 @@ enum Step {
 }
 
 /// Parses `testN.sh.in`, substituting `${where}` and `${dest}`.
-fn parse_script(n: u32, dest: &Path) -> Vec<Step> {
+fn parse_script(n: u32, dest: &str) -> Vec<Step> {
     let text = std::fs::read_to_string(exp_dir().join(format!("test{}.sh.in", n))).unwrap();
-    let subst = |s: &str| {
-        s.replace("${where}", exp_dir().to_str().unwrap()).replace("${dest}", dest.to_str().unwrap())
-    };
+    let subst = |s: &str| s.replace("${where}", WHERE).replace("${dest}", dest);
     let lines: Vec<&str> = text.lines().collect();
     let mut steps = Vec::new();
     let mut k = 0;
@@ -1196,13 +1227,15 @@ fn same_file(a: &str, b: &str) -> bool {
 /// subtable, and the CNF loader (mode 2) returns unreferenced roots after
 /// dereferencing some clauses twice.
 fn run_test(n: u32, expected_verdicts: &[(bool, bool)]) {
-    let dest = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("d{}", n));
+    let base = enter_work_dir();
+    let dest_rel = dest_name(n);
+    let dest = base.join(&dest_rel);
     std::fs::create_dir_all(&dest).unwrap();
     let mut transcript = String::new();
     let mut written = Vec::new();
     let mut failures = Vec::new();
     let mut verdicts = Vec::new();
-    for step in parse_script(n, &dest) {
+    for step in parse_script(n, &dest_rel) {
         match step {
             Step::Run(body) => {
                 /* testdddmp.c reads its input with fgets(row, 80, stdin). */
@@ -1229,7 +1262,7 @@ fn run_test(n: u32, expected_verdicts: &[(bool, bool)]) {
     assert!(failures.is_empty(), "test{}: files differ: {:?}", n, failures);
 
     /* Transcript of the C program. */
-    let t = transcript.replace(exp_dir().to_str().unwrap(), "@WHERE@").replace(dest.to_str().unwrap(), "@DEST@");
+    let t = transcript.replace(WHERE, "@WHERE@").replace(&dest_rel, "@DEST@");
     let expected = std::fs::read_to_string(data_dir().join(format!("test{}.stdout", n))).unwrap();
     assert_eq!(t, expected, "test{}: transcript differs from the C program", n);
 
