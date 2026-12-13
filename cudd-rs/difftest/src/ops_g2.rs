@@ -455,14 +455,26 @@ pub fn run_reorder(cfg: &ReorderConfig) -> Result<ReorderStats, String> {
     let seed32 = (cfg.seed % 100_000) as i32 + 1;
     c.srandom(seed32);
     r.dd.srandom(seed32);
-    apply_params_c(&c, &cfg.params);
-    apply_params_r(&mut r, &cfg.params);
+    // With variables inserted at a level, the groups are defined after the
+    // insertion: C's cuddInsertSubtables does `tree->size += n` even when
+    // Cudd_MakeTreeNode already extended the root past `size`, after which
+    // ddCheckPermuation (Cudd_ShuffleHeap) reads uninitialized `invperm`
+    // entries (UB; observed as a segfault). Appended variables (ddResizeTable
+    // uses `max`) keep groups that extend past the existing variables.
+    if !cfg.extra_at_level {
+        apply_params_c(&c, &cfg.params);
+        apply_params_r(&mut r, &cfg.params);
+    }
     let mut stats = ReorderStats::default();
     for k in 0..cfg.extra_vars {
         let op = if cfg.extra_at_level { crate::Op::NewVarAtLevel(rng.below(64) + k as usize) } else { crate::Op::NewVar };
         let co = c.apply(&op);
         let ro = r.apply(&op);
         compare_op(&c, &mut r, co, ro, cfg.seed).map_err(|e| format!("seed {} extra var: {}", cfg.seed, e))?;
+    }
+    if cfg.extra_at_level {
+        apply_params_c(&c, &cfg.params);
+        apply_params_r(&mut r, &cfg.params);
     }
     let nv = (cfg.nvars + cfg.extra_vars) as usize;
 
