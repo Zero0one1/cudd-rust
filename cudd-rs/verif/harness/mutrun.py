@@ -133,9 +133,23 @@ def main():
     env["CARGO_BUILD_JOBS"] = env.get("CARGO_BUILD_JOBS", "4")
     env.pop("CUDD_DIFFTEST_SALT", None)
     env.pop("CUDD_DIFFTEST_SCALE", None)
-    for k, m in enumerate(muts):
+    order = list(enumerate(muts))
+    if os.environ.get("MUT_REVERSE"):
+        order.reverse()
+    for k, m in order:
         if k % nworkers != worker or m["id"] in done:
             continue
+        if os.environ.get("MUT_REVERSE"):
+            # helper mode: skip mutants another worker already finished
+            import glob as _g
+            seen = set()
+            for f in _g.glob(os.path.join(os.path.dirname(os.path.abspath(outp)), "results*.jsonl")):
+                for ln in open(f):
+                    seen.add(json.loads(ln)["id"])
+            if m["id"] in seen:
+                break
+            # and stop once the forward worker is about to reach this index
+            
         if only and m["id"] not in only:
             continue
         path = os.path.join(root, m["file"])

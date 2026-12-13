@@ -3,7 +3,7 @@
 python3 -I validate.py TESTS(comma) ID..."""
 import json, os, subprocess, sys
 S = "/utils/trans_proj/.temp/scratch-mut"
-root = S + "/copy5/cudd-rs"
+root = S + "/" + os.environ.get("VCOPY", "copy5") + "/cudd-rs"
 pristine = "/utils/trans_proj/.temp/wt/mut/cudd-rs"
 muts = {m["id"]: m for m in json.load(open(S + "/mutants.json"))["mutants"]}
 tests = sys.argv[1].split(",")
