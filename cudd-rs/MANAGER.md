@@ -362,6 +362,10 @@ rules, gates, hazards, conflict-avoidance).
   Every package is now on trans-v2. Resumed nanotrav (target 13/13) and capi (capi2: drop the 3 stubs).
   SAN late finding: lockstep_g1a_add_non_sim_interacting fails at salt 1 (cache-dependent C NonSimCompose), so the g1a
   agent is on wt/g1a-flake. Stopped the leftover duplicate SAN campaign with a reviewed script (manager-stop-san-leftovers.py).
+- 21:55 capi2 8c6bd96: 0 stubs; all 7 C programs and full testobj (603 lines) identical to C; fixed a short-name-array
+  overread in its shim. **nanotrav 13/13 golden** (12f3d5f). Hard counters match C on all 13 circuits. It also found that the
+  g7tests merge dropped the G4a design-issue bullets from PROGRESS.md and restored them. Both are queued.
+  Lesson: union-merging PROGRESS.md by hand loses lines; the integrator should diff sections after each merge.
 
 ## Lessons (verification)
 - Label every call in a probe and use a watchdog that names the running op. Classify a hang by RSS: flat means a loop,
