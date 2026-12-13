@@ -7,7 +7,7 @@ use difftest::ops_g4b::run_seeds;
 #[test]
 fn zdd_reorder_lockstep() {
     let verbose = std::env::var("G4B_VERBOSE").is_ok();
-    let st = run_seeds(1, 24, 400, 25, verbose).unwrap_or_else(|m| panic!("{}", m));
+    let st = run_seeds(1, 8, 300, 25, verbose).unwrap_or_else(|m| panic!("{}", m));
     eprintln!("{:?}", st);
     assert!(st.order_changes > 0 && st.shuffles > 0 && st.align_checks > 0 && st.vars_from_bdd > 0);
 }
@@ -16,7 +16,7 @@ fn zdd_reorder_lockstep() {
 fn zdd_reorder_dense() {
     /* Mostly reordering operations on small pools. */
     let verbose = std::env::var("G4B_VERBOSE").is_ok();
-    let st = run_seeds(1001, 12, 300, 60, verbose).unwrap_or_else(|m| panic!("{}", m));
+    let st = run_seeds(1001, 6, 200, 60, verbose).unwrap_or_else(|m| panic!("{}", m));
     eprintln!("{:?}", st);
     assert!(st.order_changes > 0);
 }

@@ -674,15 +674,24 @@ fn gen_rop(rng: &mut Rng, size_z: usize, size: usize, mult: i32, autodyn: Option
 /// The groups `(low, size)` of the ZDD group tree, root included, if every
 /// node has `low == permZ[index]` (the state after
 /// `Cudd_zddVarsFromBddVars`, `Cudd_MakeZddTreeNode` and `zddFixTree`; ZDD
-/// reordering leaves `low` stale); `None` otherwise.
+/// reordering leaves `low` stale) and siblings are sorted by `low`
+/// (Mtr_MakeGroup assumes it; zddFixTree, unlike the BDD side's
+/// Mtr_ReorderGroups, does not reorder siblings, so after a realignment a
+/// new group can swallow a sibling outside its range and C's group sifting
+/// loops forever); `None` otherwise.
 fn tree_groups(dd: &DdManager) -> Option<Vec<(u32, u32)>> {
     fn walk(dd: &DdManager, n: Option<RMtr>, out: &mut Vec<(u32, u32)>) -> bool {
         let mut x = n;
+        let mut prev_end = 0;
         while let Some(m) = x {
             let t = &dd.mtr()[m];
             if (t.index as i32) < dd.read_zdd_size() && t.low as i32 != dd.read_perm_zdd(t.index as i32) {
                 return false;
             }
+            if (t.low as u32) < prev_end {
+                return false;
+            }
+            prev_end = t.low as u32 + t.size as u32;
             out.push((t.low as u32, t.size as u32));
             if !walk(dd, t.child, out) {
                 return false;
