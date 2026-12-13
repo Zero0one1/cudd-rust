@@ -395,6 +395,15 @@ impl Add {
         Add::wrap(&self.mgr, r)
     }
 
+    /// The value of a constant ADD, or `None` if `self` is not a leaf.
+    ///
+    /// Not in the C++ API (there, `Cudd_V(f.getNode())`); added so that
+    /// leaves can be read without borrowing the manager.
+    #[doc(alias = "Cudd_V")]
+    pub fn value(&self) -> Option<CuddValueType> {
+        self.mgr.with(|dd| (dd.is_constant(self.node) != 0).then(|| dd.v(self.node)))
+    }
+
     /// Port of `ADD::EqualSupNorm`: whether `|self - g| < tolerance` everywhere.
     #[doc(alias = "ADD::EqualSupNorm")]
     pub fn equal_sup_norm(&self, g: &Add, tolerance: CuddValueType, pr: i32) -> bool {
