@@ -19,11 +19,6 @@ impl DdManager {
     /// required for each BDD variable. The order of the BDD variables is
     /// transferred to the ZDD variables. Returns 1 if successful; 0
     /// otherwise.
-    ///
-    /// Partial port (see PROGRESS.md):
-    /// * if ZDD variables already exist, C reorders them with
-    ///   `Cudd_zddShuffleHeap` (ZDD reordering, package G4b, not ported yet);
-    ///   this case returns 0 with `CUDD_INVALID_ARG`;
     #[doc(alias = "Cudd_zddVarsFromBddVars")]
     pub fn zdd_vars_from_bdd_vars(&mut self, multiplicity: i32) -> i32 {
         if multiplicity < 1 {
@@ -53,11 +48,22 @@ impl DdManager {
                 self.node_mut(u).index = ip;
             }
         } else {
-            // TODO(G4b): build `permutation` (invperm[i] * multiplicity + j,
-            // then the identity for the extra ZDD variables) and call
-            // Cudd_zddShuffleHeap(dd, permutation).
-            self.error_code = CuddErrorType::InvalidArg;
-            return 0;
+            let sz = self.size_z as usize;
+            let m = multiplicity as usize;
+            let mut permutation = vec![0i32; sz];
+            for i in 0..self.size as usize {
+                for j in 0..m {
+                    permutation[i * m + j] = self.invperm[i] * multiplicity + j as i32;
+                }
+            }
+            for (i, p) in permutation.iter_mut().enumerate().skip(self.size as usize * m) {
+                *p = i as i32;
+            }
+            let res = self.zdd_shuffle_heap(&permutation);
+            drop(permutation);
+            if res == 0 {
+                return 0;
+            }
         }
         /* Copy and expand the variable group tree if it exists. */
         if self.tree_z.is_some() {
