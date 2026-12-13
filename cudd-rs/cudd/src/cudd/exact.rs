@@ -62,6 +62,14 @@ impl DdManager {
     ///
     /// Finds an optimum order for the variables between `lower` and
     /// `upper`. Returns 1 if successful; 0 otherwise.
+    ///
+    /// Deviation (C undefined behavior): the "skip unused variables" test
+    /// looks at level `j+lower-1`, not at the variable being moved. When the
+    /// range contains unused variables, more subsets than
+    /// `getMaxBinomial(size-unused)` can be stored and C writes past the end
+    /// of its subset matrices; the port grows them instead (`updateEntry`).
+    /// For `j == 0` and `lower == 0` the test reads `subtables[-1]`; see
+    /// [`Self::exact_level_unused`].
     #[doc(alias = "cuddExact")]
     pub(crate) fn cudd_exact(&mut self, lower: i32, upper: i32) -> i32 {
         let mut lower = lower;
@@ -431,8 +439,8 @@ impl DdManager {
         order: &[u32],
         level: i32,
         cost: i32,
-        orders: &mut [Vec<u32>],
-        costs: &mut [i32],
+        orders: &mut Vec<Vec<u32>>,
+        costs: &mut Vec<i32>,
         subsets: i32,
         mask: &mut [u8],
         lower: i32,
@@ -468,6 +476,12 @@ impl DdManager {
         }
         if i == subsets || cost < costs[i as usize] {
             /* add or replace */
+            if i as usize == orders.len() {
+                /* C writes past the end of the matrix here (heap overflow):
+                ** see the note on `cudd_exact`. The port grows the table. */
+                orders.push(vec![0u32; size as usize]);
+                costs.push(0);
+            }
             orders[i as usize][..size as usize].copy_from_slice(&order[..size as usize]);
             costs[i as usize] = cost;
             subsets += (i == subsets) as i32;

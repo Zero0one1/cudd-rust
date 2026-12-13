@@ -370,3 +370,111 @@ fn automatic_reordering() {
         }
     }
 }
+
+/// Results of C CUDD 3.0 for [`exact_with_unused_variables`] (produced by a
+/// C replica of the test linked with the reference `libcudd.a`): sizes after
+/// sifting and after exact reordering, and the final `perm`. Seed 3 shows
+/// that C's exact reordering is not optimal with unused variables (23 > 22):
+/// its "skip unused variables" test looks at the wrong level.
+const EXACT_UNUSED_GOLDEN: &str = "\
+seed 0 sifted 17 exact 17 perm 0 5 4 3 2 1 6
+seed 1 sifted 15 exact 15 perm 6 2 3 0 1 5 4
+seed 2 sifted 14 exact 14 perm 6 5 3 2 1 0 4
+seed 3 sifted 22 exact 23 perm 6 4 3 2 5 1 0
+seed 4 sifted 12 exact 12 perm 6 5 4 2 1 0 3
+seed 5 sifted 12 exact 12 perm 6 5 4 3 1 2 0
+seed 6 sifted 19 exact 19 perm 6 1 5 3 2 0 4
+seed 7 sifted 15 exact 15 perm 6 5 4 3 1 0 2
+seed 8 sifted 15 exact 15 perm 6 5 4 1 3 2 0
+seed 9 sifted 11 exact 11 perm 6 5 4 3 2 1 0
+seed 10 sifted 14 exact 14 perm 6 5 3 2 1 0 4
+seed 11 sifted 15 exact 15 perm 6 5 3 2 1 0 4
+seed 12 sifted 19 exact 19 perm 5 4 3 6 2 1 0
+seed 13 sifted 12 exact 12 perm 6 5 4 3 2 1 0
+seed 14 sifted 19 exact 20 perm 3 1 4 5 2 0 6
+seed 15 sifted 21 exact 21 perm 3 2 4 5 1 6 0
+seed 16 sifted 11 exact 11 perm 6 5 4 3 2 1 0
+seed 17 sifted 15 exact 15 perm 5 3 6 2 1 0 4
+seed 18 sifted 14 exact 14 perm 6 4 3 5 2 1 0
+seed 19 sifted 17 exact 17 perm 0 4 5 3 2 1 6
+seed 20 sifted 12 exact 12 perm 6 5 3 2 4 1 0
+seed 21 sifted 24 exact 23 perm 6 2 0 3 1 4 5
+seed 22 sifted 15 exact 15 perm 5 2 1 4 3 0 6
+seed 23 sifted 22 exact 22 perm 6 3 4 1 5 2 0
+seed 24 sifted 13 exact 13 perm 6 5 3 4 2 1 0
+seed 25 sifted 12 exact 12 perm 6 5 4 3 2 1 0
+seed 26 sifted 12 exact 12 perm 6 5 4 3 2 1 0
+seed 27 sifted 24 exact 24 perm 6 2 3 1 4 5 0
+seed 28 sifted 22 exact 21 perm 4 3 2 5 0 1 6
+seed 29 sifted 14 exact 14 perm 6 4 5 3 2 1 0
+seed 30 sifted 18 exact 18 perm 3 4 2 1 5 6 0
+seed 31 sifted 16 exact 16 perm 6 2 3 4 5 1 0
+seed 32 sifted 16 exact 16 perm 6 5 3 4 2 1 0
+seed 33 sifted 11 exact 11 perm 6 5 4 3 2 1 0
+seed 34 sifted 25 exact 24 perm 6 2 1 3 4 0 5
+seed 35 sifted 25 exact 25 perm 4 6 5 3 2 1 0
+seed 36 sifted 22 exact 22 perm 6 2 1 4 5 3 0
+seed 37 sifted 23 exact 22 perm 6 5 4 2 3 1 0
+seed 38 sifted 12 exact 12 perm 6 5 4 3 2 1 0
+seed 39 sifted 12 exact 12 perm 6 4 3 2 5 1 0
+";
+
+/// Exact reordering with unused variables inside the reordered range (the
+/// case where C can overflow its subset table, see `cudd_exact`): functions
+/// are preserved, and sizes and order agree with the C golden values.
+#[test]
+fn exact_with_unused_variables() {
+    let golden: Vec<&str> = EXACT_UNUSED_GOLDEN.lines().collect();
+    for seed in 0..40u64 {
+        let n = 7;
+        let mut dd = DdManager::init(0, 0, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).unwrap();
+        let vars: Vec<DdNode> = (0..n).map(|_| dd.bdd_new_var().unwrap()).collect();
+        let mut rng = Rng(31 + seed);
+        // A random set of 2..=4 used variables; the others stay unused.
+        let mut used: Vec<usize> = (0..n).collect();
+        for i in (1..n).rev() {
+            used.swap(i, rng.below(i + 1));
+        }
+        used.truncate(2 + rng.below(3));
+        let mut pool = Vec::new();
+        let mut tables = Vec::new();
+        for _ in 0..4 {
+            let mut f = dd.read_logic_zero();
+            dd.ref_(f);
+            for _ in 0..5 {
+                let mut cube = dd.read_one();
+                dd.ref_(cube);
+                for &i in &used {
+                    if rng.below(3) == 0 {
+                        continue;
+                    }
+                    let lit = vars[i].not_cond(rng.below(2) == 0);
+                    let c = dd.bdd_and(cube, lit).unwrap();
+                    dd.ref_(c);
+                    dd.recursive_deref(cube);
+                    cube = c;
+                }
+                let g = dd.bdd_or(f, cube).unwrap();
+                dd.ref_(g);
+                dd.recursive_deref(cube);
+                dd.recursive_deref(f);
+                f = g;
+            }
+            tables.push(truth_table(&dd, f, n));
+            pool.push(f);
+        }
+        let rev: Vec<i32> = (0..n as i32).rev().collect();
+        assert_eq!(dd.shuffle_heap(&rev), 1);
+        assert_eq!(dd.reduce_heap(R::Sift, 0), 1);
+        let sifted = dd.read_keys() - dd.read_dead();
+        assert_eq!(dd.shuffle_heap(&rev), 1);
+        assert_eq!(dd.reduce_heap(R::Exact, 0), 1);
+        assert_invariants(&mut dd);
+        for (f, t) in pool.iter().zip(&tables) {
+            assert_eq!(&truth_table(&dd, *f, n), t, "seed {}: exact changed a function", seed);
+        }
+        let perm: Vec<String> = (0..n as i32).map(|i| dd.read_perm(i).to_string()).collect();
+        let got = format!("seed {} sifted {} exact {} perm {}", seed, sifted, dd.read_keys() - dd.read_dead(), perm.join(" "));
+        assert_eq!(got, golden[seed as usize], "differs from C");
+    }
+}
