@@ -1,8 +1,194 @@
-//! Faithful, 100% safe Rust port of CUDD 3.0.
+//! A faithful, 100% safe Rust port of CUDD 3.0, the Colorado University
+//! Decision Diagram package.
 //!
-//! See `DESIGN.md` in the workspace root for the contract this port follows.
-//! The support libraries (`st`, `mtr`, `epd`, `util`) are top-level modules;
-//! everything ported from `cudd/*.c` lives in [`cudd`].
+//! CUDD manipulates three kinds of decision diagrams:
+//!
+//! - **BDDs** (binary decision diagrams): Boolean functions, with complement
+//!   edges;
+//! - **ADDs** (algebraic decision diagrams): functions from Boolean vectors
+//!   to `f64`, for matrices, costs and probabilities;
+//! - **ZDDs** (zero-suppressed decision diagrams): families of sets.
+//!
+//! This crate is a line-by-line port of the C library (and of its C++ wrapper
+//! and the `dddmp` storage package), not a redesign. The same operations in
+//! the same variable order build the same graphs as C, with the same node
+//! counts, reordering results and printed output, and this is checked by
+//! differential tests against the C library. The crate has no `unsafe` code
+//! (`#![forbid(unsafe_code)]`) and no dependencies.
+//!
+//! # Quick start
+//!
+//! ```
+//! use cudd::obj::Cudd;
+//!
+//! let mgr = Cudd::new();
+//! let x = mgr.bdd_new_var()?;
+//! let y = mgr.bdd_new_var()?;
+//! let f = &x & &y | !&x;              // operators: & | ^ ! and - (and-not)
+//! assert!(&x & &y <= f);              // <= is implication (Cudd_bddLeq)
+//! assert_eq!(f.count_minterm(2)?, 3.0);
+//! let g = f.exist_abstract(&x)?;      // exists x. f
+//! assert!(g.is_one());
+//! # Ok::<(), cudd::obj::CuddError>(())
+//! ```
+//!
+//! The examples in `cudd/examples/` are complete programs (n-queens,
+//! circuit equivalence, reordering, ADD matrices and shortest paths, ZDD set
+//! families, dddmp storage, and the C-style API):
+//! `cargo run --example n_queens`.
+//!
+//! # Two layers
+//!
+//! | | [`obj`] (recommended) | [`cudd`] (C-style) |
+//! |---|---|---|
+//! | Port of | the C++ wrapper `cuddObj.hh` | the C API `cudd.h` |
+//! | Manager | [`obj::Cudd`], a cheap cloneable handle | [`DdManager`], owned |
+//! | Diagrams | [`obj::Bdd`], [`obj::Add`], [`obj::Zdd`] own a reference | [`DdNode`], a `Copy` handle with no ownership |
+//! | Reference counting | automatic (`Clone` refs, `Drop` derefs) | by hand: [`DdManager::ref_`], [`DdManager::recursive_deref`] |
+//! | Errors | `Result<_, CuddError>`; operators panic | `Option<DdNode>` (`None` is C's `NULL`) plus [`DdManager::read_error_code`] |
+//! | Names | C++ member names in snake_case | C function names without `Cudd_`, in snake_case |
+//!
+//! The layers mix freely. [`obj::Cudd::manager`] borrows the [`DdManager`]
+//! behind a `Cudd`, [`obj::Bdd::node`] gives the raw handle of a DD, and
+//! [`obj::Bdd::from_node`] / [`obj::Bdd::from_raw`] wrap a node returned by
+//! a C-style call (taking a new reference). Do not call the object layer while
+//! a `manager()` borrow is alive: both use the same `RefCell`.
+//!
+//! Other modules: [`dddmp`] (store and load DDs in the `dddmp` text, binary
+//! and CNF formats; C-style), and the support libraries [`st`] (hash tables),
+//! [`mtr`] (variable group trees), [`epd`] (extended-precision doubles) and
+//! [`util`] (C `printf` formatting, the UCB `qsort`, CPU time).
+//!
+//! # Finding the Rust name of a C function
+//!
+//! Every ported function carries `#[doc(alias = "...")]` with its C (or C++)
+//! name, so **typing the C name in the rustdoc search box finds it**
+//! (`Cudd_bddAnd`, `Cudd_RecursiveDeref`, `Dddmp_cuddBddStore`,
+//! `BDD::ExistAbstract`, ...). Its doc comment starts with "Port of `...`".
+//! The naming rules are:
+//!
+//! | C / C++ | Rust |
+//! |---|---|
+//! | `Cudd_bddAnd(dd, f, g)` | `dd.bdd_and(f, g)` ([`DdManager::bdd_and`]) |
+//! | `Cudd_ReadOne(dd)` | `dd.read_one()` |
+//! | `Cudd_Ref(f)` (a keyword clash) | `dd.ref_(f)` |
+//! | `Cudd_zddUnion(dd, p, q)` | `dd.zdd_union(p, q)` |
+//! | `Cudd_Not(f)`, `Cudd_Regular(f)`, `Cudd_IsComplement(f)` | `f.not()`, `f.regular()`, `f.is_complement()` ([`DdNode`] methods) |
+//! | `Cudd_T(f)`, `Cudd_E(f)`, `Cudd_V(f)` | `dd.t(f)`, `dd.e(f)`, `dd.v(f)` |
+//! | `Cudd_Init(..)`, `Cudd_Quit(dd)` | [`DdManager::init`], `drop(dd)` |
+//! | `Dddmp_cuddBddStore(..)` | [`dddmp::cudd_bdd_store`] (free function) |
+//! | internal `cuddBddAndRecur` | `cudd_bdd_and_recur` (crate-private) |
+//! | `CUDD_REORDER_SIFT`, `CUDD_MEMORY_OUT`, ... | same names, re-exported at the crate root ([`CUDD_REORDER_SIFT`]); the types are enums ([`CuddReorderingType`], [`CuddErrorType`]) |
+//! | C++ `BDD::ExistAbstract`, `Cudd::bddVar(i)` | [`obj::Bdd::exist_abstract`], [`obj::Cudd::bdd_var`] |
+//!
+//! Arguments keep the C order. Out-parameters become return values (tuples),
+//! arrays become slices or `Vec`, `FILE *` becomes `&mut dyn std::io::Write`
+//! (output) or a reader type (input), and `char **names` becomes
+//! `Option<&[&str]>` or a slice of `Option<String>`. Functions that return
+//! `int` status codes still do (1 for success, 0 for failure, as in C).
+//! Printing functions write to the manager's output stream (C's `dd->out`,
+//! [`DdManager::set_stdout`]) and produce the same text as C.
+//!
+//! # Reference counting in the C-style layer
+//!
+//! The rules are exactly those of C CUDD:
+//!
+//! - A node returned by a function is **not referenced**. Reference it with
+//!   [`DdManager::ref_`] before the next call that can create nodes (any such
+//!   call can garbage-collect unreferenced nodes or reorder variables).
+//! - Release it with [`DdManager::recursive_deref`] (BDDs and ADDs) or
+//!   [`DdManager::recursive_deref_zdd`] (ZDDs) when it is no longer needed.
+//!   [`DdManager::deref`] (`Cudd_Deref`) only decrements the count of the top
+//!   node and is meant for returning a node to a caller.
+//! - Projection functions ([`DdManager::bdd_ith_var`]) and constants are
+//!   permanently referenced by the manager; referencing them is not required.
+//! - Handles stay valid across garbage collection and reordering as long as
+//!   they are referenced. Handle equality is function equality (canonicity).
+//! - [`DdManager::check_zero_ref`] reports nodes still referenced at the end
+//!   of a computation; [`DdManager::debug_check`] and
+//!   [`DdManager::check_keys`] check the unique table.
+//! - Functions that mark nodes while walking a graph (e.g. `dag_size`,
+//!   `support_indices`) take `&mut self`, even where C treats them as
+//!   read-only.
+//!
+//! `cargo run --example c_style_api` shows the pattern, including the clean-up
+//! on failure paths.
+//!
+//! # Errors
+//!
+//! - **C-style layer.** A function that builds a node returns
+//!   `Option<DdNode>`; `None` is C's `NULL` and [`DdManager::read_error_code`]
+//!   gives the reason ([`CuddErrorType`]: out of memory, too many nodes, time
+//!   limit, termination callback, invalid argument, ...). Clear it with
+//!   [`DdManager::clear_error_code`]. Node limits (`bdd_and_limit`, ...) are
+//!   checked when the node free list is empty, as in C, so they are not exact.
+//! - **Object layer.** Fallible methods return `Result<_, obj::CuddError>`, whose
+//!   `Display` is the C++ wrapper's message. Operators (`&`, `|`, `+`, ...)
+//!   panic instead, as the C++ operators throw; use the named method
+//!   (`and`, `or`, `plus`, ...) to handle the error. The C++ error handlers
+//!   (`set_handler`, ...) are called before the `Err` is returned.
+//! - Running out of memory aborts the process, as Rust allocation failures do.
+//!   C's `MMalloc`-returns-`NULL` paths are kept but unreachable; the manager's
+//!   own memory limit (`max_memory`, `set_max_memory`) works as in C.
+//! - **Threads.** A manager is single-threaded (in C as well). `obj::Cudd` and
+//!   its DDs are not `Send`; use one manager per thread.
+//!
+//! # Status
+//!
+//! Function counts are rows of the API inventory (`api/api_map.csv`, all C
+//! functions including `static` helpers) that have a Rust port, measured by
+//! `python3 api/coverage.py`. "Verified" means truth-table oracle tests,
+//! invariant checks, and differential tests against the C library (same
+//! results, same node counts) pass; see `PROGRESS.md`.
+//!
+//! | Package | C files | Status |
+//! |---|---|---|
+//! | Core | cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI, cuddBddIte, cuddUtil, cuddLCache | verified; 256/256 |
+//! | Support | st, mtr, epd, util, cuddApa | verified; 130/139 (the rest are C allocation helpers) |
+//! | BDD operations | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr | verified; 196/206. Missing: `Cudd_addRestrict` (+ its recursion); the other 8 are C memory helpers |
+//! | BDD reordering | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddInteract, cuddLevelQ | verified; all 21 methods, 142/142 |
+//! | ADDs | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge, cuddRead | verified; 77/77 |
+//! | ZDD algebra | cuddZddSetop, cuddZddFuncs, cuddZddCount, cuddZddIsop, cuddZddPort, cuddZddMisc, cuddZddUtil | verified; 92/140 for all ZDD files |
+//! | **ZDD reordering** | cuddZddReord, cuddZddGroup, cuddZddLin, cuddZddSymm | **in progress, not in this version**: [`DdManager::zdd_reduce_heap`] and ZDD auto-reordering keep the order unchanged and report success; `Cudd_zddShuffleHeap`, `Cudd_zddSymmProfile`, `Cudd_MakeZddTreeNode` are missing; `Cudd_zddVarsFromBddVars` fails with `CUDD_INVALID_ARG` when ZDD variables already exist |
+//! | Approximation, decomposition, export | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddExport | verified; 103/105 |
+//! | dddmp | dddmp/*.c | ported, verified against C (byte-identical files); 111/111 |
+//! | C++ wrapper | cuddObj.hh, cuddObj.cc | ported; ZDD algebra, approximation and dump methods of `obj` are still to come (use the C-style functions through [`obj::Cudd::manager`], see `examples/zdd_sets.rs`) |
+//! | Applications | nanotrav, testcudd | in progress, not in this version |
+//!
+//! # Deviations from C
+//!
+//! The port follows the C source, including its quirks. The full list, with
+//! reasons and the checks behind each entry, is in `PROGRESS.md` ("Deviations
+//! from C"). The ones a user can observe:
+//!
+//! - **No addresses.** A [`DdNode`] is an arena index with a complement bit.
+//!   Where C hashes or compares pointers, the port uses the handle. Results,
+//!   node counts and variable orders are the same as C, but cache hit
+//!   statistics, cache size and memory-in-use figures can differ slightly,
+//!   and printed node IDs and `st` table iteration order (e.g. in `DumpDot`)
+//!   differ from C's address-based ones.
+//! - **Undefined behaviour in C is defined here.** Where C reads out of
+//!   bounds, dereferences `NULL` or uses an uninitialised value, the port does
+//!   the evident intended thing or panics, and the entry in `PROGRESS.md`
+//!   says which. Example: `Cudd_bddIsVar(!x)` returns 0.
+//! - **C defects that are kept** (so that results match C), for example: a
+//!   binary `dddmp` load dereferences the constant one once without having
+//!   referenced it; `Cudd_SplitSet` leaks references; `Cudd_addResidue`
+//!   rejects some arguments the documentation allows.
+//! - **Callbacks.** Hooks (`Cudd_AddHook`) are `fn` pointers (they are
+//!   compared by identity); termination and timeout callbacks are closures;
+//!   `ddReportRefMess` panics where C calls `abort()`.
+//! - **C++ wrapper.** No "empty" DDs; three C++ bugs fixed (`Cudd::Xeqy` for
+//!   ADDs, `IteConstant`/`EvalConst` now return `Option`, `Cudd::Read` for
+//!   BDDs); see `cudd/src/obj/DESIGN_OBJ.md`.
+//!
+//! # More documentation
+//!
+//! In the source repository: `README.md` (overview, status, how to run the
+//! tests), `DESIGN.md` (the porting contract), `cudd/CORE_API.md` (core
+//! conventions for contributors), `cudd/src/obj/DESIGN_OBJ.md` (the object
+//! layer), `PROGRESS.md` (status, verification log and deviations), and the
+//! original CUDD documentation for the semantics of each function.
 #![forbid(unsafe_code)]
 
 pub mod epd;
