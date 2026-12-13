@@ -182,7 +182,6 @@ Default arguments become explicit parameters, plus a short form for the common c
 - `Cudd::zddShuffleHeap`, `Cudd::zddSymmProfile`, `Cudd::MakeZddTreeNode`: ZDD
   reordering and groups (G4b). Also the case of `Cudd_zddVarsFromBddVars` with
   existing ZDD variables (it calls `Cudd_zddShuffleHeap`).
-- `ADD::Restrict`: `Cudd_addRestrict` is not ported yet (see G1a in `PROGRESS.md`).
 
 Deliberately not ported: the empty constructors `DD()`, `ABDD()`, `BDD()`, `ADD()`,
 `ZDD()`, and `DD::operator bool`. A Rust DD always has a node.

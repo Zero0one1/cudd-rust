@@ -281,6 +281,15 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   lines) the only differences are address- or environment-dependent (soft cache statistics, "Average
   distance", RSS/page faults, argv[0]), which are exactly what the golden filter strips. Merged tree: 0
   warnings, 228/228 tests (31 ignored).
+- 2026-12-13 xcpp2 efdbabb (obj: G4a/G5 wrappers, testobj 602/602, RefCell fixes) MERGED. Branched before
+  perf; its changes have no raw-handle uses (obj's ordering operators are semantic `leq`, as in C++).
+  Conflict: PROGRESS (union). `obj_refcount` with salt 72001 × 200: 20/20 (incl. the callback-panic and
+  re-entrancy tests); testobj: 426 of 602 filtered reference lines in the main run + the 176 pending ones
+  (testZdd2) in a fresh manager; testmulti 1/1. `Cudd_SplitSet`'s reference leak (53/2000 libcudd calls)
+  is in the G5 "C quirks kept" list. Integrator follow-up in the same push: `Add::restrict`
+  (`ADD::Restrict`, now that g1a-r is in) plus `add_restrict_agrees_on_care_set` (300 cases, result
+  equals f on the care set, references balanced); removed from DESIGN_OBJ "Pending". Merged tree: 0 warnings,
+  238/238 tests (31 ignored).
 
 ## Work packages
 
@@ -529,7 +538,8 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   `Conjuncts` are passed by value.
 - C quirks kept and verified against C: `Cudd_SplitSet` leaks references
   (`selectMintermsFromUniverse` returns its result referenced and the callers reference it again;
-  node counters equal C's in the difftest); `ddDoDumpFactoredForm` closes a non-variable else factor
+  node counters equal C's in the difftest; X-cpp measured 53 of 2000 random libcudd calls with
+  `m = 1` leaking, the port the same); `ddDoDumpFactoredForm` closes a non-variable else factor
   with `(`; the h2 == NULL failure path of cuddConjunctsAux dereferences twice as in C (memory-out
   only); `Cudd_SubsetShortPaths` with `hardlimit = 1` may exceed the threshold when
   `threshold == numVars` (no subtraction in C) and returns NULL with "All computations are bogus..."

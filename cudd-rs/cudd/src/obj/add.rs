@@ -371,6 +371,12 @@ impl Add {
         self.op2(c, |dd, f, c| dd.add_constrain(f, c))
     }
 
+    /// Port of `ADD::Restrict` (`Cudd_addRestrict`).
+    #[doc(alias = "ADD::Restrict")]
+    pub fn restrict(&self, c: &Add) -> Result<Add> {
+        self.op2(c, |dd, f, c| dd.add_restrict(f, c))
+    }
+
     /// Port of `ADD::MatrixMultiply`: `self × b`, summing over the variables `z`.
     #[doc(alias = "ADD::MatrixMultiply")]
     pub fn matrix_multiply(&self, b: &Add, z: &[Add]) -> Result<Add> {

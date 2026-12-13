@@ -817,3 +817,47 @@ fn split_set_contract() {
     assert_eq!(dd.debug_check(), 0);
     assert_eq!(dd.check_keys(), 0);
 }
+
+/// `Add::restrict` (`ADD::Restrict`, `Cudd_addRestrict`): the result agrees
+/// with f wherever the 0-1 care set c is 1; references stay balanced.
+#[test]
+fn add_restrict_agrees_on_care_set() {
+    let mgr = Cudd::new();
+    let mut rng = Rng::new(0x5E57_1C7);
+    let vars: Vec<Add> = (0..NV as i32).map(|i| mgr.add_var(i).unwrap()).collect();
+    let mut proper = 0;
+    for _ in 0..300 {
+        // f: a random sum of weighted variables and products of two variables.
+        let mut f = mgr.constant(rng.below(3) as f64).unwrap();
+        for _ in 0..4 {
+            let a = &vars[rng.below(NV)];
+            let b = &vars[rng.below(NV)];
+            let w = mgr.constant(1.0 + rng.below(4) as f64).unwrap();
+            f = if rng.below(2) == 0 { &f + &(a * &w) } else { &f + &(&(a * b) * &w) };
+        }
+        // c: a 0-1 ADD, the product of up to three literals (never 0).
+        let mut c = mgr.constant(1.0).unwrap();
+        for _ in 0..1 + rng.below(3) {
+            let v = &vars[rng.below(NV)];
+            let lit = if rng.below(2) == 0 { v.clone() } else { &mgr.constant(1.0).unwrap() - v };
+            c = &c * &lit;
+        }
+        let (tf, tc) = (add_table(&f), add_table(&c));
+        if tc.iter().all(|&x| x == 0.0) {
+            continue;
+        }
+        let r = f.restrict(&c).unwrap();
+        let tr = add_table(&r);
+        for a in 0..64 {
+            if tc[a] != 0.0 {
+                assert_eq!(tr[a], tf[a], "restrict differs from f on the care set");
+            }
+        }
+        if r != f {
+            proper += 1;
+        }
+    }
+    assert!(proper > 50, "Cudd_addRestrict rarely simplified f: {}", proper);
+    drop(vars);
+    assert_clean(&mgr);
+}
