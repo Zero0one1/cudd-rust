@@ -909,6 +909,96 @@ pub struct RunStats {
     /// Steps at which the soft counters (cache size, memory) differed.
     pub soft_mismatches: usize,
     pub first_soft_mismatch: Option<(usize, SoftCounters, SoftCounters)>,
+    /// Step at which keys/dead (and what follows from them) were first
+    /// allowed to differ, see [`check_counters_soft`].
+    pub diverged_at: Option<usize>,
+}
+
+impl Counters {
+    /// The address-independent part: live nodes (`keys - dead`), number of
+    /// variables and the variable order.
+    pub fn live(&self) -> (i64, i32, &[i32]) {
+        (self.keys as i64 - self.dead as i64, self.size, &self.perm)
+    }
+}
+
+impl SoftCounters {
+    /// Cache statistics (slots, look-ups, hits).
+    pub fn cache_stats(&self) -> (u32, u64, u64) {
+        (self.cache_slots, self.cache_look_ups, self.cache_hits)
+    }
+}
+
+/// Whether a differing result of `op` is accepted under the "soft keys/dead
+/// after cache divergence" rule (see [`check_counters_soft`]): only the
+/// number of nodes freed by `cuddGarbageCollect` (`Op::GarbageCollect`),
+/// which is the dead count, and only once the run has diverged or, at this
+/// step, if the cache statistics differ, the live counts are equal and
+/// `Cudd_DebugCheck` is clean on both sides (the step is then recorded).
+/// Every other result stays strict.
+pub fn soft_gc_result(c: &CSide, r: &mut RSide, op: &Op, step: usize, diverged_at: &mut Option<usize>) -> bool {
+    if *op != Op::GarbageCollect {
+        return false;
+    }
+    if diverged_at.is_some() {
+        return true;
+    }
+    let cache_differs = c.soft_counters().cache_stats() != r.soft_counters().cache_stats();
+    let live_equal = c.counters().live() == r.counters().live();
+    if cache_differs && live_equal && c.debug_check() == 0 && r.debug_check() == 0 {
+        *diverged_at = Some(step);
+        return true;
+    }
+    false
+}
+
+/// Compares the hard counters of both sides with the "soft keys/dead after
+/// cache divergence" rule (the rule of the g3 and g4a harnesses; see
+/// [`soft_gc_result`] for the freed-node count of `cuddGarbageCollect`).
+///
+/// The computed table hashes node addresses: C's heap addresses collide in
+/// other slots than Rust's pseudo-addresses (and vary from run to run with
+/// the C heap layout), so a result can be a cache hit on one side and be
+/// recomputed on the other. A recomputation re-creates intermediate nodes
+/// that die again, so `keys` and `dead` (and then GC timing, `slots`,
+/// `minDead`, the GC count and the peak) can differ while every result is
+/// the same. A difference is accepted only if the cache statistics differ,
+/// the live node counts (`keys - dead`), the number of variables and the
+/// order are equal, and `Cudd_DebugCheck` is clean on both sides; the step
+/// is recorded in `diverged_at`. From then on only the live part is compared
+/// (results, DagSize and printed text are compared by the callers as before).
+pub fn check_counters_soft(
+    c: &CSide,
+    r: &mut RSide,
+    step: usize,
+    diverged_at: &mut Option<usize>,
+) -> Result<(), String> {
+    let cc = c.counters();
+    let rc = r.counters();
+    if cc == rc {
+        return Ok(());
+    }
+    if diverged_at.is_none() {
+        let cache_differs = c.soft_counters().cache_stats() != r.soft_counters().cache_stats();
+        let (cd, rd) = (c.debug_check(), r.debug_check());
+        if cache_differs && cc.live() == rc.live() && cd == 0 && rd == 0 {
+            *diverged_at = Some(step);
+            return Ok(());
+        }
+        return Err(format!(
+            "counters differ (DebugCheck C {} Rust {}, cache stats differ: {}):\n  C    {:?}\n  Rust {:?}",
+            cd, rd, cache_differs, cc, rc
+        ));
+    }
+    if cc.live() != rc.live() {
+        return Err(format!(
+            "live counters differ (after cache divergence at step {}):\n  C    {:?}\n  Rust {:?}",
+            diverged_at.unwrap_or(0),
+            cc,
+            rc
+        ));
+    }
+    Ok(())
 }
 
 /// Parameters of a run.

@@ -1172,3 +1172,19 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   metadata + LICENSE. `cargo test --workspace`: 54 targets, 242 passed, 0 failed (5 min 26 s, debug).
   `cargo publish --dry-run -p cudd`: packages 118 files (2.0 MiB, 394 KiB compressed) and verifies;
   the crate name is taken on crates.io (Design issues). No library behaviour changed.
+- 2026-12-13 flakefix (`trans-v2-flakefix`): `lockstep_g1b_small_tables` and
+  `lockstep_g5_16_vars_small_tables` failed ~3/5 runs at salt 70909 x3 (C's keys/dead vary from run
+  to run because C's computed table hashes heap addresses; Rust is deterministic). Both harnesses now
+  use the g3/g4a "soft keys/dead after cache divergence" rule through shared helpers in
+  `difftest/src/lib.rs`: `check_counters_soft` (a counter difference is accepted only when the cache
+  statistics differ, live nodes `keys - dead`, size and order are equal and `Cudd_DebugCheck` is clean
+  on both sides; the step goes to `RunStats::diverged_at`, after which live nodes/size/order stay
+  strict) and `soft_gc_result` (only the freed-node count of `cuddGarbageCollect` may then differ;
+  every other result, truth table and DagSize stays strict). Evidence: 20/20 runs of both harnesses at
+  salt 70909 x3 pass (divergence accepted in 18 runs, at most 2 seeds per run); fresh salts 31337 and
+  524287 x3 pass for all of lockstep_g1b and lockstep_g5. Local mutations (not committed) are still
+  caught at salt 70909: a wrong FindEssential condition (g1b, step 78, truth tables differ), a wrong
+  heavy-branch light-child count (g5, truth tables differ) and a leaked then-branch reference in
+  BuildSubsetBdd (g5, step 547: cache stats differ and DebugCheck is clean, but the live counts
+  differ, so the difference is rejected). `cargo test --workspace`: 59 targets, 263 passed, 0 failed;
+  0 warnings.
