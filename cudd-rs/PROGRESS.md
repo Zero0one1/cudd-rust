@@ -190,6 +190,29 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   in 1 of 2 (salt 9501: DagSize C 405 Rust 393), so hardlimit=1 coverage is thin (worth more
   small-threshold calls). Conflict: PROGRESS only (union, no duplicates). Merged tree: 0
   warnings, 144/144 tests; all difftest suites with salt 9503 × 2 green.
+- 2026-12-13 corefix2 5893b33 (`bdd_is_var` returns 0 for complemented handles) MERGED. C applies
+  `cuddT`/`cuddE` to an unregularised (misaligned) pointer, which is UB and gives 0 in practice; the old port
+  returned 1 for `!x`. `node_accessors` 1/1 against C; merged tree: 0 warnings, 145/145 tests.
+- 2026-12-13 g6 7a4e3e3 (dddmp, re-verified after the harness fixes) MERGED. Fixes reviewed: the CNF round
+  trip compares only the last root with the stored function, while the others are still compared with C. The shim
+  forwards to `add_ite`/`bdd_exist_abstract`. DisplayBinary guard: C is not called where the Rust
+  port panics on the replicated `assert(i<4)`. Checked in the other direction too: the one file the guard skipped with salt 2718
+  aborts C with that assertion (probe `dispbin`), and C aborts would kill the test process, so
+  no abort can go unnoticed. Fresh salts 8128 and 65537 at ×10 (300 seeds each): 8101 / 8086 files
+  byte-identical, 6600 / 6357 roots, 6647 / 6581 check verdicts equal to C, 0 guard skips.
+  Branch alone: 0 warnings, 165 tests. Conflict: PROGRESS only (union). Merged tree: 0 warnings,
+  166/166 tests; all difftest suites with salt 8129 × 2 green.
+- 2026-12-13 spec cc30c4d (test-only crates `spec`, `spec-vs-c`) MERGED after corefix2. Only the two
+  crates, the workspace member list and the tracked Cargo.lock (two new packages) change. There are no
+  build artefacts or symlinks in the branch, and the spec worktree is clean (the stray `cudd-rs/cudd` symlink and the
+  untracked Cargo.lock were moved to scratch). Workspace builds with 0 warnings. `cargo test --release -p
+  spec-vs-c`: green. `-- --ignored --no-fail-fast`: the 29 strict tests fail as documented; the
+  30th ignored entry is `zdd_crash_child`, a child-process helper that passes trivially. `rust_port`
+  on the merged tree: Rust failing sets equal C's (bdd 7/7, add 9/9), bdd_util 7 vs 8 (C-only
+  `cof_minterm`, a C out-of-bounds read fixed in the port), so there are NO Rust-only failures (`bdd_is_var` is gone with corefix2).
+  Follow-up for the spec agent: `bdd_minimize` and `split_set` are reported "not ported" but have been on
+  trans-v2 since the g5 merge, so they should be wired into the Rust DdImpl (`zdd_dag_size` waits for g4a,
+  `add_restrict` is still unported). Merged tree: 0 warnings, 188/188 tests (31 ignored).
 
 ## Work packages
 
@@ -206,8 +229,11 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | verified (see notes) | Branch `trans-v2-g3`. coverage.py: G3-add **77/77** (the 4 cuddAPI.c rows `Cudd_addNewVar/NewVarAtLevel/IthVar/Const` were already in P0-core), plus `Cudd_addComputeCube` (cuddUtil.c, in `util_add.rs`). **Also ported from cuddRead.c (G5-approx): `Cudd_addRead`, `Cudd_bddRead`** (`read.rs`, with `CFile`, an `fscanf` emulation over a `BufRead`, shared with `Cudd_addHarwell`); G5 must not port them again. Not ported: none. Gates: zero warnings, `cargo test` green; oracle `cudd/tests/oracle_g3.rs` (12 tests: every operator/function pointwise over all 2^n assignments, canonicity, DebugCheck/CheckKeys/zero refs after each test); difftest vs libcudd.a (`difftest/src/ops_g3.rs`, bin `difftest_g3`, `tests/lockstep_g3.rs`, `tests/readers_g3.rs`); testcudd ADD parts (`cudd/tests/testcudd_g3.rs`) match `r7x8.1.out` line by line. testcudd's `Cudd_ShortestPath` (G1) is replaced by the golden's cube `000000--` built with `Cudd_bddComputeCube`; G7 should switch to the real call once G1 lands. |
 | G4-zdd | cuddZddCount, cuddZddFuncs, cuddZddGroup, cuddZddIsop, cuddZddLin, cuddZddMisc, cuddZddPort, cuddZddReord, cuddZddSetop, cuddZddSymm, cuddZddUtil | todo | |
 | G5-approx | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddLCache, cuddExport, cuddRead | verified (all G5 rows except cuddRead/cuddLCache, see notes) | Branch `trans-v2-g5`. Ported (api_map rows with `doc(alias)`): cuddApprox 20/20, cuddSubsetHB 12/12, cuddSubsetSP 11/11, cuddDecomp 18/18, cuddSplit 5/5, cuddExport 12/12; also cuddLevelQ 9/9 (api_map says G2-reorder; ported here because cuddApprox needs it, `pub(crate) mod level_q`) and, for G1a, `Cudd_bddMinimize`/`Cudd_SubsetCompress`/`Cudd_SupersetCompress` (gen_cof.rs, api_map G1-bdd rows). Not ported here: cuddRead (`Cudd_addRead`/`Cudd_bddRead` ported by G3), cuddLCache (core). Tests: `cudd/tests/oracle_g5.rs`, `difftest/src/ops_g5.rs`, `difftest/tests/lockstep_g5.rs` |
-| G6-dddmp | dddmp/* | todo | |
+| G6-dddmp | dddmp/* | ported (awaiting integrator) | Branch `trans-v2-g6`, module `cudd::dddmp`. api_map: 111/111 functions ported (all 13 C files), plus the macros `Dddmp_Warning`/`Dddmp_CheckAndReturn`/`Dddmp_CheckAndGotoLabel`; not ported: `Dddmp_Assert` (only under `DDDMP_DEBUG`), `DDDMP_ALLOC`/`DDDMP_FREE` (Vec). Gates: zero warnings; testdddmp.c ported (`cudd/tests/dddmp_testdddmp.rs`, scripts test1-7: all diff checks pass, transcripts equal to the C program, every written file byte-identical to C, DebugCheck/CheckKeys verdicts equal to C); `cudd/tests/oracle_g6.rs` (11 tests); `difftest/src/ops_g6.rs` + `difftest/tests/dddmp_g6.rs` against libcudd.a. Depends on two **temporary shims** (see Design issues): `Cudd_addIte` (G3) and `Cudd_bddExistAbstract` (G1). |
+| G6-dddmp (update) | dddmp/* | ported (awaiting integrator); supersedes the row above | Merged `trans-v2` (core, g1a, g1b, g3, g2, g5, corefix1). `shim.rs` now only forwards to the real `DdManager::add_ite` (G3) and `DdManager::bdd_exist_abstract` (G1); no temporary ports left. With G2's real reordering, testdddmp's `4b.bdd.tmp` (stored after sifting) is byte-identical to C and now compared (22 files). Two difftest harness defects fixed (see Deviations/G6-dddmp and Log). |
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
+| V-spec | executable spec `spec/` + `spec-vs-c/` (C and Rust adapters) | done for bdd, bdd_util, add (C and Rust); zdd, approx (C only) | Branch `trans-v2-spec`. 233 spec items, AMBIGUITIES.md 122 entries. Port divergence: `Cudd_bddIsVar(!x)` returns 1 (C: 0 via UB; doc: 0), fix suggested in api.rs:194. |
+| X-cpp | cplusplus/cuddObj.hh, cuddObj.cc (+ testobj.cc, testmulti.cc) | ported (awaiting integrator) | Branch `trans-v2-xcpp`. Module `cudd::obj` (`Cudd`, `Bdd`, `Add`, `Zdd`, `CuddError`; design in `cudd/src/obj/DESIGN_OBJ.md`). api_map X-cpp rows: **410/496 ported** (353 methods matched by `#[doc(alias)]`, 57 constructors/destructors/operators/assignments as `Clone`/`Drop`/`std::ops`/`PartialEq`/`PartialOrd`), 5 not ported on purpose (empty constructors `BDD()`/`ADD()`/`ZDD()`/`ABDD()`, `DD::operator bool`), 81 pending because the C function is not on trans-v2: ZDD algebra/printing/tree/port + ZDD operators (G4a), approx/decomp/subset/dump/factored form + `operator<<` (G5), `ADD::Restrict` (`Cudd_addRestrict`). Every row whose C callees exist is ported. Tests: `cudd/tests/obj_testobj.rs` (testobj.cc; 209 of 602 filtered C-binary lines compared, 393 pending G4a/G5), `cudd/tests/obj_testmulti.rs` (equals `multi.out`), `cudd/tests/obj_refcount.rs` (12 tests). Examples `cudd/examples/{n_queens,reachability,add_arithmetic}.rs`; `cudd-rs/README.md` "Using cudd-rs" |
 | PERF | (no C files; `bench/`) | done | Branch `trans-v2-perf`. `cudd-bench` crate (C vs Rust on identical workloads, FFI to libcudd.a; `cargo build -p cudd-bench --profile perf`). Rust/C wall time geomean 1.04 -> 0.91 over 28 workloads, peak RSS about 40% below C, instructions 1.59x -> 1.31x C. Behaviour gated by bit-identical bench fingerprints (all counters) plus tests and difftest. Details: `bench/RESULTS.md` |
 
 ## P0-support API (for core / ZDD / reordering agents)
@@ -551,6 +577,81 @@ and the unique-table link helpers `Link`, `link_get`, `link_set`, `find_link` (t
 `cudd_init_interact` (manager field `interact: Vec<u64>`); `cudd::linear`: `linear: Vec<u64>`
 persists across reorderings as in C.
 
+### G6-dddmp
+
+Faithfully replicated C bugs (each one is visible in the tests and identical on both sides):
+- Storing an ADD unlinks its constants from the constant table for numbering and relinks them
+  with `next` cut (`DddmpUnnumberAddNodes` sets `next = NULL`), so constant-table chains lose
+  their tails and later DebugCheck/CheckKeys report errors. Loading an ADD (e.g. `exp/1.add`)
+  already leaves a wrong dead count in a subtable ("difference=1"), in C and in Rust.
+- A binary load never references the constant one but dereferences it at the end: each binary
+  load lowers its reference count by one (after a few loads in one manager C frees the constant
+  one and crashes; the difftest compensates with a `Cudd_Ref` on both sides).
+- CNF load: root clause ranges overlap (`toLine = rootids[i+1]`), so some clause BDDs are
+  dereferenced twice; mode 2 returns unreferenced roots; mode 0/1 leak. DebugCheck fails
+  afterwards in both (test6/test7 of testdddmp, compared with C).
+- Root matching by names looks the name up but then uses `rootids[i]` (file order).
+- Variable matching by auxids builds `invauxids[varmatchauxids[ids[i]]]`, correct only when the
+  file support contains every target variable.
+- `Dddmp_cuddBddArrayStoreCnf` can write `.nsuppvars` larger than the number of `.ids` (C then
+  reads uninitialised memory when reloading); `Dddmp_cuddBddDisplayBinary` decodes the
+  `.rootnames`/`.nodes` lines as node codes and reads an int for `T`/`E` codes `TERMINAL`;
+  `WriteByteBinary`/`ReadByteBinary` errors are never detected (callers compare with EOF);
+  a failure after numbering leaves nodes unlinked from the unique table.
+- Text stores with `.varinfo` auxids/names but no auxids/names given write node lines without
+  them, which C cannot read back.
+
+Deviations (only where C has undefined behaviour, crashes or depends on addresses):
+- Prefix/BLIF/SMV node names are `node<hex arena index>` instead of `node<hex address/32>`;
+  the difftest compares these files after renaming the names in order of appearance. The `st`
+  visited table of these functions is a `HashSet` (membership only).
+- `Dddmp_cuddBddArrayStore`: for a `NULL` root name C allocates `rootnames[i]` but writes
+  `ROOT<i>` into `rootnames[ids[i]]`; the port writes it into `rootnames[i]`.
+- `Dddmp_cuddBddLoadCnf` with several roots dereferences `*rootsPtrPtr[i]` (out of bounds);
+  the port uses `(*rootsPtrPtr)[i]`.
+- A NULL root (`id 0`) is returned as a NULL handle without `cuddRef(NULL)`; a NULL header is a
+  failure instead of a crash; a NULL result of `Cudd_bddIthVar`/`Cudd_bddIte`/`Cudd_addIte`
+  in `DddmpCuddDdArrayLoad` takes the failure path (C passes it on and crashes); an
+  out-of-range variable position (files described in the last bullet above) gives -1 instead
+  of an out-of-bounds read of `convertids`, so the load fails; in `DddmpCnfClauses2Bdd` a NULL
+  result panics. A CNF file with a constant root (root id -1) makes C read `rel[-2]`; the port
+  panics with an index error. `2*(-1)+1` allocations (CNF of constant roots, where C exits in
+  the out-of-memory handler) are clamped to 0.
+- C stdio: input files are read into memory (`DddmpFile` emulates `fscanf` `%d/%s/%*s`,
+  `fgets`, `fread`, `feof` with glibc semantics, `%d` saturating like `strtol`); outputs are
+  `&mut dyn Write`. The CNF store's `fgetpos`/`fsetpos` rewrite of the header is done in an
+  in-memory buffer copied to the destination at the end. `c_atof` has no hexadecimal floats.
+  Names are converted with lossy UTF-8. Diagnostics print the Rust `file!()`/`line!()`.
+- Binary node codes: C leaves the `Unused` bit of `struct binary_dd_code` uninitialised; the
+  port writes 0. All binary files written by C in the tests have it 0 (byte-identical).
+- C defect, guarded in the difftest: `Dddmp_cuddBddDisplayBinary` decodes the `.rootnames`/
+  `.nodes` header lines as node codes; when those bytes contain five consecutive continuation
+  bits, `DddmpReadInt`'s plain `assert(i<4)` (dddmpBinary.c:226) aborts the process, even on a
+  binary file C wrote itself (salt 2718 seed 2803). The port keeps the assertion as a panic; the
+  harness calls Rust first under `catch_unwind` and does not call C when it panics
+  (`display_binary_c_aborts`, 1 per 300 seeds at salts 2718 and 60606).
+- CNF load, harness note: with overlapping root clause ranges (`toLine = rootids[i+1]`), every
+  root but the last also gets the first clause of the next root (e.g. stored roots x7, x6 load
+  as x6&x7, x6 in C and Rust). The difftest compares all loaded roots with C's, but only the last
+  one with the stored function (salt 4242 seed 4491 had compared all of them).
+### X-cpp (RAII layer)
+
+- Errors: every method for which C++ calls `checkReturnValue` returns `Result<_, CuddError>`;
+  the handlers (`fn(&str)`) are still called with the C++ messages, the default handler does
+  nothing (the `Err` replaces the exception). Operators panic. Mixing managers calls the handler
+  and panics; `==` across managers is `false` (C++ throws).
+- C++ bugs fixed: `Cudd::Xeqy(vector<ADD>)` passes `x` twice; `IteConstant`/`EvalConst` wrap
+  `DD_NON_CONSTANT` and `Cudd_Ref` it (now `Option`); `Cudd::Read(.. vector<BDD>& y ..)` bounds
+  `y` by `x`'s length.
+- `testobj`: `test_obj.test.in`'s sed filter is invalid (`-e /[0-9][0-9]* ms//`), so the C
+  harness always passes; the port applies the intended filter against the C binary's output, which
+  differs from `test.out` at line 82 (`EpdPrintMinterm` prints no newline). Filtered lines 590/598 (the
+  "empty DD." exceptions, which cannot happen in Rust) are emulated; `bddVar(13)` reproduces the side
+  effect of the pending `Cudd_zddDumpDot` on the BDD variable count. C's own `Cudd_CheckKeys`
+  reports "Wrong number of total keys" after the out-of-memory test; the port reproduces it.
+- No empty DD: `BDD()`, `ADD()`, `ZDD()`, `DD::operator bool` are not ported.
+- `Add::value()` (`Cudd_V`) added; C++ has no accessor.
+
 ### PERF
 
 - The node arena is limited to `DD_MAX_ARENA_NODES` = 2^28 nodes (5 GiB of nodes), because handles
@@ -561,11 +662,26 @@ persists across reorderings as in C.
 
 ## Design issues
 
+- V-spec: `bdd_is_var` (api.rs:194) returns 1 for a complemented projection function; C's
+  cuddAPI.c:241 reads the complemented pointer (UB) and returns 0, which the doc and the spec
+  require. Suggested core-fix: `!f.is_complement() && ...`. Found by `spec-vs-c` (`rust_port` test).
 - DESIGN §3 says hooks are closures. `Cudd_RemoveHook`/`Cudd_IsInHook` need hook identity, so
   `DD_HFP` hooks are `fn` pointers compared with `std::ptr::fn_addr_eq`. The termination
   and timeout callbacks are closures as specified.
 - Functions that walk a DD with the visited-flag trick (complemented `next`) take `&mut self`
   even when C treats them as read-only (`Cudd_DagSize`, `Cudd_SupportIndices`, ...).
+- G6 (dddmp) needs `Cudd_addIte` (G3, ADD loader) and `Cudd_bddExistAbstract` (G1, CNF loader
+  mode 2), which are not in the core yet. `cudd/src/dddmp/shim.rs` holds private faithful ports
+  (`add_ite`, `bdd_exist_abstract` and their recursive steps). The exist-abstract shim cannot add
+  `CacheOp::BddExistAbstract` without conflicting with G1's enum, so it caches through the
+  three-operand interface with tag 0 and a private `h` key (same entry layout as a two-operand
+  entry; the GC never dereferences `h` for untagged entries). **When G1/G3 land, replace the
+  two shim calls (`load.rs`, `load_cnf.rs`) and delete `shim.rs`.**
+- G6 (update): after merging `trans-v2`, `cudd/src/dddmp/shim.rs` only forwards to the real
+  `Cudd_addIte`/`Cudd_bddExistAbstract`; the private ports and the `EXIST_ABSTRACT_KEY` cache
+  key are gone (the file is kept as thin wrappers).
+- G6: the reference files `src_c/dddmp/exp/*.bdd` are ignored by the root `.gitignore` (`*.bdd`);
+  they were added with `git add -f` on `trans-v2-g6` (the scripted tests need them).
 - st iteration order for tables keyed by `DdNode` follows `st_ptrhash` of the key bits, which in C
   are heap addresses. Outputs that iterate such tables (`st_init_gen` in cuddExport.c DumpDot/
   DumpDaVinci/DumpFactoredForm visited tables, cuddZddUtil.c, cuddBridge.c, cuddEssent.c,
@@ -768,6 +884,42 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   `NodeReadIndex`, `T`, `E`, `V` with C on regular and complemented BDD variables, a new
   variable, a conjunction, an ADD variable and both constants; it fails on the old code.
 
+- 2026-12-13 (G6-dddmp, branch `trans-v2-g6`): dddmp ported, 111/111 api_map functions.
+  testdddmp port: test1-7 green (all script diffs, transcripts identical to the C program, 21
+  C output files byte-identical, DebugCheck/CheckKeys verdicts at the 13 manager quits equal to
+  C). oracle_g6: 11 tests (900 BDD array round trips over 5 varinfos x names/auxids x
+  text/binary, checked by handle identity and in a fresh manager by truth table; 40 random ADD
+  files; CNF round trips with 7 store methods on 30 random functions; 4 variable-matching
+  modes; headers; misc formats; convert/display; failure paths). dddmp difftest vs libcudd.a: committed
+  seeds 1-30 (~800 byte-identical files); at `CUDD_DIFFTEST_SCALE=10` with salts 0, 12345, 999:
+  300 seeds each, 8068 / 8004 / 8119 files byte-identical (BDD text+binary, ADD, CNF all
+  methods, header-less CNF, prefix/BLIF/SMV after renaming, Text2Bin/Bin2Text, DisplayBinary),
+  6520 / 6234 / 6571 loaded roots equal to C's (truth table + DagSize), ~6500 DebugCheck +
+  CheckKeys verdicts equal per salt (about 900 failing on both sides: the ADD/CNF bugs above;
+  0-3 C DebugChecks skipped because C's `debugFindParent` would crash on a constant). Skipped
+  as not comparable: ~400 CNF and ~95 BDD files per salt that C cannot read back (C bugs above).
+  `cargo test --workspace` green, zero warnings.
+- 2026-12-13 (G6-dddmp, after merging `trans-v2`): shims forward to the real G1/G3 functions;
+  testdddmp 7/7 with 22 files byte-identical (now including `4b.bdd.tmp` after real sifting);
+  oracle_g6 11/11. Difftest harness fixes: CNF round trip checks only the last root against the
+  stored function (C's overlapping ranges); DisplayBinary guarded against C's `assert(i<4)`
+  abort. `CUDD_DIFFTEST_SCALE=10`, 300 seeds each, salts 4242 / 2718 / 7331 / 60606: 8016 /
+  8034 / 7969 / 8012 files byte-identical, 6460 / 6723 / 6473 / 6618 roots equal to C,
+  6545 / 6616 / 6580 / 6657 DebugCheck+CheckKeys verdicts equal (875 / 879 / 902 / 871 failing
+  on both sides; 6 / 4 / 13 / 7 C DebugChecks skipped), DisplayBinary C calls skipped 0 / 1 / 0 / 1.
+  `cargo test --workspace` green, zero warnings.
+- 2026-12-13 V-spec: spec conformance, default seed: C 272 names / 92 015 cases, 35 failing (all
+  documented deviations or informative); Rust (bdd, bdd_util, add) 200 names / 65 105 cases, 24
+  failing = C's set minus `cof_minterm` (C OOB, fixed in port) plus `bdd_is_var` (port divergence).
+  Seed 7 x 300 cases: 491 043 C / 480 225 Rust cases, same failing sets.
+- 2026-12-13 (X-cpp, branch `trans-v2-xcpp`, merges trans-v2 incl. G2): `cudd::obj` ported, 410/496 api_map X-cpp rows (81 pending on G4a/G5/`Cudd_addRestrict`, 5 not ported on purpose). testobj: 209 of 602 filtered
+  lines of the C binary output compared and equal (207 produced, 2 emulated; 393 pending G4a/G5). testmulti: 4 threads,
+  output equals `multi.out` (node counts after SIFT/SIFT_CONVERGE, minterms, orders, random numbers). obj_refcount:
+  committed seeds 20 BDD sequences x 300 steps (truth tables over 6 vars, canonicity, `<=`) and 10 ADD sequences x 150
+  steps (value tables), CheckZeroRef/DebugCheck/CheckKeys clean after each; salts 7919/123456/99 at scale 5 (30000 BDD
+  + 7500 ADD steps each) green after bounding the ADD oracle to |v| <= 1e6 (CUDD leaves merge -0.0/0.0 and its
+  `0 * inf` terminal case differs from IEEE). Mutation check: Clone without `Cudd_Ref` fails 3 refcount tests.
+  `cargo test -p cudd`: 15 targets + doctest green, zero warnings.
 - 2026-12-13 (PERF, branch `trans-v2-perf`): `cudd-bench` crate; 9 optimisation commits in
   table/cache/refs/util (+ handle layout `index << 4`). Rust/C wall-time geomean 1.04 -> 0.91
   (28 workloads, all results equal to C); every commit has bit-identical bench fingerprints,
