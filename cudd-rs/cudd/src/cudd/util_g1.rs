@@ -1,9 +1,8 @@
 //! Utility functions: the part of `cuddUtil.c` assigned to work package
 //! G1-bdd that is not in [`super::util`] (which holds the P0-core subset).
 //!
-//! Ported here: `Cudd_bddPrintCover`, `Cudd_EstimateCofactor` (with
-//! `cuddEstimateCofactor` and `cuddUniqueLookup`),
-//! `Cudd_EstimateCofactorSimple`, `Cudd_EpdCountMinterm`,
+//! Ported here: `Cudd_bddPrintCover`, `Cudd_EstimateCofactorSimple`,
+//! `Cudd_EpdCountMinterm`,
 //! `Cudd_LdblCountMinterm`, `Cudd_EpdPrintMinterm`, `Cudd_bddPickOneMinterm`,
 //! `Cudd_bddPickArbitraryMinterms`, `Cudd_SubsetWithMaskVars`,
 //! `Cudd_FirstPrime`, `Cudd_NextPrime` and their static helpers.
@@ -351,28 +350,6 @@ impl DdManager {
         let _ = writeln!(self.out);
         self.recursive_deref(lb);
         1
-    }
-
-    /// Port of `Cudd_EstimateCofactor`: estimates the number of nodes in a
-    /// cofactor of a DD.
-    ///
-    /// This function uses a refinement of the algorithm of Cabodi et al.
-    /// (ICCAD96). The refinement allows the procedure to account for part of
-    /// the recombination that may occur in the part of the cofactor above
-    /// the cofactoring variable. This procedure does not create any new
-    /// node. Returns an estimate of the number of nodes in a cofactor of the
-    /// graph rooted at f with respect to the variable whose index is i
-    /// (phase 1: positive; 0: negative).
-    #[doc(alias = "Cudd_EstimateCofactor")]
-    pub fn estimate_cofactor(&mut self, f: DdNode, i: i32, phase: i32) -> i32 {
-        let mut table: HashMap<DdNode, DdNode> = HashMap::new();
-        let mut ptr = DdNode::NULL;
-        let val = self.cudd_estimate_cofactor(&mut table, f.regular(), i, phase, &mut ptr);
-        self.dd_clear_flag(f.regular());
-        if val == CUDD_OUT_OF_MEM {
-            self.error_code = CuddErrorType::MemoryOut;
-        }
-        val
     }
 
     /// Port of `Cudd_EstimateCofactorSimple`: estimates the number of nodes
@@ -904,152 +881,6 @@ impl DdManager {
     /*-----------------------------------------------------------------------*/
     /* Static functions                                                      */
     /*-----------------------------------------------------------------------*/
-
-    /// Port of `cuddEstimateCofactor`: performs the recursive step of
-    /// `Cudd_EstimateCofactor`. It uses the complement bit of `next` as
-    /// visited flag; node is supposed to be regular. Returns an estimate of
-    /// the number of nodes in the DD of a cofactor of node; `*ptr` receives
-    /// the (estimated) cofactor.
-    #[doc(alias = "cuddEstimateCofactor")]
-    fn cudd_estimate_cofactor(
-        &mut self,
-        table: &mut HashMap<DdNode, DdNode>,
-        node: DdNode,
-        i: i32,
-        phase: i32,
-        ptr: &mut DdNode,
-    ) -> i32 {
-        if self.node(node).next.is_complement() {
-            match table.get(&node) {
-                Some(&p) => *ptr = p,
-                None => {
-                    table.insert(node, node);
-                    *ptr = node;
-                }
-            }
-            return 0;
-        }
-        {
-            let nd = self.node_mut(node);
-            nd.next = nd.next.not();
-        }
-        if self.is_constant_int(node) {
-            *ptr = node;
-            table.insert(node, node);
-            return 1;
-        }
-        let index = self.node(node).index;
-        if index as i32 == i {
-            let val;
-            if phase == 1 {
-                *ptr = self.cudd_t(node);
-                let t = self.cudd_t(node);
-                val = self.dd_dag_int(t);
-            } else {
-                *ptr = self.cudd_e(node);
-                let e = self.cudd_e(node).regular();
-                val = self.dd_dag_int(e);
-            }
-            if self.node(node).ref_ > 1 {
-                table.insert(node, *ptr);
-            }
-            return val;
-        }
-        if self.perm[index as usize] > self.perm[i as usize] {
-            *ptr = node;
-            if self.node(node).ref_ > 1 {
-                table.insert(node, node);
-            }
-            let t = self.cudd_t(node);
-            let e = self.cudd_e(node).regular();
-            let tv = self.dd_dag_int(t);
-            let ev = self.dd_dag_int(e);
-            return 1 + tv + ev;
-        }
-        let mut ptr_t = DdNode::NULL;
-        let mut ptr_e = DdNode::NULL;
-        let t = self.cudd_t(node);
-        let tval = self.cudd_estimate_cofactor(table, t, i, phase, &mut ptr_t);
-        if tval == CUDD_OUT_OF_MEM {
-            return CUDD_OUT_OF_MEM;
-        }
-        let e = self.cudd_e(node);
-        let eval = self.cudd_estimate_cofactor(table, e.regular(), i, phase, &mut ptr_e);
-        if eval == CUDD_OUT_OF_MEM {
-            return CUDD_OUT_OF_MEM;
-        }
-        ptr_e = ptr_e.not_cond(e.is_complement());
-        let val;
-        if ptr_t == ptr_e {
-            /* recombination */
-            *ptr = ptr_t;
-            val = tval;
-            if self.node(node).ref_ > 1 {
-                table.insert(node, *ptr);
-            }
-        } else {
-            let complement = ptr_t.is_complement();
-            if complement {
-                ptr_t = ptr_t.regular();
-                ptr_e = ptr_e.complement();
-            }
-            let found = if ptr_t != self.cudd_t(node) || ptr_e != self.cudd_e(node) {
-                self.cudd_unique_lookup(index as i32, ptr_t, ptr_e)
-            } else {
-                None
-            };
-            match found {
-                Some(p) => {
-                    *ptr = p;
-                    if self.node(p).next.is_complement() {
-                        val = 0;
-                    } else {
-                        val = 1 + tval + eval;
-                    }
-                    if self.node(node).ref_ > 1 {
-                        table.insert(node, *ptr);
-                    }
-                    if complement {
-                        *ptr = ptr.complement();
-                    }
-                }
-                None => {
-                    *ptr = node;
-                    val = 1 + tval + eval;
-                }
-            }
-        }
-        val
-    }
-
-    /// Port of `cuddUniqueLookup`: checks the unique table for the existence
-    /// of an internal node. Returns the node if found; `None` otherwise.
-    /// Does not create nodes; tolerates visited marks (complemented `next`
-    /// fields) in the collision chains.
-    #[doc(alias = "cuddUniqueLookup")]
-    fn cudd_unique_lookup(&self, index: i32, t: DdNode, e: DdNode) -> Option<DdNode> {
-        if index >= self.size {
-            return None;
-        }
-
-        let level = self.perm[index as usize] as usize;
-        let subtable = &self.subtables[level];
-
-        let posn = dd_hash(uptr(t.ptr()), uptr(e.ptr()), subtable.shift) as usize;
-        let mut looking = subtable.nodelist[posn];
-
-        while t < self.cudd_t(looking) {
-            looking = self.node(looking).next.regular();
-        }
-        while t == self.cudd_t(looking) && e < self.cudd_e(looking) {
-            looking = self.node(looking).next.regular();
-        }
-        if self.cudd_t(looking) == t && self.cudd_e(looking) == e {
-            return Some(looking);
-        }
-
-        None
-    }
 
     /// Port of `cuddEstimateCofactorSimple`: performs the recursive step of
     /// `Cudd_EstimateCofactorSimple`. It uses the complement bit of `next`

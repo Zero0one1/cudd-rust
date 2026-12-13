@@ -79,6 +79,7 @@ impl CacheOp {
 
 /// Port of `cuddComputeFloorLog2`: returns the floor of the logarithm to the
 /// base 2 (0 for `value <= 1`).
+#[doc(alias = "cuddComputeFloorLog2")]
 pub(crate) fn cudd_compute_floor_log2(value: u32) -> i32 {
     let mut value = value;
     let mut floor_log = 0;
@@ -91,6 +92,7 @@ pub(crate) fn cudd_compute_floor_log2(value: u32) -> i32 {
 
 impl DdManager {
     /// Port of `cuddInitCache`: initializes the computed table.
+    #[doc(alias = "cuddInitCache")]
     pub(crate) fn cudd_init_cache(&mut self, cache_size: u32, max_cache_size: u32) -> i32 {
         /* Round cacheSize to largest power of 2 not greater than the requested
         ** initial cache size. */
@@ -128,6 +130,7 @@ impl DdManager {
     /// Port of `cuddCacheInsert`: inserts a result in the cache for a function
     /// with three operands. The operator tag (see the `DD_*_TAG` constants) is
     /// stored into unused bits of the first two pointers.
+    #[doc(alias = "cuddCacheInsert")]
     #[inline]
     pub(crate) fn cudd_cache_insert(&mut self, op: u64, f: DdNode, g: DdNode, h: DdNode, data: DdNode) {
         let uf = f.ptr() | (op & 0xe);
@@ -148,6 +151,7 @@ impl DdManager {
 
     /// Port of `cuddCacheInsert2`: inserts a result in the cache for a
     /// function with two operands.
+    #[doc(alias = "cuddCacheInsert2")]
     #[inline]
     pub(crate) fn cudd_cache_insert2(&mut self, op: CacheOp, f: DdNode, g: DdNode, data: DdNode) {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(g.ptr()), self.cache_shift) as usize;
@@ -166,6 +170,7 @@ impl DdManager {
 
     /// Port of `cuddCacheInsert1`: inserts a result in the cache for a
     /// function with one operand.
+    #[doc(alias = "cuddCacheInsert1")]
     #[inline]
     pub(crate) fn cudd_cache_insert1(&mut self, op: CacheOp, f: DdNode, data: DdNode) {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(f.ptr()), self.cache_shift) as usize;
@@ -194,6 +199,7 @@ impl DdManager {
 
     /// Port of `cuddCacheLookup`: looks up in the cache for the result of op
     /// applied to f, g, and h. Returns the result if found; `None` otherwise.
+    #[doc(alias = "cuddCacheLookup")]
     #[inline]
     pub(crate) fn cudd_cache_lookup(&mut self, op: u64, f: DdNode, g: DdNode, h: DdNode) -> Option<DdNode> {
         let uf = f.ptr() | (op & 0xe);
@@ -218,6 +224,7 @@ impl DdManager {
 
     /// Port of `cuddCacheLookupZdd`: like [`DdManager::cudd_cache_lookup`] for
     /// ZDDs (reclaims with `cuddReclaimZdd`).
+    #[doc(alias = "cuddCacheLookupZdd")]
     #[inline]
     pub(crate) fn cudd_cache_lookup_zdd(&mut self, op: u64, f: DdNode, g: DdNode, h: DdNode) -> Option<DdNode> {
         let uf = f.ptr() | (op & 0xe);
@@ -242,6 +249,7 @@ impl DdManager {
 
     /// Port of `cuddCacheLookup2`: looks up in the cache for the result of op
     /// applied to f and g.
+    #[doc(alias = "cuddCacheLookup2")]
     #[inline]
     pub(crate) fn cudd_cache_lookup2(&mut self, op: CacheOp, f: DdNode, g: DdNode) -> Option<DdNode> {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(g.ptr()), self.cache_shift) as usize;
@@ -262,6 +270,7 @@ impl DdManager {
 
     /// Port of `cuddCacheLookup1`: looks up in the cache for the result of op
     /// applied to f.
+    #[doc(alias = "cuddCacheLookup1")]
     #[inline]
     pub(crate) fn cudd_cache_lookup1(&mut self, op: CacheOp, f: DdNode) -> Option<DdNode> {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(f.ptr()), self.cache_shift) as usize;
@@ -281,6 +290,7 @@ impl DdManager {
     }
 
     /// Port of `cuddCacheLookup2Zdd`.
+    #[doc(alias = "cuddCacheLookup2Zdd")]
     #[inline]
     pub(crate) fn cudd_cache_lookup2_zdd(&mut self, op: CacheOp, f: DdNode, g: DdNode) -> Option<DdNode> {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(g.ptr()), self.cache_shift) as usize;
@@ -300,6 +310,7 @@ impl DdManager {
     }
 
     /// Port of `cuddCacheLookup1Zdd`.
+    #[doc(alias = "cuddCacheLookup1Zdd")]
     #[inline]
     pub(crate) fn cudd_cache_lookup1_zdd(&mut self, op: CacheOp, f: DdNode) -> Option<DdNode> {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(f.ptr()), self.cache_shift) as usize;
@@ -322,6 +333,7 @@ impl DdManager {
     /// op applied to f, g, and h. Assumes that the calling procedure (e.g.,
     /// `Cudd_bddIteConstant`) is only interested in whether the result is
     /// constant or not; does not reclaim.
+    #[doc(alias = "cuddConstantLookup")]
     #[inline]
     pub(crate) fn cudd_constant_lookup(&mut self, op: u64, f: DdNode, g: DdNode, h: DdNode) -> Option<DdNode> {
         let uf = f.ptr() | (op & 0xe);
@@ -346,6 +358,7 @@ impl DdManager {
 
     /// Port of `cuddCacheProfile`: computes and prints a profile of the cache
     /// usage (the version compiled without `DD_CACHE_PROFILE`).
+    #[doc(alias = "cuddCacheProfile")]
     pub(crate) fn cudd_cache_profile(&mut self, fp: &mut dyn Write) -> i32 {
         let slots = self.cache_slots as usize;
         let mut nzeroes = 0;
@@ -356,9 +369,9 @@ impl DdManager {
             * (1.0 - (-(self.cacheinserts - self.cache_last_inserts) / slots as f64).exp());
         let r = writeln!(
             fp,
-            "Cache used slots = {:.2}% (expected {:.2}%)",
-            100.0 - nzeroes as f64 * 100.0 / slots as f64,
-            ex_used
+            "Cache used slots = {}% (expected {}%)",
+            crate::util::cfmt::fmt_f(100.0 - nzeroes as f64 * 100.0 / slots as f64, 2),
+            crate::util::cfmt::fmt_f(ex_used, 2)
         );
         if r.is_err() {
             return 0;
@@ -367,6 +380,7 @@ impl DdManager {
     }
 
     /// Port of `cuddCacheResize`: resizes the cache (doubling its size).
+    #[doc(alias = "cuddCacheResize")]
     pub(crate) fn cudd_cache_resize(&mut self) {
         let oldslots = self.cache_slots;
         self.cache_slots = oldslots << 1;
@@ -401,6 +415,7 @@ impl DdManager {
     }
 
     /// Port of `cuddCacheFlush`: flushes the cache.
+    #[doc(alias = "cuddCacheFlush")]
     pub(crate) fn cudd_cache_flush(&mut self) {
         let mut deletions = 0.0;
         for c in self.cache.iter_mut() {

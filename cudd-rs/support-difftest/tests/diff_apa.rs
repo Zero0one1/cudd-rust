@@ -39,11 +39,11 @@ fn s<F: FnOnce(&mut Vec<u8>) -> i32>(f: F) -> (i32, String) {
 
 #[test]
 fn apa_arithmetic_and_printing_match_c() {
-    let mut rng = Rng::new(555);
+    let mut rng = Rng::seeded(555);
     for b in -100..3000 {
         assert_eq!(apa_number_of_digits(b), unsafe { Cudd_ApaNumberOfDigits(b) });
     }
-    let n_cases = 60_000;
+    let n_cases = scaled(60_000);
     for case in 0..n_cases {
         let d = rng.range(1, 8) as i32;
         let d2 = rng.range(1, 8) as i32;
@@ -163,8 +163,8 @@ fn apa_arithmetic_and_printing_match_c() {
 #[test]
 fn apa_exponential_rounding_match_c() {
     let mut n = 0;
-    let mut rng = Rng::new(77);
-    for _ in 0..4000 {
+    let mut rng = Rng::seeded(77);
+    for _ in 0..scaled(4000) {
         let d = rng.range(1, 4) as i32;
         // Build a decimal string with a rounding-sensitive tail, then
         // convert it to an APA number by repeated multiply-add.
@@ -240,9 +240,9 @@ impl ApaDdView for CView {
 
 #[test]
 fn apa_minterm_counts_match_c() {
-    let mut rng = Rng::new(9001);
+    let mut rng = Rng::seeded(9001);
     let mut n_funcs = 0;
-    for round in 0..40 {
+    for round in 0..scaled(40) {
         let nv = rng.range(1, 14) as i32;
         unsafe {
             let dd = Cudd_Init(nv as u32, 0, 256, 262144, 0);

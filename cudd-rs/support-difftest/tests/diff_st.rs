@@ -210,7 +210,7 @@ unsafe extern "C" fn st_strhash_c(a: *const c_void, m: c_int) -> c_int {
 }
 
 fn run(kind: KeyKind, seed: u64, ops: usize) -> usize {
-    let mut rng = Rng::new(seed);
+    let mut rng = Rng::seeded(seed);
     let mut p = Pair::new(kind, &mut rng);
     let key_range = [8u64, 64, 400, 3000][rng.below(4) as usize];
     let mut compared = 0;
@@ -342,20 +342,25 @@ fn st_random_sequences_match_c() {
     });
     let mut tables = 0;
     let mut checks = 0;
-    for seed in 0..40u64 {
+    for seed in 0..scaled(40) as u64 {
         for kind in [KeyKind::Num, KeyKind::Ptr, KeyKind::Str] {
             checks += run(kind, seed * 7919 + 13, 1500);
             tables += 1;
         }
     }
-    eprintln!("st difftest: {} tables x 1500 ops, {} full order comparisons", tables, checks);
+    eprintln!(
+        "st difftest (salt {}): {} tables x 1500 ops, {} full order comparisons",
+        salt(),
+        tables,
+        checks
+    );
 }
 
 /// Hash functions agree with C on many keys and moduli.
 #[test]
 fn st_hash_functions_match_c() {
-    let mut rng = Rng::new(99);
-    for _ in 0..20000 {
+    let mut rng = Rng::seeded(99);
+    for _ in 0..scaled(20000) {
         let k = match rng.below(3) {
             0 => rng.below(100) as usize,
             1 => rng.next_u64() as usize,
