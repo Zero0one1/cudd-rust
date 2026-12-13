@@ -188,8 +188,9 @@ fn print_cover_paths(dd: &mut DdManager, z: DdNode) -> bool {
             dd.gen_free(gen);
             break;
         }
+        // (C prints a NULL string as "(null)".)
         let s = dd.zdd_cover_path_to_string(gen.cube());
-        printf!("{} 1\n", s);
+        printf!("{} 1\n", s.as_deref().unwrap_or("(null)"));
         let _ = dd.zdd_next_path(&mut gen);
     }
     printf!("\n");

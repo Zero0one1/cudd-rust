@@ -17,6 +17,7 @@
 //! This crate is the only place where `unsafe` is allowed.
 
 pub mod ffi;
+pub mod ops_g4a;
 /// G1a operations (abstraction, cofactors, composition, generalized cofactors).
 pub mod ops_g1a;
 /// G5 operations (approximation, subsetting, decomposition, splitting, export).
