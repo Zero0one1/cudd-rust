@@ -607,6 +607,7 @@ fn repeated_call_is_a_cache_hit() {
             ("add_apply(Times)", |dd, o, _| dd.add_apply(DdAop::Times, o[4], o[5])),
             ("add_apply(Maximum)", |dd, o, _| dd.add_apply(DdAop::Maximum, o[4], o[5])),
             ("add_constrain", |dd, o, _| dd.add_constrain(o[4], o[7])),
+            ("add_monadic_apply(Log)", |dd, o, _| dd.add_monadic_apply(DdMaop::Log, o[4])),
         ];
         for (name, op) in ops {
             let r1 = op(&mut dd, operands, x).unwrap();
