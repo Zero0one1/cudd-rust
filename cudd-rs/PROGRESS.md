@@ -504,10 +504,15 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
     the last included child for a cut, not the next one: a group that partially overlaps a later
     sibling is accepted (`probe_mtr.c`: `(0(0(0,2)4)(3,5)7)`). New groups are only made on a
     consistent tree (`low == permZ[index]`, sorted siblings), never partially overlapping.
-  - `cuddZddAlignToBdd` orders the ZDD variables in blocks of `M = sizeZ/size`, and `zddFixTree`
-    recomputes only `low`: a group that is not exactly one such block (a user group, or
-    multiplicity groups after the number of BDD variables changed) is split. BDD reordering
-    with ZDD realignment runs only when every group is a block.
+  - `cuddZddAlignToBdd` permutes the level blocks `[kM, kM+M)` (`M = sizeZ/size`) of the current
+    ZDD order: BDD variable `i` takes the block that holds ZDD variable `i*M`. If two such
+    variables share a block, `invpermZ` is not a permutation. `zddFixTree` recomputes only
+    `low`, so a group that is not exactly one level block (a user group, or multiplicity groups
+    after the number of BDD variables changed) is split. BDD reordering with ZDD realignment
+    runs only when neither happens.
+  - `Cudd_zddCountDouble` above 2^53 rounds differently after a reordering (summation order),
+    so before/after counts are compared with relative tolerance 1e-12 there; C and Rust are
+    still compared exactly.
   - `cuddZddSwapping` with RANDOM_PIVOT draws `x = Cudd_Random() % (pivot - lower - 1)` without
     adding `lower`. `cuddZddSymmSiftingConv`'s convergence passes iterate over stale `var`
     entries without the range test of the first pass. Both move variables of other groups
