@@ -295,6 +295,16 @@ rules, gates, hazards, conflict-avoidance).
   X-cpp 486/496 by hand. New C defect: Cudd_SplitSet leaks refs (53 of 2000 calls in libcudd). Queued after g7tests.
 - 20:10 **g1a-r + spec2 merged** (8051edd, 6c896d6). trans-v2 now runs all 272 spec items for Rust. Asked mut for a checkpoint
   (87 min without a commit). g4b, verif, capi and docs merged trans-v2 after perf.
+- 20:25 DOCS done (235k tokens): 0 rustdoc warnings, 9 examples, 26 doc-tests, publish dry-run OK; queued after xcpp2.
+  **For the user:** the crates.io name `cudd` is taken by an unrelated crate. Options: package `cudd-rs` with
+  `[lib] name = "cudd"`. Not decided; we are not publishing anyway.
+  It listed 11 usability problems. Plan an ERGO follow-up (additive only, obj layer) after xcpp2 merges:
+  - obj dddmp store/load;
+  - `Bdd::from_referenced`;
+  - `DdManager::new()`/Default;
+  - a `Zdd::manager` naming alias;
+  - `rust-version = 1.85`.
+  Keep the faithful C-style signatures (i32 returns etc.) as they are.
 
 ## Lessons (verification)
 - Placeholders for unported cases must fail loudly (panic "not ported" or a dedicated error), not return a plausible
