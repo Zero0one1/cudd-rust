@@ -218,6 +218,12 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   testmulti/testobj against the C++ binaries; four non-blocking notes go to the xcpp agent). Light
   check: conflicts in PROGRESS (union) and `cudd/src/lib.rs` (`pub mod dddmp;` + `pub mod obj;`).
   Merged tree: 0 warnings, 203/203 tests (31 ignored); smoke `obj_refcount` salt 50611 × 50: 12/12.
+- 2026-12-13 spec2 acb815e (spec-vs-c Rust adapters for approx, SplitSet, bddMinimize; REPORT update)
+  MERGED. Only spec-vs-c and spec/REPORT.md change; the gate gets stricter (the `bdd_is_var` exemption is
+  removed, `rust_vs_c_approx` and the pinned UNPORTED = [add_restrict] are added). Merged tree: 0 warnings,
+  205/205 tests (31 ignored). `rust_port` 5/5 with fresh `SPEC_SEED=91357` and with
+  `SPEC_SEED=424243 SPEC_CASES=200`: the Rust failing sets equal C's in approx, bdd and add; bdd_util
+  differs only by C-only `cof_minterm`. No Rust-only failures.
 
 ## Work packages
 
