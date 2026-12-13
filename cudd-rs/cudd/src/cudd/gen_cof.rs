@@ -1512,3 +1512,112 @@ impl DdManager {
         Some(r.not_cond(comple))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! Truth-table oracle for `Cudd_addConstrain` (ADDs cannot be built
+    //! outside the crate until the ADD operators of G3 exist, so the ADDs
+    //! are built here directly with `cuddUniqueInter`).
+
+    use super::*;
+
+    /// Builds (referenced) the ADD of a table over variables `vars` (whose
+    /// levels increase), splitting on the lowest bit first.
+    fn build_add(dd: &mut DdManager, t: &[f64], var: u32) -> DdNode {
+        if t.len() == 1 {
+            let r = dd.cudd_unique_const(t[0]).unwrap();
+            dd.cudd_ref(r);
+            return r;
+        }
+        let hi: Vec<f64> = t.iter().skip(1).step_by(2).copied().collect();
+        let lo: Vec<f64> = t.iter().step_by(2).copied().collect();
+        let h = build_add(dd, &hi, var + 1);
+        let l = build_add(dd, &lo, var + 1);
+        let r = if h == l {
+            h
+        } else {
+            let r = dd.cudd_unique_inter(var as i32, h, l).unwrap();
+            dd.cudd_ref(r);
+            dd.recursive_deref(h);
+            dd.recursive_deref(l);
+            r
+        };
+        if h == l {
+            dd.recursive_deref(l);
+        }
+        r
+    }
+
+    fn eval_add(dd: &DdManager, f: DdNode, a: usize, n: usize) -> f64 {
+        let inputs: Vec<i32> = (0..n).map(|i| (a >> i & 1) as i32).collect();
+        dd.cudd_v(dd.eval(f, &inputs))
+    }
+
+    #[test]
+    fn add_constrain_oracle() {
+        let n = 4;
+        let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+        for _ in 0..n {
+            dd.bdd_new_var().unwrap();
+        }
+        let mut seed: u64 = 0x1234_5678_9abc_def1;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for step in 0..400 {
+            let tf: Vec<f64> = (0..1usize << n)
+                .map(|_| {
+                    let x = next();
+                    if x % 3 == 0 {
+                        0.0
+                    } else {
+                        (x % 5) as f64
+                    }
+                })
+                .collect();
+            let density = next() % 4;
+            let tc: Vec<f64> = (0..1usize << n).map(|_| if next() % 4 >= density { 1.0 } else { 0.0 }).collect();
+            let f = build_add(&mut dd, &tf, 0);
+            let c = build_add(&mut dd, &tc, 0);
+            let r = dd.add_constrain(f, c).unwrap();
+            dd.cudd_ref(r);
+            // Spec: f evaluated at the closest point of c (variable i has
+            // weight 2^(n-1-i) in the identity order); F @ 0 = 0.
+            let expect: Vec<f64> = (0..1usize << n)
+                .map(|x| {
+                    let best = (0..1usize << n)
+                        .filter(|&y| tc[y] != 0.0)
+                        .min_by_key(|&y| (0..n).filter(|&i| (x ^ y) >> i & 1 == 1).map(|i| 1u32 << (n - 1 - i)).sum::<u32>());
+                    match best {
+                        Some(y) => tf[y],
+                        None => 0.0,
+                    }
+                })
+                .collect();
+            for (x, &e) in expect.iter().enumerate() {
+                assert_eq!(eval_add(&dd, r, x, n), e, "addConstrain step {} point {}", step, x);
+            }
+            // Canonicity.
+            let b = build_add(&mut dd, &expect, 0);
+            assert_eq!(b, r, "addConstrain canonicity at step {}", step);
+            // Special cases from the C documentation.
+            let one = dd.dd_one();
+            let zero = dd.dd_zero();
+            assert_eq!(dd.add_constrain(f, one), Some(f));
+            assert_eq!(dd.add_constrain(f, zero), Some(zero));
+            assert_eq!(dd.add_constrain(zero, c), Some(zero));
+            if tc.iter().any(|&v| v != 0.0) {
+                assert_eq!(dd.add_constrain(one, c), Some(one));
+            }
+            for x in [b, r, f, c] {
+                dd.recursive_deref(x);
+            }
+        }
+        dd.garbage_collect();
+        assert_eq!(dd.debug_check(), 0);
+        assert_eq!(dd.check_keys(), 0);
+    }
+}
