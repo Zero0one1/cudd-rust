@@ -12,7 +12,8 @@ the conventions that every package built on the core must follow. All items live
     accessor results are unchanged. Code that stores its own integers in a
     `DdNode` (`DdNode(x)` / `.0`, e.g. dddmp's ids in `next`) is unaffected.
   - The node arena is limited to `DD_MAX_ARENA_NODES` = 2^28 nodes; beyond that
-    `cuddAllocNode` takes C's failed-ALLOC path (`CUDD_MEMORY_OUT`).
+    `cuddAllocNode` and `cuddDynamicAllocNode` take C's failed-ALLOC path
+    (`CUDD_MEMORY_OUT`).
   - `DdCache` keys are `u32` (`uptr` of the pseudo pointers); code outside
     `cache.rs` should not touch cache entries.
 

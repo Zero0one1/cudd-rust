@@ -264,13 +264,42 @@ impl DdManager {
     ///
     /// Similar to `cuddAllocNode`, but it does not attempt garbage
     /// collection, because during reordering there are no dead nodes.
-    /// (Allocation cannot fail in safe Rust, so the C out-of-memory branch,
-    /// which releases the stash, is unreachable.)
+    /// A Rust allocation cannot fail (the process aborts), but the node
+    /// arena has a hard size limit (`DD_MAX_ARENA_NODES`); reaching it takes
+    /// C's path for a failed `ALLOC` (handlers, stash, `CUDD_MEMORY_OUT`).
     #[doc(alias = "cuddDynamicAllocNode")]
     pub(crate) fn cudd_dynamic_alloc_node(&mut self) -> Option<DdNode> {
         if self.next_free.is_null() {
             /* free list is empty */
-            /* Allocate a new block; slice memory. */
+            /* Try to allocate a new block. */
+            let size = SIZEOF_DDNODE * (DD_MEM_CHUNK + 1);
+            let mut mem = self.arena_has_room();
+            if !mem {
+                /* MMalloc calls the handler, here table->outOfMemCallback. */
+                (self.out_of_mem_callback)(size);
+                if self.stash {
+                    self.stash = false;
+                    /* Inhibit resizing of tables. */
+                    self.max_cache_hard = self.cache_slots.wrapping_sub(1);
+                    self.cache_slack = -(self.cache_slots.wrapping_add(1) as i32);
+                    for i in 0..self.size as usize {
+                        self.subtables[i].max_keys <<= 2;
+                    }
+                    mem = self.arena_has_room();
+                    if !mem {
+                        (super::api::mm_out_of_memory_handler())(size);
+                    }
+                }
+            }
+            if !mem {
+                /* Out of luck. Call the default handler to do
+                ** whatever it specifies for a failed malloc. If this
+                ** handler returns, then set error code and return. */
+                (super::api::mm_out_of_memory_handler())(size);
+                self.error_code = CuddErrorType::MemoryOut;
+                return None;
+            }
+            /* Successful allocation; slice memory. */
             self.memused += (DD_MEM_CHUNK + 1) * SIZEOF_DDNODE;
             let start = self.nodes.len();
             self.nodes.reserve(DD_MEM_CHUNK);

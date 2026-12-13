@@ -184,7 +184,7 @@ impl DdManager {
     /// True if one more chunk of `DD_MEM_CHUNK` nodes fits in the arena
     /// (stands for a successful `ALLOC` of a node block).
     #[inline]
-    fn arena_has_room(&self) -> bool {
+    pub(crate) fn arena_has_room(&self) -> bool {
         self.nodes.len() + DD_MEM_CHUNK <= self.max_arena_nodes
     }
 
@@ -1844,6 +1844,27 @@ mod tests {
         dd.clear_error_code();
         let c = bad_carry(&mut dd, 6).expect("fits");
         dd.recursive_deref(c);
+        assert_eq!(dd.debug_check(), 0);
+
+        /* Same for cuddDynamicAllocNode (used by reordering): manager
+        ** callback, free the stash (once), global handler, CUDD_MEMORY_OUT. */
+        dd.clear_error_code();
+        dd.stash = true;
+        let (l0, g0) = (LOCAL_OOM.load(Ordering::SeqCst), GLOBAL_OOM.load(Ordering::SeqCst));
+        dd.max_arena_nodes = dd.nodes.len();
+        let mut taken = Vec::new();
+        while let Some(n) = dd.cudd_dynamic_alloc_node() {
+            taken.push(n);
+            assert!(taken.len() <= dd.nodes.len());
+        }
+        assert_eq!(dd.read_error_code(), CuddErrorType::MemoryOut);
+        assert!(!dd.stash);
+        assert_eq!(LOCAL_OOM.load(Ordering::SeqCst), l0 + 1);
+        assert_eq!(GLOBAL_OOM.load(Ordering::SeqCst), g0 + 2);
+        assert_eq!(dd.nodes.len(), dd.max_arena_nodes);
+        for n in taken.into_iter().rev() {
+            dd.cudd_dealloc_node(n);
+        }
         assert_eq!(dd.debug_check(), 0);
         crate::cudd::api::install_out_of_memory_handler(old);
     }
