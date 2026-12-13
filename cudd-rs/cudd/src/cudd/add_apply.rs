@@ -4,7 +4,7 @@
 //! uses the function address as the computed-table key. Here the operators
 //! are the enums [`DdAop`] and [`DdMaop`]; each variant dispatches to the
 //! ported operator function (`Cudd_addPlus` -> [`DdManager::add_plus`], ...)
-//! and owns a distinct [`CacheOp`] tag, so cache keys are unique per
+//! and owns a distinct `CacheOp` tag, so cache keys are unique per
 //! operator exactly as in C.
 
 use super::cache::CacheOp;

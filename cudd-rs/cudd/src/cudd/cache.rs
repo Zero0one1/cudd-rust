@@ -1,10 +1,10 @@
 //! Functions for the computed table (port of `cuddCache.c`).
 //!
-//! Entries store "pseudo pointers" ([`DdNode::ptr`]) so that the C tagging
+//! Entries store "pseudo pointers" (`DdNode::ptr`) so that the C tagging
 //! scheme for three-operand operators (tag bits stored in bits 1..3 of the
 //! first two operands) carries over unchanged. Operations that C caches by
 //! function pointer (`cuddCacheLookup2(dd, Cudd_bddAnd, ...)`) use a
-//! [`CacheOp`] tag instead.
+//! `CacheOp` tag instead.
 
 use std::io::Write;
 

@@ -1,6 +1,6 @@
 //! Functions for dynamic variable reordering (port of `cuddReorder.c`).
 //!
-//! The core of all methods is [`DdManager::cudd_swap_in_place`], which swaps
+//! The core of all methods is `cudd_swap_in_place` (`cuddSwapInPlace`), which swaps
 //! two adjacent variables (Rudell's algorithm). The reordering methods
 //! themselves live in the modules that port their C files; the dispatch is
 //! `cuddTreeSifting` / `ddReorderChildren` in `group.rs`.
@@ -10,7 +10,7 @@
 //! C keeps sifting moves in singly linked lists of `Move` records that are
 //! carved out of the node free list (`cuddDynamicAllocNode`) and returned to
 //! it with `cuddDeallocMove`. The port keeps the move data in a
-//! [`MoveList`] (a `Vec` whose *last* element is the C list head), but still
+//! `MoveList` (a `Vec` whose *last* element is the C list head), but still
 //! takes one arena node from the free list per move and gives it back in the
 //! same order as C, so that the free list, the memory chunks and therefore
 //! all later node allocations evolve exactly as in C.
