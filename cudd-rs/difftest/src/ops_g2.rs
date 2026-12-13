@@ -1,0 +1,550 @@
+//! G2 (dynamic reordering) differential tests.
+//!
+//! The same random BDDs are built in C and Rust (lockstep, through
+//! [`crate::gen_op`]); then `Cudd_ReduceHeap` is called with the same method
+//! and parameters on both sides. After every reordering the harness
+//! requires:
+//!
+//! * the same return value;
+//! * the same variable order (`perm`), number of keys, slots, `minDead`, peak
+//!   node count (memory chunks), and `Cudd_ReadNodeCount`;
+//! * the same truth table, before and after, for every live function
+//!   (C vs Rust, and Rust after vs Rust before);
+//! * clean `Cudd_DebugCheck` (+ `Cudd_CheckKeys` on the Rust side).
+//!
+//! [`run_autodyn`] instead enables automatic reordering with a small
+//! threshold and runs random operations; every step compares results and all
+//! counters (including the order), and at the end the number of
+//! reorderings.
+//!
+//! Seeds: every entry point takes an explicit seed; the test driver mixes in
+//! `CUDD_DIFFTEST_SALT` and multiplies sizes by `CUDD_DIFFTEST_SCALE` (see
+//! [`salt`] and [`scale`]).
+
+use std::os::raw::{c_double, c_int, c_long, c_uint};
+
+use cudd::{CuddAggregationType, CuddReorderingType};
+
+use crate::{assignments, ffi, gen_op, CSide, OpResult, RSide, Rng};
+
+#[allow(non_snake_case, dead_code)]
+mod cffi {
+    use super::*;
+    use crate::ffi::{DdManager, DdNode};
+
+    /// Opaque C `MtrNode`.
+    #[repr(C)]
+    pub struct MtrNode {
+        _private: [u8; 0],
+    }
+
+    extern "C" {
+        pub fn Cudd_ReduceHeap(table: *mut DdManager, heuristic: c_int, minsize: c_int) -> c_int;
+        pub fn Cudd_ShuffleHeap(table: *mut DdManager, permutation: *mut c_int) -> c_int;
+        pub fn Cudd_AutodynEnable(unique: *mut DdManager, method: c_int);
+        pub fn Cudd_AutodynDisable(unique: *mut DdManager);
+        pub fn Cudd_SetNextReordering(dd: *mut DdManager, next: c_uint);
+        pub fn Cudd_ReadNextReordering(dd: *mut DdManager) -> c_uint;
+        pub fn Cudd_SetSiftMaxVar(dd: *mut DdManager, smv: c_int);
+        pub fn Cudd_SetSiftMaxSwap(dd: *mut DdManager, sms: c_int);
+        pub fn Cudd_SetMaxGrowth(dd: *mut DdManager, mg: c_double);
+        pub fn Cudd_SetMaxGrowthAlternate(dd: *mut DdManager, mg: c_double);
+        pub fn Cudd_SetReorderingCycle(dd: *mut DdManager, cycle: c_int);
+        pub fn Cudd_SetGroupcheck(dd: *mut DdManager, gc: c_int);
+        pub fn Cudd_SetRecomb(dd: *mut DdManager, recomb: c_int);
+        pub fn Cudd_SetSymmviolation(dd: *mut DdManager, symmviolation: c_int);
+        pub fn Cudd_SetArcviolation(dd: *mut DdManager, arcviolation: c_int);
+        pub fn Cudd_SetPopulationSize(dd: *mut DdManager, populationSize: c_int);
+        pub fn Cudd_SetNumberXovers(dd: *mut DdManager, numberXovers: c_int);
+        pub fn Cudd_MakeTreeNode(dd: *mut DdManager, low: c_uint, size: c_uint, type_: c_uint) -> *mut MtrNode;
+        pub fn Cudd_ReadNodeCount(dd: *mut DdManager) -> c_long;
+        pub fn Cudd_ReadInvPerm(dd: *mut DdManager, i: c_int) -> c_int;
+        pub fn Cudd_bddSetPairIndex(dd: *mut DdManager, index: c_int, pairIndex: c_int) -> c_int;
+        pub fn Cudd_bddSetVarToBeGrouped(dd: *mut DdManager, index: c_int) -> c_int;
+        pub fn Cudd_bddSetVarHardGroup(dd: *mut DdManager, index: c_int) -> c_int;
+        pub fn Cudd_bddSetVarToBeUngrouped(dd: *mut DdManager, index: c_int) -> c_int;
+        pub fn Cudd_bddBindVar(dd: *mut DdManager, index: c_int) -> c_int;
+        pub fn Cudd_ReadSymmviolation(dd: *mut DdManager) -> c_int;
+        pub fn Cudd_Random(dd: *mut DdManager) -> i32;
+        pub fn Cudd_ReadLinear(table: *mut DdManager, x: c_int, y: c_int) -> c_int;
+        pub fn Cudd_ReadKeys(dd: *mut DdManager) -> c_uint;
+        pub fn Cudd_ReadSize(dd: *mut DdManager) -> c_int;
+        pub fn Cudd_bddIthVar(dd: *mut DdManager, i: c_int) -> *mut DdNode;
+    }
+}
+
+/// `CUDD_DIFFTEST_SALT` (default 0): mixed into every seed.
+pub fn salt() -> u64 {
+    std::env::var("CUDD_DIFFTEST_SALT").ok().and_then(|s| s.parse().ok()).unwrap_or(0)
+}
+
+/// `CUDD_DIFFTEST_SCALE` (default 1): multiplies the number of seeds/rounds.
+pub fn scale() -> usize {
+    std::env::var("CUDD_DIFFTEST_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(1).max(1)
+}
+
+/// A variable group created with `Cudd_MakeTreeNode(low, size, type)`.
+#[derive(Clone, Copy, Debug)]
+pub struct Group {
+    pub low: u32,
+    pub size: u32,
+    pub fixed: bool,
+}
+
+/// Lazy-sifting attributes of one variable.
+#[derive(Clone, Copy, Debug)]
+pub struct LazyAttr {
+    pub index: i32,
+    pub pair: i32,
+    /// 0 = none, 1 = to be grouped, 2 = hard group, 3 = to be ungrouped.
+    pub group: u8,
+}
+
+/// Reordering parameters set on both managers before the run.
+#[derive(Clone, Debug)]
+pub struct ReorderParams {
+    pub sift_max_var: Option<i32>,
+    pub sift_max_swap: Option<i32>,
+    pub max_growth: Option<f64>,
+    pub max_growth_alt: Option<f64>,
+    pub reord_cycle: Option<i32>,
+    pub groupcheck: Option<CuddAggregationType>,
+    pub recomb: Option<i32>,
+    pub symmviolation: Option<i32>,
+    pub arcviolation: Option<i32>,
+    pub population: Option<i32>,
+    pub xovers: Option<i32>,
+    pub groups: Vec<Group>,
+    pub lazy: Vec<LazyAttr>,
+    pub bind: Vec<i32>,
+}
+
+impl Default for ReorderParams {
+    fn default() -> Self {
+        ReorderParams {
+            sift_max_var: None,
+            sift_max_swap: None,
+            max_growth: None,
+            max_growth_alt: None,
+            reord_cycle: None,
+            groupcheck: None,
+            recomb: None,
+            symmviolation: None,
+            arcviolation: None,
+            population: None,
+            xovers: None,
+            groups: Vec::new(),
+            lazy: Vec::new(),
+            bind: Vec::new(),
+        }
+    }
+}
+
+/// Configuration of a [`run_reorder`] run.
+#[derive(Clone, Debug)]
+pub struct ReorderConfig {
+    pub seed: u64,
+    pub nvars: u32,
+    /// Number of build-then-reorder rounds.
+    pub rounds: usize,
+    /// Random operations per round.
+    pub ops_per_round: usize,
+    pub method: CuddReorderingType,
+    pub params: ReorderParams,
+    /// Also apply a random `Cudd_ShuffleHeap` after each reordering.
+    pub shuffle: bool,
+    pub pool_max: usize,
+}
+
+impl ReorderConfig {
+    pub fn new(seed: u64, method: CuddReorderingType) -> ReorderConfig {
+        ReorderConfig {
+            seed,
+            nvars: 8,
+            rounds: 4,
+            ops_per_round: 60,
+            method,
+            params: ReorderParams::default(),
+            shuffle: false,
+            pool_max: 24,
+        }
+    }
+}
+
+/// Statistics of a successful run (for the logs).
+#[derive(Clone, Debug, Default)]
+pub struct ReorderStats {
+    pub reorders: usize,
+    pub order_changes: usize,
+    pub shuffles: usize,
+    pub functions_checked: usize,
+    pub final_nodes: i64,
+    pub ops: usize,
+}
+
+fn apply_params_c(c: &CSide, p: &ReorderParams) {
+    let dd = c.dd;
+    // SAFETY: plain C calls on a live manager.
+    unsafe {
+        if let Some(v) = p.sift_max_var {
+            cffi::Cudd_SetSiftMaxVar(dd, v);
+        }
+        if let Some(v) = p.sift_max_swap {
+            cffi::Cudd_SetSiftMaxSwap(dd, v);
+        }
+        if let Some(v) = p.max_growth {
+            cffi::Cudd_SetMaxGrowth(dd, v);
+        }
+        if let Some(v) = p.max_growth_alt {
+            cffi::Cudd_SetMaxGrowthAlternate(dd, v);
+        }
+        if let Some(v) = p.reord_cycle {
+            cffi::Cudd_SetReorderingCycle(dd, v);
+        }
+        if let Some(v) = p.groupcheck {
+            cffi::Cudd_SetGroupcheck(dd, v as c_int);
+        }
+        if let Some(v) = p.recomb {
+            cffi::Cudd_SetRecomb(dd, v);
+        }
+        if let Some(v) = p.symmviolation {
+            cffi::Cudd_SetSymmviolation(dd, v);
+        }
+        if let Some(v) = p.arcviolation {
+            cffi::Cudd_SetArcviolation(dd, v);
+        }
+        if let Some(v) = p.population {
+            cffi::Cudd_SetPopulationSize(dd, v);
+        }
+        if let Some(v) = p.xovers {
+            cffi::Cudd_SetNumberXovers(dd, v);
+        }
+        for g in &p.groups {
+            cffi::Cudd_MakeTreeNode(dd, g.low, g.size, if g.fixed { 4 } else { 0 });
+        }
+        for l in &p.lazy {
+            cffi::Cudd_bddSetPairIndex(dd, l.index, l.pair);
+            match l.group {
+                1 => {
+                    cffi::Cudd_bddSetVarToBeGrouped(dd, l.index);
+                }
+                2 => {
+                    cffi::Cudd_bddSetVarHardGroup(dd, l.index);
+                }
+                3 => {
+                    cffi::Cudd_bddSetVarToBeUngrouped(dd, l.index);
+                }
+                _ => {}
+            }
+        }
+        for &b in &p.bind {
+            cffi::Cudd_bddBindVar(dd, b);
+        }
+    }
+}
+
+fn apply_params_r(r: &mut RSide, p: &ReorderParams) {
+    let dd = &mut r.dd;
+    if let Some(v) = p.sift_max_var {
+        dd.set_sift_max_var(v);
+    }
+    if let Some(v) = p.sift_max_swap {
+        dd.set_sift_max_swap(v);
+    }
+    if let Some(v) = p.max_growth {
+        dd.set_max_growth(v);
+    }
+    if let Some(v) = p.max_growth_alt {
+        dd.set_max_growth_alternate(v);
+    }
+    if let Some(v) = p.reord_cycle {
+        dd.set_reordering_cycle(v);
+    }
+    if let Some(v) = p.groupcheck {
+        dd.set_groupcheck(v);
+    }
+    if let Some(v) = p.recomb {
+        dd.set_recomb(v);
+    }
+    if let Some(v) = p.symmviolation {
+        dd.set_symmviolation(v);
+    }
+    if let Some(v) = p.arcviolation {
+        dd.set_arcviolation(v);
+    }
+    if let Some(v) = p.population {
+        dd.set_population_size(v);
+    }
+    if let Some(v) = p.xovers {
+        dd.set_number_xovers(v);
+    }
+    for g in &p.groups {
+        dd.make_tree_node(g.low, g.size, if g.fixed { cudd::mtr::MTR_FIXED } else { cudd::mtr::MTR_DEFAULT });
+    }
+    for l in &p.lazy {
+        dd.bdd_set_pair_index(l.index, l.pair);
+        match l.group {
+            1 => {
+                dd.bdd_set_var_to_be_grouped(l.index);
+            }
+            2 => {
+                dd.bdd_set_var_hard_group(l.index);
+            }
+            3 => {
+                dd.bdd_set_var_to_be_ungrouped(l.index);
+            }
+            _ => {}
+        }
+    }
+    for &b in &p.bind {
+        dd.bdd_bind_var(b);
+    }
+}
+
+/// Compares the results of one lockstep operation (truth table and DAG size
+/// of a node result, or the scalar result).
+fn compare_op(
+    c: &CSide,
+    r: &mut RSide,
+    co: OpResult<*mut ffi::DdNode>,
+    ro: OpResult<cudd::DdNode>,
+    seed: u64,
+) -> Result<(), String> {
+    match (co, ro) {
+        (OpResult::Node(cn), OpResult::Node(rn)) => match (cn, rn) {
+            (None, None) => Ok(()),
+            (Some(cn), Some(rn)) => {
+                let n = r.dd.read_size() as usize;
+                let rows = assignments(n, seed);
+                if c.eval_rows(cn, &rows) != r.eval_rows(rn, &rows) {
+                    return Err("truth tables differ".into());
+                }
+                let (cs, rs) = (c.dag_size(cn), r.dd.dag_size(rn));
+                if cs != rs {
+                    return Err(format!("DagSize C {} Rust {}", cs, rs));
+                }
+                Ok(())
+            }
+            (cn, rn) => Err(format!("NULL mismatch: C {} Rust {}", cn.is_some(), rn.is_some())),
+        },
+        (OpResult::Scalar(cs), OpResult::Scalar(rs)) => {
+            if cs != rs {
+                Err(format!("result C {} Rust {}", cs, rs))
+            } else {
+                Ok(())
+            }
+        }
+        (OpResult::Unit, OpResult::Unit) => Ok(()),
+        (co, ro) => Err(format!("result kinds differ: {:?} / {:?}", co, ro)),
+    }
+}
+
+/// Truth tables (on `rows`) of every pool function, both sides.
+fn pool_tables(c: &CSide, r: &RSide, rows: &[Vec<i32>]) -> (Vec<Vec<bool>>, Vec<Vec<bool>>) {
+    let ct = c.pool.iter().map(|&f| c.eval_rows(f, rows)).collect();
+    let rt = r.pool.iter().map(|&f| r.eval_rows(f, rows)).collect();
+    (ct, rt)
+}
+
+fn c_node_count(c: &CSide) -> i64 {
+    // SAFETY: read-only accessor.
+    unsafe { cffi::Cudd_ReadNodeCount(c.dd) as i64 }
+}
+
+/// Compares everything that must agree after a reordering or shuffle.
+fn compare_after_reorder(
+    c: &mut CSide,
+    r: &mut RSide,
+    rows: &[Vec<i32>],
+    before: &[Vec<bool>],
+    what: &str,
+) -> Result<(), String> {
+    let cc = c.counters();
+    let rc = r.counters();
+    if cc != rc {
+        return Err(format!("{}: counters differ:\n  C    {:?}\n  Rust {:?}", what, cc, rc));
+    }
+    let cn = c_node_count(c);
+    let rn = r.dd.read_node_count();
+    if cn != rn {
+        return Err(format!("{}: ReadNodeCount C {} Rust {}", what, cn, rn));
+    }
+    let (ct, rt) = pool_tables(c, r, rows);
+    if ct != rt {
+        return Err(format!("{}: pool truth tables differ between C and Rust", what));
+    }
+    if rt != before {
+        return Err(format!("{}: a function changed during reordering (Rust)", what));
+    }
+    for (k, (&cf, &rf)) in c.pool.iter().zip(&r.pool).enumerate() {
+        let (cs, rs) = (c.dag_size(cf), r.dd.dag_size(rf));
+        if cs != rs {
+            return Err(format!("{}: DagSize of pool[{}] C {} Rust {}", what, k, cs, rs));
+        }
+    }
+    let cd = c.debug_check();
+    let rd = r.debug_check();
+    if cd != 0 || rd != 0 {
+        return Err(format!("{}: DebugCheck C {} Rust {}", what, cd, rd));
+    }
+    Ok(())
+}
+
+/// Builds random BDDs in lockstep and reorders them `rounds` times with
+/// `cfg.method`, comparing order, sizes and functions after each call.
+pub fn run_reorder(cfg: &ReorderConfig) -> Result<ReorderStats, String> {
+    let mut rng = Rng::new(cfg.seed);
+    let mut c = CSide::new(cfg.nvars);
+    let mut r = RSide::new(cfg.nvars);
+    let seed32 = (cfg.seed % 100_000) as i32 + 1;
+    c.srandom(seed32);
+    r.dd.srandom(seed32);
+    apply_params_c(&c, &cfg.params);
+    apply_params_r(&mut r, &cfg.params);
+    let mut stats = ReorderStats::default();
+    let nv = cfg.nvars as usize;
+
+    // Every variable is in the pool once, so that projection functions have
+    // external references in some runs and not in others.
+    for step in 0..cfg.rounds {
+        for k in 0..cfg.ops_per_round {
+            let op = gen_op(&mut rng, r.pool.len(), r.dd.read_size() as usize, nv, cfg.pool_max);
+            let co = c.apply(&op);
+            let ro = r.apply(&op);
+            stats.ops += 1;
+            compare_op(&c, &mut r, co, ro, cfg.seed ^ k as u64)
+                .map_err(|e| format!("seed {} round {} op {} {:?}: {}", cfg.seed, step, k, op, e))?;
+            let cc = c.counters();
+            let rc = r.counters();
+            if cc != rc {
+                return Err(format!(
+                    "seed {} round {} op {} {:?}: counters differ:\n  C    {:?}\n  Rust {:?}",
+                    cfg.seed, step, k, op, cc, rc
+                ));
+            }
+        }
+        let n = r.dd.read_size() as usize;
+        let rows = assignments(n, cfg.seed.wrapping_add(step as u64));
+        let (_, before) = pool_tables(&c, &r, &rows);
+        let perm_before = r.counters().perm;
+
+        // SAFETY: plain C call.
+        let cres = unsafe { cffi::Cudd_ReduceHeap(c.dd, cfg.method as c_int, 0) };
+        let rres = r.dd.reduce_heap(cfg.method, 0);
+        let what = format!("seed {} round {} ReduceHeap({:?})", cfg.seed, step, cfg.method);
+        if cres != rres {
+            return Err(format!("{}: return value C {} Rust {}", what, cres, rres));
+        }
+        compare_after_reorder(&mut c, &mut r, &rows, &before, &what)?;
+        stats.reorders += 1;
+        stats.functions_checked += r.pool.len();
+        if r.counters().perm != perm_before {
+            stats.order_changes += 1;
+        }
+
+        if cfg.shuffle {
+            // A random permutation (Fisher-Yates with the test generator).
+            let mut p: Vec<i32> = (0..n as i32).collect();
+            for i in (1..n).rev() {
+                let j = rng.below(i + 1);
+                p.swap(i, j);
+            }
+            let mut cp = p.clone();
+            // SAFETY: cp has `size` entries.
+            let cres = unsafe { cffi::Cudd_ShuffleHeap(c.dd, cp.as_mut_ptr()) };
+            let rres = r.dd.shuffle_heap(&p);
+            let what = format!("seed {} round {} ShuffleHeap({:?})", cfg.seed, step, p);
+            if cres != rres {
+                return Err(format!("{}: return value C {} Rust {}", what, cres, rres));
+            }
+            compare_after_reorder(&mut c, &mut r, &rows, &before, &what)?;
+            stats.shuffles += 1;
+        }
+    }
+    stats.final_nodes = r.dd.read_node_count();
+    Ok(stats)
+}
+
+/// Configuration of a [`run_autodyn`] run.
+#[derive(Clone, Debug)]
+pub struct AutodynConfig {
+    pub seed: u64,
+    pub nvars: u32,
+    pub max_vars: usize,
+    pub steps: usize,
+    pub method: CuddReorderingType,
+    /// Initial `Cudd_SetNextReordering` threshold.
+    pub next_reordering: u32,
+    pub params: ReorderParams,
+    pub pool_max: usize,
+}
+
+/// Enables automatic dynamic reordering with a small threshold on both sides
+/// and runs random operations in lockstep. Every step compares results and
+/// all counters (keys, slots, GC count, order, ...); at the end, the number
+/// of reorderings and the node count.
+pub fn run_autodyn(cfg: &AutodynConfig) -> Result<ReorderStats, String> {
+    let mut rng = Rng::new(cfg.seed);
+    let mut c = CSide::new(cfg.nvars);
+    let mut r = RSide::new(cfg.nvars);
+    let seed32 = (cfg.seed % 100_000) as i32 + 1;
+    c.srandom(seed32);
+    r.dd.srandom(seed32);
+    apply_params_c(&c, &cfg.params);
+    apply_params_r(&mut r, &cfg.params);
+    // SAFETY: plain C calls.
+    unsafe {
+        cffi::Cudd_AutodynEnable(c.dd, cfg.method as c_int);
+        cffi::Cudd_SetNextReordering(c.dd, cfg.next_reordering);
+    }
+    r.dd.autodyn_enable(cfg.method);
+    r.dd.set_next_reordering(cfg.next_reordering);
+    let mut stats = ReorderStats::default();
+
+    for step in 1..=cfg.steps {
+        let op = gen_op(&mut rng, r.pool.len(), r.dd.read_size() as usize, cfg.max_vars, cfg.pool_max);
+        let co = c.apply(&op);
+        let ro = r.apply(&op);
+        stats.ops += 1;
+        compare_op(&c, &mut r, co, ro, cfg.seed ^ step as u64)
+            .map_err(|e| format!("seed {} step {} {:?}: {}", cfg.seed, step, op, e))?;
+        let cc = c.counters();
+        let rc = r.counters();
+        if cc != rc {
+            return Err(format!(
+                "seed {} step {} {:?}: counters differ:\n  C    {:?}\n  Rust {:?}",
+                cfg.seed, step, op, cc, rc
+            ));
+        }
+        // SAFETY: read-only accessors.
+        let (creord, cnext) = unsafe { (ffi::Cudd_ReadReorderings(c.dd), cffi::Cudd_ReadNextReordering(c.dd)) };
+        let (rreord, rnext) = (r.dd.read_reorderings(), r.dd.read_next_reordering());
+        if creord != rreord || cnext != rnext {
+            return Err(format!(
+                "seed {} step {} {:?}: reorderings C {} Rust {}, next C {} Rust {}",
+                cfg.seed, step, op, creord, rreord, cnext, rnext
+            ));
+        }
+        if step % 50 == 0 || step == cfg.steps {
+            let n = r.dd.read_size() as usize;
+            let rows = assignments(n, cfg.seed ^ step as u64);
+            let (ct, rt) = pool_tables(&c, &r, &rows);
+            if ct != rt {
+                return Err(format!("seed {} step {}: pool truth tables differ", cfg.seed, step));
+            }
+            let cd = c.debug_check();
+            let rd = r.debug_check();
+            if cd != 0 || rd != 0 {
+                return Err(format!("seed {} step {}: DebugCheck C {} Rust {}", cfg.seed, step, cd, rd));
+            }
+            stats.functions_checked += r.pool.len();
+        }
+    }
+    stats.reorders = r.dd.read_reorderings() as usize;
+    stats.final_nodes = r.dd.read_node_count();
+    let cn = c_node_count(&c);
+    if cn != stats.final_nodes {
+        return Err(format!("seed {}: final ReadNodeCount C {} Rust {}", cfg.seed, cn, stats.final_nodes));
+    }
+    Ok(stats)
+}

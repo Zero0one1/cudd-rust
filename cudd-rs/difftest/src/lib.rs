@@ -17,6 +17,7 @@
 //! This crate is the only place where `unsafe` is allowed.
 
 pub mod ffi;
+pub mod ops_g2;
 
 use std::fmt;
 use std::os::raw::c_int;

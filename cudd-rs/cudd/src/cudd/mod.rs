@@ -18,6 +18,8 @@ pub mod init;
 pub mod lcache;
 pub mod refs;
 pub mod reorder;
+pub mod interact;
+pub mod group;
 pub mod sat;
 pub mod table;
 pub mod util;
