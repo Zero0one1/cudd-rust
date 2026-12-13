@@ -747,6 +747,25 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   addresses vs. Rust handles); results, DagSize and live node counts always agree.
   `addLog` on a non-positive leaf creates NaN constants, which never match in
   `cuddUniqueConst`, so their count is also cache-dependent.
+- **Failure inside an operator's terminal case is propagated (C: UB/crash).** C's operators
+  return NULL both for "not a terminal case" and when the terminal computation fails:
+  `Cudd_addMinus` returns `cuddAddNegateRecur(dd, G)` when F is the zero ADD, which is NULL
+  when automatic reordering (or a timeout / termination request) interrupts it; `Cudd_addPlus`,
+  `Cudd_addTimes`, `Cudd_addDivide`, `Cudd_addMinus` and `Cudd_addLog` return
+  `cuddUniqueConst(...)`, which is NULL on a timeout / termination request.
+  `cuddAddApplyRecur` and `cuddAddMonadicApplyRecur` read every NULL as "not terminal" and keep
+  recursing with the levels of the old order: the C library segfaults
+  (`verif/minus_reorder.c` on `trans-v2-mut`) and the faithful port returned ADDs with wrong
+  values. The port keeps the two cases apart internally (`AopTerm` in `add_apply.rs`:
+  Terminal / NotTerminal / Failed) and returns NULL from the recursion on Failed, so the
+  `reordered` retry loop of `Cudd_addApply`/`Cudd_addMonadicApply` (and of the callers of
+  `cuddAddApplyRecur`) recomputes the result. The public operator functions keep the C
+  signature (`None` = not terminal or failed). The other 12 operators cannot fail in a
+  terminal case. Audit: the two `(*op)` call sites in cuddAddApply.c are the only places in
+  the C library where a callback's NULL means "not terminal"; every other `!= NULL` return
+  in the ADD files is a cache look-up. Behaviour is unchanged wherever C does not crash.
+  Regression test: `cudd/tests/oracle_g3_reorder.rs` (sifting forced inside each of the 16
+  operators and Log; values vs. specification and canonicity).
 
 ### G1b (cuddSat rest, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil rest)
 
@@ -1468,3 +1487,11 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   x100000 steps + 197 oneshots, reorder_g2/g1a/g1b/g5/g4a, conformance s1+s2, support-difftest salts
   1/3). Reproduce: `verif-san/build-c-san.sh && verif-san/run-san.sh build && verif-san/run-all.sh &&
   python3 -I verif-san/dedup-san.py .temp/scratch-san/logs2`.
+- 2026-12-13 (G3 fix, branch `trans-v2-g3fix`): ADD apply operators propagate failures of their
+  terminal cases (mutation-study finding: `Cudd_addMinus` + reordering, C segfaults; see
+  Deviations, G3-add). New `oracle_g3_reorder` (8 rounds x 18 calls with sifting forced inside
+  each operator, 144 results; salt 8675309 x10: 1440 results, every operator reordered inside
+  the call) fails on the old code and passes now. Gates: `cargo build --workspace --all-targets`
+  0 warnings, `cargo test --workspace` 67 suites / 313 tests green; fresh salt 8675309 x5:
+  lockstep_g3 30 seeds / 95,041 node results, readers_g3 1500 inputs; `difftest_g3` seeds
+  9100-9299 x 2000 steps: 200/200 agree with C, 253,815 node results, no keys/dead divergence.
