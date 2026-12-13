@@ -318,6 +318,8 @@ impl DdManager {
             isolated: 0,
             original_size: 0,
             linear_size: 0,
+            interact: Vec::new(),
+            linear: Vec::new(),
             memory_list: Vec::new(),
             next_free: DdNode::NULL,
             stash: false,

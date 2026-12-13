@@ -19,6 +19,14 @@ pub mod init;
 pub mod lcache;
 pub mod refs;
 pub mod reorder;
+pub mod interact;
+pub mod group;
+pub mod window;
+pub mod symmetry;
+pub mod linear;
+pub mod anneal;
+pub mod genetic;
+pub mod exact;
 pub mod sat;
 pub mod table;
 pub mod util;
@@ -41,3 +49,13 @@ pub mod mat_mult; // G3-add
 pub mod util_add; // G3-add
 pub mod read; // G3-add (Cudd_addRead, Cudd_bddRead of cuddRead.c)
 pub mod harwell; // G3-add
+// G1-bdd (G1b): analysis and utility functions.
+pub mod sat_g1;
+pub mod literal;
+pub mod essent;
+pub mod clip;
+pub mod sign;
+pub mod bdd_corr;
+pub mod solve;
+pub mod priority;
+pub mod util_g1;
