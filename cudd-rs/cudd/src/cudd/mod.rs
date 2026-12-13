@@ -23,6 +23,7 @@ pub mod group;
 pub mod window;
 pub mod symmetry;
 pub mod linear;
+pub mod anneal;
 pub mod sat;
 pub mod table;
 pub mod util;

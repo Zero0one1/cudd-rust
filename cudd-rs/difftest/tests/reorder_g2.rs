@@ -241,3 +241,11 @@ fn linear_sift() {
     method_sweep(R::LinearConverge, 15, false);
     autodyn_sweep(R::Linear, 6);
 }
+
+/// Simulated annealing: every move is chosen with `Cudd_Random`, so the
+/// final order only matches C if the RNG and the acceptance tests do.
+#[test]
+fn annealing() {
+    method_sweep(R::Annealing, 15, true);
+    autodyn_sweep(R::Annealing, 4);
+}
