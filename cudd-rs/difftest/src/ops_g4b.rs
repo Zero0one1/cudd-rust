@@ -80,6 +80,8 @@ mod cffi {
         pub fn Cudd_zddChange(dd: *mut CMgr, p: *mut CNode, var: c_int) -> *mut CNode;
         pub fn Cudd_zddUnion(dd: *mut CMgr, p: *mut CNode, q: *mut CNode) -> *mut CNode;
         pub fn Cudd_RecursiveDerefZdd(dd: *mut CMgr, n: *mut CNode);
+        pub fn Cudd_ShuffleHeap(table: *mut CMgr, permutation: *mut c_int) -> c_int;
+        pub fn Cudd_zddIsop(dd: *mut CMgr, L: *mut CNode, U: *mut CNode, zdd_I: *mut *mut CNode) -> *mut CNode;
         pub fn open_memstream(ptr: *mut *mut c_char, sizeloc: *mut usize) -> *mut ffi::FILE;
         pub fn fclose(fp: *mut ffi::FILE) -> c_int;
         pub fn fflush(fp: *mut ffi::FILE) -> c_int;
@@ -1142,6 +1144,140 @@ pub fn run_shrink(seed: u64, method: R) -> Result<i64, String> {
             Ok(cslots0 as i64 - cslots as i64)
         } else {
             Err(format!("g4b shrink seed {} {:?}: {}", seed, method, err.join("; ")))
+        }
+    }
+}
+
+/// `Cudd_zddVarsFromBddVars(2)` on a manager that already has ZDD variables
+/// (the branch that calls `Cudd_zddShuffleHeap`, cuddAPI.c:461), then ISOPs:
+/// the nanotrav pattern (ZDD variables made once, BDD variables added and
+/// reordered, ZDD variables re-derived before `Cudd_zddIsop`).  Compares the
+/// return values, `permZ` (also against `2 * perm[i] + j`), the ZDD group
+/// tree, every ISOP (BDD: DagSize and minterms; ZDD: family and canonical
+/// DAG) and DebugCheck.  Returns the number of ISOPs compared.
+pub fn run_vars_from_bdd_isop(seed: u64) -> Result<usize, String> {
+    let mut rng = Rng::new(seed ^ 0x15_0b_dd2);
+    let nb = 3 + rng.below(3) as i32;
+    let extra = 1 + rng.below(3) as i32;
+    let n = nb + extra;
+    let fail = |what: String| format!("g4b varsFromBdd+isop seed {}: {}", seed, what);
+    let mut r = DdManager::init(nb as u32, 0, 256, 1 << 16, 0).ok_or("Rust init failed")?;
+    let mut perm: Vec<i32> = (0..n).collect();
+    for i in (1..perm.len()).rev() {
+        let j = rng.below(i + 1);
+        perm.swap(i, j);
+    }
+    // SAFETY: C API calls on a fresh manager; every node used is referenced.
+    unsafe {
+        let c = ffi::Cudd_Init(nb as c_uint, 0, 256, 1 << 16, 0);
+        let first = (Cudd_zddVarsFromBddVars(c, 2), r.zdd_vars_from_bdd_vars(2));
+        for _ in 0..extra {
+            ffi::Cudd_bddNewVar(c);
+            r.bdd_new_var();
+        }
+        let mut p = perm.clone();
+        let shuffled = (Cudd_ShuffleHeap(c, p.as_mut_ptr()), r.shuffle_heap(&perm));
+        let second = (Cudd_zddVarsFromBddVars(c, 2), r.zdd_vars_from_bdd_vars(2));
+        let mut err = Vec::new();
+        if first.0 != first.1 || shuffled.0 != shuffled.1 || second.0 != second.1 || second.0 != 1 {
+            err.push(format!("returns C {:?} Rust {:?} (first, shuffle, second)", (first.0, shuffled.0, second.0), (first.1, shuffled.1, second.1)));
+        }
+        let cperm: Vec<i32> = (0..2 * n).map(|i| Cudd_ReadPermZdd(c, i)).collect();
+        let rperm: Vec<i32> = (0..2 * n).map(|i| r.read_perm_zdd(i)).collect();
+        let want: Vec<i32> = (0..2 * n).map(|i| 2 * r.read_perm(i / 2) + i % 2).collect();
+        if cperm != rperm || rperm != want {
+            err.push(format!("permZ C {:?} Rust {:?} expected {:?}", cperm, rperm, want));
+        }
+        let (ct, rt) = (c_tree(Cudd_ReadZddTree(c)), r_tree(r.mtr(), r.read_zdd_tree()));
+        if ct != rt {
+            err.push(format!("ZDD tree C {:?} Rust {:?}", ct, rt));
+        }
+        /* Random bounds L <= U over the BDD variables. */
+        let mut done = 0;
+        for _ in 0..30 {
+            let lits: Vec<(i32, bool)> = (0..3 + rng.below(6)).map(|_| (rng.below(n as usize) as i32, rng.below(2) == 0)).collect();
+            let ops: Vec<bool> = lits.iter().map(|_| rng.below(2) == 0).collect();
+            let split = rng.below(lits.len());
+            let cbuild = |lits: &[(i32, bool)], ops: &[bool]| {
+                let mut f = ffi::Cudd_ReadOne(c);
+                ffi::Cudd_Ref(f);
+                for (k, &(v, neg)) in lits.iter().enumerate() {
+                    let mut x = ffi::Cudd_bddIthVar(c, v);
+                    if neg {
+                        x = (x as usize ^ 1) as *mut CNode;
+                    }
+                    let g = if ops[k] || k == 0 { ffi::Cudd_bddAnd(c, f, x) } else { ffi::Cudd_bddOr(c, f, x) };
+                    ffi::Cudd_Ref(g);
+                    ffi::Cudd_RecursiveDeref(c, f);
+                    f = g;
+                }
+                f
+            };
+            let rbuild = |r: &mut DdManager, lits: &[(i32, bool)], ops: &[bool]| {
+                let mut f = r.read_one();
+                r.ref_(f);
+                for (k, &(v, neg)) in lits.iter().enumerate() {
+                    let x = r.bdd_ith_var(v).expect("ithVar").not_cond(neg);
+                    let g = if ops[k] || k == 0 { r.bdd_and(f, x) } else { r.bdd_or(f, x) }.expect("and/or");
+                    r.ref_(g);
+                    r.recursive_deref(f);
+                    f = g;
+                }
+                f
+            };
+            /* L = a & b, U = a | b. */
+            let (ca, cb) = (cbuild(&lits[..split.max(1)], &ops), cbuild(&lits[split.max(1)..], &ops[split.max(1)..]));
+            let (ra, rb) = (rbuild(&mut r, &lits[..split.max(1)], &ops), rbuild(&mut r, &lits[split.max(1)..], &ops[split.max(1)..]));
+            let (cl, cu) = (ffi::Cudd_bddAnd(c, ca, cb), ffi::Cudd_bddOr(c, ca, cb));
+            ffi::Cudd_Ref(cl);
+            ffi::Cudd_Ref(cu);
+            let (rl, ru) = (r.bdd_and(ra, rb).expect("and"), r.bdd_or(ra, rb).expect("or"));
+            r.ref_(rl);
+            r.ref_(ru);
+            let mut cz: *mut CNode = std::ptr::null_mut();
+            let cbdd = Cudd_zddIsop(c, cl, cu, &mut cz);
+            let rres = r.zdd_isop(rl, ru);
+            match (cbdd.is_null(), rres) {
+                (false, Some((rbdd, rz))) => {
+                    ffi::Cudd_Ref(cbdd);
+                    ffi::Cudd_Ref(cz);
+                    r.ref_(rbdd);
+                    r.ref_(rz);
+                    let cb_ = (ffi::Cudd_DagSize(cbdd), ffi::Cudd_CountMinterm(c, cbdd, n));
+                    let rb_ = (r.dag_size(rbdd), r.count_minterm(rbdd, n));
+                    if cb_ != rb_ {
+                        err.push(format!("ISOP BDD C {:?} Rust {:?}", cb_, rb_));
+                    }
+                    if c_view(c, cz) != r_view(&mut r, rz) {
+                        err.push("ISOP cover differs".to_string());
+                    }
+                    ffi::Cudd_RecursiveDeref(c, cbdd);
+                    Cudd_RecursiveDerefZdd(c, cz);
+                    r.recursive_deref(rbdd);
+                    r.recursive_deref_zdd(rz);
+                    done += 1;
+                }
+                (cn, rn) => err.push(format!("ISOP NULL C {} Rust {}", cn, rn.is_none())),
+            }
+            for f in [ca, cb, cl, cu] {
+                ffi::Cudd_RecursiveDeref(c, f);
+            }
+            for f in [ra, rb, rl, ru] {
+                r.recursive_deref(f);
+            }
+            if !err.is_empty() {
+                break;
+            }
+        }
+        let (cd, rd) = (ffi::Cudd_DebugCheck(c), r.debug_check());
+        if cd != 0 || rd != 0 {
+            err.push(format!("DebugCheck C {} Rust {}", cd, rd));
+        }
+        ffi::Cudd_Quit(c);
+        if err.is_empty() {
+            Ok(done)
+        } else {
+            Err(fail(err.join("; ")))
         }
     }
 }

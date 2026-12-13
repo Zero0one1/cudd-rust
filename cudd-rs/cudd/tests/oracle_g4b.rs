@@ -307,6 +307,17 @@ fn groups_stay_contiguous() {
     }
 }
 
+#[test]
+fn vars_from_bdd_vars_minimal_existing() {
+    /* Spec reproducer (C: returns 1, ZDD order [0, 1]): 1 BDD variable,
+    ** 2 ZDD variables, then Cudd_zddVarsFromBddVars(1) takes the
+    ** Cudd_zddShuffleHeap branch. */
+    let mut dd = DdManager::init(1, 2, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).unwrap();
+    assert_eq!(dd.zdd_vars_from_bdd_vars(1), 1);
+    assert_eq!((dd.read_perm_zdd(0), dd.read_perm_zdd(1)), (0, 1));
+    assert!(dd.read_zdd_tree().is_none());
+}
+
 /// `Cudd_zddVarsFromBddVars` when ZDD variables exist: the ZDD order is
 /// shuffled to follow the BDD order (`Cudd_zddShuffleHeap`).
 #[test]

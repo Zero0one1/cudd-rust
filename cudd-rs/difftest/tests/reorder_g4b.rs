@@ -35,3 +35,15 @@ fn zdd_reorder_shrinks_subtables() {
     eprintln!("slots freed by zddReorderPostprocess: {}", freed);
     assert!(freed > 0);
 }
+
+#[test]
+fn zdd_vars_from_bdd_vars_again_then_isop() {
+    /* Cudd_zddVarsFromBddVars(2) with existing ZDD variables (shuffle
+    ** branch), after new and reordered BDD variables, then Cudd_zddIsop. */
+    let mut n = 0;
+    for s in 0..40 {
+        n += difftest::ops_g4b::run_vars_from_bdd_isop(s + difftest::ops_g4a::salt()).unwrap_or_else(|e| panic!("{}", e));
+    }
+    eprintln!("ISOPs compared: {}", n);
+    assert!(n > 0);
+}
