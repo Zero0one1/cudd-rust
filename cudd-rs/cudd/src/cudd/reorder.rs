@@ -1362,7 +1362,7 @@ impl DdManager {
         let tsize = self.mtr[t].size;
         let mut i = low;
         while i < low.wrapping_add(tsize) {
-            let (index, level) = self.tree_level_entry(i, perm);
+            let (_index, level) = self.tree_level_entry(i, perm);
             if level < min_level {
                 min_level = level;
             }

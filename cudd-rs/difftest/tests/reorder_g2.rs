@@ -205,3 +205,17 @@ fn debug_groups() {
     let nvars = 6 + (seed % 7) as u32;
     eprintln!("nvars {} groups {:?}", nvars, random_groups(seed, nvars));
 }
+
+#[test]
+fn window() {
+    for m in [R::Window2, R::Window3, R::Window4, R::Window2Conv, R::Window3Conv, R::Window4Conv] {
+        method_sweep(m, 15, false);
+    }
+}
+
+#[test]
+fn group_sift_conv() {
+    method_sweep(R::GroupSiftConv, 15, false);
+    grouped_sweep(R::GroupSiftConv, 10);
+    grouped_sweep(R::Window3, 10);
+}
