@@ -1267,6 +1267,9 @@ fn check_add_constrain<I: AddOps>(cfg: &Cfg, st: &mut Stats) {
 }
 
 fn check_add_restrict<I: AddOps>(cfg: &Cfg, st: &mut Stats) {
+    if I::UNPORTED.contains(&"add_restrict") {
+        return;
+    }
     for_cases::<I>(cfg, st, "add_restrict", 0, cfg.nmax, |_| 0, |d, r, st, tag| {
         let n = d.nvars();
         let case = case_of(tag);

@@ -27,6 +27,7 @@ pub mod ops_zdd;
 pub mod rimpl;
 pub mod rimpl_bdd;
 pub mod rimpl_bdd_util;
+pub mod rimpl_add;
 
 pub use cimpl::CImpl;
 pub use harness::{Cfg, Stats};

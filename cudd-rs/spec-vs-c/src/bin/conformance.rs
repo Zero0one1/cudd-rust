@@ -22,7 +22,7 @@ fn main() {
     let cats: Vec<Cat> = vec![
         ("bdd", ops_bdd::checks::<CImpl>(), Some(ops_bdd::checks::<RustImpl>())),
         ("bdd_util", ops_bdd_util::checks::<CImpl>(), Some(ops_bdd_util::checks::<RustImpl>())),
-        ("add", ops_add::checks::<CImpl>(), None /*ADD*/),
+        ("add", ops_add::checks::<CImpl>(), Some(ops_add::checks::<RustImpl>())),
         ("zdd", ops_zdd::checks::<CImpl>(), None),
         ("approx", ops_approx::checks::<CImpl>(), None),
     ];
