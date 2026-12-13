@@ -56,7 +56,9 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | g4a | ZDD algebra | .temp/wt/g4a | 17:03 | 18:20 | 191k | done; queued (review core-fix and loosening) |
 | g6 | dddmp | .temp/wt/g6 | 17:03 | 17:45 | 366k | done; queued for the integrator |
 | perf | C-vs-Rust benchmarks + safe optimisation | .temp/wt/perf | 17:52 | | | |
-| xcpp | cuddObj → RAII API + examples | .temp/wt/xcpp | 18:12 | | | |
+| xcpp | cuddObj → RAII API + examples | .temp/wt/xcpp | 18:12 | 18:45 | 104k | done; resume after G4a/G5 for the 81 pending |
+| verifier2 | pre-verify g5, xcpp | .temp/verifier2 | 18:46 | | | |
+| mut | VERIF-2 mutation study | .temp/wt/mut | 18:50 | | | |
 | g7tests | testcudd/testextra golden | .temp/wt/g7tests | 18:12 | 18:25 | 213k | 319/319 + 26/31; resume after G4a/G2/G5 merge |
 | verif | VERIF-1 Kani bounded proofs | .temp/wt/verif | 18:12 | | | |
 | g5 | approx/subset/decomp/split/export (+ bddMinimize, SubsetCompress) | .temp/wt/g5 (from g1a) | 17:28 | 18:05 | 260k | done; queued |
@@ -206,6 +208,23 @@ rules, gates, hazards, conflict-avoidance).
   narrowed priorities, and ADD a Rust-port `DdImpl`, so spec conformance is reported for C and Rust side by side.
   Lesson: watch for agents with no commits or file writes for 30+ min, and require checkpoint commits.
 
+- 18:38 corefix1 (timeout handler re-registration, C-compared regression test) is done and queued for the integrator.
+
+- 18:45 **xcpp done** (104k tokens, 33 min). The RAII API `cudd::obj` covers 410/496 C++ rows (81 pending on G4a/G5/addRestrict, 5 N/A).
+  testobj: 209/602 filtered lines reproduced (the rest need ZDD/approx); testmulti equals multi.out byte for byte; refcount
+  property tests pass; 3 examples plus README "Using cudd-rs". Found: C's test_obj sed filter is invalid, so the C test
+  always passes; C's CheckKeys fails after its own OOM test. The integrator is a bottleneck, so **VERIFIER-2** was launched
+  to pre-verify g5 and xcpp in parallel (verdict files; the integrator merges).
+
+- 18:50 The integrator (185k tokens) **merged g1a-ADD (649b9ab), g2 (9702ea9), corefix1 (d7cda5a), g5 (803e836)**; trans-v2 is at
+  406de0d. **Held g6** (2 harness defects; the g6 agent was resumed to fix them plus the shim) and **g4a** (a flaky GC return-value
+  compare after cache divergence; the g4a agent was resumed to fix it and to RESTORE C's well-defined-but-wrong zddIthVar
+  behaviour, per the faithful-port policy). Tag spacing approved. VERIFIER-2 was redirected to xcpp only. **nanotrav
+  resumed** (stage 3: swap stand-ins, golden tests). **VERIF-2 launched** (mutation study of the verification suite).
+  Usage 17% at 18:44 (about 5%/h, projecting about 75%), so there's room.
+- Decision: where C is well defined but wrong, KEEP C's behaviour (document it as a "C defect kept"); deviate only
+  where C has UB or crashes.
+
 ## Lessons (verification)
 
 - Fresh-seed re-runs by a separate agent pay off at once: the author's fixed seeds never
@@ -226,6 +245,7 @@ rules, gates, hazards, conflict-avoidance).
 | 16:48 | 5% | 4 |
 | 16:50 | 6% | 4 (2 just finished) |
 | 16:59 | 7% | 10 |
+| 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |
 | 17:50 | 13% | 6 active (spec, g1a-add, g2, g4a, g5, integrator) + perf launched. |
