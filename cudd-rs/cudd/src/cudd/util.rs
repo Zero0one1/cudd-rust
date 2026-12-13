@@ -324,7 +324,8 @@ impl DdManager {
     /// them (`util_qsort(..., indexCompare)`).
     fn collect_support_indices(&self, sp: usize) -> Vec<i32> {
         let mut indices: Vec<i32> = self.stack[..sp].iter().map(|n| n.0 as i32).collect();
-        indices.sort_unstable();
+        /* Distinct non-negative ints: any sort gives util_qsort's order. */
+        indices.sort_unstable_by(index_compare);
         indices
     }
 
@@ -1529,4 +1530,11 @@ impl DdManager {
             vn.next = vn.next.regular();
         }
     }
+}
+
+/// Port of `indexCompare`: compares indices for sorting (C returns `ia - ib`;
+/// the indices are non-negative, so no overflow).
+#[doc(alias = "indexCompare")]
+fn index_compare(a: &i32, b: &i32) -> std::cmp::Ordering {
+    (a - b).cmp(&0)
 }
