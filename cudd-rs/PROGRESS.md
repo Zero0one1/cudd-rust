@@ -542,6 +542,7 @@ dddmp (`-store N -storefile F`, `-loadfile F`, not part of the golden set), chec
 s641: the stored text files are byte-identical to C's, and loading C's file gives the same
 output as C. Loading a missing file prints dddmp's fatal error in both; C then crashes
 (SIGSEGV), Rust exits with status 2.
+| VERIF-1 | (no C files; `cudd/src/verif_kani.rs`, `verif/`) | partial (L1, L2, L6 proven; L3-L5 intractable with Kani, see notes) | Branch `trans-v2-verif`. Kani 0.68 / CBMC 6.11 bounded proofs. Proven for all inputs: handle algebra and the `index<<4` pseudo-pointer encoding (5 harnesses), unique-table and cache hashes stay in bounds for every valid shift plus the rehash split law (4), cache keys of 3-operand tags are injective and never equal 2-/1-operand keys, tags distinct (3); C-vs-Rust (CBMC, real C macros/sources via `-Z c-ffi`): `ddHash`, unique-table slot, both cache slots, `Cudd_ApaAdd/Subtract/Compare/ShiftRight/PowerOfTwo` (2-digit numbers) equal on all inputs, `Cudd_Prime` for p < 2^8; `Cudd_ApaShortDivision`/`IntDivision` equivalence timed out (20 min, divider circuits). Manager-level harnesses (unique-table canonicity, ite/and truth tables, GC safety) are written but out of reach: a concrete `Cudd_Init` alone costs 213 s / 3.7 GB, one symbolic `cuddUniqueInter` exceeds 8 GB. Two C defects kept (Deviations). Kani-only hook `DD_MEM_CHUNK = 16` (Design issues). Write-up: `verif/REPORT.md` |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -1162,6 +1163,15 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
 - dddmp tests (not done): testdddmp.c includes dddmpInt.h and needs a C ABI for dddmp.h (~50
   functions over `cudd::dddmp`); same approach as cudd.h, not started.
 
+- VERIF-1, C defects kept (pinned by `cudd/tests/verif_c_defects.rs`):
+  `Cudd_Prime` tests divisors while `(unsigned)(i * i) <= p`; above 65535^2 the square wraps, so
+  every prime there is rejected and the search wraps past 2^32: `Cudd_Prime(4294967291) == 1` in
+  libcudd.a and in the port (also `Cudd_Prime(2) == 3` and `Cudd_Prime(0) == 1`). Unused near
+  2^32 inside CUDD. `Cudd_ApaIntDivision` (deprecated in C) divides through `double`: with
+  2-digit dividends the quotient digit can round up to 2^32 and wrap to 0
+  (`0xfffffffe_ffffffff / 0xffffffff` gives q = 0, r = 0 in C and Rust); found by the Kani
+  harness `apa_int_division_exact`. Not called inside CUDD (only by `Cudd_ApaCompareRatios`).
+
 ## Design issues
 
 - X-capi core-fix (`2c2dc6d`): `DdNode::from_raw(u32)`, the public inverse of `raw()`, in the new
@@ -1171,6 +1181,12 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   the core stub returning 1, pending G4b). C programs get a different ZDD order silently
   (`capi/ctests/t_zddreord.c`: C sifts 24 -> 15 nodes, the port keeps 24). Until G4b lands,
   consider returning 0 there. (Resolved: G4b merged in e795315; t_zddreord now identical.)
+- VERIF-1 Kani hook: `DD_MEM_CHUNK` is 16 under `cfg(kani)` (1022 otherwise; normal builds are
+  unchanged). With 1022 the model checker must unroll 1022-iteration allocation and GC loops and
+  a concrete `Cudd_Init` did not finish in 20 min (> 5.5 GB). Only chunk-granular memory
+  accounting differs, which matters to table policies far beyond the bounded scenarios.
+  `cudd/src/lib.rs` has `#[cfg(kani)] pub mod verif_kani` (exports for `verif/`), and
+  `cudd/Cargo.toml` declares `cfg(kani)` for `check-cfg`.
 - V-spec: `bdd_is_var` (api.rs:194) returns 1 for a complemented projection function; C's
   cuddAPI.c:241 reads the complemented pointer (UB) and returns 0, which the doc and the spec
   require. Suggested core-fix: `!f.is_complement() && ...`. Found by `spec-vs-c` (`rust_port` test).
@@ -1736,3 +1752,13 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   counters equal up to that step; it reproduces on 764ef97 without this change (1 of 3 runs).
   C's result depends on `F->ref != 1` (which nodes enter its local table) and on reusing values
   computed under smaller bounds, so it is not covered by the counter rule.
+- 2026-12-13 (VERIF-1, branch `trans-v2-verif`): Kani 0.68 / CBMC 6.11 bounded proofs. 12 Rust-only
+  harnesses verified (handles, hash bounds, rehash split, cache keys; 7-24 s, about 0.4 GB each);
+  12 C-vs-Rust harnesses verified through `-Z c-ffi` (ddHash x2, cache slots x2, Cudd_Prime p < 2^8,
+  Apa add/subtract/compare/shift/power-of-two; 1-37 s, < 0.6 GB). `apa_int_division_exact` fails
+  as intended (C-deprecated inexactness, reproduced in C). Timeouts (20 min): Apa short/int
+  division equivalence, Cudd_Prime with p < 2^10 / unwind 40. Manager level: concrete Cudd_Init
+  verifies in 213 s / 3.7 GB only with chunk 16 + `--max-field-sensitivity-array-size 4096`;
+  one symbolic cuddUniqueInter step hits the 8 GiB cap (3 configurations, 340-446 s), so
+  canonicity / ite / GC harnesses (written, in `verif_kani.rs`) are recorded as intractable.
+  `cargo test -p cudd --test verif_c_defects`: 3 passed.

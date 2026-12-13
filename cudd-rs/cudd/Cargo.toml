@@ -15,3 +15,6 @@ categories = ["data-structures", "algorithms", "mathematics"]
 exclude = ["tests/"]
 
 [dependencies]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] } # VERIF-1
