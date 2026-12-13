@@ -91,7 +91,9 @@ impl LongDouble {
             return LongDouble::ZERO;
         }
         let len = 128 - v.leading_zeros() as i32;
-        let shift = std::cmp::max(len - 64, LD_EMIN - e);
+        // core-fix (V-panic): saturating, as `e` can be near i32::MAX (C:
+        // powl(2.0L, nvars + LDBL_MIN_EXP) for nvars = INT_MAX is HUGE_VALL).
+        let shift = std::cmp::max(len - 64, LD_EMIN.saturating_sub(e));
         let (mut kept, mut e2);
         if shift > 0 {
             if shift >= 128 {
@@ -116,7 +118,7 @@ impl LongDouble {
         } else {
             debug_assert!(!inexact);
             /* Exact: normalise to the left as far as the format allows. */
-            let s = std::cmp::min(64 - len, e - LD_EMIN);
+            let s = std::cmp::min(64 - len, e.saturating_sub(LD_EMIN));
             kept = v << s;
             e2 = e - s;
         }
