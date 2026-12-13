@@ -500,6 +500,22 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
       statistics and "167 vs 169" after divergence.
   - Workspace at salt 79211: 327/327.
   - 2 rustdoc private-link warnings fixed in the commit after the merge.
+- 2026-12-13 g3fix 2b7788e (third submission) MERGED (a7fd7a3).
+  - The new `check_counters_soft_states` is the captured-state form of `check_counters_soft`.
+    NULL status, values, DagSize, error code, callback count and DebugCheck stay strict.
+  - `minus_termination_g3` passes at every salt I tried:
+
+    | Salt | Scale | Cases | Soft rule | C segfaults (Rust NULL) |
+    |---|---|---|---|---|
+    | 79003 | ×50 | 7473 | 1 (case 1509) | 27 |
+    | 79301 | ×50 | 7481 | 0 | 19 |
+    | 79302 | ×20 | 2992 | 1 | 8 |
+
+    In the segfault cases, all with cuddUniqueConst's key count off by one.
+  - lockstep_g3 and readers_g3 pass at salt 79311 ×5.
+  - `difftest_g3` seeds 793001-793200 × 3000 steps: 200/200 ok.
+  - `oracle_g3_reorder` and `oracle_mutation_gaps` 5/5 on the merged tree.
+  - Workspace at salt 79321: 0 warnings, rustdoc 0, 329/329.
 
 ## Work packages
 
@@ -963,8 +979,9 @@ These were found by the retry-after-reordering tests (`cudd/tests/oracle_mutatio
     terminal case. If that call returns NULL because of a reordering, `cuddAddApplyRecur`
     reads it as "no terminal case" and keeps recursing with the old order's levels.
   - C segfaults: `verif/minus_reorder.c` gives SIGSEGV against libcudd (integrator re-run).
-  - The port returns ADDs with wrong values. Since C crashes there, a port fix is assigned to the
-    g3 agent (`trans-v2-g3fix`).
+  - Fixed in the port by g3fix (merged a7fd7a3): a failed negation after a reordering is
+    reported as a failure and the retry loop recomputes (see Deviations/G3-add). C still
+    segfaults.
 - `Cudd_bddCharToVect`: after a reordering, the clean-up loop releases `vect[dd->invperm[j]]` with
   the new `invperm` (cuddGenCof.c:503), not the slots it filled.
   - C dereferences uninitialised `malloc` memory there.
