@@ -395,7 +395,9 @@ pub struct DdManager {
     pub(crate) population_size: i32,
     pub(crate) number_xovers: i32,
     pub(crate) randomize_order: u32,
-    // TODO(G5): `localCaches` list (cuddLCache.c local caches).
+    /// Local caches currently in existence (`localCaches`); a slab indexed
+    /// by [`DdLocalCache`](super::lcache::DdLocalCache) handles.
+    pub(crate) local_caches: Vec<Option<super::lcache::DdLocalCacheData>>,
     pub(crate) hooks: Option<Box<dyn std::any::Any>>,
     pub(crate) pre_gc_hook: Vec<DdHfp>,
     pub(crate) post_gc_hook: Vec<DdHfp>,
