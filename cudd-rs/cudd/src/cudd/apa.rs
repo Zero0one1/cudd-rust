@@ -48,7 +48,8 @@ fn dd_msdigit(x: DdApaDoubleDigit) -> DdApaDoubleDigit {
 /// values and NaN give 0.
 #[inline]
 fn c_double_to_uint(x: f64) -> u32 {
-    if x.is_nan() || x >= 9.223_372_036_854_775_808e18 || x < -9.223_372_036_854_775_808e18 {
+    const TWO_63: f64 = 9_223_372_036_854_775_808.0; // 2^63, exact
+    if x.is_nan() || !(-TWO_63..TWO_63).contains(&x) {
         0
     } else {
         (x as i64) as u32

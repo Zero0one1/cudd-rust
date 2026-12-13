@@ -38,6 +38,15 @@ fn rust_exp_parts(abs: f64, prec: usize) -> (String, i32) {
     (s[..pos].to_string(), exp)
 }
 
+/// Decimal exponent of a non-zero finite value before any rounding
+/// (`floor(log10(abs))`, from the shortest round-trip representation).
+fn unrounded_exponent(abs: f64) -> i32 {
+    let s = format!("{:e}", abs);
+    s[s.find('e').expect("exponential format") + 1..]
+        .parse()
+        .expect("valid exponent")
+}
+
 /// Formats an exponent the way C does: sign and at least two digits.
 fn c_exponent(exp: i32, upper: bool) -> String {
     format!(
@@ -99,6 +108,15 @@ pub fn fmt_g(v: f64, prec: usize, alt: bool, upper: bool) -> String {
         };
         format!("{}{}", sign, body)
     } else {
+        // glibc quirk (visible only with '#'): when the unrounded exponent
+        // is P - 1 and rounding carries it to P, glibc keeps the number of
+        // fraction digits planned for the %f style (zero) in the %e output,
+        // e.g. `%#.2g` of 99.96 is "1.e+02", not "1.0e+02".
+        let mant = if alt && abs != 0.0 && x as i64 == p as i64 && unrounded_exponent(abs) as i64 == p as i64 - 1 {
+            rust_exp_parts(abs, 0).0
+        } else {
+            mant
+        };
         let mant = if alt {
             if mant.contains('.') {
                 mant
@@ -136,6 +154,8 @@ mod tests {
         assert_eq!(fmt_g6(1000000.0), "1e+06");
         assert_eq!(fmt_g6(-0.0), "-0");
         assert_eq!(fmt_g(1.0, 3, true, false), "1.00");
+        assert_eq!(fmt_g(99.96, 2, true, false), "1.e+02"); // glibc quirk
+        assert_eq!(fmt_g(99.96, 3, true, false), "100.");
         assert_eq!(fmt_g6(f64::NEG_INFINITY), "-inf");
         assert_eq!(fmt_e(f64::INFINITY, 6, true), "INF");
         assert_eq!(fmt_f(2.5, 0), "2");
