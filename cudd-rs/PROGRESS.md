@@ -346,8 +346,9 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   compares every `CUDD_REORDER_*` method, `Cudd_ShuffleHeap` and auto-dyn with C after every call
   (return, perm, keys, slots, minDead, GC count, peak nodes, ReadNodeCount, all pool truth
   tables/minterm counts, DagSize, DebugCheck, PrintGroupedOrder/SymmProfile/PrintLinear text;
-  auto-dyn: counters, reorderings and nextDyn every step). Committed seeds: 1938 reorderings,
-  616 shuffles, 167 auto-dyn reorderings in 45000 steps. Fresh seeds, release: salts 1/2/3/77 at
+  auto-dyn: counters, reorderings and nextDyn every step). Committed seeds: 2076 reorderings
+  (1741 changed the order), 636 shuffles, 43025 function checks, 1968 printouts, 170 auto-dyn
+  reorderings in 38400 steps. Fresh seeds, release: salts 1/2/3/77 at
   scale 4 (8304 reorderings, 2552 shuffles, ~170000 function checks, 7872 printouts, ~570
   auto-dyn reorderings in 153600 steps per salt) and salts 4-8 at scale 10 (total 103800
   reorderings, 86438 order changes, 31900 shuffles, 2148548 function checks, 98400 printouts,
