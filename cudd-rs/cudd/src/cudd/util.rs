@@ -1328,18 +1328,7 @@ impl DdManager {
     /// Marks visited nodes by complementing their `next` field.
     #[doc(alias = "ddDagInt")]
     fn dd_dag_int(&mut self, n: DdNode) -> i32 {
-        let nd = &mut self.nodes[n.idx()];
-        if nd.next.is_complement() {
-            return 0;
-        }
-        nd.next = nd.next.not();
-        if nd.index == CUDD_CONST_INDEX {
-            return 1;
-        }
-        let (t, e) = (nd.t, nd.e);
-        let tval = self.dd_dag_int(t);
-        let eval = self.dd_dag_int(e.regular());
-        1 + tval + eval
+        dag_int(&mut self.nodes, &mut self.stack, n)
     }
 
     /// Port of `cuddNodeArrayRecur`: performs the recursive step of
@@ -1500,18 +1489,7 @@ impl DdManager {
     /// flag (the complement bit of `next`) of the nodes.
     #[doc(alias = "ddClearFlag")]
     pub(crate) fn dd_clear_flag(&mut self, f: DdNode) {
-        let nd = &mut self.nodes[f.idx()];
-        if !nd.next.is_complement() {
-            return;
-        }
-        /* Clear visited flag. */
-        nd.next = nd.next.regular();
-        if nd.index == CUDD_CONST_INDEX {
-            return;
-        }
-        let (t, e) = (nd.t, nd.e);
-        self.dd_clear_flag(t);
-        self.dd_clear_flag(e.regular());
+        clear_flag(&mut self.nodes, &mut self.stack, f)
     }
 
     /// Port of `ddLeavesInt`: performs the recursive step of
@@ -1591,3 +1569,58 @@ pub(crate) fn cudd_st_countfree<K, V>(_key: &K, _value: &mut V) -> crate::st::St
     crate::st::StRetval::Continue
 }
 
+/* `ddDagInt` and `ddClearFlag` as loops over the manager stack (like
+** `Cudd_RecursiveDeref`): the else child is pushed and the walk continues
+** with the then child, so the stack holds at most one entry per level on the
+** current path (it has `maxSize + 1` slots). They mark and unmark exactly the
+** nodes the C recursion visits; only the order differs, which nothing
+** observes (the count is a sum). */
+
+/// `ddDagInt` (see [`DdManager::dd_dag_int`]).
+fn dag_int(nodes: &mut [DdNodeData], stack: &mut [DdNode], n: DdNode) -> i32 {
+    let mut count = 0;
+    let mut sp = 0;
+    let mut n = n;
+    loop {
+        let nd = &mut nodes[n.idx()];
+        if !nd.next.is_complement() {
+            nd.next = nd.next.not();
+            count += 1;
+            if nd.index != CUDD_CONST_INDEX {
+                stack[sp] = nd.e.regular();
+                sp += 1;
+                n = nd.t;
+                continue;
+            }
+        }
+        if sp == 0 {
+            return count;
+        }
+        sp -= 1;
+        n = stack[sp];
+    }
+}
+
+/// `ddClearFlag` (see [`DdManager::dd_clear_flag`]).
+fn clear_flag(nodes: &mut [DdNodeData], stack: &mut [DdNode], f: DdNode) {
+    let mut sp = 0;
+    let mut f = f;
+    loop {
+        let nd = &mut nodes[f.idx()];
+        if nd.next.is_complement() {
+            /* Clear visited flag. */
+            nd.next = nd.next.regular();
+            if nd.index != CUDD_CONST_INDEX {
+                stack[sp] = nd.e.regular();
+                sp += 1;
+                f = nd.t;
+                continue;
+            }
+        }
+        if sp == 0 {
+            return;
+        }
+        sp -= 1;
+        f = stack[sp];
+    }
+}
