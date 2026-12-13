@@ -423,6 +423,33 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
     They are listed under Deviations, "VERIF-2 mutation study: C defects kept".
   - Merged tree (capi2 + nanotrav + mut, salt 76041): 0 warnings, rustdoc 0 warnings, 322 passed.
     The one failure is the shrink-test salt issue above (passes after 00ebe23).
+- 2026-12-13 g1a-flake 6b666f4 MERGED (91c8bd3).
+  - With salts 77001/77002/77003 at scale 3, the NonSim test passes:
+    - per salt, about 1300 deterministic and about 490 cache-dependent (conflict) calls;
+    - `conflict_mismatches` 0 throughout, so C and Rust agreed even on conflict calls.
+  - The whole `lockstep_g1a` passes 10/10 at salt 77011.
+  - Mutation check, env-gated in wt-g4bx: key1/key0 swapped in the `topk == top` branch of
+    `cudd_add_non_sim_compose_recur`. Caught at the first seed: C, Rust and the model differ.
+  - Limitation: on conflict calls (about 27 %) Rust is checked only for NULL status and
+    DebugCheck, not against the model. A port bug can hide there only if it shows on no
+    deterministic call.
+  - Merged tree at salt 78011: 0 warnings, 323/323 tests (31 ignored).
+- 2026-12-13 g3fix 5e4a7df HELD.
+  - Gates pass:
+    - salt 78001 ×5: lockstep_g3 and readers_g3;
+    - `difftest_g3`: seeds 780001-780400 × 3000 steps, all ok;
+    - `oracle_g3_reorder` and `oracle_mutation_gaps` 5/5 on the merged tree;
+    - workspace 324/324 at salt 78021.
+  - One path changes behaviour where C does not crash.
+    - When `cuddAddNegateRecur` inside `Cudd_addMinus` (f == 0) fails without a reordering
+      (`checkWhetherToGiveUp`: time limit or termination callback, or a failing
+      `cuddUniqueInter`), C reads the NULL as "not terminal" and keeps recursing in the same
+      order.
+    - The `checkWhetherToGiveUp` in `cuddAddApplyRecur` is sampled (`cacheMisses & CUDD_CHECK_MASK`),
+      so C can finish with a correct result and the error code set. The port now returns NULL.
+  - Suggested narrowing: `Failed` only when `self.reordered == 1`; otherwise `NotTerminal`, as in
+    C. `cudd_unique_const` failures can stay `Failed`: with two constants C goes on to read
+    `cuddT` of a constant and crashes.
 
 ## Work packages
 
