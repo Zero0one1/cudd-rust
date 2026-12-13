@@ -32,6 +32,27 @@ pub(crate) use check_goto;
 ///
 /// Nodes are temporarily removed from the unique table; they are re-linked
 /// after the store operation in a modified order.
+///
+/// # Examples
+///
+/// ```
+/// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+/// use cudd::dddmp::{cudd_bdd_store, DDDMP_MODE_TEXT, DDDMP_SUCCESS, DDDMP_VARIDS};
+/// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+/// let x = dd.bdd_ith_var(0).unwrap();
+/// let y = dd.bdd_ith_var(1).unwrap();
+/// let f = dd.bdd_and(x, y).unwrap();
+/// dd.ref_(f);
+/// // Store in text mode to a writer (with `fp = None` the file `fname` is created).
+/// let mut buf: Vec<u8> = Vec::new();
+/// let r = cudd_bdd_store(&mut dd, Some("f"), f, None, None, DDDMP_MODE_TEXT, DDDMP_VARIDS, None, Some(&mut buf));
+/// assert_eq!(r, DDDMP_SUCCESS);
+/// let text = String::from_utf8(buf).unwrap();
+/// assert!(text.starts_with(".ver DDDMP-2.0"));
+/// assert!(text.contains(".nnodes 3"));
+/// dd.recursive_deref(f);
+/// # assert_eq!(dd.check_zero_ref(), 0);
+/// ```
 #[doc(alias = "Dddmp_cuddBddStore")]
 pub fn cudd_bdd_store(
     dd_mgr: &mut DdManager,

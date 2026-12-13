@@ -91,6 +91,18 @@ impl Add {
     }
 
     /// Port of `ADD::Plus` (`Cudd_addPlus`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.add_var(0)?; // 0/1-valued
+    /// let f = x.plus(&mgr.constant(2.0)?)?; // the operator form is &x + &two
+    /// assert_eq!(f.eval(&[0]).value(), Some(2.0));
+    /// assert_eq!(f.eval(&[1]).value(), Some(3.0));
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "ADD::Plus")]
     pub fn plus(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Plus, g)

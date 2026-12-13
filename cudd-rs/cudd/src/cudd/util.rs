@@ -215,6 +215,22 @@ impl DdManager {
     }
 
     /// Port of `Cudd_DagSize`: counts the number of nodes in a DD.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.bdd_ith_var(0).unwrap(); // projection functions need no ref_
+    /// let y = dd.bdd_ith_var(1).unwrap();
+    /// let f = dd.bdd_and(x, y).unwrap();
+    /// dd.ref_(f);
+    /// // Nodes for x and y plus the (single) constant node.
+    /// assert_eq!(dd.dag_size(f), 3);
+    /// assert_eq!(dd.dag_size(f.not()), 3); // complement edges share all nodes
+    /// dd.recursive_deref(f);
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_DagSize")]
     pub fn dag_size(&mut self, node: DdNode) -> i32 {
         let i = self.dd_dag_int(node.regular());
@@ -257,6 +273,21 @@ impl DdManager {
     /// count is represented as a double; hence overflow is possible. For
     /// this reason, this function returns `+inf` if the count is too large,
     /// and `CUDD_OUT_OF_MEM` (-1) on failure.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.bdd_ith_var(0).unwrap(); // projection functions need no ref_
+    /// let y = dd.bdd_ith_var(1).unwrap();
+    /// let f = dd.bdd_or(x, y).unwrap();
+    /// dd.ref_(f);
+    /// assert_eq!(dd.count_minterm(f, 2), 3.0); // over x, y
+    /// assert_eq!(dd.count_minterm(f, 3), 6.0); // over 3 variables
+    /// dd.recursive_deref(f);
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_CountMinterm")]
     pub fn count_minterm(&mut self, node: DdNode, nvars: i32) -> f64 {
         /* Scale the maximum number of minterm.  This is done in an attempt

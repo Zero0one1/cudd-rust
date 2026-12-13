@@ -134,6 +134,19 @@ impl DdNode {
     pub(crate) const NULL: DdNode = DdNode(0);
 
     /// `Cudd_Not`: complements an edge.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.bdd_ith_var(0).unwrap();
+    /// // BDD false is the complement of the constant one.
+    /// assert_eq!(dd.read_one().not(), dd.read_logic_zero());
+    /// assert!(x.not().is_complement());
+    /// assert_eq!(x.not().not(), x);
+    /// assert_eq!(x.not().regular(), x);
+    /// ```
     #[inline(always)]
     #[doc(alias = "Cudd_Not")]
     #[allow(clippy::should_implement_trait)]

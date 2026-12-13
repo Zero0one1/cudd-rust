@@ -115,6 +115,34 @@ impl DdManager {
     /// annealing, genetic algorithm, exact). Returns 1 in case of success;
     /// 0 otherwise. In the case of symmetric sifting (with and without
     /// convergence) returns 1 plus the number of symmetric variables.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// use cudd::CUDD_REORDER_SIFT;
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// // f = x0 y0 | x1 y1 | x2 y2 in the bad order x0 x1 x2 y0 y1 y2.
+    /// let v: Vec<_> = (0..6).map(|i| dd.bdd_ith_var(i).unwrap()).collect();
+    /// let mut f = dd.read_logic_zero();
+    /// dd.ref_(f);
+    /// for i in 0..3 {
+    ///     let t = dd.bdd_and(v[i], v[i + 3]).unwrap();
+    ///     dd.ref_(t);
+    ///     let g = dd.bdd_or(f, t).unwrap();
+    ///     dd.ref_(g);
+    ///     dd.recursive_deref(t);
+    ///     dd.recursive_deref(f);
+    ///     f = g;
+    /// }
+    /// assert_eq!(dd.dag_size(f), 15);
+    /// // Sifting brings each x_i next to its y_i. Referenced nodes stay valid.
+    /// assert_eq!(dd.reduce_heap(CUDD_REORDER_SIFT, 0), 1);
+    /// assert_eq!(dd.dag_size(f), 7);
+    /// assert_eq!(dd.count_minterm(f, 6), 37.0);
+    /// dd.recursive_deref(f);
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_ReduceHeap")]
     pub fn reduce_heap(&mut self, heuristic: CuddReorderingType, minsize: i32) -> i32 {
         let mut heuristic = heuristic;
