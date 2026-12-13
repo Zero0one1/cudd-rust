@@ -4,10 +4,7 @@
 //! (`ref_`) and is never dereferenced, so handles stay valid for the manager's lifetime.
 //! The manager sits in a `RefCell` because the read-back primitives of [`DdImpl`] take
 //! `&self` while some port functions (`dag_size`) take `&mut self`.
-//!
-//! ZDD operations are not yet merged into the port's integration branch: the ZDD
-//! primitives panic with "not ported", and the ZDD check list is not run for this
-//! implementation.
+
 
 use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
@@ -80,8 +77,7 @@ impl DdImpl for RustImpl {
     type Add = DdNode;
     type Zdd = DdNode;
     const NAME: &'static str = "Rust port (cudd crate)";
-    const HAS_ZDD: bool = false;
-    const UNPORTED: &'static [&'static str] = &["add_restrict"];
+    const UNPORTED: &'static [&'static str] = &[];
 
     fn new(nvars: usize, nzvars: usize) -> Self {
         let mut dd = DdManager::init(nvars as u32, nzvars as u32, cudd::CUDD_UNIQUE_SLOTS, 1 << 12, 0)
@@ -183,14 +179,41 @@ impl DdImpl for RustImpl {
     fn zdd_base(&mut self) -> DdNode {
         self.dd.get_mut().read_one()
     }
-    fn zdd_change(&mut self, _p: DdNode, _var: usize) -> Option<DdNode> {
-        panic!("Rust port: Cudd_zddChange not ported yet (ZDD package not merged)")
+    fn zdd_change(&mut self, p: DdNode, var: usize) -> Option<DdNode> {
+        let r = self.dd.get_mut().zdd_change(p, var as i32);
+        self.keep(r)
     }
-    fn zdd_union(&mut self, _p: DdNode, _q: DdNode) -> Option<DdNode> {
-        panic!("Rust port: Cudd_zddUnion not ported yet (ZDD package not merged)")
+    fn zdd_union(&mut self, p: DdNode, q: DdNode) -> Option<DdNode> {
+        let r = self.dd.get_mut().zdd_union(p, q);
+        self.keep(r)
     }
-    fn zdd_to_family(&self, _z: DdNode) -> Family {
-        panic!("Rust port: ZDD package not merged")
+    fn zdd_to_family(&self, z: DdNode) -> Family {
+        fn rec(d: &RustImpl, p: DdNode, memo: &mut HashMap<DdNode, Family>) -> Family {
+            assert!(!p.is_complement(), "malformed ZDD: complemented arc");
+            if let Some(f) = memo.get(&p) {
+                return f.clone();
+            }
+            let dd = d.dd.borrow();
+            let (one, zero) = (dd.read_one(), dd.read_zero());
+            let f = if p == one {
+                Family::base(d.nz)
+            } else if p == zero {
+                Family::empty(d.nz)
+            } else {
+                assert!(dd.is_constant(p) == 0, "malformed ZDD: constant other than 0/1");
+                let i = dd.node_read_index(p) as usize;
+                assert!(i < d.nz, "ZDD node with index {i} >= nzvars {}", d.nz);
+                let (th, el) = (dd.t(p), dd.e(p));
+                drop(dd);
+                let t = rec(d, th, memo);
+                assert!(t.sets().iter().all(|s| s >> i & 1 == 0), "malformed ZDD: variable repeated on a path");
+                assert!(!t.is_empty(), "malformed ZDD: then-child is the empty family");
+                rec(d, el, memo).union(&t.map(|s| s | (1 << i)))
+            };
+            memo.insert(p, f.clone());
+            f
+        }
+        rec(self, z, &mut HashMap::new())
     }
     fn zdd_dag_size(&self, z: DdNode) -> usize {
         self.m().dag_size(z) as usize
