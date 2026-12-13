@@ -13,10 +13,13 @@ entry gives the doc text (`file:line`), the issue, the choice the spec makes, an
 
 IDs: `G-n` general conventions, `B-n` BDD core (`spec::bdd`), `U-n` BDD utilities and
 generalized cofactors (`spec::bdd_util`), `A-n` ADD (`spec::add`), `Z-n` ZDD
-(`spec::zdd`), `P-n` approximation, subsetting, clipping, decomposition (`spec::approx`).
-Spec items reference these IDs in their doc comments.
+(`spec::zdd`), `P-n` approximation, subsetting, clipping, decomposition (`spec::approx`),
+`O-n` variable reordering and the order API (`spec::order`), `D-n` dddmp
+(`spec::dddmp`), `I-n` printing and dumping (`spec::io`), `M-n` manager, limits, hooks,
+parameters (`spec::mgr`). Spec items reference these IDs in their doc comments.
 
-Summary: G 3, B 23, U 28, A 27, Z 26, P 15 entries; 21 of them are (at least partly) open.
+Summary: G 3, B 23, U 28, A 27, Z 26, P 15, O 11, D 7, I 10, M 9 entries; 25 of them are
+(at least partly) open.
 
 ## General conventions (`G-n`)
 
@@ -773,3 +776,218 @@ Sizes below: `DagSize` = `Cudd_DagSize` (counts the constant node); "internal no
 - Issue: must `x` be in the support of `f`? In which order are the parts returned?
 - Spec choice: with two parts, they are `{f+x, f+x'}` (resp. `{f x, f x'}`) for some variable `x`, in either order. That `x` is in the support of `f` is checked as informative only.
 - Status: resolved from C code. The candidates are the variables of `Cudd_Support(f)` (cuddDecomp.c:600-630); a constant `f` gives 1 part. The order is `[f+x, f+x']`. Because VarDisj is the complement of VarConj applied to `not f`, it returns `[f x', f x]`, which is the reverse of the doc's formula order. Observed: `x` was always in the support.
+
+## Variable reordering and the order API (`spec::order`, IDs O-n)
+
+### O-1. What reordering promises
+- Doc says: "Main dynamic reordering routine." / "@sideeffect Changes the variable order for all diagrams and clears the cache." (src_c/cudd/cuddReorder.c:100-125).
+- Issue: no method promises a particular order or size; that functions are preserved is implicit.
+- Spec choice: properties only. Every DD keeps its function, the order is a permutation, `ReadPerm`/`ReadInvPerm` are inverse, and `Cudd_ShuffleHeap` gives exactly the requested order. Sizes and specific orders are never compared.
+- Status: resolved (convention).
+
+### O-2. Undocumented methods: linear sifting and lazy sifting
+- Doc says: the user manual lists the methods from `CUDD_REORDER_NONE` to `CUDD_REORDER_EXACT` (src_c/doc/cudd.tex.in:760-863). `CUDD_REORDER_LINEAR`, `CUDD_REORDER_LINEAR_CONVERGE` and `CUDD_REORDER_LAZY_SIFT` exist only in cudd.h.
+- Issue: are the undocumented methods valid arguments, and do they preserve functions?
+- Spec choice: they are checked like the documented methods (functions preserved).
+- Status: resolved from C code. All three preserve BDDs and ADDs. Linear sifting also preserves the variable flags (`var_flags@reorder`).
+
+### O-3. Return value of symmetric sifting
+- Doc says: "@return 1 in case of success; 0 otherwise. In the case of symmetric sifting (with and without convergence) returns 1 plus the number of symmetric variables, in case of success." (cuddReorder.c:119-121; ZDD: cuddZddReord.c:120-122).
+- Issue: "number of symmetric variables" is not defined for partially symmetric functions.
+- Spec choice: checked only on totally symmetric functions with full support (every variable is symmetric), where the count is `n`.
+- Status: resolved from C code: C returns 1 (`cuddTreeSifting` discards the count). This is a deviation (`reduce_heap@symm_return`, `zdd_reduce_heap@symm_return`).
+
+### O-4. Group constraints of Cudd_MakeTreeNode
+- Doc says: "MTR_FIXED: ... the variables in the group must stay contiguous and in the same relative order"; MTR_DEFAULT groups may be reordered internally (src_c/cudd/cuddAPI.c, Cudd_MakeTreeNode; mtr.h).
+- Issue: what "same relative order" means for a fixed group that contains subgroups.
+- Spec choice: every group stays contiguous. A fixed group keeps the relative order of its blocks, where a block is a maximal proper subgroup or a single variable outside every subgroup.
+- Status: resolved from C code (all group methods satisfy it).
+
+### O-5. Cudd_ShuffleHeap with a group tree
+- Doc says: "Reorders variables according to given permutation." (cuddReorder.c:279-284). Groups are not mentioned.
+- Issue: may ShuffleHeap break a group?
+- Spec choice: either the order becomes exactly the permutation, or the call returns 0, leaves the order unchanged, and the permutation breaks a group.
+- Status: resolved from C code (`ddCheckPermuation`).
+
+### O-6. Cudd_ReadReorderings: which calls count
+- Doc says: "The number includes both the calls to Cudd_ReduceHeap from the application program and those automatically performed by the package. However, calls that do not even initiate reordering are not counted." (cuddAPI.c:1917-1923).
+- Issue: does `CUDD_REORDER_NONE` or the `minsize` early return "initiate" reordering?
+- Spec choice: NONE and the `minsize` early return are not counted; every real method is counted once.
+- Status: resolved from C code.
+
+### O-7. ZDD realignment: which ZDD variables belong to BDD variable i
+- Doc says: "the ZDD variables from M*i to (M+1)*i-1 are reagarded as corresponding to BDD variable i" (cuddAPI.c:1163-1165).
+- Issue: `(M+1)*i-1` is a typo. For `i = 0` it is `-1`.
+- Spec choice: the ZDD variables of BDD variable `i` are `M*i .. M*i+M-1`, as `Cudd_zddVarsFromBddVars` creates them.
+- Status: resolved from C code (cuddZddAlignToBdd).
+
+### O-8. Automatic reordering: when exactly it triggers
+- Doc says: "Sets the threshold for the next dynamic reordering. The threshold is in terms of number of nodes and is in effect only if reordering is enabled." (cuddAPI.c:4086-4089).
+- Issue: is the comparison `>=` or `>`, before or after the node is created? Are dead nodes counted?
+- Spec choice: a pre-reordering hook sees `keys - dead >= threshold`. Without a reordering, the live count may end exactly at the threshold, because the test runs before a node is created.
+- Status: resolved from C code (cuddTable.c:1188-1190). Deviation: with fewer than 10 live nodes, the automatic call `Cudd_ReduceHeap(..., 10)` returns early and the operation returns NULL with `CUDD_NO_ERROR` (`autodyn@small_threshold`).
+
+### O-9. Methods accepted by Cudd_zddReduceHeap
+- Doc says: the ZDD methods are "CUDD_REORDER_SIFT; CUDD_REORDER_SIFT_CONVERGE; CUDD_REORDER_SYMM_SIFT; CUDD_REORDER_SYMM_SIFT_CONV" plus random and pivot (src_c/doc/cudd.tex.in:948-961).
+- Issue: what an unsupported method does.
+- Spec choice: an unsupported method either returns 0 and changes nothing, or works like a supported method (families preserved).
+- Status: resolved from C code. C also accepts the linear methods, which change the families (deviation `zdd_reduce_heap@linear`).
+
+### O-10. Cudd_SetMaxReorderings: what it limits
+- Doc says: "Sets the maximum number of times reordering may be invoked. The default value is (practically) infinite." (cuddAPI.c:1958-1960).
+- Issue: explicit calls or automatic ones? BDD and ZDD alike?
+- Spec choice: automatic reorderings of BDDs and ZDDs are limited; explicit `Cudd_ReduceHeap` calls are not.
+- Status: resolved from C code. Only BDD autodyn decrements the counter, so ZDD autodyn ignores the limit (deviation `max_reorderings_zdd`).
+
+### O-11. ZDD realignment after Cudd_ShuffleHeap
+- Doc says: "Enables realignment of the ZDD variable order to the BDD variable order after the BDDs and ADDs have been reordered." (cuddAPI.c:1158-1159). The condition sentence names only `Cudd_ReduceHeap` (cuddAPI.c:1161-1162).
+- Issue: `Cudd_ShuffleHeap` also reorders the BDDs. Does it realign?
+- Spec choice: it does ("after the BDDs ... have been reordered").
+- Status: open. C realigns only in `Cudd_ReduceHeap` (cuddReorder.c:245), so `zdd_realign@shuffle_heap` fails.
+
+## dddmp (`spec::dddmp`, IDs D-n)
+
+### D-1. Where the dddmp documentation is
+- Doc says: the doc comments of `src_c/dddmp/*.c`. `dddmpDoc.txt` is corrupted, and the HTML manual is generated from the comments.
+- Spec choice: the comments are the reference.
+- Status: resolved.
+
+### D-2. ADD store/load modes
+- Doc says: "Dumping is either in text or binary form." (dddmpStoreBdd.c:115-116). The ADD functions say the same through `DddmpCuddDdArrayStoreBdd`.
+- Issue: ADD binary mode is not implemented ("ADD store is supported only in text mode").
+- Spec choice: ADD round trips are checked in text mode only.
+- Status: resolved from C code.
+
+### D-3. The variable-matching modes
+- Doc says: "varMatchMode=DDDMP_VAR_MATCHIDS has a meaning similar to DDDMP_VAR_MATCHNAMES, but integer auxiliary IDs are used instead of strings" (dddmpLoad.c:162-165).
+- Issue: `DDDMP_VAR_MATCHIDS` is listed twice. The second mention means `DDDMP_VAR_MATCHAUXIDS`.
+- Spec choice: `varmatchauxids[j]` is the aux id of reading-manager variable `j`, by analogy with `varmatchnames`.
+- Status: resolved. C builds the inverse table only for the reading variables whose index is in the file's support (deviation `dddmp_load@matchauxids_*`).
+
+### D-4. DDDMP_VAR_COMPOSEIDS: how the array is indexed
+- Doc says: "uses the additional varcomposeids parameter is used as array of variable ids to be composed with ids stored in file ... All arrays are sorted according to IDs." (dddmpLoad.c:167-176).
+- Issue: indexed by stored id or by reading id?
+- Spec choice: `composeids[i]` is the new index of stored variable `i`.
+- Status: resolved from C code (checks pass).
+
+### D-5. Header fields
+- Doc says: "Returns main information regarding DD type stored in the file, the variable ordering used, the number of variables, etc." (dddmpLoad.c:369-372).
+- Issue: is `varIds` the support or all variables? In what order?
+- Spec choice: the support indices of all roots together, increasing; `nVars` is the size of the storing manager.
+- Status: resolved from C code.
+
+### D-6. CNF store: what the clauses denote
+- Doc says: "Three methods are allowed: NodeByNode ...; MaxtermByMaxterm ...; Best ..." (dddmpStoreCnf.c:136-144). "OUT: number of clause stored", "OUT: number of new variable created" (196-197).
+- Issue: the semantics of the auxiliary variables and the output format are not stated.
+- Spec choice: DIMACS. `f(x) = ∃aux. CNF(x, aux)`. `clauseN` is the number of clauses, the `p cnf` line agrees, and auxiliary ids are below `idInitial + varNewN`.
+- Status: resolved. Deviations: node mode is wrong when the order is not the identity, and constants give `p cnf -1 0` (`dddmp_store_cnf@node`, `@constant`).
+
+### D-7. CNF load modes
+- Doc says: "IFF mode == 0 Return the Clauses without Conjunction; IFF mode == 1 Return the sets of BDDs without Quantification; IFF mode == 2 Return the sets of BDDs AFTER Existential Quantification" (dddmpLoadCnf.c:79-85).
+- Issue: the number of roots, and the variables the auxiliary CNF ids map to, are not stated.
+- Spec choice: mode 2 returns `f`; mode 1 returns one BDD `g` with `∃aux. g = f`; mode 0 returns clause BDDs whose conjunction, after quantification, is `f`. Auxiliary variables are new manager variables.
+- Status: resolved. Mode 0 returns success with a NULL root array (deviation `dddmp_load_cnf@mode0`).
+
+## Printing and dumping (`spec::io`, IDs I-n)
+
+### I-1. Output syntax is not documented
+- Doc says: the functions describe *what* is printed, not the syntax.
+- Spec choice: parse leniently, following the token layout C uses, and check the documented claim semantically. Default input names (when `inames` is NULL) are accepted as `i` (dot, BLIF), `x<i>` (factored forms) and `v<i>` (DDcal).
+- Status: resolved (convention).
+
+### I-2. Minterm patterns: by index or by level
+- Doc says: "Prints a disjoint sum of product cover" (cuddUtil.c:128-131).
+- Spec choice: character `i` of a pattern is the variable with index `i`.
+- Status: resolved from C code.
+
+### I-3. Cudd_bddPrintCover: what a "prime implicant" is
+- Doc says: "Each product is a prime implicant obtained by expanding the product corresponding to a path from node to the constant one." (cuddUtil.c:163-166).
+- Spec choice: each product is a prime implicant of `u`, and `l <= union <= u`.
+- Status: resolved from C code (checks pass).
+
+### I-4. Cudd_zddPrintMinterm patterns
+- Doc says: "Prints a disjoint sum of product form for a ZDD." (cuddZddUtil.c:94).
+- Spec choice: position `i` is ZDD variable `i`; a product denotes the sets whose characteristic vectors match it.
+- Status: resolved from C code.
+
+### I-5. Cudd_PrintDebug: the "list of nodes"
+- Doc says: "pr = 3 : prints counts + list of nodes" (cuddUtil.c:288-291).
+- Issue: are constants listed?
+- Spec choice: the internal nodes, or the constant itself for a constant DD.
+- Status: resolved from C code.
+
+### I-6. Cudd_PrintTwoLiteralClauses format
+- Doc says: "The argument "names" can be NULL, in which case the variable indices are printed." (cuddEssent.c:349-352).
+- Spec choice: one clause per line, `[~]i` or `[~]i | [~]j`. The clauses must satisfy the `Cudd_FindTwoLiteralClauses` relation (B-13).
+- Status: resolved from C code.
+
+### I-7. Dot output and its arc convention
+- Doc says: "solid line: THEN arcs; dotted line: complement arcs; dashed line: regular ELSE arcs." (cuddExport.c:289-293). The ZDD version has no dotted arcs (cuddZddUtil.c:566-569).
+- Spec choice: parse the CUDD layout (level chain, rank groups, output edges, constant labels). An arc without a style is solid.
+- Status: resolved from C code.
+
+### I-8. DDcal syntax
+- Doc says: "Writes a DDcal file representing the argument BDDs." (cuddExport.c:690-695).
+- Spec choice: `*`, `+`, postfix `'`. The first line lists the inputs, separated by ` * `. It is absent when there are no variables (C then prints nothing, not even a newline).
+- Status: resolved from C code.
+
+### I-9. Constants in factored forms
+- Doc says: nothing about constant outputs.
+- Spec choice: `CONST1`/`CONST0` (`Cudd_DumpFactoredForm`) and `true`/`false` (`Cudd_FactoredFormString`) are accepted.
+- Status: resolved from C code.
+
+### I-10. Cudd_PrintDebug of the zero DD
+- Doc says: "The statistics are printed if pr > 0." (cuddUtil.c:286).
+- Issue: C prints `: is the zero DD` instead of the statistics for the zero BDD/ADD (cuddUtil.c:329-333).
+- Spec choice: the documented statistics (1 node, 1 leaf, 0 minterms) are required.
+- Status: open, kept as a deviation (`print_debug@zero`).
+
+## Manager, limits, hooks, parameters (`spec::mgr`, IDs M-n)
+
+### M-1. The error code is sticky
+- Doc says: "Returns the code of the last error." (cuddAPI.c:3951-3952).
+- Spec choice: a successful call does not clear the code; only `Cudd_ClearErrorCode` does.
+- Status: resolved from C code.
+
+### M-2. Cudd_SetMaxLive and the *Limit functions: how hard the limit is
+- Doc says: "When this number is exceeded, the package returns NULL." (cuddAPI.c:4168-4170). "NULL if the intermediate result blows up or more new nodes than `limit` are required." (cuddBddIte.c:337-339).
+- Issue: C checks the limit only when the free list of nodes is empty (cuddTable.c:234-249), so results can exceed the limit by up to a memory chunk.
+- Spec choice: hard limit. A non-NULL result may not need more nodes than allowed, and NULL comes with `CUDD_TOO_MANY_NODES`.
+- Status: open. The C behaviour is a deviation (`bdd_and_limit`, `max_live`).
+
+### M-3. Cudd_SetMaxMemory: which error code
+- Doc says: "When this number is exceeded, the package returns NULL." (cuddAPI.c:4207-4209).
+- Spec choice: a NULL result comes with `CUDD_MAX_MEM_EXCEEDED` or `CUDD_MEMORY_OUT`. The setter returns the previous limit.
+- Status: resolved from C code.
+
+### M-4. Termination callback and time limit: "from time to time"
+- Doc says: "called from time to time to decide whether computation should be abandoned" (cuddAPI.c:852-854). "CUDD checks for expiration from time to time." (cudd.tex.in:1022-1026).
+- Spec choice: a result is either exact, or NULL with `CUDD_TERMINATION` (resp. `CUDD_TIMEOUT_EXPIRED`) and a consistent manager. Abandoning is not required.
+- Status: resolved from C code.
+
+### M-5. Hook arguments
+- Doc says: "The second argument is one of "DD," "BDD," and "ZDD."" (cudd.tex.in:997-999).
+- Spec choice: reordering hooks receive "BDD" (`Cudd_ReduceHeap`) or "ZDD" (`Cudd_zddReduceHeap`), and the method as the third argument (pre hooks). GC hooks receive "DD". Rounds are complete: all pre functions, then all post functions, in insertion order.
+- Status: resolved from C code. GC hooks are called even when there is nothing to collect.
+
+### M-6. Cudd_SetMinHit units
+- Doc says: "Sets the hit rate that causes resizinig of the computed table." (cuddAPI.c:1551-1552).
+- Spec choice: a percentage. The getter returns the value set (C converts it to a ratio and back).
+- Status: resolved from C code.
+
+### M-7. Do variable flags follow the variable through reordering?
+- Doc says: "Sets a variable type to primary input", "Prevents sifting of a variable" (cuddAPI.c:4228-4560). The flags are properties of variables, but C stores them per level (`subtables[perm[index]]`).
+- Spec choice: they follow the variable. Every predicate answers the same for each index before and after any reordering.
+- Status: resolved from C code. Swaps move the flags, including in linear sifting (`var_flags@reorder` passes).
+
+### M-8. Cudd_IncreaseTimeLimit without a limit
+- Doc says: "Increases the time limit for the manager." (cuddAPI.c:790-792).
+- Issue: what happens when no limit is set.
+- Spec choice: the limit becomes the increment.
+- Status: resolved from C code (cuddAPI.c:805-806).
+
+### M-9. Cudd_bddVarIsBound: polarity
+- Doc says: "@brief Tells whether a variable can be sifted. @details This function returns 1 if a variable is enabled for sifting. Initially all variables can be sifted. This function returns 0 if there has been a previous call to Cudd_bddBindVar for that variable not followed by a call to Cudd_bddUnbindVar." (cuddAPI.c:4283-4291).
+- Issue: the function's name suggests the opposite ("is bound").
+- Spec choice: the doc text: 1 = can be sifted.
+- Status: open, kept as a deviation. C returns the `bindVar` flag (1 after `Cudd_bddBindVar`) (`bdd_var_is_bound`).

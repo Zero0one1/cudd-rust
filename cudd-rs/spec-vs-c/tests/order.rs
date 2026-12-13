@@ -30,7 +30,7 @@ const KNOWN_DEVIATIONS: &[(&str, &str)] = &[
     ("zdd_group_tree@linear_converge", "C bug: ZDD linear sifting changes the families (see zdd_reduce_heap@linear)"),
     (
         "zdd_realign@shuffle_heap",
-        "doc ambiguity O-6: Cudd_zddRealignEnable says ZDDs are realigned 'after the BDDs have been reordered', \
+        "doc ambiguity O-11: Cudd_zddRealignEnable says ZDDs are realigned 'after the BDDs have been reordered', \
          but Cudd_ShuffleHeap never realigns (only Cudd_ReduceHeap does, cuddReorder.c:245)",
     ),
     (
@@ -96,7 +96,7 @@ fn deviation_zdd_group_tree_linear_converge() {
 }
 
 #[test]
-#[ignore = "doc ambiguity O-6: Cudd_ShuffleHeap does not realign ZDDs"]
+#[ignore = "doc ambiguity O-11: Cudd_ShuffleHeap does not realign ZDDs"]
 fn deviation_zdd_realign_shuffle_heap() {
     strict("zdd_realign@shuffle_heap");
 }

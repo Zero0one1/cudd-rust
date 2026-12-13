@@ -321,7 +321,7 @@ pub fn reorderings_after(before: u32, initiates: bool) -> u32 {
 
 /// Automatic reordering is triggered by the documented threshold only.
 ///
-/// > "[reordering] can be automatically triggered by the package when the number of nodes
+/// > "\[reordering\] can be automatically triggered by the package when the number of nodes
 /// > has reached a given threshold." (src_c/doc/cudd.tex.in:741-743); "The threshold is in
 /// > terms of number of nodes and is in effect only if reordering is enabled. The count
 /// > does not include the dead nodes, unless the countDead parameter of the manager has
