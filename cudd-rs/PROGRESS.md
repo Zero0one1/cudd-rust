@@ -154,6 +154,30 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   every package): 0 warnings, 132/132 tests; all difftest suites with salt 95 × 3 green; core
   difftest seeds 7800-7899 (10 vars) and 7900-7949 (16 vars, 16/16 slots) × 5000 and
   difftest_g3 8900-8959 × 5000: all identical to C.
+- 2026-12-13 corefix1 a12f7ad (timeout handler that (un)registers handlers while it runs keeps
+  that registration; generation counter) MERGED. The old `is_none()` test reinstalled a handler
+  that had unregistered itself; the counter catches every re-registration. `timeout_handler`
+  3/3 cases equal to C; merged tree: 0 warnings, 135/135 tests.
+- 2026-12-13 g4a d575b2e (ZDD algebra) audited, NOT merged yet (harness flake, see below).
+  Branch alone: 0 warnings, 52 tests. Core-fix f4c5fa5 (`CacheOp::h()` tags spaced `1<<20`) was applied
+  alone on trans-v2 7f16753 (scratch): 132/132 tests, all difftest suites with salt 96 × 3, core difftest
+  seeds 7800-7899 and 7900-7949 × 5000, difftest_g3 8900-8959 × 5000 (0 divergences): no
+  regression. It is closer to C's behaviour: C's function addresses lie far from heap addresses,
+  so C never shows the systematic `(f, op)` / `(f-16, op+1)` slot aliasing that 16-apart tags
+  produced. The loosened keys/dead check lives only in `ops_g4a.rs` (shared harness untouched, no
+  other package affected). It is one-way (never re-arms) and gated on differing cache statistics, equal live counts
+  and clean DebugChecks. Flake: salt 50000, seeds 9100-9299 × 3000: seed 59286 fails at step 2668 in
+  4/12 runs with ASLR and 0/12 with `setarch -R`. `GarbageCollect` returns C 12 vs Rust 11 freed nodes,
+  after the cache statistics diverged at step 707 (G4A_CACHETRACE). The GC return value is a dead
+  count, but the harness compares it as a strict result outside the divergence rule. Needed: handle
+  a GC-count difference like a keys/dead difference. Salt 0, seeds 9100-9299: 600k steps green,
+  0 divergences. Core-fixes e00192e (no reclaim of a cached DD_NON_CONSTANT; C NULL-dereferences)
+  and c217036 (`Cudd_zddIthVar` tests the level) reviewed. c217036 also changes a *defined* C case
+  (index sizeZ-1 at a higher level: C uses lower = ONE, a wrong function); in any such order
+  another index hits C's out-of-bounds read, and the difftest skips these cases. Recorded under
+  Deviations. The GetCofactors2 dead-count fix is reproduced in C
+  (`.temp/scratch-g4a/c/dividef.c`: C DebugCheck "wrong number of dead nodes in ZDD" after
+  Divide and DivideF). Recorded.
 
 ## Work packages
 
