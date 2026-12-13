@@ -208,6 +208,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G5-approx | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddLCache, cuddExport, cuddRead | verified (all G5 rows except cuddRead/cuddLCache, see notes) | Branch `trans-v2-g5`. Ported (api_map rows with `doc(alias)`): cuddApprox 20/20, cuddSubsetHB 12/12, cuddSubsetSP 11/11, cuddDecomp 18/18, cuddSplit 5/5, cuddExport 12/12; also cuddLevelQ 9/9 (api_map says G2-reorder; ported here because cuddApprox needs it, `pub(crate) mod level_q`) and, for G1a, `Cudd_bddMinimize`/`Cudd_SubsetCompress`/`Cudd_SupersetCompress` (gen_cof.rs, api_map G1-bdd rows). Not ported here: cuddRead (`Cudd_addRead`/`Cudd_bddRead` ported by G3), cuddLCache (core). Tests: `cudd/tests/oracle_g5.rs`, `difftest/src/ops_g5.rs`, `difftest/tests/lockstep_g5.rs` |
 | G6-dddmp | dddmp/* | todo | |
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
+| PERF | (no C files; `bench/`) | done | Branch `trans-v2-perf`. `cudd-bench` crate (C vs Rust on identical workloads, FFI to libcudd.a; `cargo build -p cudd-bench --profile perf`). Rust/C wall time geomean 1.04 -> 0.91 over 28 workloads, peak RSS about 40% below C, instructions 1.59x -> 1.31x C. Behaviour gated by bit-identical bench fingerprints (all counters) plus tests and difftest. Details: `bench/RESULTS.md` |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -550,6 +551,14 @@ and the unique-table link helpers `Link`, `link_get`, `link_set`, `find_link` (t
 `cudd_init_interact` (manager field `interact: Vec<u64>`); `cudd::linear`: `linear: Vec<u64>`
 persists across reorderings as in C.
 
+### PERF
+
+- The node arena is limited to `DD_MAX_ARENA_NODES` = 2^28 nodes (5 GiB of nodes), because handles
+  are `index << 4 | complement` in a `u32`. Reaching the limit takes C's failed-`ALLOC` path in
+  `cuddAllocNode` and `cuddDynamicAllocNode` (callbacks, stash, `CUDD_MEMORY_OUT`). C has no such
+  limit; before, the Rust handles silently wrapped beyond 2^31 nodes.
+- Computed-table entries keep 32-bit keys (16 bytes instead of C's 32). Lossless under the limit above.
+
 ## Design issues
 
 - DESIGN §3 says hooks are closures. `Cudd_RemoveHook`/`Cudd_IsInHook` need hook identity, so
@@ -759,3 +768,7 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   `NodeReadIndex`, `T`, `E`, `V` with C on regular and complemented BDD variables, a new
   variable, a conjunction, an ADD variable and both constants; it fails on the old code.
 
+- 2026-12-13 (PERF, branch `trans-v2-perf`): `cudd-bench` crate; 9 optimisation commits in
+  table/cache/refs/util (+ handle layout `index << 4`). Rust/C wall-time geomean 1.04 -> 0.91
+  (28 workloads, all results equal to C); every commit has bit-identical bench fingerprints,
+  green cudd/difftest tests and 700 difftest seeds. `bench/RESULTS.md`.
