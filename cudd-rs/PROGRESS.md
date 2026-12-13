@@ -63,6 +63,17 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   regular / reduced / ordered / no duplicate triples, `!(a|!a) == ReadLogicZero`, De Morgan,
   xnor = !xor, ite identities): 625205 handle-equality checks pass. A seeded unique-table
   mutation is caught.
+- 2026-12-13 `trans-v2-g1a` (da41402) **merged**. Note: da41402 contains core only up to
+  6135566, not e145a66, so the checks were repeated on the merged tree. At da41402: 0 warnings,
+  57/57 tests, no `unsafe`, no new `todo!`. lockstep_g1a with fresh salts 41 and 777 at
+  `CUDD_DIFFTEST_SCALE=10` (release, overflow checks; ~730k steps per salt; Limit variants 3200
+  calls per salt, 32 / 30 NULL results): identical to C. Independent constrain/restrict
+  termination check (8 vars at random levels, random and parity/majority inputs, 16/16 and default
+  tables, c ∈ {random, f, !f, 0, …}): 18000 calls each of Constrain, Restrict, LICompaction and
+  Squeeze; all terminate (worst single call 37 µs), all agree with f on c, restrict never
+  larger than f, squeeze within [l, u]. Merged tree: 0 warnings, 58/58 tests, lockstep_g1a salt
+  41 × 10 green, core difftest 7600–7659 green. The branch has since moved on (a23e94c: G3 merge +
+  ADD compose family), which is not part of this merge.
 
 ## Work packages
 
