@@ -2,8 +2,11 @@
 //!
 //! Representation (see `DESIGN.md` section 3):
 //! * [`DdNode`] is an edge handle playing the role of a C `DdNode *`: bit 0 is
-//!   the complement bit, bits 1.. are an index into the node arena
-//!   (`DdManager::nodes`).
+//!   the complement bit, bits 4.. are an index into the node arena
+//!   (`DdManager::nodes`), bits 1..3 are zero. The value is thus the
+//!   pseudo address `index << 4 | complement` ([`DdNode::ptr`]) that the hash
+//!   functions see, at no cost (C hashes the pointer itself). The arena is
+//!   limited to [`DD_MAX_ARENA_NODES`] = 2^28 nodes, so it fits in 32 bits.
 //! * Arena slot 0 is the unique-table *sentinel* (`unique->sentinel` in C). Its
 //!   handle `DdNode(0)` doubles as C's `NULL`: the sentinel is never a valid
 //!   result, its children are `NULL`, and it terminates both sentinel-ended
@@ -119,8 +122,9 @@ pub(crate) const SIZEOF_INT: usize = 4;
 
 /// A decision-diagram edge: the Rust counterpart of a C `DdNode *`.
 ///
-/// Bit 0 is the complement bit; the remaining bits are the arena index of the
-/// node. Handles are plain values; they are only meaningful together with the
+/// Bit 0 is the complement bit; bits 4.. are the arena index of the node
+/// (bits 1..3 are zero, like the low bits of an aligned C pointer). Handles
+/// are plain values; they are only meaningful together with the
 /// [`DdManager`] that created them.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct DdNode(pub(crate) u32);
@@ -128,9 +132,9 @@ pub struct DdNode(pub(crate) u32);
 impl std::fmt::Debug for DdNode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.is_complement() {
-            write!(f, "!#{}", self.0 >> 1)
+            write!(f, "!#{}", self.idx())
         } else {
-            write!(f, "#{}", self.0 >> 1)
+            write!(f, "#{}", self.idx())
         }
     }
 }
@@ -184,16 +188,17 @@ impl DdNode {
     /// Arena index of the node this edge points to.
     #[inline(always)]
     pub(crate) fn idx(self) -> usize {
-        (self.0 >> 1) as usize
+        (self.0 >> 4) as usize
     }
 
     /// Regular handle of arena slot `i`.
     #[inline(always)]
     pub(crate) fn from_idx(i: usize) -> DdNode {
-        DdNode((i as u32) << 1)
+        debug_assert!(i < DD_MAX_ARENA_NODES);
+        DdNode((i as u32) << 4)
     }
 
-    /// Raw handle value (index and complement bit), e.g. for debugging or for
+    /// Raw handle value (`index << 4 | complement`), e.g. for debugging or for
     /// external tools that need a stable integer key.
     #[inline(always)]
     pub fn raw(self) -> u32 {
@@ -203,15 +208,16 @@ impl DdNode {
     /// "Pointer" value of this edge as C would see it, assuming 16-byte
     /// aligned nodes: `(index << 4) | complement`. Bits 1..3 are free; they
     /// are used for the operator tags of the computed table, exactly as in C.
+    /// This is the handle value itself.
     #[inline(always)]
     pub(crate) fn ptr(self) -> u64 {
-        (((self.0 >> 1) as u64) << 4) | (self.0 & 1) as u64
+        self.0 as u64
     }
 
     /// Inverse of [`DdNode::ptr`] for values whose bits 1..3 are clear.
     #[inline(always)]
     pub(crate) fn from_ptr(p: u64) -> DdNode {
-        DdNode((((p >> 4) as u32) << 1) | (p & 1) as u32)
+        DdNode(((p >> 4) << 4 | (p & 1)) as u32)
     }
 }
 

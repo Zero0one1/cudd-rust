@@ -6,6 +6,16 @@ the conventions that every package built on the core must follow. All items live
 
 ## Changes
 
+- 2026-12-13 (PERF, additive for callers that use the accessors):
+  - Handle layout: `DdNode.0` is now the pseudo address `index << 4 | complement`
+    (was `index << 1 | complement`), so `ptr()` is free. Order (`<`) and all
+    accessor results are unchanged. Code that stores its own integers in a
+    `DdNode` (`DdNode(x)` / `.0`, e.g. dddmp's ids in `next`) is unaffected.
+  - The node arena is limited to `DD_MAX_ARENA_NODES` = 2^28 nodes; beyond that
+    `cuddAllocNode` takes C's failed-ALLOC path (`CUDD_MEMORY_OUT`).
+  - `DdCache` keys are `u32` (`uptr` of the pseudo pointers); code outside
+    `cache.rs` should not touch cache entries.
+
 - 2026-12-13 (merge of P0-support into `trans-v2-core`; all additive, nothing renamed):
   - Crate layout: `crate::{st, mtr, epd, util}` are top-level modules; `apa.rs` moved
     into `crate::cudd` (`crate::cudd::apa`). Note `crate::util` (support: cfmt, qsort,
@@ -36,7 +46,8 @@ the conventions that every package built on the core must follow. All items live
 ## Handles and nodes (`cudd_int.rs`)
 
 - `pub struct DdNode(pub(crate) u32)` stands for C's `DdNode *`. Bit 0 is the complement
-  bit; bits 1.. are the arena index. It is `Copy + Eq + Ord + Hash`, and `<` replaces
+  bit; bits 4.. are the arena index (bits 1..3 are zero; since PERF, see Changes). Use
+  `idx()`/`from_idx()`/`ptr()`, never `.0 >> 1`. It is `Copy + Eq + Ord + Hash`, and `<` replaces
   pointer comparison.
   - `n.not()`, `n.not_cond(bool)`, `n.regular()`, `n.complement()`, `n.is_complement()`.
     `Cudd_Complement` *sets* the bit (`complement()`), `Cudd_Not` *toggles* it (`not()`);
