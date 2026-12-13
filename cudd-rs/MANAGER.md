@@ -321,6 +321,11 @@ rules, gates, hazards, conflict-avoidance).
   layer plus a **silent ZDD reorder no-op** (cuddZddTreeSifting stub returns 1). Sent to g4b. The unsafe code is confined
   to the capi crate (ffi.rs helpers, 4 transmutes, 1 naked fn for long double).
   testcudd and nanotrav are blocked because they use cuddInt.h internals. Follow-up running: merge trans-v2 and wire addRestrict.
+- 20:50 **Integrator round done: 8 merges** (spec2, g4a, perf, g1a-r + spec2, testdddmp path fix, g7tests, xcpp2,
+  docs). trans-v2 = bb7d1ba, 263/263 tests, 0 warnings. Perf Rust/C ratio confirmed independently (queens:10 0.85).
+  capi e058b97 (addRestrict wired) queued, and the integrator is on it now.
+  Open: g1b/g5 small-table lockstep harnesses are flaky (C keys/dead are address-dependent) → resumed the g5 agent on
+  wt/flakefix to apply the shared soft-counter rule. Told ERGO that docs has merged.
 
 ## Lessons (verification)
 - A C-ABI layer turns every existing C client into a differential harness. It found a silent stub (ZDD reorder no-op) that
