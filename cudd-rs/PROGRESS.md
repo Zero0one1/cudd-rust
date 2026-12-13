@@ -72,6 +72,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | P0-test | oracle helpers, `assert_invariants`, `difftest` crate + FFI + random-op generator | ported (awaiting integrator) | `cudd/tests/common`, `cudd/tests/oracle_bdd_ite.rs`, `difftest/` (lib + `difftest` binary + `tests/lockstep.rs`; ops incl. EstimateCofactor, APA printing, group trees). testcudd.c left to G7 (needs ADD/ZDD/export functions) |
 | P0-support | st/, mtr/, epd/, util/ (cpu time, strings), cuddApa | verified (see notes) | Branch `trans-v2-support`. Ported: st.c (all functions), mtrBasic.c + mtrGroup.c (all), epd.c (all but EpdAlloc/EpdFree), util/ (see "P0-support API"), cuddApa.c (all). Gates: zero warnings, `cargo test --workspace` green (~6 s), no `unsafe` in `cudd`; ported testst.c (5/5 ok) and testmtr.c (matches `mtr/test.out` under the `test_mtr.test` filter); `support-difftest` vs libcudd.a all green with committed seeds and with salts 1/2/3/77 at scale 10 (numbers in Log; re-run instructions under "Re-running the differential tests"). Not verifiable against C: `util_cpu_time`/`util_cpu_ctime`/`util_print_cpu_stats`/`getSoftDataLimit` read `/proc` (format checked, values are machine state). `Cudd_ApaCountMinterm`/`PrintMinterm`/`PrintMintermExp`/`PrintDensity` are verified through `ApaDdView` over the C DAG; the `DdManager` impl of `ApaDdView` is pending (P0-core). |
 | G1-bdd | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (rest) | todo | |
+| G1a | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof | verified (BDD part + addConstrain); ADD part blocked | 57/73 api_map functions (54 ported + 3 `MarkCache*` replaced by a `HashMap` key). Blocked on G3 (`cuddAddIteRecur`, `cuddAddApplyRecur`, `cuddAddExistAbstractRecur`): `Cudd_addCompose`, `cuddAddComposeRecur`, `Cudd_addPermute`, `cuddAddPermuteRecur`, `Cudd_addSwapVariables`, `Cudd_addVectorCompose`, `cuddAddVectorComposeRecur`, `Cudd_addGeneralVectorCompose`, `cuddAddGeneralVectorComposeRecur`, `Cudd_addNonSimCompose`, `cuddAddNonSimComposeRecur`; on G3 + cuddLiteral (`Cudd_bddLiteralSetIntersection`): `Cudd_addRestrict`, `cuddAddRestrictRecur`; on G5: `Cudd_bddMinimize` (`Cudd_RemapOverApprox`), `Cudd_SubsetCompress` (`Cudd_SubsetShortPaths`, `Cudd_RemapUnderApprox`), `Cudd_SupersetCompress`. Tests: `cudd/tests/oracle_g1a.rs`, `gen_cof::tests`, `difftest/src/ops_g1a.rs`, `difftest/tests/lockstep_g1a.rs` |
 | G2-reorder | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddLevelQ, cuddInteract | todo | |
 | G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | todo | |
 | G4-zdd | cuddZddCount, cuddZddFuncs, cuddZddGroup, cuddZddIsop, cuddZddLin, cuddZddMisc, cuddZddPort, cuddZddReord, cuddZddSetop, cuddZddSymm, cuddZddUtil | todo | |
@@ -213,6 +214,13 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   `/proc` instead of calling `times`/`getrusage`/`getrlimit` (no libc in safe Rust); CLK_TCK is
   taken as 100 (Linux USER_HZ). Without `/proc`, CPU time falls back to a monotonic clock.
 
+- G1a `cuddBddSqueeze`: the two "c-remap" branches call `cuddRef` on the result of a recursive
+  call without a NULL check (C would crash on NULL); the port returns NULL there instead.
+- G1a `Cudd_bddLICompaction`: the two `st_table`s keyed by pointers and the mark cache
+  (`MarkCacheKey` with `MarkCacheHash`/`MarkCacheCompare`/`MarkCacheCleanUp`) are `HashMap`s. C never
+  enumerates them (only to free keys), so behaviour is identical.
+- G1a `Cudd_bddConstrainDecomp`/`Cudd_bddCharToVect` return `Vec<DdNode>` (C: malloc'ed array).
+
 ## Design issues
 
 - DESIGN §3 says hooks are closures. `Cudd_RemoveHook`/`Cudd_IsInHook` need hook identity, so
@@ -283,3 +291,24 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   tables, printed text and hard counters equal to C. The first run found a generator bug
   (tree root built with low 0, C UB in `Mtr_PrintGroupedOrder`), fixed in the generator.
   `cargo test --workspace`: 41 tests green, zero warnings.
+- 2026-12-13 G1a (trans-v2-g1a): cuddBddAbs.c (10/10), cuddAndAbs.c (3/3), cuddCof.c (7/7), cuddCompose.c
+  (13/24, ADD part blocked on G3), cuddGenCof.c (20/28 + 3 replaced; addRestrict blocked on G3/cuddLiteral,
+  Minimize/Subset/SupersetCompress on G5). No core-fix needed; `CacheOp` got 12 variants. Oracle
+  (`oracle_g1a`, 11 tests, 4 s debug / 0.3 s release): all 65536 pairs of 3-var functions in 3 variable orders checked for
+  constrain (closest-point spec + (f'@c)=(f@c)' + agreement on c), restrict, LICompaction (agreement on
+  c, never larger, support), NPAnd (functional spec of the C recursion), squeeze/interpolate (interval,
+  size, support), andAbstract and xorExistAbstract (every cube), with canonicity by handle; 3900 random
+  steps on 5/6/8 vars (also shuffled orders) over all 26 BDD entry points incl. error paths; 5-var hang
+  regressions (13.6k constrain/restrict/andAbstract/xorExistAbstract calls on parity/majority/adder
+  inputs, all orders and complements); constrain doc properties + image restriction (200 steps);
+  addConstrain closest-point oracle (400 steps, in-crate); testcudd `testXor` port (400 calls); no
+  leaks (node count back to baseline) and DebugCheck/CheckKeys clean after each test. Difftest
+  (`lockstep_g1a`, 28 G1a ops interleaved 35-60% with the core ops): default 56 seeds / 82k steps
+  (10 vars, 16 vars sampled, 16-slot unique table + 64-entry cache) plus salts 1-3 at scale 3
+  (≈678k steps): truth tables, DagSize, keys/dead/slots/minDead/GCs/peak and DebugCheck identical to C
+  at every step. Mutation check: replacing one `Cudd_DelayedDerefBdd` in cuddBddAndAbstractRecur by
+  `Cudd_IterDerefBdd` is caught (dead count, seed 1 step 69). The random runs rarely hit the
+  node limit of the Limit variants (C only checks `maxLive` when a new node block is allocated), so
+  `lockstep_g1a_limits_hit` drives 14-var operands: 3200 limit calls per salt, 29-34 NULL results
+  (salts 0-3) with identical error codes and counters; the oracle also checks NULL + TOO_MANY_NODES
+  and recovery (`limit_variants_fail_and_recover`).
