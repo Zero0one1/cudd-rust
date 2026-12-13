@@ -29,10 +29,10 @@ pub mod exports {
     /// Slot of a three-operand cache entry, exactly as computed by
     /// `cudd_cache_lookup` (tag `op`, handles given as raw `u32`).
     pub fn cache_posn3(op: u64, f: u32, g: u32, h: u32, shift: i32) -> u32 {
-        let uf = DdNode(f).ptr() | (op & 0xe);
-        let ug = DdNode(g).ptr() | (op >> 4);
-        let uh = DdNode(h).ptr();
-        dd_chash2(uptr(uh), uptr(uf), uptr(ug), shift)
+        let uf = uptr(DdNode(f).ptr()) | (op & 0xe) as u32;
+        let ug = uptr(DdNode(g).ptr()) | (op >> 4) as u32;
+        let uh = uptr(DdNode(h).ptr());
+        dd_chash2(uh, uf, ug, shift)
     }
 
     /// The pseudo pointer of a handle (`index << 4 | complement`).
@@ -43,7 +43,8 @@ pub mod exports {
 
 /// Level 1: handle algebra (`Cudd_Not`, `Cudd_Regular`, `Cudd_Complement`,
 /// `Cudd_NotCond`, `Cudd_IsComplement`) for all `u32` handles, and the
-/// pseudo-pointer encoding that replaces C pointer values.
+/// pseudo-pointer encoding that replaces C pointer values (handle layout
+/// `index << 4 | complement`, arena capped at 2^28 nodes).
 mod handles {
     use crate::cudd::cudd_int::{cudd_clean, DdNode};
 
@@ -96,13 +97,22 @@ mod handles {
         assert_eq!(x.regular().not_cond(x.is_complement()), x);
     }
 
-    /// The pseudo pointer `ptr()` is injective, keeps bits 1..3 free for the
-    /// cache tags, round-trips through `from_ptr`, and is order-preserving:
-    /// so comparing handles is the same as comparing the C-like pointers.
+    /// A *valid* handle (`index << 4 | complement`, bits 1..3 clear), as
+    /// produced by `from_idx` and `not`/`regular`/`complement`.
+    pub(super) fn any_valid_node() -> DdNode {
+        let x = DdNode(kani::any());
+        kani::assume(x.0 & 0xe == 0);
+        x
+    }
+
+    /// The pseudo pointer `ptr()` (the handle value itself since the perf
+    /// merge) keeps bits 1..3 free for the cache tags, round-trips through
+    /// `from_ptr` and `from_idx`, and is order-preserving, so comparing
+    /// handles is the same as comparing the C-like pointers.
     #[kani::proof]
     fn ptr_encoding() {
-        let x = any_node();
-        let y = any_node();
+        let x = any_valid_node();
+        let y = any_valid_node();
         let p = x.ptr();
         assert_eq!(p & 0xe, 0);
         assert_eq!(DdNode::from_ptr(p), x);
@@ -110,7 +120,21 @@ mod handles {
         assert_eq!((p & 1) == 1, x.is_complement());
         assert_eq!(x < y, x.ptr() < y.ptr());
         assert_eq!(x == y, x.ptr() == y.ptr());
+        assert!(x.idx() < crate::cudd::cudd_int::DD_MAX_ARENA_NODES);
         assert_eq!(DdNode::from_idx(x.idx()), x.regular());
+        // Distinct arena slots give distinct regular handles.
+        assert_eq!(x.idx() == y.idx(), x.regular() == y.regular());
+    }
+
+    /// The handle operations preserve validity (bits 1..3 stay clear).
+    #[kani::proof]
+    fn ops_preserve_validity() {
+        let x = any_valid_node();
+        let c: bool = kani::any();
+        for y in [x.not(), x.regular(), x.complement(), x.not_cond(c)] {
+            assert_eq!(y.0 & 0xe, 0);
+            assert_eq!(y.idx(), x.idx());
+        }
     }
 }
 
@@ -171,6 +195,7 @@ mod hashes {
 /// operation, so the encoding must be injective, and three-operand keys must
 /// never equal two-/one-operand keys (`CacheOp`, stored in `h`).
 mod cache_keys {
+    use super::handles::any_valid_node;
     use crate::cudd::cudd_int::*;
 
     /// Every three-operand tag defined in `cudd_int.rs` (all packages).
@@ -199,8 +224,12 @@ mod cache_keys {
     ];
 
     /// The key computed by `cudd_cache_lookup`/`cudd_cache_insert`.
-    fn key3(op: u64, f: DdNode, g: DdNode, h: DdNode) -> (u64, u64, u64) {
-        (f.ptr() | (op & 0xe), g.ptr() | (op >> 4), h.ptr())
+    fn key3(op: u64, f: DdNode, g: DdNode, h: DdNode) -> (u32, u32, u32) {
+        (
+            uptr(f.ptr()) | (op & 0xe) as u32,
+            uptr(g.ptr()) | (op >> 4) as u32,
+            uptr(h.ptr()),
+        )
     }
 
     fn any_tag() -> u64 {
@@ -213,25 +242,26 @@ mod cache_keys {
     #[kani::unwind(22)]
     fn key3_injective() {
         let (o1, o2) = (any_tag(), any_tag());
-        let (f1, g1, h1) = (DdNode(kani::any()), DdNode(kani::any()), DdNode(kani::any()));
-        let (f2, g2, h2) = (DdNode(kani::any()), DdNode(kani::any()), DdNode(kani::any()));
+        let (f1, g1, h1) = (any_valid_node(), any_valid_node(), any_valid_node());
+        let (f2, g2, h2) = (any_valid_node(), any_valid_node(), any_valid_node());
         if key3(o1, f1, g1, h1) == key3(o2, f2, g2, h2) {
             assert!(o1 == o2 && f1 == f2 && g1 == g2 && h1 == h2);
         }
     }
 
-    /// Two-operand entries store `f.ptr()`, `g.ptr()` and `op.h() = d << 4`;
-    /// one-operand entries store `f.ptr()` twice. Neither can match a
+    /// Two-operand entries store `f.ptr()`, `g.ptr()` and `op.h() = d << 20`
+    /// (all truncated to `u32` in `DdCache`); one-operand entries store
+    /// `f.ptr()` twice. Neither can match a
     /// three-operand key, because `f.ptr()` has bit 1 clear while every tag
     /// sets bit 1 of `f` (all tags are `0x?2 | 0x?6 | 0x?a | 0x?e`).
     #[kani::proof]
     #[kani::unwind(22)]
     fn key3_disjoint_from_key2() {
         let o = any_tag();
-        let (f, g, h) = (DdNode(kani::any()), DdNode(kani::any()), DdNode(kani::any()));
-        let (f2, g2) = (DdNode(kani::any()), DdNode(kani::any()));
+        let (f, g, h) = (any_valid_node(), any_valid_node(), any_valid_node());
+        let (f2, g2) = (any_valid_node(), any_valid_node());
         let d: u32 = kani::any(); // CacheOp discriminant
-        let key2 = (f2.ptr(), g2.ptr(), (d as u64) << 4);
+        let key2 = (uptr(f2.ptr()), uptr(g2.ptr()), uptr((d as u64) << 20));
         assert_ne!(key3(o, f, g, h), key2);
     }
 
@@ -269,6 +299,31 @@ mod common {
     /// value: no time limit is set, so it only feeds statistics.
     pub(super) fn stub_cpu_time() -> i64 {
         kani::any()
+    }
+
+    /// "Unreachable" stubs. CBMC's symbolic execution does not prune branches
+    /// with `kani::assume` facts, so with symbolic handles it would explore
+    /// table growth, rehashing, GC and reordering symbolically (unbounded
+    /// loops over symbolic sizes). In the bounded scenarios of levels 3-4 these
+    /// paths are unreachable; replacing them by a failing assertion keeps the
+    /// proof sound: if one were reachable, verification would FAIL here.
+    pub(super) fn no_resize_table(_dd: &mut DdManager, _index: i32, _amount: i32) -> bool {
+        assert!(false, "ddResizeTable reached");
+        false
+    }
+    pub(super) fn no_rehash(_dd: &mut DdManager, _i: i32) {
+        assert!(false, "cuddRehash reached");
+    }
+    pub(super) fn no_gc(_dd: &mut DdManager, _clear_cache: i32) -> i32 {
+        assert!(false, "cuddGarbageCollect reached");
+        0
+    }
+    pub(super) fn no_cache_resize(_dd: &mut DdManager) {
+        assert!(false, "cuddCacheResize reached");
+    }
+    pub(super) fn no_reorder(_dd: &mut DdManager, _h: crate::CuddReorderingType, _m: i32) -> i32 {
+        assert!(false, "Cudd_ReduceHeap reached");
+        0
     }
 
     /// Level of the node an edge points to (constants: `CUDD_CONST_INDEX`).
@@ -372,20 +427,37 @@ mod unique {
         }
     }
 
+    /// Picks a variable index `< nvars` and calls `cuddUniqueInter` with it
+    /// *as a constant* in each branch. CBMC's symbolic execution does not use
+    /// `kani::assume` facts to prune branches, so a symbolic index would make
+    /// it explore `ddResizeTable` (the `index >= size` branch) symbolically.
+    fn unique_inter_any_index(dd: &mut DdManager, nvars: u32, t: DdNode, e: DdNode) -> (i32, Option<DdNode>) {
+        let sel: u8 = kani::any();
+        kani::assume((sel as u32) < nvars);
+        let index: i32 = match sel {
+            0 => 0,
+            1 => 1,
+            _ => 2,
+        };
+        let lvl = dd.perm[index as usize];
+        kani::assume(level_of(dd, t) > lvl && level_of(dd, e) > lvl);
+        let r = match sel {
+            0 => dd.cudd_unique_inter(0, t, e),
+            1 => dd.cudd_unique_inter(1, t, e),
+            _ => dd.cudd_unique_inter(2, t, e),
+        };
+        (index, r)
+    }
+
     fn canonicity<const STEPS: usize>(nvars: u32) {
         let mut dd = small_manager(nvars);
         let mut pool = Pool::new(&dd, nvars);
         let mut calls = [(0i32, DdNode::NULL, DdNode::NULL, DdNode::NULL); STEPS];
         for k in 0..STEPS {
-            let index: i32 = kani::any();
-            kani::assume(index >= 0 && (index as u32) < nvars);
             let t = pool.pick();
             let e = pool.pick().not_cond(kani::any());
-            let lvl = dd.perm[index as usize];
             kani::assume(t != e);
-            kani::assume(level_of(&dd, t) > lvl && level_of(&dd, e) > lvl);
-
-            let r = dd.cudd_unique_inter(index, t, e);
+            let (index, r) = unique_inter_any_index(&mut dd, nvars, t, e);
             // No reordering, limits or callbacks are set up: must succeed.
             assert!(r.is_some());
             let r = r.unwrap();
@@ -413,6 +485,35 @@ mod unique {
 
     #[kani::proof]
     #[kani::stub(crate::util::util_cpu_time, super::common::stub_cpu_time)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::dd_resize_table, super::common::no_resize_table)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_rehash, super::common::no_rehash)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_garbage_collect, super::common::no_gc)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_cache_resize, super::common::no_cache_resize)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::reduce_heap, super::common::no_reorder)]
+    #[kani::unwind(17)]
+    fn canonicity_2vars_1step() {
+        canonicity::<1>(2);
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::util::util_cpu_time, super::common::stub_cpu_time)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::dd_resize_table, super::common::no_resize_table)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_rehash, super::common::no_rehash)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_garbage_collect, super::common::no_gc)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_cache_resize, super::common::no_cache_resize)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::reduce_heap, super::common::no_reorder)]
+    #[kani::unwind(17)]
+    fn canonicity_2vars_2steps() {
+        canonicity::<2>(2);
+    }
+
+    #[kani::proof]
+    #[kani::stub(crate::util::util_cpu_time, super::common::stub_cpu_time)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::dd_resize_table, super::common::no_resize_table)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_rehash, super::common::no_rehash)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_garbage_collect, super::common::no_gc)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_cache_resize, super::common::no_cache_resize)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::reduce_heap, super::common::no_reorder)]
     #[kani::unwind(17)]
     fn canonicity_2vars_3steps() {
         canonicity::<3>(2);
@@ -420,6 +521,11 @@ mod unique {
 
     #[kani::proof]
     #[kani::stub(crate::util::util_cpu_time, super::common::stub_cpu_time)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::dd_resize_table, super::common::no_resize_table)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_rehash, super::common::no_rehash)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_garbage_collect, super::common::no_gc)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_cache_resize, super::common::no_cache_resize)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::reduce_heap, super::common::no_reorder)]
     #[kani::unwind(17)]
     fn canonicity_3vars_3steps() {
         canonicity::<3>(3);
@@ -427,6 +533,11 @@ mod unique {
 
     #[kani::proof]
     #[kani::stub(crate::util::util_cpu_time, super::common::stub_cpu_time)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::dd_resize_table, super::common::no_resize_table)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_rehash, super::common::no_rehash)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_garbage_collect, super::common::no_gc)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_cache_resize, super::common::no_cache_resize)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::reduce_heap, super::common::no_reorder)]
     #[kani::unwind(17)]
     fn canonicity_3vars_4steps() {
         canonicity::<4>(3);
@@ -519,6 +630,11 @@ mod tt {
     /// truth table it was built from (2 variables, all 16 functions).
     #[kani::proof]
     #[kani::stub(crate::util::util_cpu_time, super::common::stub_cpu_time)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::dd_resize_table, super::common::no_resize_table)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_rehash, super::common::no_rehash)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_garbage_collect, super::common::no_gc)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_cache_resize, super::common::no_cache_resize)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::reduce_heap, super::common::no_reorder)]
     #[kani::unwind(17)]
     fn build_matches_table_2vars() {
         let mut dd = small_manager(2);
@@ -567,6 +683,11 @@ mod ite {
 
     #[kani::proof]
     #[kani::stub(crate::util::util_cpu_time, super::common::stub_cpu_time)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::dd_resize_table, super::common::no_resize_table)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_rehash, super::common::no_rehash)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_garbage_collect, super::common::no_gc)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_cache_resize, super::common::no_cache_resize)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::reduce_heap, super::common::no_reorder)]
     #[kani::unwind(17)]
     fn bdd_and_2vars() {
         and_all(2);
@@ -574,6 +695,11 @@ mod ite {
 
     #[kani::proof]
     #[kani::stub(crate::util::util_cpu_time, super::common::stub_cpu_time)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::dd_resize_table, super::common::no_resize_table)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_rehash, super::common::no_rehash)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_garbage_collect, super::common::no_gc)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_cache_resize, super::common::no_cache_resize)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::reduce_heap, super::common::no_reorder)]
     #[kani::unwind(17)]
     fn bdd_ite_2vars() {
         ite_all(2);
@@ -581,6 +707,11 @@ mod ite {
 
     #[kani::proof]
     #[kani::stub(crate::util::util_cpu_time, super::common::stub_cpu_time)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::dd_resize_table, super::common::no_resize_table)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_rehash, super::common::no_rehash)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_garbage_collect, super::common::no_gc)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_cache_resize, super::common::no_cache_resize)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::reduce_heap, super::common::no_reorder)]
     #[kani::unwind(17)]
     fn bdd_and_3vars() {
         and_all(3);
@@ -588,6 +719,11 @@ mod ite {
 
     #[kani::proof]
     #[kani::stub(crate::util::util_cpu_time, super::common::stub_cpu_time)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::dd_resize_table, super::common::no_resize_table)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_rehash, super::common::no_rehash)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_garbage_collect, super::common::no_gc)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_cache_resize, super::common::no_cache_resize)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::reduce_heap, super::common::no_reorder)]
     #[kani::unwind(17)]
     fn bdd_ite_3vars() {
         ite_all(3);
@@ -674,6 +810,10 @@ mod refcount {
 
     #[kani::proof]
     #[kani::stub(crate::util::util_cpu_time, super::common::stub_cpu_time)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::dd_resize_table, super::common::no_resize_table)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_rehash, super::common::no_rehash)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_cache_resize, super::common::no_cache_resize)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::reduce_heap, super::common::no_reorder)]
     #[kani::unwind(17)]
     fn gc_safety_2vars() {
         gc_safety(2);
@@ -681,6 +821,10 @@ mod refcount {
 
     #[kani::proof]
     #[kani::stub(crate::util::util_cpu_time, super::common::stub_cpu_time)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::dd_resize_table, super::common::no_resize_table)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_rehash, super::common::no_rehash)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::cudd_cache_resize, super::common::no_cache_resize)]
+    #[kani::stub(crate::cudd::cudd_int::DdManager::reduce_heap, super::common::no_reorder)]
     #[kani::unwind(17)]
     fn gc_safety_3vars() {
         gc_safety(3);
