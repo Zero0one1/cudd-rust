@@ -1800,3 +1800,19 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   one symbolic cuddUniqueInter step hits the 8 GiB cap (3 configurations, 340-446 s), so
   canonicity / ite / GC harnesses (written, in `verif_kani.rs`) are recorded as intractable.
   `cargo test -p cudd --test verif_c_defects`: 3 passed.
+- 2026-12-13 G1b flake fix (trans-v2-g1b-flake, from 831da88): `lockstep_g1b_permuted_order` failed
+  intermittently at salt 271828 x3 (seed 271828509 step 2388, `Cudd_MinHammingDist(.., 3)`: C 3,
+  Rust 2). Root cause: the documented C defect of `cuddMinHammingDistRecur` (local table keyed by
+  the node only, stores values truncated by the residual bound for `ref != 1` nodes), together with
+  the `DdHashTable` resize quirk (rehash with `ddLCHash2(k,k)`, lookup with `ddLCHash1`): hits, and
+  so the result, depend on addresses (3 of 5 C runs gave 3). The harness now runs a model of the
+  recursion (`MhdModel` in ops_g1b.rs): every returned value lies in [min(d,1), min(d,ub)], so the
+  set of (node, bound) visits is cache-independent; the model computes the values each call can
+  return (fresh values plus, for `ref != 1` nodes, values computed at the node's other bounds). If
+  that set is a singleton, C = Rust = min(d, ub) exactly (d checked against the truth table);
+  otherwise both must lie in the set, and constants 0..=ub are pinned on both sides so `keys`/`dead`
+  stay comparable. New test `min_hamming_dist_model` (threshold functions, many shared nodes)
+  asserts both paths are exercised (salt 0: 1180 exact, 20 set). Salt 271828 x3 passes 10/10
+  (C != Rust in 6 of the runs, accepted by the model); fresh salts 8675309 and 1618033 x3 pass.
+  Injected Rust bugs (dropped +1 on the E branch, cache hit returns h+1, no minterm swap, bound not
+  decremented) are all caught. Workspace: 0 warnings, all tests pass.
