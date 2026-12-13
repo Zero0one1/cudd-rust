@@ -128,6 +128,12 @@ pub trait DdHandle: sealed::Sealed {
     fn node(&self) -> DdNode;
     /// The manager that owns the DD.
     fn cudd(&self) -> &Cudd;
+    /// Whether this is a [`Zdd`] (selects `Cudd_zddDumpDot` in
+    /// [`Cudd::dump_dot`]).
+    #[doc(hidden)]
+    fn is_zdd() -> bool
+    where
+        Self: Sized;
 }
 
 /// Common view of [`Bdd`] and [`Add`] (C++ class `ABDD`), for the generic manager
