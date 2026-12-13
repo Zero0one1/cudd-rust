@@ -5,7 +5,7 @@
 //! an in-memory copy of the input, including the end-of-file indicator
 //! (which C sets whenever a read attempt hits the end of the input), so the
 //! control flow of the C loaders (e.g. the `feof` checks between nodes) is
-//! preserved. The stores write through `std::io::Write`; [`fputs_ret`]
+//! preserved. The stores write through `std::io::Write`; `fputs_ret`
 //! returns what `fprintf` returns.
 
 use std::io::{Read, Write};

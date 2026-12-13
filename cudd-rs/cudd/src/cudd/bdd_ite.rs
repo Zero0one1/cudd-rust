@@ -8,6 +8,25 @@ impl DdManager {
     ///
     /// Returns the result if successful; `None` if the intermediate result
     /// blows up.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.bdd_ith_var(0).unwrap(); // projection functions need no ref_
+    /// let y = dd.bdd_ith_var(1).unwrap();
+    /// let z = dd.bdd_ith_var(2).unwrap();
+    /// let f = dd.bdd_ite(x, y, z).unwrap(); // x ? y : z
+    /// dd.ref_(f); // keep f alive across later calls
+    /// assert_eq!(dd.eval(f, &[1, 1, 0]), dd.read_one());
+    /// assert_eq!(dd.eval(f, &[0, 1, 0]), dd.read_logic_zero());
+    /// // ITE(x, 1, 0) = x.
+    /// let (one, zero) = (dd.read_one(), dd.read_logic_zero());
+    /// assert_eq!(dd.bdd_ite(x, one, zero), Some(x));
+    /// dd.recursive_deref(f);
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_bddIte")]
     pub fn bdd_ite(&mut self, f: DdNode, g: DdNode, h: DdNode) -> Option<DdNode> {
         let mut res;
@@ -167,6 +186,23 @@ impl DdManager {
     }
 
     /// Port of `Cudd_bddAnd`: computes the conjunction of two BDDs f and g.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.bdd_ith_var(0).unwrap(); // projection functions need no ref_
+    /// let y = dd.bdd_ith_var(1).unwrap();
+    /// let f = dd.bdd_and(x, y).unwrap();
+    /// dd.ref_(f);
+    /// assert_eq!(dd.count_minterm(f, 2), 1.0);
+    /// // De Morgan: x & y == !(!x | !y). Negation is free (complement edges).
+    /// let g = dd.bdd_or(x.not(), y.not()).unwrap();
+    /// assert_eq!(f, g.not());
+    /// dd.recursive_deref(f);
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_bddAnd")]
     pub fn bdd_and(&mut self, f: DdNode, g: DdNode) -> Option<DdNode> {
         let mut res;
@@ -203,6 +239,21 @@ impl DdManager {
     }
 
     /// Port of `Cudd_bddOr`: computes the disjunction of two BDDs f and g.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.bdd_ith_var(0).unwrap(); // projection functions need no ref_
+    /// let y = dd.bdd_ith_var(1).unwrap();
+    /// let f = dd.bdd_or(x, y).unwrap();
+    /// dd.ref_(f);
+    /// assert_eq!(dd.count_minterm(f, 2), 3.0);
+    /// assert_eq!(dd.bdd_or(x, x.not()), Some(dd.read_one()));
+    /// dd.recursive_deref(f);
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_bddOr")]
     pub fn bdd_or(&mut self, f: DdNode, g: DdNode) -> Option<DdNode> {
         let mut res;
@@ -269,6 +320,22 @@ impl DdManager {
     }
 
     /// Port of `Cudd_bddXor`: computes the exclusive OR of two BDDs f and g.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.bdd_ith_var(0).unwrap(); // projection functions need no ref_
+    /// let y = dd.bdd_ith_var(1).unwrap();
+    /// let f = dd.bdd_xor(x, y).unwrap();
+    /// dd.ref_(f);
+    /// assert_eq!(dd.count_minterm(f, 2), 2.0);
+    /// assert_eq!(dd.bdd_xnor(x, y), Some(f.not()));
+    /// assert_eq!(dd.bdd_xor(x, x), Some(dd.read_logic_zero()));
+    /// dd.recursive_deref(f);
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_bddXor")]
     pub fn bdd_xor(&mut self, f: DdNode, g: DdNode) -> Option<DdNode> {
         let mut res;

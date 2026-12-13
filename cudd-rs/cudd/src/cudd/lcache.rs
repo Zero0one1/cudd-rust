@@ -33,6 +33,7 @@ fn dd_lc_hash3(f: DdNode, g: DdNode, h: DdNode, shift: i32) -> u32 {
 
 /// Port of `ddLCHash`: computes the hash value for a local cache or hash
 /// table key.
+#[doc(alias = "ddLCHash")]
 fn dd_lc_hash(key: &[DdNode], shift: i32) -> u32 {
     let mut val = uptr(key[0].ptr()).wrapping_mul(DD_P2);
     for k in &key[1..] {
@@ -82,6 +83,7 @@ pub(crate) struct DdHashTable {
 
 impl DdHashTable {
     /// Port of `cuddHashTableInit`: initializes a hash table.
+    #[doc(alias = "cuddHashTableInit")]
     pub(crate) fn cudd_hash_table_init(_manager: &mut DdManager, key_size: u32, init_size: u32) -> Option<DdHashTable> {
         /* We have to guarantee that the shift be < 32. */
         let init_size = if init_size < 2 { 2 } else { init_size };
@@ -102,6 +104,7 @@ impl DdHashTable {
 
     /// Port of `cuddHashTableQuit`: shuts down a hash table, dereferencing
     /// all the values.
+    #[doc(alias = "cuddHashTableQuit")]
     pub(crate) fn cudd_hash_table_quit(self, dd: &mut DdManager) {
         for i in 0..self.num_buckets as usize {
             let mut b = self.bucket[i];
@@ -114,6 +117,7 @@ impl DdHashTable {
 
     /// Port of `cuddHashTableGenericQuit`: shuts down a hash table without
     /// dereferencing the values.
+    #[doc(alias = "cuddHashTableGenericQuit")]
     pub(crate) fn cudd_hash_table_generic_quit(self) {}
 
     #[inline(always)]
@@ -125,6 +129,7 @@ impl DdHashTable {
     /// Port of `cuddHashTableInsert`: inserts an item in a hash table when
     /// the key has more than three pointers. Returns 1 if successful; 0
     /// otherwise.
+    #[doc(alias = "cuddHashTableInsert")]
     pub(crate) fn cudd_hash_table_insert(&mut self, dd: &mut DdManager, key: &[DdNode], value: DdNode, count: isize) -> i32 {
         if self.size > self.maxsize {
             let result = self.cudd_hash_table_resize();
@@ -171,6 +176,7 @@ impl DdHashTable {
     /// three pointers. If the entry is present, its reference count is
     /// decremented; when it reaches 0 the entry is freed and its value
     /// dereferenced (without recursion).
+    #[doc(alias = "cuddHashTableLookup")]
     pub(crate) fn cudd_hash_table_lookup(&mut self, dd: &mut DdManager, key: &[DdNode]) -> Option<DdNode> {
         let ks = self.keysize as usize;
         let posn = dd_lc_hash(&key[..ks], self.shift) as usize;
@@ -189,6 +195,7 @@ impl DdHashTable {
 
     /// Port of `cuddHashTableInsert1`: inserts an item in a hash table when
     /// the key is one pointer.
+    #[doc(alias = "cuddHashTableInsert1")]
     pub(crate) fn cudd_hash_table_insert1(&mut self, dd: &mut DdManager, f: DdNode, value: DdNode, count: isize) -> i32 {
         if self.size > self.maxsize {
             let result = self.cudd_hash_table_resize();
@@ -210,6 +217,7 @@ impl DdHashTable {
 
     /// Port of `cuddHashTableLookup1`: looks up a key consisting of one
     /// pointer.
+    #[doc(alias = "cuddHashTableLookup1")]
     pub(crate) fn cudd_hash_table_lookup1(&mut self, dd: &mut DdManager, f: DdNode) -> Option<DdNode> {
         let posn = dd_lc_hash1(f, self.shift) as usize;
         let mut item = self.bucket[posn];
@@ -228,6 +236,7 @@ impl DdHashTable {
     /// Port of `cuddHashTableGenericInsert`: inserts an item in a hash table
     /// when the key is one pointer and the value is not a DD. The value is
     /// an opaque `usize` (the C `void *`).
+    #[doc(alias = "cuddHashTableGenericInsert")]
     pub(crate) fn cudd_hash_table_generic_insert(&mut self, f: DdNode, value: usize) -> i32 {
         if self.size > self.maxsize {
             let result = self.cudd_hash_table_resize();
@@ -248,6 +257,7 @@ impl DdHashTable {
 
     /// Port of `cuddHashTableGenericLookup`: looks up a key consisting of one
     /// pointer in a hash table when the value is not a DD.
+    #[doc(alias = "cuddHashTableGenericLookup")]
     pub(crate) fn cudd_hash_table_generic_lookup(&self, f: DdNode) -> Option<usize> {
         let posn = dd_lc_hash1(f, self.shift) as usize;
         let mut item = self.bucket[posn];
@@ -263,6 +273,7 @@ impl DdHashTable {
 
     /// Port of `cuddHashTableInsert2`: inserts an item in a hash table when
     /// the key is composed of two pointers.
+    #[doc(alias = "cuddHashTableInsert2")]
     pub(crate) fn cudd_hash_table_insert2(
         &mut self,
         dd: &mut DdManager,
@@ -292,6 +303,7 @@ impl DdHashTable {
 
     /// Port of `cuddHashTableLookup2`: looks up a key consisting of two
     /// pointers.
+    #[doc(alias = "cuddHashTableLookup2")]
     pub(crate) fn cudd_hash_table_lookup2(&mut self, dd: &mut DdManager, f: DdNode, g: DdNode) -> Option<DdNode> {
         let posn = dd_lc_hash2(f, g, self.shift) as usize;
         let mut item = self.bucket[posn];
@@ -310,6 +322,7 @@ impl DdHashTable {
 
     /// Port of `cuddHashTableInsert3`: inserts an item in a hash table when
     /// the key is composed of three pointers.
+    #[doc(alias = "cuddHashTableInsert3")]
     pub(crate) fn cudd_hash_table_insert3(
         &mut self,
         dd: &mut DdManager,
@@ -341,6 +354,7 @@ impl DdHashTable {
 
     /// Port of `cuddHashTableLookup3`: looks up a key consisting of three
     /// pointers.
+    #[doc(alias = "cuddHashTableLookup3")]
     pub(crate) fn cudd_hash_table_lookup3(
         &mut self,
         dd: &mut DdManager,
@@ -370,6 +384,7 @@ impl DdHashTable {
     /// rehashed with `ddLCHash2(key[0], key[0])` although lookups use
     /// `ddLCHash1`, so entries inserted before a resize are usually no longer
     /// found afterwards (which only costs recomputation).
+    #[doc(alias = "cuddHashTableResize")]
     fn cudd_hash_table_resize(&mut self) -> i32 {
         let old_num_buckets = self.num_buckets;
         /* Compute the new size of the table. */
@@ -401,6 +416,7 @@ impl DdHashTable {
 
     /// Port of `cuddHashTableAlloc`: allocates a hash table item (in blocks
     /// of `DD_MEM_CHUNK` items).
+    #[doc(alias = "cuddHashTableAlloc")]
     fn cudd_hash_table_alloc(&mut self) -> u32 {
         if self.next_free == NO_ITEM {
             let start = self.items.len() as u32;
@@ -465,6 +481,7 @@ impl DdManager {
 
     /// Port of `cuddLocalCacheInit`: initializes a computed table (local
     /// cache) with `key_size` operands. Returns the cache handle.
+    #[doc(alias = "cuddLocalCacheInit")]
     pub(crate) fn cudd_local_cache_init(
         &mut self,
         key_size: u32,
@@ -505,12 +522,14 @@ impl DdManager {
     }
 
     /// Port of `cuddLocalCacheQuit`: shuts down a local cache.
+    #[doc(alias = "cuddLocalCacheQuit")]
     pub(crate) fn cudd_local_cache_quit(&mut self, cache: DdLocalCache) {
         let data = self.local_caches[cache.0].take().expect("local cache already shut down");
         self.memused -= data.slots as usize * data.itemsize as usize + SIZEOF_DDLOCALCACHE;
     }
 
     /// Port of `cuddLocalCacheInsert`: inserts a result in a local cache.
+    #[doc(alias = "cuddLocalCacheInsert")]
     pub(crate) fn cudd_local_cache_insert(&mut self, cache: DdLocalCache, key: &[DdNode], value: DdNode) {
         let c = self.local_cache(cache);
         let ks = c.keysize as usize;
@@ -521,6 +540,7 @@ impl DdManager {
 
     /// Port of `cuddLocalCacheLookup`: looks up in a local cache. Returns
     /// the result if found; `None` otherwise.
+    #[doc(alias = "cuddLocalCacheLookup")]
     pub(crate) fn cudd_local_cache_lookup(&mut self, cache: DdLocalCache, key: &[DdNode]) -> Option<DdNode> {
         let c = self.local_cache(cache);
         c.look_ups += 1.0;
@@ -546,6 +566,7 @@ impl DdManager {
 
     /// Port of `cuddLocalCacheClearDead`: clears the dead entries of the
     /// local caches of a manager. Used during garbage collection.
+    #[doc(alias = "cuddLocalCacheClearDead")]
     pub(crate) fn cudd_local_cache_clear_dead(&mut self) {
         let nodes = &self.nodes;
         for c in self.local_caches.iter_mut().flatten() {
@@ -565,6 +586,7 @@ impl DdManager {
 
     /// Port of `cuddLocalCacheClearAll`: clears the local caches of a
     /// manager. Used before reordering.
+    #[doc(alias = "cuddLocalCacheClearAll")]
     pub(crate) fn cudd_local_cache_clear_all(&mut self) {
         for c in self.local_caches.iter_mut().flatten() {
             c.clear();
@@ -572,6 +594,7 @@ impl DdManager {
     }
 
     /// Port of `cuddLocalCacheResize`: resizes a local cache (doubling it).
+    #[doc(alias = "cuddLocalCacheResize")]
     fn cudd_local_cache_resize(&mut self, cache: DdLocalCache) {
         let c = self.local_caches[cache.0].as_mut().expect("local cache already shut down");
         let oldslots = c.slots;

@@ -11,6 +11,20 @@ impl DdManager {
     /// maximum size of the cache and for the limit for fast unique table
     /// growth based on the available memory. Returns `None` only if the
     /// initialization fails (which cannot happen for lack of memory in Rust).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    ///
+    /// // Cudd_Init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0): no variables yet,
+    /// // default table sizes, memory limit taken from the system.
+    /// let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.bdd_new_var().unwrap();
+    /// assert_eq!(dd.read_size(), 1);
+    /// assert_eq!(dd.node_read_index(x), 0);
+    /// drop(dd); // Cudd_Quit
+    /// ```
     #[doc(alias = "Cudd_Init")]
     pub fn init(
         num_vars: u32,

@@ -19,6 +19,31 @@ pub(crate) fn matchkeywd(s: &str, key: &str) -> bool {
 /// `mode` (the requested input format) is checked against the file format.
 /// The loaded BDD is referenced before returning it. Returns `None` (C
 /// `NULL`) on failure.
+///
+/// # Examples
+///
+/// ```
+/// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+/// use cudd::dddmp::{cudd_bdd_load, cudd_bdd_store, DddmpFile};
+/// use cudd::dddmp::{DDDMP_MODE_BINARY, DDDMP_MODE_DEFAULT, DDDMP_VARIDS, DDDMP_VAR_MATCHIDS};
+/// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+/// let x = dd.bdd_ith_var(0).unwrap();
+/// let y = dd.bdd_ith_var(1).unwrap();
+/// let f = dd.bdd_xor(x, y).unwrap();
+/// dd.ref_(f);
+/// let mut buf: Vec<u8> = Vec::new();
+/// cudd_bdd_store(&mut dd, None, f, None, None, DDDMP_MODE_BINARY, DDDMP_VARIDS, None, Some(&mut buf));
+///
+/// // Load into another manager, matching variables by index.
+/// let mut dd2 = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+/// let mut file = DddmpFile::from_bytes(buf);
+/// let g = cudd_bdd_load(&mut dd2, DDDMP_VAR_MATCHIDS, None, None, None, DDDMP_MODE_DEFAULT, None, Some(&mut file)).unwrap();
+/// // The loaded root is already referenced.
+/// assert_eq!(dd2.count_minterm(g, 2), 2.0);
+/// assert_eq!(dd2.eval(g, &[1, 0]), dd2.read_one());
+/// dd2.recursive_deref(g);
+/// dd.recursive_deref(f);
+/// ```
 #[doc(alias = "Dddmp_cuddBddLoad")]
 pub fn cudd_bdd_load(
     dd_mgr: &mut DdManager,

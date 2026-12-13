@@ -1,8 +1,15 @@
 [package]
 name = "cudd"
-description = "Faithful safe-Rust port of the CUDD 3.0 decision diagram package"
+description = "Faithful, 100% safe Rust port of CUDD 3.0, the Colorado University Decision Diagram package (BDDs, ADDs, ZDDs, dynamic reordering, dddmp storage)"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
+repository = "https://github.com/Zero0one1/cudd-rust"
+readme = "../README.md"
+keywords = ["bdd", "decision-diagram", "cudd", "zdd", "verification"]
+categories = ["data-structures", "algorithms", "mathematics"]
+# The integration tests read golden files from the C sources (../src_c), which
+# are not part of the package.
+exclude = ["tests/"]
 
 [dependencies]

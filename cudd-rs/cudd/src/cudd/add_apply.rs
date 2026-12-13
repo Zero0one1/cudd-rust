@@ -4,7 +4,7 @@
 //! uses the function address as the computed-table key. Here the operators
 //! are the enums [`DdAop`] and [`DdMaop`]; each variant dispatches to the
 //! ported operator function (`Cudd_addPlus` -> [`DdManager::add_plus`], ...)
-//! and owns a distinct [`CacheOp`] tag, so cache keys are unique per
+//! and owns a distinct `CacheOp` tag, so cache keys are unique per
 //! operator exactly as in C.
 
 use super::cache::CacheOp;
@@ -147,6 +147,28 @@ impl DdManager {
     /// of f and g.
     ///
     /// Returns the result if successful; `None` otherwise.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// use cudd::DdAop;
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.add_ith_var(0).unwrap(); // the 0/1 ADD of variable 0
+    /// dd.ref_(x);
+    /// let two = dd.add_const(2.0).unwrap();
+    /// dd.ref_(two);
+    /// let f = dd.add_apply(DdAop::Plus, x, two).unwrap(); // x + 2
+    /// dd.ref_(f);
+    /// let g = dd.add_apply(DdAop::Times, f, f).unwrap(); // (x + 2)^2
+    /// dd.ref_(g);
+    /// assert_eq!(dd.v(dd.eval(g, &[0])), 4.0);
+    /// assert_eq!(dd.v(dd.eval(g, &[1])), 9.0);
+    /// for n in [x, two, f, g] {
+    ///     dd.recursive_deref(n);
+    /// }
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_addApply")]
     pub fn add_apply(&mut self, op: DdAop, f: DdNode, g: DdNode) -> Option<DdNode> {
         let mut res;

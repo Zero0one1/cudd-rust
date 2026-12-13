@@ -12,6 +12,25 @@ impl DdManager {
     /// `f`. `v` is the index of the variable to be substituted.
     ///
     /// Returns the composed BDD if successful; `None` otherwise.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.bdd_ith_var(0).unwrap(); // projection functions need no ref_
+    /// let y = dd.bdd_ith_var(1).unwrap();
+    /// let z = dd.bdd_ith_var(2).unwrap();
+    /// let f = dd.bdd_and(x, y).unwrap();
+    /// dd.ref_(f);
+    /// // Substitute z for variable 0 (x): x & y becomes z & y.
+    /// let g = dd.bdd_compose(f, z, 0).unwrap();
+    /// dd.ref_(g);
+    /// assert_eq!(dd.bdd_and(z, y), Some(g));
+    /// dd.recursive_deref(f);
+    /// dd.recursive_deref(g);
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_bddCompose")]
     pub fn bdd_compose(&mut self, f: DdNode, g: DdNode, v: i32) -> Option<DdNode> {
         /* Sanity check. */
@@ -105,6 +124,24 @@ impl DdManager {
     /// The i-th entry of `permut` holds the index of the variable that is to
     /// substitute the i-th variable. There must be an entry for each
     /// variable in the manager.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.bdd_ith_var(0).unwrap(); // projection functions need no ref_
+    /// let y = dd.bdd_ith_var(1).unwrap();
+    /// let f = dd.bdd_and(x, y.not()).unwrap(); // x & !y
+    /// dd.ref_(f);
+    /// // permut[i] is the new index of variable i: swap 0 and 1.
+    /// let g = dd.bdd_permute(f, &[1, 0]).unwrap(); // y & !x
+    /// dd.ref_(g);
+    /// assert_eq!(dd.bdd_and(y, x.not()), Some(g));
+    /// dd.recursive_deref(f);
+    /// dd.recursive_deref(g);
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_bddPermute")]
     pub fn bdd_permute(&mut self, node: DdNode, permut: &[i32]) -> Option<DdNode> {
         let mut res;

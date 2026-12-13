@@ -1,16 +1,25 @@
 # cudd-rs
 
 A port of CUDD 3.0 (the Colorado University Decision Diagram package) to
-safe Rust (`#![forbid(unsafe_code)]`). The crate `cudd` has two layers:
+safe Rust (`#![forbid(unsafe_code)]`, no dependencies). It covers BDDs, ADDs and
+ZDDs, garbage collection, dynamic variable reordering, the C++ object
+wrapper and the `dddmp` storage format.
 
-- `cudd::cudd`: a faithful port of the C API. Its centre is `DdManager`, and
-  nodes are `DdNode` handles that you reference and dereference yourself, as
-  in C (`Cudd_Ref`/`Cudd_RecursiveDeref`). See `cudd/CORE_API.md`.
-- `cudd::obj`: the object layer ported from CUDD's C++ wrapper
-  (`cplusplus/cuddObj.hh`). Its types count references for you. Most
-  programs should use this layer. See `cudd/src/obj/DESIGN_OBJ.md`.
+The port is faithful: it follows the C sources function by function. The
+same operations in the same variable order give the same graphs as C, with
+the same node counts, variable orders after reordering, and printed output.
+Differential tests against the C library check this.
 
-## Using cudd-rs
+The library crate is `cudd` (directory `cudd/`). Its API documentation
+(`cargo doc -p cudd --open`) starts with an overview of the API, the naming
+rules, reference counting, errors, status and deviations.
+
+## Quick start
+
+```toml
+[dependencies]
+cudd = { path = "cudd-rs/cudd" }
+```
 
 ```rust
 use cudd::obj::Cudd;
@@ -21,30 +30,50 @@ fn main() -> Result<(), cudd::obj::CuddError> {
     let y = mgr.bdd_new_var()?;
     let f = &x & &y | !&x;            // operators: & | ^ ! - (and-not), += etc.
     assert!(&x & &y <= f);            // <= is implication (Cudd_bddLeq)
+    assert_eq!(f.count_minterm(2)?, 3.0);
     let g = f.exist_abstract(&x)?;    // C++ method names in snake_case
     assert!(g.is_one());
     Ok(())
 }
 ```
 
+The crate has two layers:
+
+- `cudd::obj` is the object layer, ported from CUDD's C++ wrapper
+  (`cplusplus/cuddObj.hh`). Its types count references for you. Most programs
+  should use this layer. See `cudd/src/obj/DESIGN_OBJ.md`.
+- `cudd::cudd` is a faithful port of the C API. Its centre is `DdManager`, and
+  nodes are `DdNode` handles that you reference and dereference yourself, as
+  in C (`ref_`, `recursive_deref`). See `cudd/CORE_API.md`.
+
+**Finding a C function.** `Cudd_bddAnd(dd, f, g)` is `dd.bdd_and(f, g)`. In
+general you drop `Cudd_` and write the rest in snake_case: `Cudd_ReadOne` is
+`read_one` and `Cudd_zddUnion` is `zdd_union`. `Cudd_Ref` is `ref_`. Every
+function carries `#[doc(alias = "Cudd_bddAnd")]`, so you can type the C name
+into the rustdoc search box. dddmp functions are free functions in
+`cudd::dddmp`: `Dddmp_cuddBddStore` is `cudd_bdd_store`. C++ members are
+methods of `cudd::obj` types: `BDD::ExistAbstract` is `Bdd::exist_abstract`.
+
+### Using the object layer
+
 - **Types.** `Cudd` is a cheap, cloneable handle to a manager. `Bdd`, `Add`
   and `Zdd` are decision diagrams. Each one holds the manager handle and one
   reference to its node. `clone()` adds a reference and dropping removes it,
   so you never call `Cudd_Ref`/`Cudd_RecursiveDeref`. A manager lives as long
   as its last DD.
-- **Method names** are the C++ names in snake_case. Every method carries a
-  `#[doc(alias = "BDD::ExistAbstract")]`, so rustdoc search finds the C++
-  name. Arguments that C++ passes as pointers are slices or return values.
-  Example: `BDD::SolveEqn` returns `(Bdd, Vec<Bdd>, Vec<i32>)`.
+- **Method names** are the C++ names in snake_case, with
+  `#[doc(alias = "BDD::ExistAbstract")]`. Arguments that C++ passes as
+  pointers become slices or return values. For example, `BDD::SolveEqn`
+  returns `(Bdd, Vec<Bdd>, Vec<i32>)`.
 - **Errors.** Methods that can fail return `Result<_, CuddError>`. Failures
   include running out of memory, the node limit (`and_limit`, `ite_limit`,
-  ...), timeouts and termination. Operators (`&`, `+`, ...) panic instead, as
-  the C++ wrapper throws. Use the named method when you want the error. An
-  error handler installed with `set_handler` receives the same messages as
-  the C++ one.
+  ...), timeouts and termination. Operators (`&`, `+`, ...) panic instead,
+  because the C++ wrapper throws. Use the named method when you want the
+  error. An error handler installed with `set_handler` receives the same
+  messages as the C++ one.
 - **Mixing managers.** Combining DDs from two managers panics. `==` between
   them is `false`. Use `Bdd::transfer` to copy a BDD to another manager.
-- **Threads.** A `Cudd` and its DDs are not `Send`: use one manager per
+- **Threads.** A `Cudd` and its DDs are not `Send`, so use one manager per
   thread. `cudd/tests/obj_testmulti.rs` runs four managers in four threads.
 - **Dropping to the C API.** `mgr.manager()` borrows the `DdManager` for any
   function of the C-style port. `Bdd::from_node(&mgr, node)` wraps a raw node
@@ -57,17 +86,97 @@ fn main() -> Result<(), cudd::obj::CuddError> {
   Do not let them own a `Cudd` or a DD: that is an `Rc` cycle, and the manager is
   never freed.
 - **Output.** Printing methods write to the manager's stdout stream, which
-  can be redirected with `set_stdout`. Methods with a `_to` suffix take an
+  you can redirect with `set_stdout`. Methods with a `_to` suffix take an
   explicit writer.
 
-Examples (`cargo run --release --example <name>` in `cudd/`):
+### Examples
 
-| Example | Shows |
-|---------|-------|
-| `n_queens` | building a BDD with operators, `count_minterm`, `pick_one_minterm` |
-| `reachability` | a fixpoint loop with `and_abstract` (relational product) and `swap_variables` |
-| `add_arithmetic` | ADD `+ * max`, `find_max`, `eval`, `bdd_threshold`, `exist_abstract` as a sum |
+`cargo run --example <name>` (in `cudd-rs/`). Each example checks its own
+result with `assert!`. Times are for the debug build (`cargo run`), excluding compilation.
 
-The C++ test programs are ported as `cudd/tests/obj_testobj.rs` (checked
-against `test.out`) and `cudd/tests/obj_testmulti.rs` (checked against
-`multi.out`). The status of the port is in `PROGRESS.md`.
+| Example | Shows | Time |
+|---------|-------|------|
+| `n_queens` | building a BDD with operators, automatic sifting, `count_minterm`, `pick_one_minterm` (`cargo run --release --example n_queens -- 10` for 10 queens) | 1.4 s |
+| `circuit_equiv` | equivalence of a ripple-carry and a carry-lookahead adder by node identity; a counterexample for a buggy adder | < 0.01 s |
+| `reorder_sift` | `reduce_heap(CUDD_REORDER_SIFT)` taking `x0 y0 \| .. \| x9 y9` from 2047 to 21 nodes, `read_perm`/`read_inv_perm`, `shuffle_heap` | 0.01 s |
+| `reachability` | a fixpoint loop with `and_abstract` (relational product) and `swap_variables` | 0.03 s |
+| `add_arithmetic` | ADD `+ * max`, `find_max`, `eval`, `bdd_threshold`, `exist_abstract` as a sum | < 0.01 s |
+| `add_matrix` | matrices as ADDs: `matrix_multiply`, and all-pairs shortest paths with the min-plus `triangle` | < 0.01 s |
+| `zdd_sets` | families of sets with ZDDs: union, intersection, difference, `subset1`, unate product, path enumeration | < 0.01 s |
+| `dddmp_roundtrip` | storing BDDs with `dddmp` (text and binary, one or several roots) and loading them into another manager | 0.01 s |
+| `c_style_api` | the C-style API with explicit `ref_`/`recursive_deref`, `None` plus `read_error_code` on failure, `check_zero_ref` | 0.02 s |
+
+## Status
+
+Ported functions per package, from `python3 api/coverage.py`. The counts are
+rows of the API inventory `api/api_map.csv`, which lists every C function,
+including `static` helpers. A row counts as ported when a Rust item carries its
+C name as `#[doc(alias)]`. "Verified" means that oracle, invariant and
+differential tests against the C library pass (see `PROGRESS.md`).
+
+| Package | C files | Ported | Status |
+|---------|---------|-------:|--------|
+| Core | cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI, cuddBddIte, cuddUtil (part), cuddLCache | 256/256 | verified |
+| Support | st, mtr, epd, util, cuddApa | 130/139 | verified. Not ported: C allocation helpers, `util_pipefork` |
+| BDD operations | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil | 196/206 | verified. Missing: `Cudd_addRestrict` and its recursive step. The other 8 rows are C memory helpers |
+| BDD reordering | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddInteract, cuddLevelQ | 142/142 | verified (all 21 methods) |
+| ADDs | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | 77/77 | verified |
+| ZDDs | algebra: cuddZddSetop, cuddZddFuncs, cuddZddCount, cuddZddIsop, cuddZddPort, cuddZddMisc, cuddZddUtil | 92/140 | algebra verified. **ZDD reordering (cuddZddReord, cuddZddGroup, cuddZddLin, cuddZddSymm) is in progress and not in this version.** `zdd_reduce_heap` and ZDD auto-reordering leave the order unchanged |
+| Approximation, export | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddExport | 103/105 | verified. The 2 missing rows are local-cache list helpers that a `Vec` replaces |
+| dddmp | dddmp/*.c | 111/111 | testdddmp ported, and written files are byte-identical to C |
+| C++ wrapper | cuddObj.hh, cuddObj.cc | 323/496 | 410 counting operators, `Clone` and `Drop`. ZDD algebra, approximation and dump methods are pending in `cudd::obj`. Until then, call them through `mgr.manager()` (see `examples/zdd_sets.rs`) |
+| Applications | nanotrav, testcudd, testextra | | in progress |
+
+## Verification
+
+- **`PROGRESS.md`** has the status of each package, the integration log, and
+  the list of deviations from C with their reasons. It also has the numbers
+  behind every merge: difftest seeds and steps, and node counts compared
+  with C.
+- **Differential tests** (`difftest/`, `support-difftest/`) run random
+  operation sequences in lockstep in the C library (through FFI) and in the
+  port. After each step they compare truth tables, `Cudd_DagSize`, the
+  manager counters (keys, dead nodes, slots, GC count, peak nodes), variable
+  orders and printed output.
+- **Oracle tests** (`cudd/tests/oracle_*.rs`) compare each function with its
+  truth-table meaning on small variable counts. They assert canonicity and
+  run `Cudd_DebugCheck`/`Cudd_CheckKeys` after every test. The ported C test
+  programs are `testobj`, `testmulti`, `testdddmp`, `testmtr`, `testst` and
+  parts of `testcudd`.
+- **Executable specification** (`spec/`, `spec-vs-c/`, report in
+  `spec/REPORT.md`): it checks both C CUDD and the port against the
+  documentation of each function. `spec/AMBIGUITIES.md` lists the places
+  where the documentation is unclear.
+- **Performance** (`bench/`, report in `bench/RESULTS.md`): it runs the same
+  workloads on C and Rust.
+
+## Building and testing
+
+```sh
+cd cudd-rs
+cargo build                       # whole workspace
+cargo test -p cudd                # library, oracle and ported C tests, doc-tests (no C needed)
+cargo test --workspace            # also the differential tests against the C library
+cargo doc -p cudd --no-deps --open
+cargo run --example n_queens
+```
+
+The crates `difftest`, `support-difftest`, `spec-vs-c` and `bench` link the
+C library. They look for `lib/libcudd.a` and `include/cudd.h` under
+`$CUDD_C_PREFIX`. To build it from `../src_c`:
+
+```sh
+cd src_c && ./configure --prefix=$PWD/../cinstall --enable-obj --enable-dddmp CFLAGS='-O2 -g' && make && make install
+export CUDD_C_PREFIX=$PWD/../cinstall
+```
+
+The differential tests use fixed seeds by default. Set
+`CUDD_DIFFTEST_SALT=<n>` for new random sequences and
+`CUDD_DIFFTEST_SCALE=<n>` for longer runs (see `PROGRESS.md`, "Re-running the
+differential tests"). With a debug build, `cargo test --workspace` takes
+about 5–6 minutes, and `cargo test -p cudd` under a minute.
+
+## License
+
+BSD-3-Clause, the license of CUDD. The original copyright notice is in
+`LICENSE`.
