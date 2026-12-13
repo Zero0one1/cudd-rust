@@ -548,6 +548,21 @@ impl Cudd {
     }
 
     /// Port of `Cudd::ReduceHeap` (C++ default heuristic: `CUDD_REORDER_SIFT`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::{Bdd, Cudd};
+    /// use cudd::CUDD_REORDER_SIFT;
+    /// let mgr = Cudd::new();
+    /// let v: Vec<Bdd> = (0..6).map(|i| mgr.bdd_var(i)).collect::<Result<_, _>>()?;
+    /// // x0 y0 | x1 y1 | x2 y2 in the bad order x0 x1 x2 y0 y1 y2.
+    /// let f = (&v[0] & &v[3]) | (&v[1] & &v[4]) | (&v[2] & &v[5]);
+    /// assert_eq!(f.node_count(), 15);
+    /// mgr.reduce_heap(CUDD_REORDER_SIFT, 0)?;
+    /// assert_eq!(f.node_count(), 7); // f is unchanged as a function
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "Cudd::ReduceHeap")]
     pub fn reduce_heap(&self, heuristic: CuddReorderingType, minsize: i32) -> Result<()> {
         let r = self.with(|dd| dd.reduce_heap(heuristic, minsize));

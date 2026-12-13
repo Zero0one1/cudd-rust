@@ -11,6 +11,24 @@ impl DdManager {
     /// variables in `cube` from `f`.
     ///
     /// Returns the abstracted BDD if successful; `None` otherwise.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.bdd_ith_var(0).unwrap(); // projection functions need no ref_
+    /// let y = dd.bdd_ith_var(1).unwrap();
+    /// let f = dd.bdd_and(x, y).unwrap();
+    /// dd.ref_(f);
+    /// // A single variable is a cube: (exists x. x & y) = y.
+    /// assert_eq!(dd.bdd_exist_abstract(f, x), Some(y));
+    /// // Quantify both: the cube x & y.
+    /// let cube = dd.bdd_and(x, y).unwrap(); // same node as f
+    /// assert_eq!(dd.bdd_exist_abstract(f, cube), Some(dd.read_one()));
+    /// dd.recursive_deref(f);
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_bddExistAbstract")]
     pub fn bdd_exist_abstract(&mut self, f: DdNode, cube: DdNode) -> Option<DdNode> {
         if self.bdd_check_positive_cube(cube) == 0 {
@@ -85,6 +103,22 @@ impl DdManager {
 
     /// Port of `Cudd_bddUnivAbstract`: universally abstracts all the
     /// variables in `cube` from `f`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.bdd_ith_var(0).unwrap(); // projection functions need no ref_
+    /// let y = dd.bdd_ith_var(1).unwrap();
+    /// let f = dd.bdd_or(x, y).unwrap();
+    /// dd.ref_(f);
+    /// // (forall x. x | y) = y, (forall y. x | y) = x.
+    /// assert_eq!(dd.bdd_univ_abstract(f, x), Some(y));
+    /// assert_eq!(dd.bdd_univ_abstract(f, y), Some(x));
+    /// dd.recursive_deref(f);
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_bddUnivAbstract")]
     pub fn bdd_univ_abstract(&mut self, f: DdNode, cube: DdNode) -> Option<DdNode> {
         if self.bdd_check_positive_cube(cube) == 0 {

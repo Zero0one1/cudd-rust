@@ -1,8 +1,8 @@
 //! Differential operations of work package G1a (cuddBddAbs.c, cuddAndAbs.c,
 //! cuddCof.c, cuddCompose.c, cuddGenCof.c).
 //!
-//! [`run_g1a`] runs a lockstep sequence that interleaves the core operations
-//! of [`crate::gen_op`] with the G1a operations of [`G1aOp`], and compares
+//! [`run_g1a`](crate::ops_g1a::run_g1a) runs a lockstep sequence that interleaves the core operations
+//! of [`crate::gen_op`] with the G1a operations of [`G1aOp`](crate::ops_g1a::G1aOp), and compares
 //! after every step exactly what [`crate::run`] compares: truth tables and
 //! `Cudd_DagSize` of every new result, scalar results, the manager counters
 //! (`keys`, `dead`, slots, `minDead`, GCs, peak nodes, order) and periodic
@@ -1444,7 +1444,7 @@ mod add {
     /// sides before each call through `Cudd_SetVarMap`).
     ///
     /// C's result then depends on the computed-table contents (see
-    /// [`non_sim_filter`]): within one call, whether the entry stored for
+    /// `non_sim_filter`): within one call, whether the entry stored for
     /// one cofactor is still there when the other cofactor looks it up
     /// depends on slot collisions, i.e. on node addresses in C and arena
     /// indices in Rust, and on the cache size. The mismatch rate falls with

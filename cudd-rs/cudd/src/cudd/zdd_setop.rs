@@ -47,6 +47,26 @@ impl DdManager {
     }
 
     /// Port of `Cudd_zddUnion`: computes the union of two ZDDs.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// // A manager with 3 ZDD variables: the universe {0, 1, 2}.
+    /// let mut dd = DdManager::init(0, 3, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let base = dd.read_one(); // {{}}: the family that holds only the empty set
+    /// // {{i}}: zdd_change toggles element i in every member.
+    /// let s: Vec<_> = (0..3).map(|i| { let z = dd.zdd_change(base, i).unwrap(); dd.ref_(z); z }).collect();
+    /// let u = dd.zdd_union(s[0], s[1]).unwrap(); // {{0}, {1}}
+    /// dd.ref_(u);
+    /// assert_eq!(dd.zdd_count(u), 2);
+    /// assert_eq!(dd.zdd_union(u, s[0]), Some(u)); // already a member
+    /// dd.recursive_deref_zdd(u);
+    /// for z in s {
+    ///     dd.recursive_deref_zdd(z);
+    /// }
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_zddUnion")]
     pub fn zdd_union(&mut self, p: DdNode, q: DdNode) -> Option<DdNode> {
         let mut res;
@@ -62,6 +82,27 @@ impl DdManager {
     }
 
     /// Port of `Cudd_zddIntersect`: computes the intersection of two ZDDs.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// // A manager with 3 ZDD variables: the universe {0, 1, 2}.
+    /// let mut dd = DdManager::init(0, 3, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let base = dd.read_one(); // {{}}: the family that holds only the empty set
+    /// // {{i}}: zdd_change toggles element i in every member.
+    /// let s: Vec<_> = (0..3).map(|i| { let z = dd.zdd_change(base, i).unwrap(); dd.ref_(z); z }).collect();
+    /// let a = dd.zdd_union(s[0], s[1]).unwrap(); // {{0}, {1}}
+    /// dd.ref_(a);
+    /// let b = dd.zdd_union(s[1], s[2]).unwrap(); // {{1}, {2}}
+    /// dd.ref_(b);
+    /// assert_eq!(dd.zdd_intersect(a, b), Some(s[1])); // {{1}}
+    /// assert_eq!(dd.zdd_intersect(s[0], s[2]), Some(dd.read_zero())); // the empty family
+    /// for z in [a, b].into_iter().chain(s) {
+    ///     dd.recursive_deref_zdd(z);
+    /// }
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_zddIntersect")]
     pub fn zdd_intersect(&mut self, p: DdNode, q: DdNode) -> Option<DdNode> {
         let mut res;

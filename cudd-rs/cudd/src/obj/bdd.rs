@@ -112,6 +112,20 @@ impl Bdd {
 
     /// Port of `BDD::ExistAbstract` with `limit = 0`: existential quantification
     /// of the variables of `cube`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.bdd_var(0)?;
+    /// let y = mgr.bdd_var(1)?;
+    /// let f = &x & &y;
+    /// assert!(f.exist_abstract(&x)? == y);
+    /// let both = mgr.compute_cube(&[x.clone(), y.clone()])?;
+    /// assert!(f.exist_abstract(&both)?.is_one());
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "BDD::ExistAbstract")]
     pub fn exist_abstract(&self, cube: &Bdd) -> Result<Bdd> {
         self.exist_abstract_limit(cube, 0)
@@ -169,6 +183,19 @@ impl Bdd {
     }
 
     /// Port of `BDD::Ite` with `limit = 0`: if `self` then `g` else `h`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.bdd_var(0)?;
+    /// let y = mgr.bdd_var(1)?;
+    /// let z = mgr.bdd_var(2)?;
+    /// let f = x.ite(&y, &z)?; // x ? y : z
+    /// assert!(f == (&x & &y) | (!&x & &z));
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "BDD::Ite")]
     pub fn ite(&self, g: &Bdd, h: &Bdd) -> Result<Bdd> {
         self.ite_limit(g, h, 0)
@@ -336,6 +363,19 @@ impl Bdd {
     }
 
     /// Port of `BDD::Permute`: renames variable `i` to `permut[i]`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.bdd_var(0)?;
+    /// let y = mgr.bdd_var(1)?;
+    /// let f = &x & !&y;
+    /// // permut[i] is the new index of variable i.
+    /// assert!(f.permute(&[1, 0])? == &y & !&x);
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "BDD::Permute")]
     pub fn permute(&self, permut: &[i32]) -> Result<Bdd> {
         self.op1(|dd, f| dd.bdd_permute(f, permut))

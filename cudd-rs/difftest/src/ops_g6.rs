@@ -211,7 +211,7 @@ pub struct DddmpStats {
     /// on both sides, compensating the replicated reference bug).
     pub binary_loads: usize,
     /// CNF files (identical on both sides) that C cannot read back (see
-    /// [`cnf_header_consistent`]).
+    /// `cnf_header_consistent`).
     pub cnf_inconsistent_headers: usize,
     /// `Dddmp_cuddBddDisplayBinary` calls not made in C because C would
     /// abort: it decodes the `.rootnames`/`.nodes` header lines as node

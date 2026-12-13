@@ -4,9 +4,9 @@
 //! * [`DdNode`] is an edge handle playing the role of a C `DdNode *`: bit 0 is
 //!   the complement bit, bits 4.. are an index into the node arena
 //!   (`DdManager::nodes`), bits 1..3 are zero. The value is thus the
-//!   pseudo address `index << 4 | complement` ([`DdNode::ptr`]) that the hash
+//!   pseudo address `index << 4 | complement` (`DdNode::ptr`) that the hash
 //!   functions see, at no cost (C hashes the pointer itself). The arena is
-//!   limited to [`DD_MAX_ARENA_NODES`] = 2^28 nodes, so it fits in 32 bits.
+//!   limited to `DD_MAX_ARENA_NODES` = 2^28 nodes, so it fits in 32 bits.
 //! * Arena slot 0 is the unique-table *sentinel* (`unique->sentinel` in C). Its
 //!   handle `DdNode(0)` doubles as C's `NULL`: the sentinel is never a valid
 //!   result, its children are `NULL`, and it terminates both sentinel-ended
@@ -144,6 +144,19 @@ impl DdNode {
     pub(crate) const NULL: DdNode = DdNode(0);
 
     /// `Cudd_Not`: complements an edge.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.bdd_ith_var(0).unwrap();
+    /// // BDD false is the complement of the constant one.
+    /// assert_eq!(dd.read_one().not(), dd.read_logic_zero());
+    /// assert!(x.not().is_complement());
+    /// assert_eq!(x.not().not(), x);
+    /// assert_eq!(x.not().regular(), x);
+    /// ```
     #[inline(always)]
     #[doc(alias = "Cudd_Not")]
     #[allow(clippy::should_implement_trait)]
@@ -668,7 +681,7 @@ impl DdManager {
 }
 
 /// `st_ptrhash`/`st_ptrcmp` see a `DdNode *`; the handle's pseudo-address
-/// [`DdNode::ptr`] (`index << 4 | complement`) stands in for it, so st tables
+/// `DdNode::ptr` (`index << 4 | complement`) stands in for it, so st tables
 /// keyed by nodes hash like C up to the address values. Iteration order of
 /// such tables therefore differs from C (see PROGRESS.md, Design issues).
 impl crate::st::StKeyBits for DdNode {

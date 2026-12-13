@@ -3,14 +3,18 @@
 //! One BDD variable per square says whether a queen sits there. The
 //! solutions are the assignments with exactly one queen per row and no two
 //! queens attacking each other; their number is the minterm count of the
-//! final BDD.
+//! final BDD. Automatic sifting keeps the BDD small while it is built.
 //!
 //! ```text
-//! cargo run --release --example n_queens -- 8
+//! cargo run --example n_queens          # 8 queens
+//! cargo run --release --example n_queens -- 10
 //! ```
 
-use cudd::cudd::cudd_h::CUDD_REORDER_SIFT;
 use cudd::obj::{Bdd, Cudd};
+use cudd::CUDD_REORDER_SIFT;
+
+/// Number of solutions of the n-queens problem, n = 0..=12 (OEIS A000170).
+const KNOWN: [f64; 13] = [1.0, 1.0, 0.0, 0.0, 2.0, 10.0, 4.0, 40.0, 92.0, 352.0, 724.0, 2680.0, 14200.0];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let n: usize = std::env::args().nth(1).map(|s| s.parse()).transpose()?.unwrap_or(8);
@@ -42,16 +46,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let solutions = queens.count_minterm((n * n) as i32)?;
-    println!("{} queens: {} solutions, BDD of {} nodes", n, solutions, queens.node_count());
+    println!(
+        "{} queens: {} solutions, BDD of {} nodes ({} reorderings)",
+        n,
+        solutions,
+        queens.node_count(),
+        mgr.read_reorderings()
+    );
+    if let Some(&known) = KNOWN.get(n) {
+        assert_eq!(solutions, known, "wrong number of solutions");
+    }
 
-    // Print one solution.
+    // Print one solution and check it.
     if !queens.is_zero() {
         let all: Vec<Bdd> = x.iter().flatten().cloned().collect();
         let one = queens.pick_one_minterm(&all)?;
-        for row in &x {
+        assert!(one <= queens, "the minterm must be a solution");
+        let mut placed = Vec::new();
+        for (r, row) in x.iter().enumerate() {
             // A square holds a queen iff the minterm implies its variable.
-            let line: String = row.iter().map(|q| if one <= *q { 'Q' } else { '.' }).collect();
+            let line: String = row
+                .iter()
+                .enumerate()
+                .map(|(c, q)| {
+                    if one <= *q {
+                        placed.push((r as i64, c as i64));
+                        'Q'
+                    } else {
+                        '.'
+                    }
+                })
+                .collect();
             println!("{}", line);
+        }
+        assert_eq!(placed.len(), n, "one queen per row");
+        for (i, &(r1, c1)) in placed.iter().enumerate() {
+            for &(r2, c2) in &placed[i + 1..] {
+                assert!(r1 != r2 && c1 != c2 && (r1 - r2).abs() != (c1 - c2).abs(), "queens attack each other");
+            }
         }
     }
     Ok(())

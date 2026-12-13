@@ -2,8 +2,8 @@
 //! cuddSubsetSP.c, cuddLevelQ.c, cuddDecomp.c, cuddSplit.c, cuddExport.c and
 //! the G5-dependent functions of cuddGenCof.c).
 //!
-//! [`run_g5`] runs a lockstep sequence that interleaves the core operations
-//! of [`crate::gen_op`] with the G5 operations of [`G5Op`] and compares after
+//! [`run_g5`](crate::ops_g5::run_g5) runs a lockstep sequence that interleaves the core operations
+//! of [`crate::gen_op`] with the G5 operations of [`G5Op`](crate::ops_g5::G5Op) and compares after
 //! every step: truth tables and `Cudd_DagSize` of every new result (and of
 //! both parts of a decomposition), the text the operation wrote to the
 //! manager's error stream (e.g. CUDD's "Wrong prediction" warnings), the
