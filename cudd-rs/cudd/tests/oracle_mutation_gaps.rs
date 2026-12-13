@@ -4,7 +4,8 @@
 //!
 //! * `ops_retry_after_forced_reordering`: the public BDD entry points of
 //!   cuddBddIte.c, cuddBddAbs.c, cuddAndAbs.c, cuddCompose.c, cuddGenCof.c
-//!   and the `Cudd_addApply`/`Cudd_addConstrain` wrappers are each
+//!   and the `Cudd_addApply`/`Cudd_addConstrain`/
+//!   `Cudd_addGeneralVectorCompose` wrappers are each
 //!   called right after `Cudd_SetNextReordering(0)`, so automatic
 //!   reordering fires inside the operation and the C `do { reordered = 0;
 //!   ... } while (reordered == 1)` retry loop must run. Without the retry
@@ -425,6 +426,52 @@ fn char_to_vect_retry_after_forced_reordering() {
         dd.recursive_deref(f);
     }
     assert!(reorderings > 0, "no reordering happened inside Cudd_bddCharToVect");
+}
+
+/// `Cudd_addPermute` with a reordering inside the call: the retry must give
+/// the permuted ADD. Reference counts are not checked: when
+/// `cuddUniqueInter` for the projection variable returns NULL (here because
+/// of the reordering), C's `cuddAddPermuteRecur` returns without releasing
+/// `T` and `E` (`if (var == NULL) return(NULL);`), and the faithful port leaks
+/// them too. See `verif/MUTATION_REPORT.md`.
+#[test]
+fn add_permute_retry_after_forced_reordering() {
+    let mut dd = DdManager::init(0, 0, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).unwrap();
+    let vars: Vec<DdNode> = (0..N).map(|_| dd.bdd_new_var().unwrap()).collect();
+    let mut rng = Rng(2718);
+    dd.autodyn_enable(R::Sift);
+    let mut reorderings = 0;
+    for _round in 0..12 {
+        let t = random_table(&mut rng);
+        let f = build(&mut dd, &vars, &t);
+        dd.ref_(f);
+        let fa = dd.bdd_to_add(f).unwrap();
+        dd.ref_(fa);
+        let x = rng.below(N);
+        let y = (x + 1 + rng.below(N - 1)) % N;
+        let mut perm: Vec<i32> = (0..N as i32).collect();
+        perm.swap(x, y);
+        let before = dd.read_reorderings();
+        dd.set_next_reordering(0);
+        let r = dd.add_permute(fa, &perm);
+        reorderings += dd.read_reorderings() - before;
+        let r = r.expect("Cudd_addPermute returned NULL after a reordering");
+        dd.ref_(r);
+        let mut inputs = vec![0i32; dd.read_size() as usize];
+        for m in 0..1usize << N {
+            for (i, v) in inputs.iter_mut().enumerate().take(N) {
+                *v = ((m >> i) & 1) as i32;
+            }
+            let (bx, by) = ((m >> x) & 1, (m >> y) & 1);
+            let src = (m & !(1 << x) & !(1 << y)) | (by << x) | (bx << y);
+            let want = if t[src] { 1.0 } else { 0.0 };
+            assert_eq!(dd.v(dd.eval(r, &inputs)), want, "Cudd_addPermute: wrong value");
+        }
+        dd.recursive_deref(r);
+        dd.recursive_deref(fa);
+        dd.recursive_deref(f);
+    }
+    assert!(reorderings > 0, "no reordering happened inside Cudd_addPermute");
 }
 
 /// A small cache with a hit-heavy workload must grow (`cuddCacheResize`
