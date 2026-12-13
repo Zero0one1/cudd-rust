@@ -189,11 +189,15 @@ impl DdManager {
     }
 
     /// Port of `Cudd_bddIsVar`: returns 1 if the given node is a BDD
-    /// variable; 0 otherwise.
+    /// variable; 0 otherwise (also for a complemented variable `!x`).
+    ///
+    /// C applies `cuddT`/`cuddE` to `f` without `Cudd_Regular`; for a
+    /// complemented handle that reads through a misaligned pointer (UB) and
+    /// in practice yields 0. Here complemented handles return 0 explicitly.
     #[doc(alias = "Cudd_bddIsVar")]
     pub fn bdd_is_var(&self, f: DdNode) -> i32 {
         let one = self.dd_one();
-        (!f.is_null() && self.cudd_t(f) == one && self.cudd_e(f) == one.not()) as i32
+        (!f.is_null() && !f.is_complement() && self.cudd_t(f) == one && self.cudd_e(f) == one.not()) as i32
     }
 
     /// Port of `Cudd_addIthVar`: returns the ADD variable with index i.
@@ -465,8 +469,13 @@ impl DdManager {
     /// function (the closure captures its own argument). Passing `None`
     /// unregisters a previously registered handler.
     #[doc(alias = "Cudd_RegisterTimeoutHandler")]
+    ///
+    /// A handler may (un)register handlers while it runs, as in C; the last
+    /// registration wins. While a handler runs, `read_timeout_handler`
+    /// returns `None` (the closure is borrowed by the call).
     pub fn register_timeout_handler(&mut self, handler: Option<DdTohfp>) {
         self.timeout_handler = handler;
+        self.timeout_handler_gen = self.timeout_handler_gen.wrapping_add(1);
     }
 
     /// Port of `Cudd_ReadTimeoutHandler`: reads the current timeout handler

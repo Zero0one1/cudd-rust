@@ -19,6 +19,8 @@
 pub mod ffi;
 /// G1a operations (abstraction, cofactors, composition, generalized cofactors).
 pub mod ops_g1a;
+/// G5 operations (approximation, subsetting, decomposition, splitting, export).
+pub mod ops_g5;
 pub mod ops_g3; // G3-add differential tests
 pub mod ops_g1b;
 pub mod ops_g2;

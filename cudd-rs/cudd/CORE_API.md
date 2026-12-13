@@ -16,6 +16,11 @@ the conventions that every package built on the core must follow. All items live
   - `DdCache` keys are `u32` (`uptr` of the pseudo pointers); code outside
     `cache.rs` should not touch cache entries.
 
+- 2026-12-13 (`trans-v2-corefix1`, behaviour fix, no signature change): a timeout handler
+  may call `register_timeout_handler` while it runs (e.g. `None` to unregister itself, or
+  another handler), and that registration now sticks as in C; before, the running handler
+  was put back whenever the slot was empty. While a handler runs,
+  `read_timeout_handler()` returns `None`.
 - 2026-12-13 (merge of P0-support into `trans-v2-core`; all additive, nothing renamed):
   - Crate layout: `crate::{st, mtr, epd, util}` are top-level modules; `apa.rs` moved
     into `crate::cudd` (`crate::cudd::apa`). Note `crate::util` (support: cfmt, qsort,
