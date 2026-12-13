@@ -297,6 +297,20 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   (without `ADD::Restrict`). `cargo doc --workspace --no-deps`: 0 warnings. All 9 examples run (exit 0,
   sensible output: 8 queens 92 solutions, adder equivalence and counterexample, sifting 2047 -> 21 nodes).
   Doc-tests 26/26. Merged tree: 0 warnings, 263/263 tests (31 ignored).
+- 2026-12-13 capi e058b97 (crate `cudd-capi`: C-ABI library exporting the cudd.h functions) MERGED.
+  `unsafe` audit: the only changed files that contain `unsafe` are under `capi/`; `cudd` keeps
+  `#![forbid(unsafe_code)]`; capi denies `unsafe_op_in_unsafe_fn`. Core-fix 2c2dc6d `DdNode::from_raw`
+  (new file raw_handle.rs) is safe: it relies only on bit 0 = complement, which holds under perf's
+  `index << 4` layout; a bad value gives a bad handle (panic or stale-pointer behaviour), never UB.
+  The naked x86-64 `Cudd_LdblCountMinterm` (`#[unsafe(naked)]` + `naked_asm!`, stable since 1.88)
+  builds on stable rustc 1.94.1 without feature flags. Reviewed: SysV argument registers kept,
+  buffer pointer in rcx, `sub rsp, 24` realigns to 16, `fld tbyte` returns in st(0). Gates (outputs in
+  `.temp/integrator/capi_out/`): `run_diff.sh`: t_add, t_bdd, t_extra, t_misc, t_reorder, t_zdd identical
+  to C; t_zddreord differs (Rust ZDD sifting is the G4b stub: order stays identity). `run_upstream.sh`: testextra
+  C/Rust vs golden 31/31, testmulti identical, testobj without testZdd2 identical (337 lines); the full
+  testobj aborts on the Rust side (`Invalid argument` from the unported `Cudd_zddShuffleHeap`, G4b) and C's
+  own testobj differs from test.out by an upstream newline quirk (3 lines). capi tests 2/2. Merged
+  tree: 0 warnings, 265/265 tests (31 ignored).
 
 ## Work packages
 
