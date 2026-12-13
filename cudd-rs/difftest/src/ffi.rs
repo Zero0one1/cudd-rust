@@ -13,6 +13,12 @@ pub struct DdManager {
     _private: [u8; 0],
 }
 
+/// Opaque C `FILE`.
+#[repr(C)]
+pub struct FILE {
+    _private: [u8; 0],
+}
+
 /// Opaque C `DdNode`.
 #[repr(C)]
 pub struct DdNode {
@@ -88,6 +94,18 @@ extern "C" {
 
     /* cuddCheck.c */
     pub fn Cudd_DebugCheck(table: *mut DdManager) -> c_int;
+
+    pub fn Cudd_PrintDebug(dd: *mut DdManager, f: *mut DdNode, n: c_int, pr: c_int) -> c_int;
+    pub fn Cudd_PrintMinterm(manager: *mut DdManager, node: *mut DdNode) -> c_int;
+    pub fn Cudd_ReadStdout(dd: *mut DdManager) -> *mut FILE;
+    pub fn Cudd_SetStdout(dd: *mut DdManager, fp: *mut FILE);
+
+    /* libc stdio, to capture C output */
+    pub fn tmpfile() -> *mut FILE;
+    pub fn fclose(fp: *mut FILE) -> c_int;
+    pub fn fflush(fp: *mut FILE) -> c_int;
+    pub fn rewind(fp: *mut FILE);
+    pub fn fread(ptr: *mut std::os::raw::c_void, size: usize, n: usize, fp: *mut FILE) -> usize;
 
     /* cuddInt.h (internal, but exported by libcudd.a) */
     pub fn cuddGarbageCollect(unique: *mut DdManager, clearCache: c_int) -> c_int;
