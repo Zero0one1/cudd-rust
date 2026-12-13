@@ -412,8 +412,15 @@ rules, gates, hazards, conflict-avoidance).
     wt/g1b-flake with a model-based classification.
 - 22:12 Usage 32% (6%/h; projecting about 79%). Launched PANIC (a91d0d630af73c155, wt/panic): reachable panics in the public
   API, a hostile-input fuzzer (both layers), compared against C error codes; fix (a)/(c) and graceful obj errors.
+- 22:20 **VERIF-1 done** (293k, about 4 h). 12 Rust-only and 12 C-vs-Rust Kani harnesses are proven: handle algebra, hash bounds,
+  the rehash split law, cache-key injectivity, and C≡Rust for ddHash, the cache slots, Cudd_Prime(<2^8) and Apa
+  add/sub/compare/shift. The manager-level proofs (unique-table canonicity, ITE, GC) are intractable: one symbolic
+  cuddUniqueInter step exceeds 8 GiB. 2 C defects found (Cudd_Prime wrap; ApaIntDivision through double; Kani produced
+  the counterexample class). The manager saved verif/REPORT.md (9c90bae). Queued.
 
 ## Lessons (verification)
+- Kani/CBMC: pure kernels prove in seconds, division doesn't scale, and the full manager is the wall (Vec heap +
+  field sensitivity). Prove an abstract model and refine to it; use exhaustive concrete testing for small n.
 - Mutation study: forcing auto-reordering inside every API call is the cheapest strong test; it killed mutants no difftest
   reached and exposed 2 C defects. Run every suite rather than scaling up one.
 - Label every call in a probe and use a watchdog that names the running op. Classify a hang by RSS: flat means a loop,
