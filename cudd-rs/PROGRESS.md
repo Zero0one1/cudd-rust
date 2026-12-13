@@ -213,6 +213,11 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   Follow-up for the spec agent: `bdd_minimize` and `split_set` are reported "not ported" but have been on
   trans-v2 since the g5 merge, so they should be wired into the Rust DdImpl (`zdd_dag_size` waits for g4a,
   `add_restrict` is still unported). Merged tree: 0 warnings, 188/188 tests (31 ignored).
+- 2026-12-13 xcpp 8988375 (`cudd::obj`) MERGED on VERIFIER-2's READY verdict
+  (`.temp/integrator/verdicts/trans-v2-xcpp.md`: about 3M BDD + 0.75M ADD obj_refcount steps on fresh salts,
+  testmulti/testobj against the C++ binaries; four non-blocking notes go to the xcpp agent). Light
+  check: conflicts in PROGRESS (union) and `cudd/src/lib.rs` (`pub mod dddmp;` + `pub mod obj;`).
+  Merged tree: 0 warnings, 203/203 tests (31 ignored); smoke `obj_refcount` salt 50611 × 50: 12/12.
 
 ## Work packages
 
