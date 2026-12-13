@@ -428,7 +428,9 @@ impl DdManager {
     /// if successful; 0 otherwise. The header names the manager by a fixed
     /// pseudo address of 0 (there is no stable address in Rust).
     #[doc(alias = "cuddHeapProfile")]
-    pub(crate) fn cudd_heap_profile(&mut self) -> i32 {
+    ///
+    /// Public because C applications include cuddInt.h for it (testcudd.c).
+    pub fn cudd_heap_profile(&mut self) -> i32 {
         let ntables = self.size;
         let mut largest: i32 = -1; /* index of the table with most live nodes */
         let mut maxnodes: i32 = -1; /* maximum number of live nodes in a table */

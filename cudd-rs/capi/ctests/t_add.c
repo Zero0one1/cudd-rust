@@ -105,6 +105,17 @@ int main(void)
         Cudd_RecursiveDeref(dd, A); Cudd_RecursiveDeref(dd, B);
     }
     t = Cudd_addCompose(dd, f, x[5], 0); Cudd_Ref(t); showadd(dd, "compose", t); Cudd_RecursiveDeref(dd, t);
+    /* Cudd_addRestrict: care sets as 0-1 ADDs. */
+    {
+        DdNode *c = apply(dd, Cudd_addOr, x[0], x[3]);
+        t = Cudd_addRestrict(dd, f, c); Cudd_Ref(t); showadd(dd, "restrict(f, x0|x3)", t); Cudd_RecursiveDeref(dd, t);
+        t = Cudd_addRestrict(dd, g, c); Cudd_Ref(t); showadd(dd, "restrict(g, x0|x3)", t); Cudd_RecursiveDeref(dd, t);
+        t = Cudd_addRestrict(dd, f, x[5]); Cudd_Ref(t); showadd(dd, "restrict(f, x5)", t); Cudd_RecursiveDeref(dd, t);
+        h = apply(dd, Cudd_addTimes, x[1], x[2]);
+        t = Cudd_addRestrict(dd, g, h); Cudd_Ref(t); showadd(dd, "restrict(g, x1x2) disjoint", t); Cudd_RecursiveDeref(dd, t);
+        Cudd_RecursiveDeref(dd, h);
+        Cudd_RecursiveDeref(dd, c);
+    }
     h = apply(dd, Cudd_addDivide, f, c3);
     t = Cudd_addRoundOff(dd, h, 2); Cudd_Ref(t); showadd(dd, "roundoff", t);
     Cudd_RecursiveDeref(dd, t); Cudd_RecursiveDeref(dd, h);

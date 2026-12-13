@@ -32,13 +32,15 @@ impl Default for Cudd {
 
 impl Clone for Cudd {
     /// Port of the copy constructor `Cudd(const Cudd &)`: another handle to the
-    /// same manager.
-    #[doc(alias = "Cudd::Cudd")]
+    /// same manager. Assignment (`Cudd::operator=`) is `clone` followed by
+    /// dropping the old handle.
+    #[doc(alias = "Cudd::Cudd", alias = "Cudd::operator=")]
     fn clone(&self) -> Cudd {
         if self.verbose() {
-            self.with(|dd| {
+            // Skipped during a `manager()` borrow, so that cloning never panics.
+            if let Ok(mut dd) = self.p.manager.try_borrow_mut() {
                 let _ = writeln!(dd.read_stdout(), "Cudd Copy Constructor");
-            });
+            }
         }
         self.clone_quiet()
     }
@@ -78,6 +80,7 @@ impl Cudd {
     /// Port of `Cudd::Cudd(numVars, numVarsZ, numSlots, cacheSize, maxMemory)`
     /// (`Cudd_Init`). Panics if the manager cannot be created (C++ calls the
     /// error handler with "Out of memory").
+    #[doc(alias = "Capsule::Capsule")]
     pub fn with_params(num_vars: u32, num_vars_z: u32, num_slots: u32, cache_size: u32, max_memory: usize) -> Cudd {
         let manager = match DdManager::init(num_vars, num_vars_z, num_slots, cache_size, max_memory) {
             Some(m) => m,
@@ -92,6 +95,7 @@ impl Cudd {
                 varnames: RefCell::new(Vec::new()),
                 verbose: Cell::new(false),
                 pending: RefCell::new(Vec::new()),
+                callback_panic: Rc::new(RefCell::new(None)),
             }),
         }
     }
@@ -207,6 +211,7 @@ impl Cudd {
 
     /// Port of `Cudd::bddVar()`: a new BDD variable (`Cudd_bddNewVar`).
     #[doc(alias = "Cudd::bddVar")]
+    #[doc(alias = "Cudd::bddVar()")]
     pub fn bdd_new_var(&self) -> Result<Bdd> {
         let r = self.with(|dd| dd.bdd_new_var());
         self.mk_bdd(r)
@@ -214,6 +219,7 @@ impl Cudd {
 
     /// Port of `Cudd::bddVar(int)`: the BDD variable with index `index`
     /// (`Cudd_bddIthVar`), created if needed.
+    #[doc(alias = "Cudd::bddVar(int)")]
     pub fn bdd_var(&self, index: i32) -> Result<Bdd> {
         let r = self.with(|dd| dd.bdd_ith_var(index));
         self.mk_bdd(r)
@@ -235,12 +241,14 @@ impl Cudd {
 
     /// Port of `Cudd::addVar()`: a new ADD variable (`Cudd_addNewVar`).
     #[doc(alias = "Cudd::addVar")]
+    #[doc(alias = "Cudd::addVar()")]
     pub fn add_new_var(&self) -> Result<Add> {
         let r = self.with(|dd| dd.add_new_var());
         self.mk_add(r)
     }
 
     /// Port of `Cudd::addVar(int)` (`Cudd_addIthVar`).
+    #[doc(alias = "Cudd::addVar(int)")]
     pub fn add_var(&self, index: i32) -> Result<Add> {
         let r = self.with(|dd| dd.add_ith_var(index));
         self.mk_add(r)
@@ -409,9 +417,31 @@ impl Cudd {
 
     /// Port of `Cudd::RegisterTerminationCallback`. The C callback argument is
     /// captured by the closure.
+    ///
+    /// The callback runs while the manager is busy, so it must not use this
+    /// module: any method of a `Cudd` or a DD panics there. If the callback
+    /// panics, the panic is caught, the running operation is told to terminate
+    /// (so it releases its intermediate results, as on `CUDD_TERMINATION`), and
+    /// the panic is resumed when the operation returns. Until the callback is
+    /// unregistered the manager owns it: a callback that captures a `Cudd` or a
+    /// DD of this manager keeps the manager alive (an `Rc` cycle), and it is
+    /// freed only by [`Cudd::unregister_termination_callback`].
     #[doc(alias = "Cudd::RegisterTerminationCallback")]
-    pub fn register_termination_callback(&self, callback: DdThfp) {
-        self.with(|dd| dd.register_termination_callback(callback))
+    pub fn register_termination_callback(&self, mut callback: DdThfp) {
+        let slot = Rc::clone(&self.p.callback_panic);
+        let wrapped: DdThfp = Box::new(move || {
+            if slot.borrow().is_some() {
+                return true; // already panicked: keep asking to terminate
+            }
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut callback)) {
+                Ok(stop) => stop,
+                Err(payload) => {
+                    *slot.borrow_mut() = Some(payload);
+                    true
+                }
+            }
+        });
+        self.with(|dd| dd.register_termination_callback(wrapped))
     }
 
     /// Port of `Cudd::UnregisterTerminationCallback`.
@@ -1580,5 +1610,188 @@ impl Cudd {
         }
         self.with(|dd| dd.deref(e));
         Ok((Bdd::wrap(self, e), m, n))
+    }
+}
+
+/// ZDD variables and trees, and the dump functions (C files of work packages
+/// G4a and G5).
+impl Cudd {
+    /// The variable names, if there is one for every BDD variable (the test
+    /// `operator<<` uses).
+    pub(crate) fn variable_names_if_complete(&self) -> Option<Vec<String>> {
+        let names = self.p.varnames.borrow().clone();
+        let size = self.with(|dd| dd.read_size());
+        (names.len() == size as usize).then_some(names)
+    }
+
+    /// Port of `Cudd::zddVarsFromBddVars`: creates `multiplicity` ZDD
+    /// variables for each BDD variable.
+    #[doc(alias = "Cudd::zddVarsFromBddVars")]
+    pub fn zdd_vars_from_bdd_vars(&self, multiplicity: i32) -> Result<()> {
+        let r = self.with(|dd| dd.zdd_vars_from_bdd_vars(multiplicity));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::ReadZddTree`.
+    #[doc(alias = "Cudd::ReadZddTree")]
+    pub fn read_zdd_tree(&self) -> Option<MtrNode> {
+        self.with(|dd| dd.read_zdd_tree())
+    }
+
+    /// Port of `Cudd::SetZddTree`. The tree must be built in
+    /// `manager().mtr_mut()`.
+    #[doc(alias = "Cudd::SetZddTree")]
+    pub fn set_zdd_tree(&self, tree: Option<MtrNode>) {
+        self.with(|dd| dd.set_zdd_tree(tree))
+    }
+
+    /// Port of `Cudd::FreeZddTree`.
+    #[doc(alias = "Cudd::FreeZddTree")]
+    pub fn free_zdd_tree(&self) {
+        self.with(|dd| dd.free_zdd_tree())
+    }
+
+    /// Port of `Cudd::zddPrintSubtable`. As in C, the node lines go to the
+    /// manager's stdout and the subtable headers to the process's standard
+    /// output.
+    #[doc(alias = "Cudd::zddPrintSubtable")]
+    pub fn zdd_print_subtable(&self) {
+        self.with(|dd| {
+            let _ = dd.read_stdout().flush();
+            dd.zdd_print_subtable()
+        })
+    }
+
+    /// Port of `Cudd::DumpDot` (`Cudd_DumpDot` for BDDs and ADDs,
+    /// `Cudd_zddDumpDot` for ZDDs) with `fp = stdout`: writes the DDs in DOT
+    /// format on the manager's stdout. `inames`/`onames` name the inputs and
+    /// outputs (`None`: C's `NULL`).
+    #[doc(alias = "Cudd::DumpDot")]
+    pub fn dump_dot<D: DdHandle>(&self, nodes: &[D], inames: Option<&[&str]>, onames: Option<&[&str]>) -> Result<()> {
+        let f = raw(self, nodes);
+        let r = self.with_out(|dd, out| dump_dot_raw::<D>(dd, &f, inames, onames, out));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::DumpDot` with an explicit `fp`.
+    pub fn dump_dot_to<D: DdHandle>(
+        &self,
+        nodes: &[D],
+        inames: Option<&[&str]>,
+        onames: Option<&[&str]>,
+        fp: &mut dyn Write,
+    ) -> Result<()> {
+        let f = raw(self, nodes);
+        let r = self.with(|dd| dump_dot_raw::<D>(dd, &f, inames, onames, fp));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::DumpDaVinci` (BDDs or ADDs) with `fp = stdout`.
+    #[doc(alias = "Cudd::DumpDaVinci")]
+    pub fn dump_da_vinci<D: Abdd>(&self, nodes: &[D], inames: Option<&[&str]>, onames: Option<&[&str]>) -> Result<()> {
+        let f = raw(self, nodes);
+        let r = self.with_out(|dd, out| dd.dump_da_vinci(f.len() as i32, &f, inames, onames, out));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::DumpDaVinci` with an explicit `fp`.
+    pub fn dump_da_vinci_to<D: Abdd>(
+        &self,
+        nodes: &[D],
+        inames: Option<&[&str]>,
+        onames: Option<&[&str]>,
+        fp: &mut dyn Write,
+    ) -> Result<()> {
+        let f = raw(self, nodes);
+        let r = self.with(|dd| dd.dump_da_vinci(f.len() as i32, &f, inames, onames, fp));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::DumpBlif` with `fp = stdout`: writes the BDDs as a BLIF
+    /// model named `mname` (`None`: `"DD"`). `mv` selects the multi-valued
+    /// (`.def`) form of the output.
+    #[doc(alias = "Cudd::DumpBlif")]
+    pub fn dump_blif(
+        &self,
+        nodes: &[Bdd],
+        inames: Option<&[&str]>,
+        onames: Option<&[&str]>,
+        mname: Option<&str>,
+        mv: bool,
+    ) -> Result<()> {
+        let f = raw(self, nodes);
+        let r = self.with_out(|dd, out| dd.dump_blif(f.len() as i32, &f, inames, onames, mname, out, mv as i32));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::DumpBlif` with an explicit `fp`.
+    pub fn dump_blif_to(
+        &self,
+        nodes: &[Bdd],
+        inames: Option<&[&str]>,
+        onames: Option<&[&str]>,
+        mname: Option<&str>,
+        fp: &mut dyn Write,
+        mv: bool,
+    ) -> Result<()> {
+        let f = raw(self, nodes);
+        let r = self.with(|dd| dd.dump_blif(f.len() as i32, &f, inames, onames, mname, fp, mv as i32));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::DumpDDcal` with `fp = stdout`.
+    #[doc(alias = "Cudd::DumpDDcal")]
+    pub fn dump_ddcal(&self, nodes: &[Bdd], inames: Option<&[&str]>, onames: Option<&[&str]>) -> Result<()> {
+        let f = raw(self, nodes);
+        let r = self.with_out(|dd, out| dd.dump_ddcal(f.len() as i32, &f, inames, onames, out));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::DumpDDcal` with an explicit `fp`.
+    pub fn dump_ddcal_to(
+        &self,
+        nodes: &[Bdd],
+        inames: Option<&[&str]>,
+        onames: Option<&[&str]>,
+        fp: &mut dyn Write,
+    ) -> Result<()> {
+        let f = raw(self, nodes);
+        let r = self.with(|dd| dd.dump_ddcal(f.len() as i32, &f, inames, onames, fp));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::DumpFactoredForm` with `fp = stdout`.
+    #[doc(alias = "Cudd::DumpFactoredForm")]
+    pub fn dump_factored_form(&self, nodes: &[Bdd], inames: Option<&[&str]>, onames: Option<&[&str]>) -> Result<()> {
+        let f = raw(self, nodes);
+        let r = self.with_out(|dd, out| dd.dump_factored_form(f.len() as i32, &f, inames, onames, out));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::DumpFactoredForm` with an explicit `fp`.
+    pub fn dump_factored_form_to(
+        &self,
+        nodes: &[Bdd],
+        inames: Option<&[&str]>,
+        onames: Option<&[&str]>,
+        fp: &mut dyn Write,
+    ) -> Result<()> {
+        let f = raw(self, nodes);
+        let r = self.with(|dd| dd.dump_factored_form(f.len() as i32, &f, inames, onames, fp));
+        self.mgr_check_int(r != 0)
+    }
+}
+
+fn dump_dot_raw<D: DdHandle>(
+    dd: &mut DdManager,
+    f: &[DdNode],
+    inames: Option<&[&str]>,
+    onames: Option<&[&str]>,
+    fp: &mut dyn Write,
+) -> i32 {
+    if D::is_zdd() {
+        dd.zdd_dump_dot(f.len() as i32, f, inames, onames, fp)
+    } else {
+        dd.dump_dot(f.len() as i32, f, inames, onames, fp)
     }
 }

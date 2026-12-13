@@ -1,4 +1,4 @@
-cudd.h public functions: 468; generated 373, manual 91, stub (aborts) 4, not exported 0
+cudd.h public functions: 468; generated 374, manual 91, stub (aborts) 3, not exported 0
 generated  Cudd_addNewVar
 generated  Cudd_addNewVarAtLevel
 generated  Cudd_bddNewVar
@@ -316,7 +316,7 @@ generated  Cudd_bddRestrict
 generated  Cudd_bddNPAnd
 generated  Cudd_addConstrain
 generated  Cudd_bddConstrainDecomp
-stub       Cudd_addRestrict: exported, aborts when called
+generated  Cudd_addRestrict
 generated  Cudd_bddCharToVect
 generated  Cudd_bddLICompaction
 generated  Cudd_bddSqueeze

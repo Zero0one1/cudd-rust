@@ -63,7 +63,9 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | verif | VERIF-1 Kani bounded proofs | .temp/wt/verif | 18:12 | | | |
 | g5 | approx/subset/decomp/split/export (+ bddMinimize, SubsetCompress) | .temp/wt/g5 (from g1a) | 17:28 | 18:05 | 260k | done; queued |
 | capi | C-ABI drop-in cdylib (unsafe only there) | .temp/wt/capi | 19:52 | | | |
-| docs | crate docs, examples, publish dry-run | .temp/wt/docs | 19:52 | | | |
+| docs | crate docs, examples, publish dry-run | .temp/wt/docs | 19:52 | 20:22 | 236k | done; queued |
+| san | ASan/UBSan audit of C defects | .temp/wt/san | 20:32 | | | |
+| ergo | additive obj conveniences | .temp/wt/ergo | 20:32 | | | |
 
 The phase-B agents branch from trans-v2-core and follow `.temp/briefs/COMMON.md` (the shared brief:
 rules, gates, hazards, conflict-avoidance).
@@ -289,6 +291,30 @@ rules, gates, hazards, conflict-avoidance).
     testobj/testmulti, own C programs) on the Rust port. It serves compatibility and gives a second differential harness.
   - DOCS (a30ec16e238f3dc71, wt/docs): crate docs, 7 examples, doc-tests, publish dry-run, README status.
   Disk: /utils 93% used (134G free); .temp is 36G. Watch it.
+- 20:05 **perf merged** (5f8783b). Told g4b, verif, capi and docs to merge trans-v2.
+  xcpp2 done (efdbabb): obj layer has the G4a/G5 wrappers, testobj compares all 602 lines (176 in a fresh manager because of
+  the G4b gap; a third detection of the same gap), callback panics no longer leak, and clone-while-borrowed is deferred.
+  X-cpp 486/496 by hand. New C defect: Cudd_SplitSet leaks refs (53 of 2000 calls in libcudd). Queued after g7tests.
+- 20:10 **g1a-r + spec2 merged** (8051edd, 6c896d6). trans-v2 now runs all 272 spec items for Rust. Asked mut for a checkpoint
+  (87 min without a commit). g4b, verif, capi and docs merged trans-v2 after perf.
+- 20:25 DOCS done (235k tokens): 0 rustdoc warnings, 9 examples, 26 doc-tests, publish dry-run OK; queued after xcpp2.
+  **For the user:** the crates.io name `cudd` is taken by an unrelated crate. Options: package `cudd-rs` with
+  `[lib] name = "cudd"`. Not decided; we are not publishing anyway.
+  It listed 11 usability problems. Plan an ERGO follow-up (additive only, obj layer) after xcpp2 merges:
+  - obj dddmp store/load;
+  - `Bdd::from_referenced`;
+  - `DdManager::new()`/Default;
+  - a `Zdd::manager` naming alias;
+  - `rust-version = 1.85`.
+  Keep the faithful C-style signatures (i32 returns etc.) as they are.
+- 20:30 **g7tests + xcpp2 merged** (+ testdddmp path fix, + obj Add::restrict by the integrator). verif c6b1162: 12 L1/L2 Kani
+  harnesses pass on the new layout. Cudd_Init verifies (213 s, 3.7 GB); a symbolic cuddUniqueInter step exceeds 8 GiB.
+  New C defect: Cudd_Prime 32-bit i*i overflow (kept).
+  Usage 24%, only 3%/h, projecting about 70%. **Launched 2 agents:**
+  - SAN (a6094d4f3929f0301, wt/san): ASan+UBSan build of C CUDD; runs our C-side harnesses and classifies reports against the
+    C-defect tally (research data point: differential testing vs sanitizers).
+  - ERGO (aa3f81ab27a9f1a1e, wt/ergo): additive obj conveniences (dddmp for obj, from_referenced, DdManager::new, rust-version).
+    It avoids README/lib.rs until docs merges.
 
 ## Lessons (verification)
 - Placeholders for unported cases must fail loudly (panic "not ported" or a dedicated error), not return a plausible
@@ -319,6 +345,8 @@ rules, gates, hazards, conflict-avoidance).
 | 19:10 | 19% | 7 active. About 6.5%/h, projecting about 90%. On target. spec2 done; g4a fixing; verif quiet for 64 min (CBMC). |
 | 19:30 | 20% | 3%/h over the last 20 min (fewer agents); 5.6%/h average projects about 79%. ZDD follow-ups will raise it; re-check 20:10. |
 | 19:50 | 21% | about 3%/h for the last 40 min; projecting about 72%. Added CAPI and DOCS agents. |
+| 20:10 | 23% | 6%/h with CAPI and DOCS running; projecting about 82%. Fine; re-check 20:30. |
+| 20:30 | 24% | 3%/h; projecting about 70%. Added SAN and ERGO. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |

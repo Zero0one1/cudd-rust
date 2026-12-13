@@ -21,7 +21,14 @@ pub struct Add {
     pub(crate) node: DdNode,
 }
 
-impl_dd!(Add, "Add", false);
+impl_dd!(
+    Add,
+    "Add",
+    false,
+    #[doc(alias = "ABDD::~ABDD")],
+    #[doc(alias = "ADD::operator=")],
+    #[doc(alias = "ABDD::operator==", alias = "ABDD::operator!=")]
+);
 impl_abdd!(Add);
 
 impl Abdd for Add {
@@ -362,6 +369,12 @@ impl Add {
     #[doc(alias = "ADD::Constrain")]
     pub fn constrain(&self, c: &Add) -> Result<Add> {
         self.op2(c, |dd, f, c| dd.add_constrain(f, c))
+    }
+
+    /// Port of `ADD::Restrict` (`Cudd_addRestrict`).
+    #[doc(alias = "ADD::Restrict")]
+    pub fn restrict(&self, c: &Add) -> Result<Add> {
+        self.op2(c, |dd, f, c| dd.add_restrict(f, c))
     }
 
     /// Port of `ADD::MatrixMultiply`: `self × b`, summing over the variables `z`.

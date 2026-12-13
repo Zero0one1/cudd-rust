@@ -1369,5 +1369,4 @@ unsupported_fns! {
     Cudd_MakeZddTreeNode(dd: *mut DdManagerC, low: c_uint, size: c_uint, type_: c_uint) -> *mut c_void; "not ported"
     Cudd_zddShuffleHeap(dd: *mut DdManagerC, permutation: *mut c_int) -> c_int; "not ported"
     Cudd_zddSymmProfile(dd: *mut DdManagerC, lower: c_int, upper: c_int); "not ported"
-    Cudd_addRestrict(dd: *mut DdManagerC, f: *mut DdNodeC, c: *mut DdNodeC) -> *mut DdNodeC; "not ported"
 }

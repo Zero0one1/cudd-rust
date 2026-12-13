@@ -1968,6 +1968,13 @@ pub unsafe extern "C" fn Cudd_bddConstrainDecomp(dd: *mut DdManagerC, f: *mut Dd
     match dd.bdd_constrain_decomp(node_in(f)) { Some(v) => malloc_nodes(slot_, &v), None => std::ptr::null_mut() }
 }
 
+/// `DdNode * Cudd_addRestrict(DdManager * dd, DdNode * f, DdNode * c)` (cudd.h).
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_addRestrict(dd: *mut DdManagerC, f: *mut DdNodeC, c: *mut DdNodeC) -> *mut DdNodeC {
+    let (dd, slot_) = unsafe { mgr(dd) };
+    node_opt_out(slot_, dd.add_restrict(node_in(f), node_in(c)))
+}
+
 /// `DdNode ** Cudd_bddCharToVect(DdManager * dd, DdNode * f)` (cudd.h).
 #[no_mangle]
 pub unsafe extern "C" fn Cudd_bddCharToVect(dd: *mut DdManagerC, f: *mut DdNodeC) -> *mut *mut DdNodeC {

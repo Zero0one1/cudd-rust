@@ -1,4 +1,4 @@
-//! Operator overloads of the C++ classes `BDD` and `ADD`.
+//! Operator overloads of the C++ classes `BDD`, `ADD` and `ZDD`.
 //!
 //! Every binary operator works on all four combinations of owned values and
 //! references (`&f & &g`, `f & &g`, `&f & g`, `f & g`), and has an assigning form
@@ -11,7 +11,7 @@ use std::ops::{
     Sub, SubAssign,
 };
 
-use super::{Add, Bdd, Result};
+use super::{Add, Bdd, Result, Zdd};
 
 fn unwrap_op<T>(r: Result<T>) -> T {
     match r {
@@ -21,10 +21,11 @@ fn unwrap_op<T>(r: Result<T>) -> T {
 }
 
 macro_rules! binop {
-    ($t:ident, $tr:ident, $m:ident, $atr:ident, $am:ident, $cxx:literal, $f:expr) => {
+    ($t:ident, $tr:ident, $m:ident, $atr:ident, $am:ident, $cxx:literal, $f:expr, #[$op:meta], #[$aop:meta]) => {
         impl<'a, 'b> $tr<&'b $t> for &'a $t {
             type Output = $t;
             #[doc = concat!("Port of `", $cxx, "`.")]
+            #[$op]
             fn $m(self, rhs: &'b $t) -> $t {
                 let f: fn(&$t, &$t) -> Result<$t> = $f;
                 unwrap_op(f(self, rhs))
@@ -50,6 +51,7 @@ macro_rules! binop {
         }
         impl<'b> $atr<&'b $t> for $t {
             #[doc = concat!("Port of `", $cxx, "=`: the result is built before the old value is dropped.")]
+            #[$aop]
             fn $am(&mut self, rhs: &'b $t) {
                 *self = (&*self).$m(rhs);
             }
@@ -64,19 +66,186 @@ macro_rules! binop {
 
 // BDD: `*` and `&` are conjunction, `+` and `|` disjunction, `^` exclusive or,
 // `-` is `f & !g`.
-binop!(Bdd, BitAnd, bitand, BitAndAssign, bitand_assign, "BDD::operator&", |f, g| f.and(g));
-binop!(Bdd, Mul, mul, MulAssign, mul_assign, "BDD::operator*", |f, g| f.and(g));
-binop!(Bdd, BitOr, bitor, BitOrAssign, bitor_assign, "BDD::operator|", |f, g| f.or(g));
-binop!(Bdd, AddOp, add, AddAssign, add_assign, "BDD::operator+", |f, g| f.or(g));
-binop!(Bdd, BitXor, bitxor, BitXorAssign, bitxor_assign, "BDD::operator^", |f, g| f.xor(g));
-binop!(Bdd, Sub, sub, SubAssign, sub_assign, "BDD::operator-", |f, g| f.and_not(g));
+binop!(
+    Bdd,
+    BitAnd,
+    bitand,
+    BitAndAssign,
+    bitand_assign,
+    "BDD::operator&",
+    |f, g| f.and(g),
+    #[doc(alias = "BDD::operator&")],
+    #[doc(alias = "BDD::operator&=")]
+);
+binop!(
+    Bdd,
+    Mul,
+    mul,
+    MulAssign,
+    mul_assign,
+    "BDD::operator*",
+    |f, g| f.and(g),
+    #[doc(alias = "BDD::operator*")],
+    #[doc(alias = "BDD::operator*=")]
+);
+binop!(
+    Bdd,
+    BitOr,
+    bitor,
+    BitOrAssign,
+    bitor_assign,
+    "BDD::operator|",
+    |f, g| f.or(g),
+    #[doc(alias = "BDD::operator|")],
+    #[doc(alias = "BDD::operator|=")]
+);
+binop!(
+    Bdd,
+    AddOp,
+    add,
+    AddAssign,
+    add_assign,
+    "BDD::operator+",
+    |f, g| f.or(g),
+    #[doc(alias = "BDD::operator+")],
+    #[doc(alias = "BDD::operator+=")]
+);
+binop!(
+    Bdd,
+    BitXor,
+    bitxor,
+    BitXorAssign,
+    bitxor_assign,
+    "BDD::operator^",
+    |f, g| f.xor(g),
+    #[doc(alias = "BDD::operator^")],
+    #[doc(alias = "BDD::operator^=")]
+);
+binop!(
+    Bdd,
+    Sub,
+    sub,
+    SubAssign,
+    sub_assign,
+    "BDD::operator-",
+    |f, g| f.and_not(g),
+    #[doc(alias = "BDD::operator-")],
+    #[doc(alias = "BDD::operator-=")]
+);
+
+// ZDD: `*` and `&` are intersection, `+` and `|` union, `-` difference.
+binop!(
+    Zdd,
+    Mul,
+    mul,
+    MulAssign,
+    mul_assign,
+    "ZDD::operator*",
+    |f, g| f.intersect(g),
+    #[doc(alias = "ZDD::operator*")],
+    #[doc(alias = "ZDD::operator*=")]
+);
+binop!(
+    Zdd,
+    BitAnd,
+    bitand,
+    BitAndAssign,
+    bitand_assign,
+    "ZDD::operator&",
+    |f, g| f.intersect(g),
+    #[doc(alias = "ZDD::operator&")],
+    #[doc(alias = "ZDD::operator&=")]
+);
+binop!(
+    Zdd,
+    AddOp,
+    add,
+    AddAssign,
+    add_assign,
+    "ZDD::operator+",
+    |f, g| f.union(g),
+    #[doc(alias = "ZDD::operator+")],
+    #[doc(alias = "ZDD::operator+=")]
+);
+binop!(
+    Zdd,
+    BitOr,
+    bitor,
+    BitOrAssign,
+    bitor_assign,
+    "ZDD::operator|",
+    |f, g| f.union(g),
+    #[doc(alias = "ZDD::operator|")],
+    #[doc(alias = "ZDD::operator|=")]
+);
+binop!(
+    Zdd,
+    Sub,
+    sub,
+    SubAssign,
+    sub_assign,
+    "ZDD::operator-",
+    |f, g| f.diff(g),
+    #[doc(alias = "ZDD::operator-")],
+    #[doc(alias = "ZDD::operator-=")]
+);
 
 // ADD: `+`, `*`, `-` are arithmetic; `&` is times and `|` is `Cudd_addOr`.
-binop!(Add, AddOp, add, AddAssign, add_assign, "ADD::operator+", |f, g| f.plus(g));
-binop!(Add, Mul, mul, MulAssign, mul_assign, "ADD::operator*", |f, g| f.times(g));
-binop!(Add, Sub, sub, SubAssign, sub_assign, "ADD::operator-", |f, g| f.minus(g));
-binop!(Add, BitAnd, bitand, BitAndAssign, bitand_assign, "ADD::operator&", |f, g| f.times(g));
-binop!(Add, BitOr, bitor, BitOrAssign, bitor_assign, "ADD::operator|", |f, g| f.or(g));
+binop!(
+    Add,
+    AddOp,
+    add,
+    AddAssign,
+    add_assign,
+    "ADD::operator+",
+    |f, g| f.plus(g),
+    #[doc(alias = "ADD::operator+")],
+    #[doc(alias = "ADD::operator+=")]
+);
+binop!(
+    Add,
+    Mul,
+    mul,
+    MulAssign,
+    mul_assign,
+    "ADD::operator*",
+    |f, g| f.times(g),
+    #[doc(alias = "ADD::operator*")],
+    #[doc(alias = "ADD::operator*=")]
+);
+binop!(
+    Add,
+    Sub,
+    sub,
+    SubAssign,
+    sub_assign,
+    "ADD::operator-",
+    |f, g| f.minus(g),
+    #[doc(alias = "ADD::operator-")],
+    #[doc(alias = "ADD::operator-=")]
+);
+binop!(
+    Add,
+    BitAnd,
+    bitand,
+    BitAndAssign,
+    bitand_assign,
+    "ADD::operator&",
+    |f, g| f.times(g),
+    #[doc(alias = "ADD::operator&")],
+    #[doc(alias = "ADD::operator&=")]
+);
+binop!(
+    Add,
+    BitOr,
+    bitor,
+    BitOrAssign,
+    bitor_assign,
+    "ADD::operator|",
+    |f, g| f.or(g),
+    #[doc(alias = "ADD::operator|")],
+    #[doc(alias = "ADD::operator|=")]
+);
 
 impl Not for &Bdd {
     type Output = Bdd;
@@ -96,6 +265,7 @@ impl Not for Bdd {
 impl Not for &Add {
     type Output = Add;
     /// Port of `ADD::operator~` (`Cudd_addCmpl`).
+    #[doc(alias = "ADD::operator~")]
     fn not(self) -> Add {
         unwrap_op(self.cmpl())
     }
@@ -111,6 +281,7 @@ impl Not for Add {
 impl Neg for &Add {
     type Output = Add;
     /// Port of unary `ADD::operator-` (`Cudd_addNegate`).
+    #[doc(alias = "ADD::operator-()")]
     fn neg(self) -> Add {
         unwrap_op(self.negate())
     }
@@ -124,10 +295,11 @@ impl Neg for Add {
 }
 
 macro_rules! partial_ord {
-    ($t:ident, $cxx:literal) => {
+    ($t:ident, $cxx:literal, #[$aliases:meta]) => {
         impl PartialOrd for $t {
             /// `Less` if `self < other` (strictly contained), `Greater` for the
             /// converse, `None` if incomparable.
+            #[$aliases]
             fn partial_cmp(&self, other: &$t) -> Option<Ordering> {
                 if self == other {
                     Some(Ordering::Equal)
@@ -161,5 +333,19 @@ macro_rules! partial_ord {
     };
 }
 
-partial_ord!(Bdd, "BDD");
-partial_ord!(Add, "ADD");
+partial_ord!(
+    Bdd,
+    "BDD",
+    #[doc(alias = "BDD::operator<=", alias = "BDD::operator>=", alias = "BDD::operator<", alias = "BDD::operator>")]
+);
+partial_ord!(
+    Add,
+    "ADD",
+    #[doc(alias = "ADD::operator<=", alias = "ADD::operator>=", alias = "ADD::operator<", alias = "ADD::operator>")]
+);
+// ZDD: `<=` is set inclusion (`Cudd_zddDiffConst(f, g) == zero`).
+partial_ord!(
+    Zdd,
+    "ZDD",
+    #[doc(alias = "ZDD::operator<=", alias = "ZDD::operator>=", alias = "ZDD::operator<", alias = "ZDD::operator>")]
+);

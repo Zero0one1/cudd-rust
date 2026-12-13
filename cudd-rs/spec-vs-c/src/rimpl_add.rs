@@ -1,6 +1,4 @@
 //! [`AddOps`] for the Rust port: one-to-one with the C adapter in `ops_add.rs`.
-//!
-//! `Cudd_addRestrict` is not ported yet (listed in `RustImpl::UNPORTED`).
 
 use std::collections::HashMap;
 
@@ -209,9 +207,7 @@ impl AddOps for RustImpl {
         self.keep(r)
     }
     bin!(add_constrain);
-    fn add_restrict(&mut self, _f: DdNode, _c: DdNode) -> Option<DdNode> {
-        panic!("not ported: Cudd_addRestrict")
-    }
+    bin!(add_restrict);
     fn add_xeqy(&mut self, x: &[usize], y: &[usize]) -> Option<DdNode> {
         let (xs, ys) = (self.add_vars_of(x), self.add_vars_of(y));
         let r = self.dd.get_mut().add_xeqy(x.len() as i32, &xs, &ys);

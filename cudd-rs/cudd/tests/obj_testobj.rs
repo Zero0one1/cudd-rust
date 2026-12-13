@@ -14,13 +14,19 @@
 //! first `dashed`, `dotted` and `N bytes` of each line, delete lines with
 //! `N ms`, and delete everything from the line containing `modifiable` on.
 //!
-//! **Pending parts.** Some C++ members call C functions that are not merged yet
-//! (ZDD algebra: G4a; `Cudd_DumpDot`, `Cudd_FactoredFormString`, approximation
-//! and decomposition: G5). Those statements are not run, and the reference lines
-//! they produce are listed in [`PENDING`] and left out of the comparison. One
-//! side effect of a pending call is reproduced so that the later sections can be
-//! compared: `Cudd_zddDumpDot` (via `Cudd_zddSupport`) creates the BDD variables
-//! 7..13 in `testZdd2`, which changes the width of the later minterm listings.
+//! **Pending part.** In the C++ run `Cudd_zddVarsFromBddVars(2)` in `testZdd2`
+//! finds the two ZDD variables of `Cudd(0, 2)` and calls `Cudd_zddShuffleHeap`,
+//! which belongs to ZDD reordering (G4b) and is not ported; the port returns
+//! `CUDD_INVALID_ARG` there. The rest of `testZdd2` is then skipped in the main
+//! sequence and its reference lines are listed in [`PENDING`]. One side effect
+//! of the skipped part is reproduced, so that the later sections can be
+//! compared: `Cudd_zddDumpDot` (via `Cudd_zddSupport`) creates the BDD
+//! variables 7..13, which changes the width of the later minterm listings.
+//! The skipped part is checked on its own by
+//! `testzdd2_in_fresh_manager_reproduces_cpp_output`, in a manager without ZDD
+//! variables, where `Cudd_zddVarsFromBddVars` takes its all-new path. Together
+//! the two tests compare every line of the filtered reference.
+//!
 //! Two lines exercise the C++ "empty DD" (`BDD()`), which does not exist in
 //! Rust; they are produced by the test itself and listed in [`EMULATED`].
 
@@ -31,14 +37,11 @@ use std::rc::Rc;
 use cudd::obj::{Bdd, Cudd, CuddError};
 
 /// Lines of the filtered reference (1-based) whose statements are pending.
-const PENDING: &[(usize, usize, &str)] = &[
-    (62, 69, "testZdd: ZDD union/difference/print (G4a)"),
-    (104, 162, "testBdd2: Cudd_DumpDot (G5)"),
-    (179, 207, "testBdd3: RemapUnderApprox and GenConjDecomp (G5)"),
-    (233, 473, "testZdd2: Cudd_DumpDot, zddVarsFromBddVars, zddIsop, ZDD printing, zddDumpDot (G4a, G5)"),
-    (485, 538, "testBdd5: Cudd_DumpDot (G5)"),
-    (592, 593, "testErrorHandling: operator<< (Cudd_FactoredFormString, G5)"),
-];
+const PENDING: &[(usize, usize, &str)] = &[(
+    298,
+    473,
+    "testZdd2 after zddVarsFromBddVars(2): that call needs Cudd_zddShuffleHeap (G4b) because testZdd created ZDD variables",
+)];
 
 /// Lines produced by the test, not by the library (C++ empty-DD semantics).
 const EMULATED: &[(usize, &str)] = &[
@@ -196,9 +199,24 @@ fn test_zdd(mgr: &Cudd, verbosity: i32, o: &Shared) -> R {
     if verbosity != 0 {
         out!(o, "Entering testZdd\n");
     }
-    let _v = mgr.zdd_var(0)?;
-    let _w = mgr.zdd_var(1)?;
-    // PENDING (G4a): s = v + w; s.print; v < s; s -= v; s.print.
+    let v = mgr.zdd_var(0)?;
+    let w = mgr.zdd_var(1)?;
+
+    let mut s = &v + &w;
+    if verbosity != 0 {
+        out!(o, "s");
+    }
+    s.print(2, verbosity)?;
+
+    if verbosity != 0 {
+        out!(o, "v is{} less than s\n", if v < s { "" } else { " not" });
+    }
+
+    s -= &v;
+    if verbosity != 0 {
+        out!(o, "s");
+    }
+    s.print(2, verbosity)?;
     Ok(())
 }
 
@@ -234,7 +252,11 @@ fn test_bdd2(mgr: &Cudd, verbosity: i32, o: &Shared) -> R {
             v.print_cover()?;
         }
     }
-    // PENDING (G5): mgr.DumpDot(vect, inames, onames).
+    // v0,...,v3 suffice if testBdd2 is called before testBdd3.
+    if verbosity != 0 {
+        let onames = ["v0", "v1", "v2", "v3", "v4", "v5"];
+        mgr.dump_dot(&vect, Some(&inames), Some(&onames))?;
+    }
     Ok(())
 }
 
@@ -257,7 +279,24 @@ fn test_bdd3(mgr: &Cudd, verbosity: i32, o: &Shared) -> R {
         out!(o, "f");
     }
     f.print(6, verbosity)?;
-    // PENDING (G5): f.RemapUnderApprox(6), f.GenConjDecomp(&g, &h).
+
+    let f1 = f.remap_under_approx(6, 0, 1.0)?;
+    if verbosity != 0 {
+        out!(o, "f1");
+    }
+    f1.print(6, verbosity)?;
+    if verbosity != 0 {
+        out!(o, "f1 is{} less than or equal to f\n", if f1 <= f { "" } else { " not" });
+    }
+
+    let (g, h) = f.gen_conj_decomp()?;
+    if verbosity != 0 {
+        out!(o, "g");
+        g.print(6, verbosity)?;
+        out!(o, "h");
+        h.print(6, verbosity)?;
+        out!(o, "g * h {} f\n", if &g * &h == f { "==" } else { "!=" });
+    }
     Ok(())
 }
 
@@ -290,14 +329,74 @@ fn test_zdd2(mgr: &Cudd, verbosity: i32, o: &Shared) -> R {
             pi.print(2 * N as i32 + 1, verbosity)?;
         }
     }
-    // PENDING (G5, G4a): mgr.DumpDot(p, ..); mgr.zddVarsFromBddVars(2);
-    // p[i].zddIsop(p[i], &z[i]); printing of the covers; mgr.DumpDot(z, ..).
-    //
-    // Side effect of the pending Cudd_zddDumpDot that the later sections can
-    // see: Cudd_zddSupport calls cuddUniqueInter on every index below
-    // max(size, sizeZ) = 14, which creates the BDD variables 7..13.
+    let onames = ["s0", "s1", "s2", "c3"];
     if verbosity != 0 {
-        let _ = mgr.bdd_var(4 * N as i32 + 1)?;
+        let inames = ["a2", "b2", "a1", "b1", "a0", "b0", "c0"];
+        mgr.dump_dot(&p, Some(&inames), Some(&onames))?;
+    }
+
+    // Create ZDD variables and build ZDD covers from BDDs.
+    match mgr.zdd_vars_from_bdd_vars(2) {
+        Err(CuddError::InvalidArg) => {
+            // PENDING (G4b): the ZDD variables 0 and 1 exist already (testZdd),
+            // and that case of Cudd_zddVarsFromBddVars needs
+            // Cudd_zddShuffleHeap, which is not ported. The rest of testZdd2
+            // is pending. Its side effect that the later sections can see:
+            // Cudd_zddDumpDot (via Cudd_zddSupport) calls cuddUniqueInter on
+            // every index below max(size, sizeZ) = 14, which creates the BDD
+            // variables 7..13.
+            mgr.clear_error_code();
+            if verbosity != 0 {
+                let _ = mgr.bdd_var(4 * N as i32 + 1)?;
+            }
+            return Ok(());
+        }
+        r => r?,
+    }
+    let mut z = Vec::with_capacity(N + 1);
+    for pi in &p {
+        let (_dummy, temp) = pi.zdd_isop(pi)?;
+        z.push(temp);
+    }
+
+    // Print out covers.
+    if verbosity != 0 {
+        for (i, zi) in z.iter().enumerate() {
+            out!(o, "z[{}]", i);
+            zi.print(4 * N as i32 + 2, verbosity)?;
+        }
+        // Print cover in two different ways: with PrintCover and with
+        // enumeration over the paths. The only difference should be a
+        // reversal in the order of the cubes.
+        for (i, zi) in z.iter().enumerate() {
+            out!(o, "z[{}]\n", i);
+            zi.print_cover()?;
+            out!(o, "z[{}]\n", i);
+            // Cudd_zddForeachPath over Cudd_Not(z[i].getNode()), through the
+            // C-style API.
+            let f = zi.node().not();
+            let dd = mgr.manager();
+            let mut gen = dd.zdd_first_path(f).expect("generator");
+            while gen.is_gen_empty() == 0 {
+                let path = gen.cube();
+                let mut line = String::new();
+                for q in (0..4 * N + 2).step_by(2) {
+                    let v = path[q] * 4 + path[q + 1];
+                    line.push(match v {
+                        0 | 2 | 8 | 10 => '-',
+                        1 | 9 => '0',
+                        6 => '1',
+                        _ => '?',
+                    });
+                }
+                out!(o, "{} 1\n", line);
+                dd.zdd_next_path(&mut gen);
+            }
+        }
+        let znames = [
+            "a2+", "a2-", "b2+", "b2-", "a1+", "a1-", "b1+", "b1-", "a0+", "a0-", "b0+", "b0-", "c0+", "c0-",
+        ];
+        mgr.dump_dot(&z, Some(&znames), Some(&onames))?;
     }
     Ok(())
 }
@@ -345,7 +444,10 @@ fn test_bdd5(mgr: &Cudd, verbosity: i32, o: &Shared) -> R {
     let mut lprime = primes.largest_prime_unate(&lb)?;
     assert!(lprime == primes);
     if verbosity != 0 {
-        // PENDING (G5): mgr.DumpDot({lb, ub, f, primes, lprime}, ..).
+        let inames = ["a", "b", "c", "d"];
+        let onames = ["lb", "ub", "f", "primes", "lprime"];
+        let z = [lb.clone(), ub.clone(), f.clone(), primes.clone(), lprime.clone()];
+        mgr.dump_dot(&z, Some(&inames), Some(&onames))?;
         out!(o, "primes(1)");
         primes.print(4, verbosity)?;
     }
@@ -483,8 +585,13 @@ fn test_error_handling(mgr: &Cudd, verbosity: i32, o: &Shared) {
     // Passing a non-cube second argument to Cofactor.
     catch(o, mgr, verbosity, true, || {
         let f = &vars[1] | (&vars[2] & &vars[3]);
-        // PENDING (G5): cout << "f = " << f; cout << notAcube << " is not a cube".
+        if verbosity > 0 {
+            out!(o, "f = {}\n", f);
+        }
         let not_a_cube = &vars[0] | &vars[1];
+        if verbosity > 0 {
+            out!(o, "{} is not a cube\n", not_a_cube);
+        }
         let fc = f.cofactor(&not_a_cube).map_err(|e| e.to_string())?;
         if verbosity > 0 {
             out!(o, "The cofactor is: ");
@@ -713,4 +820,54 @@ fn testobj_reproduces_cpp_output() {
         assert!(!pending(n), "{}", what);
         assert!(reference[n - 1].contains("empty DD."), "{}", what);
     }
+}
+
+/// The pending part of `testZdd2` (ZDD covers built with `zddIsop`, printed with
+/// `ZDD::print`, `ZDD::PrintCover`, a path enumeration and `DumpDot`), checked
+/// in a fresh manager created without ZDD variables (`Cudd(0, 0)` instead of
+/// `Cudd(0, 2)`). There `Cudd_zddVarsFromBddVars(2)` takes its all-new path,
+/// which is ported. In the C++ run the two existing ZDD variables make it call
+/// `Cudd_zddShuffleHeap` (G4b) with the identity permutation (no BDD
+/// reordering has happened), so both paths reach the same state. The whole
+/// `testZdd2` section of the reference, from "Entering testZdd2" to the line
+/// before "Entering testBdd4", must be reproduced.
+#[test]
+fn testzdd2_in_fresh_manager_reproduces_cpp_output() {
+    let verbosity = 2;
+    let o = Shared::default();
+    let mgr = Cudd::with_params(0, 0, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0);
+    mgr.set_stdout(Box::new(o.clone()));
+    mgr.set_stderr(Box::new(o.clone()));
+    // testZdd2 in the C++ run starts with the BDD variables 0..5 (testBdd3).
+    for i in 0..6 {
+        let _ = mgr.bdd_var(i).unwrap();
+    }
+    test_zdd2(&mgr, verbosity, &o).unwrap();
+    let got = String::from_utf8(o.0.borrow().clone()).unwrap();
+    mgr.set_stdout(Box::new(std::io::sink()));
+    mgr.debug_check().unwrap();
+    mgr.check_keys().unwrap();
+    assert_eq!(mgr.read_size(), 14, "zddDumpDot creates the BDD variables 7..13");
+    let reference = filter(include_str!("data/obj/testobj_c.ref"));
+    let start = reference.iter().position(|l| l == "Entering testZdd2").unwrap();
+    let end = reference.iter().position(|l| l == "Entering testBdd4").unwrap();
+    let mut actual = filter(&got);
+    if actual.last().is_some_and(|l| l.is_empty()) {
+        actual.pop(); // the split after the final newline
+    }
+    let expected = &reference[start..end];
+    let n_pending_covered = PENDING.iter().map(|&(a, b, _)| b - a + 1).sum::<usize>();
+    eprintln!(
+        "testZdd2 in a fresh manager: {} reference lines ({}..{}) compared, covering the {} pending lines",
+        expected.len(),
+        start + 1,
+        end,
+        n_pending_covered
+    );
+    assert!(PENDING.iter().all(|&(a, b, _)| a > start && b <= end));
+    for (k, e) in expected.iter().enumerate() {
+        let a = actual.get(k).map(String::as_str);
+        assert_eq!(a.map(norm), Some(norm(e)), "reference line {}", start + 1 + k);
+    }
+    assert_eq!(actual.len(), expected.len(), "extra output: {:?}", &actual[expected.len().min(actual.len())..]);
 }
