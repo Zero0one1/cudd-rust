@@ -5,8 +5,9 @@
 //! when C would allocate a new chunk, and the free list is rebuilt after garbage
 //! collection in the same order as C's sorted free list (newest chunk first,
 //! increasing address within a chunk). Allocation failures cannot be observed
-//! in safe Rust (the process aborts), so the out-of-memory recovery branches of
-//! the C code are unreachable and are kept only where they matter for
+//! in safe Rust (the process aborts); the out-of-memory recovery branch of
+//! `cuddAllocNode` is taken when the arena reaches its size limit
+//! (`DD_MAX_ARENA_NODES`), the other ones are kept only where they matter for
 //! bookkeeping.
 
 use super::cudd_h::*;
@@ -125,7 +126,46 @@ impl DdManager {
                 self.error_code = CuddErrorType::MaxMemExceeded;
                 return false;
             }
-            /* Allocate a new block (cannot fail in safe Rust). */
+            /* Try to allocate a new block. A Rust allocation cannot fail
+            ** (the process aborts), but the arena has a hard size limit
+            ** (DD_MAX_ARENA_NODES); reaching it takes C's path for a failed
+            ** ALLOC, including the calls of the out-of-memory handlers that
+            ** MMalloc makes. */
+            let size = SIZEOF_DDNODE * (DD_MEM_CHUNK + 1);
+            let mut mem = self.arena_has_room();
+            if !mem {
+                (self.out_of_mem_callback)(size);
+                /* No more memory: Try collecting garbage. If this succeeds,
+                ** we end up with mem still NULL, but unique->nextFree !=
+                ** NULL. */
+                if self.cudd_garbage_collect(1) == 0 {
+                    /* Last resort: Free the memory stashed away, if there
+                    ** any. If this succeeeds, mem != NULL and
+                    ** unique->nextFree still NULL. */
+                    if self.stash {
+                        self.stash = false;
+                        /* Inhibit resizing of tables. */
+                        self.cudd_slow_table_growth();
+                        /* Now try again. */
+                        mem = self.arena_has_room();
+                        if !mem {
+                            (super::api::mm_out_of_memory_handler())(size);
+                        }
+                    }
+                    if !mem {
+                        /* Out of luck. Call the default handler to do
+                        ** whatever it specifies for a failed malloc. If this
+                        ** handler returns, then set error code and return. */
+                        (super::api::mm_out_of_memory_handler())(size);
+                        self.error_code = CuddErrorType::MemoryOut;
+                        return false;
+                    }
+                }
+            }
+            if !mem {
+                return true;
+            }
+            /* successful allocation; slice memory */
             self.memused += (DD_MEM_CHUNK + 1) * SIZEOF_DDNODE;
             let start = self.nodes.len();
             self.nodes.extend((1..=DD_MEM_CHUNK).map(|i| DdNodeData {
@@ -139,6 +179,13 @@ impl DdManager {
             self.next_free = DdNode::from_idx(start);
         }
         true
+    }
+
+    /// True if one more chunk of `DD_MEM_CHUNK` nodes fits in the arena
+    /// (stands for a successful `ALLOC` of a node block).
+    #[inline]
+    fn arena_has_room(&self) -> bool {
+        self.nodes.len() + DD_MEM_CHUNK <= self.max_arena_nodes
     }
 
     /// Port of `cuddInitTable`: creates and initializes the unique table.
@@ -339,6 +386,7 @@ impl DdManager {
             cudd_rand2: 0,
             shuffle_select: 0,
             shuffle_table: [0; STAB_SIZE],
+            max_arena_nodes: DD_MAX_ARENA_NODES,
         }
     }
 
@@ -398,11 +446,11 @@ impl DdManager {
             let mut deletions = 0.0;
             for c in self.cache.iter_mut() {
                 if !c.data.is_null() {
-                    let fr = nodes[(cudd_clean(c.f) >> 4) as usize].ref_;
-                    let gr = nodes[(cudd_clean(c.g) >> 4) as usize].ref_;
+                    let fr = nodes[(cudd_clean(c.f as u64) >> 4) as usize].ref_;
+                    let gr = nodes[(cudd_clean(c.g as u64) >> 4) as usize].ref_;
                     if fr == 0
                         || gr == 0
-                        || ((c.f & 0x2) != 0 && nodes[DdNode::from_ptr(c.h).idx()].ref_ == 0)
+                        || ((c.f & 0x2) != 0 && nodes[DdNode::from_ptr(c.h as u64).idx()].ref_ == 0)
                         || (c.data != DD_NON_CONSTANT && nodes[c.data.idx()].ref_ == 0)
                     {
                         c.data = DdNode::NULL;
@@ -1727,6 +1775,72 @@ use std::io::Write;
 #[cfg(test)]
 mod tests {
     use super::cudd_prime;
+    use crate::cudd::cudd_h::CuddErrorType;
+    use crate::cudd::cudd_int::{DdManager, DD_MEM_CHUNK};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static LOCAL_OOM: AtomicUsize = AtomicUsize::new(0);
+    static GLOBAL_OOM: AtomicUsize = AtomicUsize::new(0);
+
+    fn local_oom(size: usize) {
+        assert_eq!(size, 32 * (DD_MEM_CHUNK + 1));
+        LOCAL_OOM.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn global_oom(_size: usize) {
+        GLOBAL_OOM.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Builds the carry chain of an n-bit adder in the bad order (a's before
+    /// b's): about 2^n live nodes. Returns None as soon as an operation fails.
+    fn bad_carry(dd: &mut DdManager, n: i32) -> Option<crate::DdNode> {
+        let mut carry = dd.read_logic_zero();
+        dd.ref_(carry);
+        for i in 0..n {
+            let a = dd.bdd_ith_var(i)?;
+            let b = dd.bdd_ith_var(n + i)?;
+            let ab = dd.bdd_and(a, b)?;
+            dd.ref_(ab);
+            let axb = dd.bdd_xor(a, b)?;
+            dd.ref_(axb);
+            let c = dd.bdd_and(carry, axb)?;
+            dd.ref_(c);
+            let nc = dd.bdd_or(ab, c)?;
+            dd.ref_(nc);
+            dd.recursive_deref(ab);
+            dd.recursive_deref(axb);
+            dd.recursive_deref(c);
+            dd.recursive_deref(carry);
+            carry = nc;
+        }
+        Some(carry)
+    }
+
+    /// Reaching the arena limit takes C's failed-ALLOC path of cuddAllocNode:
+    /// manager callback, GC, free the stash (once), global handler, and
+    /// CUDD_MEMORY_OUT.
+    #[test]
+    fn arena_limit_is_a_failed_alloc() {
+        let mut dd = DdManager::init(32, 0, 256, 4096, 0).unwrap();
+        dd.register_out_of_memory_callback(local_oom);
+        let old = crate::cudd::api::install_out_of_memory_handler(global_oom);
+        dd.max_arena_nodes = dd.nodes.len() + 4 * DD_MEM_CHUNK;
+        assert!(dd.stash);
+        /* 2^14 nodes do not fit. */
+        assert!(bad_carry(&mut dd, 14).is_none());
+        assert_eq!(dd.read_error_code(), CuddErrorType::MemoryOut);
+        assert!(!dd.stash);
+        assert!(LOCAL_OOM.load(Ordering::SeqCst) >= 1);
+        assert_eq!(GLOBAL_OOM.load(Ordering::SeqCst), 2);
+        assert!(dd.nodes.len() <= dd.max_arena_nodes);
+        assert_eq!(dd.debug_check(), 0);
+        /* Small functions still work: the GC reclaims the failed attempt. */
+        dd.clear_error_code();
+        let c = bad_carry(&mut dd, 6).expect("fits");
+        dd.recursive_deref(c);
+        assert_eq!(dd.debug_check(), 0);
+        crate::cudd::api::install_out_of_memory_handler(old);
+    }
 
     #[test]
     fn prime() {

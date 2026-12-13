@@ -94,6 +94,12 @@ pub const CUDD_MAXINDEX: u32 = u32::MAX >> 1;
 /// The index of constant nodes (`CUDD_CONST_INDEX`).
 pub const CUDD_CONST_INDEX: u32 = CUDD_MAXINDEX;
 
+/// Upper bound on the size of the node arena. It keeps every pseudo pointer
+/// ([`DdNode::ptr`], `index << 4 | tag bits`) below 2^32, so the computed
+/// table can store 32-bit keys. Growing the arena beyond it is handled like
+/// a failed `malloc` in `cuddAllocNode` (268M nodes, about 5.4 GB of nodes).
+pub(crate) const DD_MAX_ARENA_NODES: usize = 1 << 28;
+
 pub(crate) const STAB_SIZE: usize = 64;
 pub(crate) const CUDD_CHECK_MASK: i64 = 0x7ff;
 
@@ -256,11 +262,13 @@ impl DdNodeData {
 
 /// Computed-table entry (`DdCache`). `f`, `g`, `h` are pseudo pointers
 /// (possibly carrying tag bits); `data` is `NULL` for an invalid entry.
+/// The pseudo pointers are kept as their low 32 bits (`uptr`), which is
+/// lossless because the arena is limited to [`DD_MAX_ARENA_NODES`] nodes.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct DdCache {
-    pub(crate) f: u64,
-    pub(crate) g: u64,
-    pub(crate) h: u64,
+    pub(crate) f: u32,
+    pub(crate) g: u32,
+    pub(crate) h: u32,
     pub(crate) data: DdNode,
 }
 
@@ -436,6 +444,9 @@ pub struct DdManager {
     pub(crate) cudd_rand2: i32,
     pub(crate) shuffle_select: i32,
     pub(crate) shuffle_table: [i32; STAB_SIZE],
+    /// Arena size limit (no C counterpart): [`DD_MAX_ARENA_NODES`]; tests
+    /// lower it to exercise the failed-allocation path of `cuddAllocNode`.
+    pub(crate) max_arena_nodes: usize,
 }
 
 /*---------------------------------------------------------------------------*/
