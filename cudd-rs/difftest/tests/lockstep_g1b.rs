@@ -4,7 +4,7 @@
 //! `CUDD_DIFFTEST_SALT` (added to every seed, default 0) and
 //! `CUDD_DIFFTEST_SCALE` (multiplies the number of steps, default 1).
 
-use difftest::ops_g1b::{clipping_semantic, closest_cube_semantic, run_g1b, G1bStats};
+use difftest::ops_g1b::{clipping_semantic, closest_cube_semantic, min_hamming_semantic, run_g1b, G1bStats};
 
 fn env_u64(name: &str, default: u64) -> u64 {
     std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
@@ -26,6 +26,11 @@ fn report(name: &str, seeds: usize, steps: usize, st: &G1bStats) {
             k, v.0, v.1, v.2, v.3
         );
     }
+    eprintln!(
+        "  MinHammingDist: {} cache-independent (exact), {} cache-dependent (set), {} of these C != Rust",
+        st.mhd_exact, st.mhd_set, st.mhd_differ
+    );
+    assert!(st.mhd_exact > 0, "{}: no cache-independent MinHammingDist call", name);
 }
 
 #[test]
@@ -95,4 +100,18 @@ fn closest_cube_both_sides() {
     let (salt, scale) = (salt(), scale());
     let (total, same) = closest_cube_semantic(91 + salt, 25 * scale, 9).unwrap_or_else(|e| panic!("{}", e));
     eprintln!("closest cube: {} cases, {} identical C/Rust cubes", total, same);
+}
+
+#[test]
+fn min_hamming_dist_model() {
+    // The C result can depend on its local hash table (addresses); both
+    // the exact and the set-valued comparison must be exercised.
+    let (salt, scale) = (salt(), scale());
+    let st = min_hamming_semantic(4242 + salt, 40 * scale, 10).unwrap_or_else(|e| panic!("{}", e));
+    eprintln!(
+        "MinHammingDist model: {} cache-independent (exact), {} cache-dependent (set), {} of these C != Rust",
+        st.mhd_exact, st.mhd_set, st.mhd_differ
+    );
+    assert!(st.mhd_exact > 0, "no cache-independent MinHammingDist call");
+    assert!(st.mhd_set > 0, "no cache-dependent MinHammingDist call");
 }
