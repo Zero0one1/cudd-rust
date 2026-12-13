@@ -450,6 +450,44 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   - Suggested narrowing: `Failed` only when `self.reordered == 1`; otherwise `NotTerminal`, as in
     C. `cudd_unique_const` failures can stay `Failed`: with two constants C goes on to read
     `cuddT` of a constant and crashes.
+- 2026-12-13 flakefix 537f27d (resubmitted) MERGED (428e9f4). The live measure is now
+  `Cudd_CheckZeroRef` plus size and order.
+  - g1b and g5 lockstep at scale 3: 8/8 runs green (salt 74001 ×5, 79101 ×2, 79102).
+  - Leak injection: I injected a ref leak (env-gated, the missing `cuddDeref(res2)` in
+    `cuddCProjectionRecur`). It is caught in 3 of 5 g1b tests, both before divergence
+    (CheckZeroRef 282 vs 285) and after it ("live state differs after cache divergence",
+    434 vs 436).
+  - Workspace at salt 79111: 323/323.
+  - A first leak injection into clipping AND went unnoticed. That is not a flakefix issue:
+    clipping is only checked semantically (`clipping_semantic`), never in lockstep, so its
+    reference counts are not compared.
+- 2026-12-13 g3fix 93c7030 (resubmitted, narrowed) HELD, for the new test only.
+  - The library change is right. A failed negation in Minus is a failure only after a
+    reordering or for a constant G; otherwise C's continuation is kept.
+  - I confirmed the new C defect: cuddTable.c increments `keys`/`constants.keys` before
+    `cuddAllocNode`.
+  - `minus_termination_g3` passes at salts 79001/79002 ×3 (about 450 cases each). It fails
+    deterministically at salt 79003 ×50, case 1509 (slots 8, F random):
+    - the callback is never reached, and result, error code and DebugCheck are equal;
+    - only `slots`/`minDead` differ: C 672, Rust 688.
+  - The same Rust result comes from trans-v2's add_apply.rs, so this is not caused by the fix.
+  - Cause: cache hits C 42 vs Rust 45 (same 857 look-ups). This is the known address-dependent
+    cache, and the test compares hard counters strictly whenever no give-up point was reached.
+  - Needed: apply the soft rule (`check_counters_soft` or equivalent) when the cache statistics
+    differ.
+- 2026-12-13 verif 9c90bae (VERIF-1) MERGED (c6f272e).
+  - The non-Kani changes are `#[cfg(kani)]`-gated (`verif_kani` module, `DD_MEM_CHUNK`) plus a
+    check-cfg lint entry.
+  - `verif/` has its own `[workspace]` and is not a member. A workspace build creates nothing
+    in `verif/`. Its auto-discovered target is only `src/lib.rs`, so the mut files (`data/`,
+    `harness/`, `MUTATION_REPORT.md`, `minus_reorder.c`) are not picked up; no file names
+    collide.
+  - A standalone `cargo check` in verif/ succeeds. That creates an untracked
+    `verif/Cargo.lock`, which is not committed.
+  - `verif_c_defects` 3/3.
+  - Workspace at salt 79121: 326/326.
+  - rustdoc had 2 warnings, from g1a-flake (private `NonSimModel` links; my miss at that
+    merge). I fixed them in the commit after the merge; rustdoc is at 0.
 
 ## Work packages
 
