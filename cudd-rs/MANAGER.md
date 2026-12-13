@@ -347,8 +347,14 @@ rules, gates, hazards, conflict-avoidance).
   Disk: .temp grew 36→54G in 80 min (about 13G/h) and /utils had 123G free. Ran manager-clean-finished-targets.py (deletes only
   <wt>/cudd-rs/target with CACHEDIR.TAG for 11 finished worktrees), so 138G free now. Re-check every tick; ask the integrator
   to queue cleanup of its probe/ and target-trial/ (8G) if needed.
+- 21:25 SAN done (240k): **upstream `make check` is clean under ASan+UBSan (30/30)**, yet 22 distinct C defects exist. Every
+  one the sanitizers flag under our harnesses was already known. Two are new: Inequality UB shifts, and st_strhash
+  INT_MIN → negative bin heap overflow. 9 known defects show up only in unguarded probes, because the differential harnesses
+  skip UB inputs on purpose. The manager saved verif-san/REPORT.md (7b33b9e). Queued after ergo, plus a st bin-index no-panic fix.
 
 ## Lessons (verification)
+- Sanitizers and differential testing barely overlap. Differential harnesses must guard against C UB, so they run clean
+  over exactly the paths ASan would flag; sanitizers can't judge answers. Use both, and run probes without the guards.
 - A C-ABI layer turns every existing C client into a differential harness. It found a silent stub (ZDD reorder no-op) that
   the Rust-side tests had not flagged, and it re-detected the zddShuffleHeap gap. That gap has now been detected 4 ways:
   nanotrav golden, spec, testobj, capi.
