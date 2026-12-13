@@ -4,8 +4,6 @@
 //!
 //! `src_c/cudd/test_cudd.test.in` runs it as `testextra 2`;
 //! `ctests/tests/golden.rs` does the same and compares with `extra.out`.
-//!
-//! Functions of packages not merged yet are marked `NOT PORTED YET` below.
 
 #![forbid(unsafe_code)]
 
@@ -179,7 +177,7 @@ fn test_add(verbosity: i32) -> i32 {
 
 /// Basic test of ZDDs. Returns 0 if successful; -1 otherwise.
 fn test_zdd(verbosity: i32) -> i32 {
-    let manager = match DdManager::init(0, 4, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0) {
+    let mut manager = match DdManager::init(0, 4, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0) {
         Some(dd) => dd,
         None => {
             if verbosity != 0 {
@@ -188,26 +186,30 @@ fn test_zdd(verbosity: i32) -> i32 {
             return -1;
         }
     };
-    /* NOT PORTED YET (G4-zdd): Cudd_zddIntersect, Cudd_zddDiff,
-    ** Cudd_zddPrintMinterm. The C body is:
-    **   tmp = Cudd_ReadZddOne(manager,0); Cudd_Ref(tmp);
-    **   for (i = 3; i >= 0; i--) {
-    **     var = Cudd_zddIthVar(manager,i); Cudd_Ref(var);
-    **     f = Cudd_zddIntersect(manager,var,tmp); Cudd_Ref(f);
-    **     Cudd_RecursiveDerefZdd(manager,tmp);
-    **     Cudd_RecursiveDerefZdd(manager,var);
-    **     tmp = f;
-    **   }
-    **   f = Cudd_zddDiff(manager,Cudd_ReadZddOne(manager,0),tmp); Cudd_Ref(f);
-    **   Cudd_RecursiveDerefZdd(manager,tmp);
-    **   if (verbosity) { Cudd_zddPrintMinterm(manager,f); printf("\n"); }
-    **   Cudd_RecursiveDerefZdd(manager,f);
-    **   ret = Cudd_CheckZeroRef(manager);
-    **   if (ret != 0 && verbosity) printf("%d unexpected non-zero references\n", ret);
-    */
+    let mut tmp = manager.read_zdd_one(0).expect("Cudd_ReadZddOne");
+    manager.ref_(tmp);
+    for i in (0..=3).rev() {
+        /* The C test does not check these results for NULL. */
+        let var = manager.zdd_ith_var(i).expect("Cudd_zddIthVar");
+        manager.ref_(var);
+        let f = manager.zdd_intersect(var, tmp).expect("Cudd_zddIntersect");
+        manager.ref_(f);
+        manager.recursive_deref_zdd(tmp);
+        manager.recursive_deref_zdd(var);
+        tmp = f;
+    }
+    let one0 = manager.read_zdd_one(0).expect("Cudd_ReadZddOne");
+    let f = manager.zdd_diff(one0, tmp).expect("Cudd_zddDiff");
+    manager.ref_(f);
+    manager.recursive_deref_zdd(tmp);
     if verbosity != 0 {
-        let _ = std::io::stdout().flush();
-        eprintln!("testextra: testZdd skipped: Cudd_zddIntersect, Cudd_zddDiff, Cudd_zddPrintMinterm not ported yet (G4-zdd)");
+        manager.zdd_print_minterm(f);
+        printf!("\n");
+    }
+    manager.recursive_deref_zdd(f);
+    let ret = manager.check_zero_ref();
+    if ret != 0 && verbosity != 0 {
+        printf!("{} unexpected non-zero references\n", ret);
     }
     manager.quit();
     0

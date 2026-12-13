@@ -64,30 +64,10 @@ fn testcudd_matches_golden() {
     assert!(run.passed(), "testcudd differs from r7x8.1.out");
 }
 
-/// Golden lines that `testextra` cannot produce until the package that
-/// provides them is merged, and the lines it prints instead. Each entry:
-/// (blocker, golden lines missing, lines printed instead). The comparison
-/// below is exact: any other difference, or a blocked difference that has
-/// disappeared, fails the test.
-const TESTEXTRA_BLOCKED: &[(&str, &[&str], &[&str])] = &[(
-    "G4-zdd: Cudd_zddIntersect, Cudd_zddDiff, Cudd_zddPrintMinterm (testZdd)",
-    &["1110 1", "110- 1", "10-- 1", "0--- 1", ""],
-    &["testextra: testZdd skipped: Cudd_zddIntersect, Cudd_zddDiff, Cudd_zddPrintMinterm not ported yet (G4-zdd)"],
-)];
-
-/// `testextra 2` against `extra.out`: ok 2 cudd extra (modulo the blocked
-/// lines listed in `TESTEXTRA_BLOCKED`).
+/// `testextra 2` against `extra.out`: ok 2 cudd extra.
 #[test]
 fn testextra_matches_golden() {
     let run = run_golden(Path::new(env!("CARGO_BIN_EXE_testextra")), &["2"], "extra.out");
     report("testextra", &run);
-    assert_eq!(run.status, Some(0), "testextra failed");
-    let missing: Vec<String> =
-        TESTEXTRA_BLOCKED.iter().flat_map(|b| b.1.iter().map(|s| s.to_string())).collect();
-    let extra: Vec<String> = TESTEXTRA_BLOCKED.iter().flat_map(|b| b.2.iter().map(|s| s.to_string())).collect();
-    for b in TESTEXTRA_BLOCKED {
-        eprintln!("testextra: {} golden lines blocked on {}", b.1.len(), b.0);
-    }
-    assert_eq!(run.diff.missing, missing, "testextra: golden lines missing beyond the known blockers");
-    assert_eq!(run.diff.extra, extra, "testextra: unexpected output lines");
+    assert!(run.passed(), "testextra differs from extra.out");
 }

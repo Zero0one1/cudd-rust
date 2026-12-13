@@ -268,6 +268,8 @@ impl DdManager {
             isolated: 0,
             original_size: 0,
             linear_size: 0,
+            interact: Vec::new(),
+            linear: Vec::new(),
             memory_list: Vec::new(),
             next_free: DdNode::NULL,
             stash: false,
@@ -319,6 +321,7 @@ impl DdManager {
             termination_callback: None,
             out_of_mem_callback: super::util::cudd_out_of_mem,
             timeout_handler: None,
+            timeout_handler_gen: 0,
             memused,
             maxmem: 0,
             maxmemhard: !0usize,
@@ -542,12 +545,38 @@ impl DdManager {
     /// Port of `cuddZddGetNodeIVO`: wrapper for `cuddUniqueInterZdd` that is
     /// independent of variable ordering (IVO).
     ///
-    /// TODO(G4): signature only; the body needs `cuddZddProduct` and
-    /// `cuddZddUnion` from the ZDD package (cuddZddFuncs.c, cuddZddSetop.c).
+    /// This function does not require parameter index to precede the indices
+    /// of the top nodes of g and h in the variable order. Returns a pointer
+    /// to the result node under normal conditions; `None` if reordering
+    /// occurred or memory was exhausted.
     #[doc(alias = "cuddZddGetNodeIVO")]
     pub(crate) fn cudd_zdd_get_node_ivo(&mut self, index: i32, g: DdNode, h: DdNode) -> Option<DdNode> {
-        let _ = (index, g, h);
-        todo!("cuddZddGetNodeIVO is ported by the ZDD package (G4)")
+        let zdd_one = self.dd_one();
+        let zdd_zero = self.dd_zero();
+
+        let f = self.cudd_unique_inter_zdd(index, zdd_one, zdd_zero)?;
+        self.cudd_ref(f);
+        let t = match self.cudd_zdd_product(f, g) {
+            Some(t) => t,
+            None => {
+                self.recursive_deref_zdd(f);
+                return None;
+            }
+        };
+        self.cudd_ref(t);
+        self.recursive_deref_zdd(f);
+        let r = match self.cudd_zdd_union(t, h) {
+            Some(r) => r,
+            None => {
+                self.recursive_deref_zdd(t);
+                return None;
+            }
+        };
+        self.cudd_ref(r);
+        self.recursive_deref_zdd(t);
+
+        self.cudd_deref(r);
+        Some(r)
     }
 
     /// Walks a sorted (BDD/ADD) collision list to the insertion point for

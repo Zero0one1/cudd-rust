@@ -1,0 +1,345 @@
+//! RAII layer: port of CUDD's C++ wrapper (`cplusplus/cuddObj.hh`, `cuddObj.cc`).
+//!
+//! This is the API most programs should use. A [`Cudd`] is a shared handle to a
+//! manager. [`Bdd`], [`Add`] and [`Zdd`] are decision diagrams that own one reference
+//! to their node: creating or cloning one calls `Cudd_Ref`, and dropping it calls
+//! `Cudd_RecursiveDeref` (`Cudd_RecursiveDerefZdd` for ZDDs). Reference counts are
+//! never handled by hand.
+//!
+//! ```
+//! use cudd::obj::Cudd;
+//!
+//! let mgr = Cudd::new();
+//! let x = mgr.bdd_var(0).unwrap();
+//! let y = mgr.bdd_var(1).unwrap();
+//! let f = &x & &y;                       // Cudd_bddAnd
+//! let g = &y | !&x;                      // Cudd_bddOr, Cudd_Not
+//! assert!(f <= g);                       // Cudd_bddLeq
+//! let e = f.exist_abstract(&x).unwrap(); // Cudd_bddExistAbstract
+//! assert_eq!(e, y);                      // canonicity: same function, same node
+//! ```
+//!
+//! Methods are named after the C++ members in snake_case, and each has a
+//! `#[doc(alias = "BDD::ExistAbstract")]`. Operations that can fail return
+//! `Result<_, CuddError>`. Operators panic on failure, the way an uncaught
+//! `std::logic_error` ends a C++ program. The design and the differences from C++ are
+//! in `src/obj/DESIGN_OBJ.md`.
+//!
+//! The C-style API is always reachable: [`Cudd::manager`] borrows the
+//! [`DdManager`], [`Bdd::node`] gives the raw [`DdNode`], and [`Bdd::from_node`]
+//! wraps a node returned by a C-style call.
+//!
+//! **Threads.** `Cudd` and the DD types are `!Send`. A manager belongs to one thread.
+//! For parallel work, create one `Cudd` per thread inside that thread.
+
+use std::cell::{Cell, RefCell, RefMut};
+use std::fmt;
+use std::rc::Rc;
+
+use crate::cudd::cudd_h::CuddErrorType;
+use crate::cudd::cudd_int::{DdManager, DdNode};
+
+#[macro_use]
+mod abdd;
+mod add;
+mod bdd;
+mod manager;
+mod ops;
+mod zdd;
+
+pub use add::Add;
+pub use bdd::Bdd;
+pub use zdd::Zdd;
+
+/// Error-handler type (C++ `PFC`, `void (*)(std::string)`).
+///
+/// Handlers receive the C++ message. They are called for notification only: the
+/// error itself is returned as `Err(CuddError)`.
+pub type Pfc = fn(&str);
+
+/// Port of `defaultError`.
+///
+/// C++ throws `std::logic_error(message)`. In Rust the returned `Err` takes the
+/// place of the exception, so the default handler does nothing.
+#[doc(alias = "defaultError")]
+pub fn default_error(_message: &str) {}
+
+/// An error reported by the manager (C++ `checkReturnValue` and the error handlers).
+///
+/// `Display` gives the message that the C++ wrapper passes to its handler.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CuddError {
+    /// `CUDD_MEMORY_OUT`: "Out of memory."
+    MemoryOut,
+    /// `CUDD_TOO_MANY_NODES`: a node limit was exceeded. The C++ DD methods return
+    /// an empty DD in this case. "Too many nodes."
+    TooManyNodes,
+    /// `CUDD_MAX_MEM_EXCEEDED`: "Maximum memory exceeded."
+    MaxMemExceeded,
+    /// `CUDD_TIMEOUT_EXPIRED`: "Timeout expired.  Lag = `lag` ms."
+    TimeoutExpired {
+        /// `Cudd_ReadElapsedTime - Cudd_ReadTimeLimit` when the error was seen.
+        lag: u64,
+    },
+    /// `CUDD_TERMINATION`: the termination callback asked to stop. "Terminated."
+    Termination,
+    /// `CUDD_INVALID_ARG`: "Invalid argument."
+    InvalidArg,
+    /// `CUDD_INTERNAL_ERROR`: "Internal error."
+    InternalError,
+    /// The call failed while the error code was `CUDD_NO_ERROR`: "Unexpected error."
+    Unexpected,
+    /// `ZDD::print` failed: "print failed".
+    PrintFailed,
+}
+
+impl fmt::Display for CuddError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CuddError::MemoryOut => write!(f, "Out of memory."),
+            CuddError::TooManyNodes => write!(f, "Too many nodes."),
+            CuddError::MaxMemExceeded => write!(f, "Maximum memory exceeded."),
+            CuddError::TimeoutExpired { lag } => write!(f, "Timeout expired.  Lag = {} ms.", lag),
+            CuddError::Termination => write!(f, "Terminated."),
+            CuddError::InvalidArg => write!(f, "Invalid argument."),
+            CuddError::InternalError => write!(f, "Internal error."),
+            CuddError::Unexpected => write!(f, "Unexpected error."),
+            CuddError::PrintFailed => write!(f, "print failed"),
+        }
+    }
+}
+
+impl std::error::Error for CuddError {}
+
+/// Result type of the fallible methods of this module.
+pub type Result<T> = std::result::Result<T, CuddError>;
+
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for super::Bdd {}
+    impl Sealed for super::Add {}
+    impl Sealed for super::Zdd {}
+}
+
+/// Common view of [`Bdd`], [`Add`] and [`Zdd`] (C++ class `DD`). Used by the
+/// manager methods that take a vector of DDs of any kind.
+pub trait DdHandle: sealed::Sealed {
+    /// Port of `DD::getNode`.
+    fn node(&self) -> DdNode;
+    /// The manager that owns the DD.
+    fn cudd(&self) -> &Cudd;
+}
+
+/// Common view of [`Bdd`] and [`Add`] (C++ class `ABDD`), for the generic manager
+/// methods whose C++ versions are overloaded on `vector<BDD>` and `vector<ADD>`.
+pub trait Abdd: DdHandle + Sized {
+    #[doc(hidden)]
+    fn wrap_node(mgr: &Cudd, node: DdNode) -> Self;
+    #[doc(hidden)]
+    fn compute_cube_raw(dd: &mut DdManager, vars: &[DdNode], phase: Option<&[i32]>) -> Option<DdNode>;
+}
+
+/// Port of class `Capsule`: the state shared by a [`Cudd`] handle, its clones and
+/// every DD built in it.
+pub(crate) struct Capsule {
+    manager: RefCell<DdManager>,
+    error_handler: Cell<Pfc>,
+    timeout_handler: Cell<Pfc>,
+    termination_handler: Cell<Pfc>,
+    varnames: RefCell<Vec<String>>,
+    verbose: Cell<bool>,
+    /// Derefs of DDs dropped while the manager was borrowed: `(node, is_zdd)`.
+    pending: RefCell<Vec<(DdNode, bool)>>,
+}
+
+/// Port of class `Cudd`: a shared handle to a CUDD manager.
+///
+/// Cloning a `Cudd` gives another handle to the same manager (C++ copy
+/// constructor). The manager is freed (`Cudd_Quit`) when the last handle and the
+/// last DD built in it are dropped.
+pub struct Cudd {
+    p: Rc<Capsule>,
+}
+
+impl Cudd {
+    // ------------------------------------------------------------------
+    // Internal helpers (the private parts of the C++ classes).
+    // ------------------------------------------------------------------
+
+    /// Runs `f` on the manager. Derefs queued by DDs dropped during an earlier
+    /// borrow are done first.
+    pub(crate) fn with<R>(&self, f: impl FnOnce(&mut DdManager) -> R) -> R {
+        let mut dd = self.p.manager.borrow_mut();
+        let pending = std::mem::take(&mut *self.p.pending.borrow_mut());
+        for (n, zdd) in pending {
+            if zdd {
+                dd.recursive_deref_zdd(n);
+            } else {
+                dd.recursive_deref(n);
+            }
+        }
+        f(&mut dd)
+    }
+
+    /// Runs `f` on the manager and its stdout stream, which is taken out of the
+    /// manager for the duration of the call.
+    pub(crate) fn with_out<R>(&self, f: impl FnOnce(&mut DdManager, &mut dyn std::io::Write) -> R) -> R {
+        self.with(|dd| {
+            let mut out = dd.set_stdout(Box::new(std::io::sink()));
+            let r = f(dd, &mut *out);
+            let _ = out.flush();
+            dd.set_stdout(out);
+            r
+        })
+    }
+
+    pub(crate) fn same(&self, other: &Cudd) -> bool {
+        Rc::ptr_eq(&self.p, &other.p)
+    }
+
+    /// Port of `DD::checkSameManager`: calls the error handler and panics if the
+    /// managers differ.
+    #[doc(alias = "DD::checkSameManager")]
+    pub(crate) fn check_same(&self, other: &Cudd) {
+        if !self.same(other) {
+            let msg = "Operands come from different manager.";
+            (self.p.error_handler.get())(msg);
+            panic!("{}", msg);
+        }
+    }
+
+    pub(crate) fn verbose(&self) -> bool {
+        self.p.verbose.get()
+    }
+
+    /// Writes a trace line to the manager's stdout (C++ `cout`, verbose mode).
+    pub(crate) fn trace(&self, dd: &mut DdManager, what: &str, n: DdNode) {
+        let r = dd.node_ref_count(n);
+        let _ = writeln!(dd.read_stdout(), "{} 0x{:x} ref = {}", what, n.ptr(), r);
+    }
+
+    /// The constructor `DD(Capsule *, DdNode *)`: references `n` and wraps it.
+    pub(crate) fn ref_node(&self, n: DdNode, what: &str) {
+        self.with(|dd| {
+            dd.ref_(n);
+            if self.verbose() {
+                self.trace(dd, what, n);
+            }
+        });
+    }
+
+    /// The destructors `ABDD::~ABDD` and `ZDD::~ZDD`.
+    pub(crate) fn deref_node(&self, n: DdNode, zdd: bool) {
+        match self.p.manager.try_borrow_mut() {
+            Ok(mut dd) => {
+                if zdd {
+                    dd.recursive_deref_zdd(n);
+                } else {
+                    dd.recursive_deref(n);
+                }
+                if self.verbose() {
+                    let what = if zdd { "ZDD destructor called for node" } else { "ADD/BDD destructor called for node" };
+                    self.trace(&mut dd, what, n);
+                }
+            }
+            Err(_) => self.p.pending.borrow_mut().push((n, zdd)),
+        }
+    }
+
+    /// Error for a failed call, as `DD::checkReturnValue` reports it (`int_variant`
+    /// selects the `int` overload, whose timeout message ends in a newline).
+    pub(crate) fn dd_error(&self, int_variant: bool) -> CuddError {
+        self.error_from_code(false, int_variant)
+    }
+
+    /// Error for a failed call, as `Cudd::checkReturnValue` reports it.
+    pub(crate) fn mgr_error(&self) -> CuddError {
+        self.error_from_code(true, true)
+    }
+
+    fn error_from_code(&self, mgr_level: bool, nl: bool) -> CuddError {
+        let (code, lag) = self.with(|dd| (dd.read_error_code(), dd.read_elapsed_time().wrapping_sub(dd.read_time_limit())));
+        let p = &self.p;
+        let (err, handler, msg): (CuddError, Option<Pfc>, String) = match code {
+            CuddErrorType::MemoryOut => (CuddError::MemoryOut, Some(p.error_handler.get()), "Out of memory.".into()),
+            CuddErrorType::TooManyNodes => (
+                CuddError::TooManyNodes,
+                if mgr_level { Some(p.error_handler.get()) } else { None },
+                "Too many nodes.".into(),
+            ),
+            CuddErrorType::MaxMemExceeded => {
+                (CuddError::MaxMemExceeded, Some(p.error_handler.get()), "Maximum memory exceeded.".into())
+            }
+            CuddErrorType::TimeoutExpired => (
+                CuddError::TimeoutExpired { lag },
+                Some(p.timeout_handler.get()),
+                format!("Timeout expired.  Lag = {} ms.{}", lag, if nl { "\n" } else { "" }),
+            ),
+            CuddErrorType::Termination => {
+                (CuddError::Termination, Some(p.termination_handler.get()), "Terminated.\n".into())
+            }
+            CuddErrorType::InvalidArg => (CuddError::InvalidArg, Some(p.error_handler.get()), "Invalid argument.".into()),
+            CuddErrorType::InternalError => {
+                (CuddError::InternalError, Some(p.error_handler.get()), "Internal error.".into())
+            }
+            CuddErrorType::NoError => (CuddError::Unexpected, Some(p.error_handler.get()), "Unexpected error.".into()),
+        };
+        if let Some(h) = handler {
+            h(&msg);
+        }
+        err
+    }
+
+    /// `DD::checkReturnValue(const void *)`.
+    #[doc(alias = "DD::checkReturnValue")]
+    pub(crate) fn check(&self, r: Option<DdNode>) -> Result<DdNode> {
+        r.ok_or_else(|| self.dd_error(false))
+    }
+
+    /// `DD::checkReturnValue(int, int)`: `ok` is `result == expected`.
+    pub(crate) fn check_int(&self, ok: bool) -> Result<()> {
+        if ok {
+            Ok(())
+        } else {
+            Err(self.dd_error(true))
+        }
+    }
+
+    /// `Cudd::checkReturnValue(const void *)`.
+    #[doc(alias = "Cudd::checkReturnValue")]
+    pub(crate) fn mgr_check(&self, r: Option<DdNode>) -> Result<DdNode> {
+        r.ok_or_else(|| self.mgr_error())
+    }
+
+    /// `Cudd::checkReturnValue(const int)`: `ok` is `result != 0`.
+    pub(crate) fn mgr_check_int(&self, ok: bool) -> Result<()> {
+        if ok {
+            Ok(())
+        } else {
+            Err(self.mgr_error())
+        }
+    }
+
+    /// Borrows the manager for direct use of the C-style API (port of
+    /// `Cudd::getManager`).
+    ///
+    /// Do not call methods of this module while the borrow is alive: they borrow
+    /// the manager too, and `RefCell` panics on a second mutable borrow. Dropping
+    /// DDs during the borrow is fine (their derefs are queued).
+    #[doc(alias = "Cudd::getManager")]
+    pub fn manager(&self) -> RefMut<'_, DdManager> {
+        let dd = self.p.manager.borrow_mut();
+        let mut pending = self.p.pending.borrow_mut();
+        let mut dd = dd;
+        for (n, zdd) in pending.drain(..) {
+            if zdd {
+                dd.recursive_deref_zdd(n);
+            } else {
+                dd.recursive_deref(n);
+            }
+        }
+        dd
+    }
+}
+
+use std::io::Write as _;

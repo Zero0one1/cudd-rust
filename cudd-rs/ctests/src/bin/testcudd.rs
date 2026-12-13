@@ -10,9 +10,6 @@
 //! `printf` and the manager's `stdout` both go to the process stdout, as in
 //! C). `src_c/cudd/test_cudd.test.in` runs it as `testcudd -p 2 r7x8.1.mat`;
 //! `ctests/tests/golden.rs` does the same and compares with `r7x8.1.out`.
-//!
-//! Functions of packages not merged yet are marked `NOT PORTED YET` below;
-//! reaching them prints a message on stderr and fails like a C error path.
 
 #![forbid(unsafe_code)]
 
@@ -26,20 +23,12 @@ use ::cudd::*;
 const TESTCUDD_VERSION: &str = "TestCudd Version #1.0, Release date 3/17/01";
 
 /// Names of functions to be dumped.
-#[allow(dead_code)] /* used by Cudd_DumpDot/Cudd_DumpBlif (G5, not merged yet) */
 const ONAMES: [&str; 2] = ["C", "M"];
 
 macro_rules! printf {
     ($($arg:tt)*) => {{
         let _ = write!(std::io::stdout(), $($arg)*);
     }};
-}
-
-/// Reports a call to a function whose package is not merged into this branch
-/// yet. The C program would continue; the port stops with an error status.
-fn not_ported(func: &str, wp: &str) {
-    let _ = std::io::stdout().flush();
-    eprintln!("testcudd: {} is not ported yet ({})", func, wp);
 }
 
 fn main() {
@@ -231,7 +220,7 @@ fn real_main() -> i32 {
     let mut input = open_file_read(&file);
     let mut fp = CFile::new(&mut *input);
 
-    /* Open dump file if requested (written by Cudd_DumpDot/Blif, G5). */
+    /* Open dump file if requested */
     let mut dfp: Option<Box<dyn Write>> = dfile.as_ref().map(|f| open_file_write(f));
 
     loop {
@@ -543,9 +532,8 @@ fn real_main() -> i32 {
                 return 3;
             }
             if approach_t == CUDD_REORDER_SYMM_SIFT || approach_t == CUDD_REORDER_SYMM_SIFT_CONV {
-                /* NOT PORTED YET: Cudd_SymmProfile(dd,0,dd->size-1) (G2). */
-                not_ported("Cudd_SymmProfile", "G2-reorder");
-                return 3;
+                let sz = dd.read_size();
+                dd.symm_profile(0, sz - 1);
             }
 
             if pr > 0 {
@@ -588,16 +576,14 @@ fn real_main() -> i32 {
 
         /* Dump DDs of C and M if so requested. */
         if dfile.is_some() {
-            let _dfunc = [c, mm];
-            if blif_or_dot == 1 {
+            let dfunc = [c, mm];
+            let d = dfp.as_mut().expect("dump file is open");
+            let retval = if blif_or_dot == 1 {
                 /* Only dump C because blif cannot handle ADDs */
-                /* NOT PORTED YET: Cudd_DumpBlif(dd,1,dfunc,NULL,onames,NULL,dfp,0) (G5). */
-                not_ported("Cudd_DumpBlif", "G5-approx/cuddExport");
+                dd.dump_blif(1, &dfunc, None, Some(&ONAMES), None, &mut **d, 0)
             } else {
-                /* NOT PORTED YET: Cudd_DumpDot(dd,2,dfunc,NULL,onames,dfp) (G5). */
-                not_ported("Cudd_DumpDot", "G5-approx/cuddExport");
-            }
-            let retval = 0;
+                dd.dump_dot(2, &dfunc, None, Some(&ONAMES), &mut **d)
+            };
             if retval != 1 {
                 eprintln!("abnormal termination");
                 return 2;
@@ -792,9 +778,8 @@ fn test_walsh(dd: &mut DdManager, n: i32, cmu: i32, approach: CuddReorderingType
                 return 0;
             }
             if approach == CUDD_REORDER_SYMM_SIFT || approach == CUDD_REORDER_SYMM_SIFT_CONV {
-                /* NOT PORTED YET: Cudd_SymmProfile(dd,0,dd->size-1) (G2). */
-                not_ported("Cudd_SymmProfile", "G2-reorder");
-                return 0;
+                let sz = dd.read_size();
+                dd.symm_profile(0, sz - 1);
             }
         }
         /* Clean up. */

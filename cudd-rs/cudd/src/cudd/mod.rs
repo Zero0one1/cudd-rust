@@ -19,16 +19,40 @@ pub mod init;
 pub mod lcache;
 pub mod refs;
 pub mod reorder;
+pub mod interact;
+pub mod group;
+pub mod window;
+pub mod symmetry;
+pub mod linear;
+pub mod anneal;
+pub mod genetic;
+pub mod exact;
 pub mod sat;
 pub mod table;
 pub mod util;
 pub mod zdd_reord;
+pub mod api_zdd;
+pub mod zdd_count;
+pub mod zdd_funcs;
+pub mod zdd_isop;
+pub mod zdd_misc;
+pub mod zdd_port;
+pub mod zdd_setop;
+pub mod zdd_util;
 // G1a: cuddBddAbs.c, cuddAndAbs.c, cuddCof.c, cuddCompose.c, cuddGenCof.c
 pub mod and_abs;
 pub mod bdd_abs;
 pub mod cof;
 pub mod compose;
 pub mod gen_cof;
+// G5: cuddApprox.c, cuddSubsetHB.c, cuddSubsetSP.c, cuddLevelQ.c, cuddDecomp.c, cuddSplit.c, cuddExport.c
+pub mod approx;
+pub(crate) mod level_q;
+pub mod subset_hb;
+pub mod subset_sp;
+pub mod decomp;
+pub mod split;
+pub mod export;
 pub mod add_abs; // G3-add
 pub mod add_apply; // G3-add
 pub mod add_find; // G3-add

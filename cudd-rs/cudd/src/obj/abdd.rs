@@ -1,0 +1,382 @@
+//! The members of the C++ base classes `DD` and `ABDD`, generated as inherent
+//! methods on each DD type.
+
+/// Members of class `DD` (and the constructors, copy constructor, destructor and
+/// equality of the derived classes) for `$t`. `$zdd` selects
+/// `Cudd_RecursiveDerefZdd` in `Drop`.
+macro_rules! impl_dd {
+    ($t:ident, $cxx:literal, $zdd:expr) => {
+        impl $t {
+            /// Port of the constructor `DD(Capsule *, DdNode *)`: references `node`
+            /// and wraps it.
+            pub(crate) fn wrap(mgr: &Cudd, node: DdNode) -> $t {
+                mgr.ref_node(node, "Standard DD constructor for node");
+                $t { mgr: mgr.clone_quiet(), node }
+            }
+
+            /// Wraps a node of `mgr` that was obtained through the C-style API,
+            /// adding one reference (port of the public constructor
+            /// `DD(Cudd const &, DdNode *)` for a non-NULL node).
+            ///
+            /// `node` must belong to `mgr`.
+            #[doc(alias = "DD::DD")]
+            pub fn from_node(mgr: &Cudd, node: DdNode) -> $t {
+                $t::wrap(mgr, node)
+            }
+
+            /// Port of the constructor `DD(Cudd const &, DdNode *)`: `node` is the
+            /// return value of a C-style call (`None` is C's `NULL`), checked as
+            /// `DD::checkReturnValue` does.
+            pub fn from_raw(mgr: &Cudd, node: Option<DdNode>) -> Result<$t> {
+                let n = mgr.check(node)?;
+                Ok($t::wrap(mgr, n))
+            }
+
+            /// Port of `DD::getNode`: the raw node. The DD keeps its reference.
+            #[doc(alias = "DD::getNode")]
+            pub fn node(&self) -> DdNode {
+                self.node
+            }
+
+            /// Port of `DD::getRegularNode`: the node without its complement bit.
+            #[doc(alias = "DD::getRegularNode")]
+            pub fn regular_node(&self) -> DdNode {
+                self.node.regular()
+            }
+
+            /// Port of `DD::manager`: the manager that owns this DD.
+            #[doc(alias = "DD::manager")]
+            pub fn manager(&self) -> &Cudd {
+                &self.mgr
+            }
+
+            /// Port of `DD::nodeCount`: the number of nodes of the DD
+            /// (`Cudd_DagSize`).
+            #[doc(alias = "DD::nodeCount")]
+            pub fn node_count(&self) -> i32 {
+                self.mgr.with(|dd| dd.dag_size(self.node))
+            }
+
+            /// Port of `DD::NodeReadIndex`: the index of the top variable
+            /// (`CUDD_CONST_INDEX` for constants).
+            #[doc(alias = "DD::NodeReadIndex")]
+            pub fn node_read_index(&self) -> u32 {
+                self.mgr.with(|dd| dd.node_read_index(self.node))
+            }
+
+            /// Builds a DD of the same manager from a call result, as the C++
+            /// methods do: `checkReturnValue(result); return T(p, result);`.
+            #[allow(dead_code)] // unused for Zdd until the ZDD algebra (G4a) is merged
+            pub(crate) fn mk(&self, r: Option<DdNode>) -> Result<$t> {
+                let n = self.mgr.check(r)?;
+                Ok($t::wrap(&self.mgr, n))
+            }
+        }
+
+        impl Clone for $t {
+            /// Port of the copy constructor `DD(const DD &)`: `Cudd_Ref`.
+            #[doc(alias = "DD::DD")]
+            fn clone(&self) -> $t {
+                self.mgr.ref_node(self.node, "Copy DD constructor for node");
+                $t { mgr: self.mgr.clone_quiet(), node: self.node }
+            }
+        }
+
+        impl Drop for $t {
+            /// Port of the destructor (`Cudd_RecursiveDeref`, or
+            /// `Cudd_RecursiveDerefZdd` for ZDDs).
+            fn drop(&mut self) {
+                self.mgr.deref_node(self.node, $zdd);
+            }
+        }
+
+        impl PartialEq for $t {
+            /// Port of `operator==`: same manager and same node. Canonicity makes
+            /// this function equality. DDs of different managers are not equal
+            /// (C++ calls the error handler instead).
+            #[doc(alias = "operator==")]
+            fn eq(&self, other: &$t) -> bool {
+                self.mgr.same(&other.mgr) && self.node == other.node
+            }
+        }
+
+        impl Eq for $t {}
+
+        impl std::hash::Hash for $t {
+            fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+                self.mgr.addr().hash(state);
+                self.node.hash(state);
+            }
+        }
+
+        impl std::fmt::Debug for $t {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "{}({:?})", $cxx, self.node)
+            }
+        }
+
+        impl DdHandle for $t {
+            fn node(&self) -> DdNode {
+                self.node
+            }
+            fn cudd(&self) -> &Cudd {
+                &self.mgr
+            }
+        }
+    };
+}
+
+/// Members of class `ABDD` for `$t` (`Bdd` or `Add`).
+macro_rules! impl_abdd {
+    ($t:ident) => {
+        impl $t {
+            /// Port of `ABDD::IsOne`: whether this is the constant 1.
+            #[doc(alias = "ABDD::IsOne")]
+            pub fn is_one(&self) -> bool {
+                self.mgr.with(|dd| self.node == dd.read_one())
+            }
+
+            /// Port of `ABDD::print` (`Cudd_PrintDebug`): prints a summary and,
+            /// depending on `verbosity`, the minterms, on the manager's stdout.
+            #[doc(alias = "ABDD::print")]
+            pub fn print(&self, nvars: i32, verbosity: i32) -> Result<()> {
+                let r = self.mgr.with(|dd| {
+                    let _ = dd.read_stdout().flush();
+                    let r = dd.print_debug(Some(self.node), nvars, verbosity);
+                    let _ = dd.read_stdout().flush();
+                    r
+                });
+                self.mgr.check_int(r == 1)
+            }
+
+            /// Port of `ABDD::summary` (`Cudd_PrintSummary`).
+            #[doc(alias = "ABDD::summary")]
+            pub fn summary(&self, nvars: i32, mode: i32) -> Result<()> {
+                let r = self.mgr.with(|dd| {
+                    let _ = dd.read_stdout().flush();
+                    let r = dd.print_summary(Some(self.node), nvars, mode);
+                    let _ = dd.read_stdout().flush();
+                    r
+                });
+                self.mgr.check_int(r == 1)
+            }
+
+            /// Port of `ABDD::ApaCountMinterm`: the number of minterms as an
+            /// arbitrary-precision number and its number of digits. No error check
+            /// (as in C++): `None` on failure.
+            #[doc(alias = "ABDD::ApaCountMinterm")]
+            pub fn apa_count_minterm(&self, nvars: i32) -> Option<(DdApaNumber, i32)> {
+                self.mgr.with(|dd| dd.apa_count_minterm(self.node, nvars))
+            }
+
+            /// Port of `ABDD::ApaPrintMinterm` with `fp = stdout`: prints the
+            /// number of minterms on the manager's stdout.
+            #[doc(alias = "ABDD::ApaPrintMinterm")]
+            pub fn apa_print_minterm(&self, nvars: i32) -> Result<()> {
+                let r = self.mgr.with_out(|dd, out| dd.apa_print_minterm(out, self.node, nvars));
+                self.mgr.check_int(r == 1)
+            }
+
+            /// Port of `ABDD::ApaPrintMinterm` writing to `fp`.
+            pub fn apa_print_minterm_to(&self, nvars: i32, fp: &mut dyn Write) -> Result<()> {
+                let r = self.mgr.with(|dd| dd.apa_print_minterm(fp, self.node, nvars));
+                self.mgr.check_int(r == 1)
+            }
+
+            /// Port of `ABDD::ApaPrintMintermExp` with `fp = stdout`.
+            #[doc(alias = "ABDD::ApaPrintMintermExp")]
+            pub fn apa_print_minterm_exp(&self, nvars: i32, precision: i32) -> Result<()> {
+                let r = self.mgr.with_out(|dd, out| dd.apa_print_minterm_exp(out, self.node, nvars, precision));
+                self.mgr.check_int(r == 1)
+            }
+
+            /// Port of `ABDD::ApaPrintMintermExp` writing to `fp`.
+            pub fn apa_print_minterm_exp_to(&self, nvars: i32, precision: i32, fp: &mut dyn Write) -> Result<()> {
+                let r = self.mgr.with(|dd| dd.apa_print_minterm_exp(fp, self.node, nvars, precision));
+                self.mgr.check_int(r == 1)
+            }
+
+            /// Port of `ABDD::EpdPrintMinterm` with `fp = stdout`: prints the number
+            /// of minterms in extended precision (no newline, as in C++).
+            #[doc(alias = "ABDD::EpdPrintMinterm")]
+            pub fn epd_print_minterm(&self, nvars: i32) -> Result<()> {
+                let s = self.epd_count_string(nvars)?;
+                self.mgr.with(|dd| {
+                    let _ = write!(dd.read_stdout(), "{}", s);
+                });
+                Ok(())
+            }
+
+            /// Port of `ABDD::EpdPrintMinterm` writing to `fp`.
+            pub fn epd_print_minterm_to(&self, nvars: i32, fp: &mut dyn Write) -> Result<()> {
+                let s = self.epd_count_string(nvars)?;
+                let _ = write!(fp, "{}", s);
+                Ok(())
+            }
+
+            fn epd_count_string(&self, nvars: i32) -> Result<String> {
+                let (r, count) = self.mgr.with(|dd| dd.epd_count_minterm(self.node, nvars));
+                self.mgr.check_int(r == 0)?;
+                Ok(crate::epd::epd_get_string(&count))
+            }
+
+            /// Port of `ABDD::LdblCountMinterm`: the number of minterms as an
+            /// emulated x87 `long double`.
+            #[doc(alias = "ABDD::LdblCountMinterm")]
+            pub fn ldbl_count_minterm(&self, nvars: i32) -> Result<LongDouble> {
+                let r = self.mgr.with(|dd| dd.ldbl_count_minterm(self.node, nvars));
+                self.mgr.check_int(r != LongDouble::OUT_OF_MEM)?;
+                Ok(r)
+            }
+
+            /// Port of `ABDD::IsCube` (`Cudd_CheckCube`).
+            #[doc(alias = "ABDD::IsCube")]
+            pub fn is_cube(&self) -> bool {
+                self.mgr.with(|dd| dd.check_cube(self.node)) != 0
+            }
+
+            /// Port of `ABDD::FindEssential`: the cube of the essential variables.
+            #[doc(alias = "ABDD::FindEssential")]
+            pub fn find_essential(&self) -> Result<Bdd> {
+                let r = self.mgr.with(|dd| dd.find_essential(self.node));
+                let n = self.mgr.check(r)?;
+                Ok(Bdd::wrap(&self.mgr, n))
+            }
+
+            /// Port of `ABDD::PrintTwoLiteralClauses` with `fp = stdout`.
+            #[doc(alias = "ABDD::PrintTwoLiteralClauses")]
+            pub fn print_two_literal_clauses(&self, names: Option<&[&str]>) -> Result<()> {
+                let r = self.mgr.with(|dd| dd.print_two_literal_clauses(self.node, names, None));
+                self.mgr.check_int(r == 1)
+            }
+
+            /// Port of `ABDD::PrintTwoLiteralClauses` writing to `fp`.
+            pub fn print_two_literal_clauses_to(&self, names: Option<&[&str]>, fp: &mut dyn Write) -> Result<()> {
+                let r = self.mgr.with(|dd| dd.print_two_literal_clauses(self.node, names, Some(fp)));
+                self.mgr.check_int(r == 1)
+            }
+
+            /// Port of `ABDD::ShortestPath`: a shortest path to 1 as a cube, and
+            /// its length. `support` (if given) receives the support of the path.
+            #[doc(alias = "ABDD::ShortestPath")]
+            pub fn shortest_path(&self, weight: Option<&[i32]>, support: Option<&mut [i32]>) -> Result<(Bdd, i32)> {
+                let (r, length) = self.mgr.with(|dd| dd.shortest_path(self.node, weight, support));
+                let n = self.mgr.check(r)?;
+                Ok((Bdd::wrap(&self.mgr, n), length))
+            }
+
+            /// Port of `ABDD::LargestCube`: a largest cube of the function and its
+            /// length.
+            #[doc(alias = "ABDD::LargestCube")]
+            pub fn largest_cube(&self) -> Result<(Bdd, i32)> {
+                let (r, length) = self.mgr.with(|dd| dd.largest_cube(self.node));
+                let n = self.mgr.check(r)?;
+                Ok((Bdd::wrap(&self.mgr, n), length))
+            }
+
+            /// Port of `ABDD::ShortestLength`.
+            #[doc(alias = "ABDD::ShortestLength")]
+            pub fn shortest_length(&self, weight: Option<&[i32]>) -> Result<i32> {
+                let r = self.mgr.with(|dd| dd.shortest_length(self.node, weight));
+                self.mgr.check_int(r != CUDD_OUT_OF_MEM)?;
+                Ok(r)
+            }
+
+            /// Port of `ABDD::EquivDC`: whether `self` and `g` agree outside the
+            /// don't-care set `d`.
+            #[doc(alias = "ABDD::EquivDC")]
+            pub fn equiv_dc(&self, g: &$t, d: &$t) -> bool {
+                self.mgr.check_same(&g.mgr);
+                self.mgr.check_same(&d.mgr);
+                self.mgr.with(|dd| dd.equiv_dc(self.node, g.node, d.node)) != 0
+            }
+
+            /// Port of `ABDD::CofMinterm` (`Cudd_CofMinterm`).
+            #[doc(alias = "ABDD::CofMinterm")]
+            pub fn cof_minterm(&self) -> Result<Vec<f64>> {
+                match self.mgr.with(|dd| dd.cof_minterm(self.node)) {
+                    Some(v) => Ok(v),
+                    None => Err(self.mgr.dd_error(false)),
+                }
+            }
+
+            /// Port of `ABDD::PrintMinterm` (`Cudd_PrintMinterm`).
+            #[doc(alias = "ABDD::PrintMinterm")]
+            pub fn print_minterm(&self) -> Result<()> {
+                let r = self.mgr.with(|dd| {
+                    let _ = dd.read_stdout().flush();
+                    dd.print_minterm(self.node)
+                });
+                self.mgr.check_int(r == 1)
+            }
+
+            /// Port of `ABDD::CountMinterm`.
+            #[doc(alias = "ABDD::CountMinterm")]
+            pub fn count_minterm(&self, nvars: i32) -> Result<f64> {
+                let r = self.mgr.with(|dd| dd.count_minterm(self.node, nvars));
+                self.mgr.check_int(r != CUDD_OUT_OF_MEM as f64)?;
+                Ok(r)
+            }
+
+            /// Port of `ABDD::CountPath`.
+            #[doc(alias = "ABDD::CountPath")]
+            pub fn count_path(&self) -> Result<f64> {
+                let r = self.mgr.with(|dd| dd.count_path(self.node));
+                self.mgr.check_int(r != CUDD_OUT_OF_MEM as f64)?;
+                Ok(r)
+            }
+
+            /// Port of `ABDD::Support`: the support as a cube.
+            #[doc(alias = "ABDD::Support")]
+            pub fn support(&self) -> Result<Bdd> {
+                let r = self.mgr.with(|dd| dd.support(self.node));
+                let n = self.mgr.check(r)?;
+                Ok(Bdd::wrap(&self.mgr, n))
+            }
+
+            /// Port of `ABDD::SupportSize`.
+            #[doc(alias = "ABDD::SupportSize")]
+            pub fn support_size(&self) -> Result<i32> {
+                let r = self.mgr.with(|dd| dd.support_size(self.node));
+                self.mgr.check_int(r != CUDD_OUT_OF_MEM)?;
+                Ok(r)
+            }
+
+            /// Port of `ABDD::SupportIndices`: the indices of the support
+            /// variables.
+            #[doc(alias = "ABDD::SupportIndices")]
+            pub fn support_indices(&self) -> Vec<u32> {
+                self.mgr.with(|dd| dd.support_indices(self.node)).into_iter().map(|i| i as u32).collect()
+            }
+
+            /// Port of `ABDD::ClassifySupport`: `(common, only_f, only_g)`, the
+            /// cubes of the variables in both supports, only in `self`, and only
+            /// in `g`.
+            #[doc(alias = "ABDD::ClassifySupport")]
+            pub fn classify_support(&self, g: &$t) -> Result<(Bdd, Bdd, Bdd)> {
+                self.mgr.check_same(&g.mgr);
+                let r = self.mgr.with(|dd| dd.classify_support(self.node, g.node));
+                match r {
+                    Some((c, f, gg)) => {
+                        Ok((Bdd::wrap(&self.mgr, c), Bdd::wrap(&self.mgr, f), Bdd::wrap(&self.mgr, gg)))
+                    }
+                    None => Err(self.mgr.dd_error(true)),
+                }
+            }
+
+            /// Port of `ABDD::CountLeaves`.
+            #[doc(alias = "ABDD::CountLeaves")]
+            pub fn count_leaves(&self) -> i32 {
+                self.mgr.with(|dd| dd.count_leaves(self.node))
+            }
+
+            /// Port of `ABDD::Density`.
+            #[doc(alias = "ABDD::Density")]
+            pub fn density(&self, nvars: i32) -> Result<f64> {
+                let r = self.mgr.with(|dd| dd.density(self.node, nvars));
+                self.mgr.check_int(r != CUDD_OUT_OF_MEM as f64)?;
+                Ok(r)
+            }
+        }
+    };
+}
