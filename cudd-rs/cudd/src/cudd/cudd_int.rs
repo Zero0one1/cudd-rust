@@ -17,6 +17,7 @@
 use std::io::Write;
 
 use super::cudd_h::*;
+use crate::mtr::{MtrArena, MtrNode};
 
 /*---------------------------------------------------------------------------*/
 /* Constant declarations                                                     */
@@ -354,6 +355,10 @@ pub struct DdManager {
     pub(crate) isolated: u32,
     pub(crate) original_size: u32,
     pub(crate) linear_size: i32,
+    /// Interacting variable matrix (`interact`, a bit vector of `ptruint`).
+    pub(crate) interact: Vec<u64>,
+    /// Linear transform matrix (`linear`).
+    pub(crate) linear: Vec<u64>,
     /* Memory Management */
     /// Start index (in `nodes`) of each chunk of `DD_MEM_CHUNK` nodes, in
     /// allocation order (C keeps the newest chunk at the head of its list).
@@ -386,8 +391,12 @@ pub struct DdManager {
     pub(crate) realign_z: i32,
     pub(crate) next_dyn: u32,
     pub(crate) count_dead: u32,
-    // TODO(P0-support/mtr): `tree` and `treeZ` (MtrNode) are not present yet;
-    // code paths that test `tree != NULL` are marked TODO(mtr).
+    /// Variable group tree (BDD), `tree`. Lives in `mtr`.
+    pub(crate) tree: Option<MtrNode>,
+    /// Variable group tree (ZDD), `treeZ`. Lives in `mtr`.
+    pub(crate) tree_z: Option<MtrNode>,
+    /// Arena holding the nodes of `tree` and `tree_z` (C mallocs them).
+    pub(crate) mtr: MtrArena,
     pub(crate) groupcheck: CuddAggregationType,
     pub(crate) recomb: i32,
     pub(crate) symmviolation: i32,

@@ -266,6 +266,8 @@ impl DdManager {
             isolated: 0,
             original_size: 0,
             linear_size: 0,
+            interact: Vec::new(),
+            linear: Vec::new(),
             memory_list: Vec::new(),
             next_free: DdNode::NULL,
             stash: false,
@@ -293,6 +295,9 @@ impl DdManager {
             realign_z: 0, /* initially disabled */
             next_dyn: DD_FIRST_REORDER,
             count_dead: !0u32,
+            tree: None,
+            tree_z: None,
+            mtr: crate::mtr::MtrArena::new(),
             groupcheck: CuddAggregationType::GroupCheck7,
             recomb: DD_DEFAULT_RECOMB,
             symmviolation: 0,
@@ -1202,8 +1207,11 @@ impl DdManager {
                 }
             }
         }
-        // TODO(mtr): if (unique->tree != NULL) { tree->size += n; tree->index =
-        // invperm[0]; ddPatchTree(unique, tree); }
+        if let Some(tree) = self.tree {
+            self.mtr[tree].size += n as u32;
+            self.mtr[tree].index = self.invperm[0] as u32;
+            self.dd_patch_tree(Some(tree));
+        }
         self.auto_dyn = reorder_save;
 
         1
@@ -1538,8 +1546,9 @@ impl DdManager {
             let zero = one.not();
 
             self.size = index + 1;
-            // TODO(mtr): if (unique->tree != NULL) unique->tree->size =
-            // ddMax(unique->tree->size, unique->size);
+            if let Some(tree) = self.tree {
+                self.mtr[tree].size = std::cmp::max(self.mtr[tree].size, self.size as u32);
+            }
             self.slots = self
                 .slots
                 .wrapping_add(((index + 1 - oldsize) as u32).wrapping_mul(num_slots));
@@ -1617,7 +1626,20 @@ impl DdManager {
         }
     }
 
-    // TODO(mtr): ddPatchTree (needs MtrNode).
+    /// Port of `ddPatchTree`: fixes a variable tree after the insertion of
+    /// new subtables (updates the `low` fields from the `index` fields).
+    fn dd_patch_tree(&mut self, treenode: Option<crate::mtr::MtrNode>) {
+        let mut auxnode = treenode;
+        while let Some(a) = auxnode {
+            let idx = self.mtr[a].index as usize;
+            self.mtr[a].low = self.perm[idx] as u32;
+            if self.mtr[a].child.is_some() {
+                let c = self.mtr[a].child;
+                self.dd_patch_tree(c);
+            }
+            auxnode = self.mtr[a].younger;
+        }
+    }
 
     /// Port of `ddReportRefMess`: reports a problem in garbage collection.
     ///

@@ -12,6 +12,7 @@ use std::any::Any;
 use std::io::Write;
 
 use super::cudd_h::*;
+use crate::mtr::{MtrArena, MtrNode};
 use super::cudd_int::*;
 use super::port_util::{fmt_g, get_soft_data_limit, util_cpu_time};
 
@@ -973,8 +974,82 @@ impl DdManager {
         self.reord_cycle = cycle;
     }
 
-    // TODO(mtr): Cudd_ReadTree, Cudd_SetTree, Cudd_FreeTree, Cudd_ReadZddTree,
-    // Cudd_SetZddTree, Cudd_FreeZddTree.
+    /// The arena that holds the manager's variable group trees (`tree` and
+    /// `treeZ`). C trees are malloc'ed; here a tree passed to
+    /// [`DdManager::set_tree`] must be built in this arena.
+    pub fn tree_arena(&self) -> &MtrArena {
+        &self.mtr
+    }
+
+    /// Mutable access to the arena of the variable group trees, to build a
+    /// tree for [`DdManager::set_tree`] / [`DdManager::set_zdd_tree`].
+    pub fn tree_arena_mut(&mut self) -> &mut MtrArena {
+        &mut self.mtr
+    }
+
+    /// Port of `Cudd_ReadTree`: returns the variable group tree.
+    #[doc(alias = "Cudd_ReadTree")]
+    pub fn read_tree(&self) -> Option<MtrNode> {
+        self.tree
+    }
+
+    /// Port of `Cudd_SetTree`: sets the variable group tree (built in
+    /// [`DdManager::tree_arena_mut`]). Frees the old tree, if any.
+    #[doc(alias = "Cudd_SetTree")]
+    pub fn set_tree(&mut self, tree: Option<MtrNode>) {
+        if self.tree.is_some() {
+            let t = self.tree;
+            self.mtr.free_tree(t);
+        }
+        self.tree = tree;
+        let Some(tree) = tree else { return };
+
+        let (perm, size) = (std::mem::take(&mut self.perm), self.size);
+        fix_var_tree(&mut self.mtr, tree, &perm, size);
+        self.perm = perm;
+    }
+
+    /// Port of `Cudd_FreeTree`: frees the variable group tree.
+    #[doc(alias = "Cudd_FreeTree")]
+    pub fn free_tree(&mut self) {
+        if self.tree.is_some() {
+            let t = self.tree;
+            self.mtr.free_tree(t);
+            self.tree = None;
+        }
+    }
+
+    /// Port of `Cudd_ReadZddTree`: returns the variable group tree for ZDDs.
+    #[doc(alias = "Cudd_ReadZddTree")]
+    pub fn read_zdd_tree(&self) -> Option<MtrNode> {
+        self.tree_z
+    }
+
+    /// Port of `Cudd_SetZddTree`: sets the ZDD variable group tree (built in
+    /// [`DdManager::tree_arena_mut`]). Frees the old tree, if any.
+    #[doc(alias = "Cudd_SetZddTree")]
+    pub fn set_zdd_tree(&mut self, tree: Option<MtrNode>) {
+        if self.tree_z.is_some() {
+            let t = self.tree_z;
+            self.mtr.free_tree(t);
+        }
+        self.tree_z = tree;
+        let Some(tree) = tree else { return };
+
+        let (perm, size) = (std::mem::take(&mut self.perm_z), self.size_z);
+        fix_var_tree(&mut self.mtr, tree, &perm, size);
+        self.perm_z = perm;
+    }
+
+    /// Port of `Cudd_FreeZddTree`: frees the variable group tree for ZDDs.
+    #[doc(alias = "Cudd_FreeZddTree")]
+    pub fn free_zdd_tree(&mut self) {
+        if self.tree_z.is_some() {
+            let t = self.tree_z;
+            self.mtr.free_tree(t);
+            self.tree_z = None;
+        }
+    }
 
     /// Port of `Cudd_NodeReadIndex`: returns the index of the node (the
     /// complement bit is ignored).
@@ -1758,5 +1833,22 @@ impl DdManager {
     /// nodes freed.
     pub fn garbage_collect(&mut self) -> i32 {
         self.cudd_garbage_collect(1)
+    }
+}
+
+/// Port of `fixVarTree`: fixes a variable group tree (the `low` fields
+/// become levels, the `index` fields keep the original `low`).
+fn fix_var_tree(mtr: &mut MtrArena, treenode: MtrNode, perm: &[i32], size: i32) {
+    mtr[treenode].index = mtr[treenode].low;
+    mtr[treenode].low = if (mtr[treenode].index as i32) < size {
+        perm[mtr[treenode].index as usize] as u32
+    } else {
+        mtr[treenode].index
+    };
+    if let Some(c) = mtr[treenode].child {
+        fix_var_tree(mtr, c, perm, size);
+    }
+    if let Some(y) = mtr[treenode].younger {
+        fix_var_tree(mtr, y, perm, size);
     }
 }
