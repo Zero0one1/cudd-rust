@@ -250,6 +250,10 @@ rules, gates, hazards, conflict-avoidance).
   g1a agent for addRestrict (branch g1a-r) and the spec agent to wire the approx/minimize/split_set Rust adapters (branch spec2).
 - Decision: where C is well defined but wrong, KEEP C's behaviour (document it as a "C defect kept"); deviate only
   where C has UB or crashes.
+- 19:12 spec2 done (163c706): Rust approx/split_set/minimize adapters. The **port matches C case for case on the whole
+  approximation package** (incl. cache-dependent clipping). Only remaining C/Rust spec difference: cof_minterm (C OOB).
+  The manager updated REPORT.md (acb815e on spec2) and sent it to the integrator. ZDD adapters come after G4a. An unused
+  worktree .temp/wt/review (branch trans-v2-review) exists for a later old-attempt review; still paused.
 
 ## Lessons (verification)
 
@@ -272,6 +276,7 @@ rules, gates, hazards, conflict-avoidance).
 | 16:50 | 6% | 4 (2 just finished) |
 | 16:59 | 7% | 10 |
 | 18:50 | 18% | 8 active. Average 6.5%/h since 16:48, projecting about 91%. On target. corefix2 merged (67fdc4f). verif is running CBMC (5.7 GB, timeout 20 min). |
+| 19:10 | 19% | 7 active. About 6.5%/h, projecting about 90%. On target. spec2 done; g4a fixing; verif quiet for 64 min (CBMC). |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |
