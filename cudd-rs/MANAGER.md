@@ -254,6 +254,10 @@ rules, gates, hazards, conflict-avoidance).
   approximation package** (incl. cache-dependent clipping). Only remaining C/Rust spec difference: cof_minterm (C OOB).
   The manager updated REPORT.md (acb815e on spec2) and sent it to the integrator. ZDD adapters come after G4a. An unused
   worktree .temp/wt/review (branch trans-v2-review) exists for a later old-attempt review; still paused.
+- 19:20 perf done (114k tokens, 84 min): **the safe port is about 9% faster than C** (Rust/C geomean 1.04 → 0.91 over 28
+  workloads), peak RAM about 40% lower (20-byte nodes, 16-byte cache entries), every counter fingerprint identical. It changed
+  the handle layout and added a 2^28-node arena cap (a deviation). Queued to the integrator after spec2. In-flight branches
+  must be told about the layout change after the merge.
 
 ## Lessons (verification)
 
