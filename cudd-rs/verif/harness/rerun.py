@@ -80,8 +80,11 @@ def build(root, env):
             j = json.loads(ln)
         except ValueError:
             continue
-        if j.get("reason") == "compiler-artifact" and j.get("executable") and j["target"]["kind"] == ["test"]:
-            name = j["target"]["name"]
+        if j.get("reason") != "compiler-artifact" or not j.get("executable"):
+            continue
+        kind = j["target"]["kind"]
+        if kind == ["test"] or (kind == ["lib"] and j["profile"]["test"]):
+            name = j["target"]["name"] + ("_lib" if kind == ["lib"] else "")
             exes[name] = j["executable"]
             crate[name] = "difftest" if "/difftest/" in j["target"]["src_path"] else "cudd"
     return p.returncode == 0, exes, crate

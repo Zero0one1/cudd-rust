@@ -97,4 +97,27 @@ mod tests {
         assert_eq!(dd.read_error_code(), CuddErrorType::TooManyNodes);
         assert_eq!(dd.fault_truncate_free_list(usize::MAX), 0);
     }
+
+    /// `cuddIsInDeathRow`/`cuddTimesInDeathRow` have no callers (debugging
+    /// aids in C as well); pins them (mutation study survivor M060).
+    #[test]
+    fn death_row_queries() {
+        let mut dd = DdManager::init(4, 0, 256, 1024, 0).unwrap();
+        let (a, b) = (dd.bdd_ith_var(0).unwrap(), dd.bdd_ith_var(1).unwrap());
+        let f = dd.bdd_and(a, b).unwrap();
+        dd.ref_(f);
+        let g = dd.bdd_or(a, b).unwrap();
+        dd.ref_(g);
+        assert_eq!(dd.cudd_times_in_death_row(f), 0);
+        assert_eq!(dd.cudd_is_in_death_row(f), -1);
+        dd.delayed_deref_bdd(f);
+        assert_eq!(dd.cudd_times_in_death_row(f), 1);
+        assert!(dd.cudd_is_in_death_row(f) >= 0);
+        assert_eq!(dd.cudd_times_in_death_row(g), 0);
+        assert_eq!(dd.cudd_is_in_death_row(g), -1);
+        dd.recursive_deref(g);
+        dd.cudd_clear_death_row();
+        assert_eq!(dd.cudd_times_in_death_row(f), 0);
+        assert_eq!(dd.check_zero_ref(), 0);
+    }
 }
