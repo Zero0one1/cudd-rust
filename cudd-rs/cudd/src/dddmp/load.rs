@@ -655,7 +655,13 @@ pub(crate) fn dddmp_cudd_dd_array_load(
                 p[i] = var as u16;
             }
 
-            var = convertids[var as usize];
+            /* C indexes `convertids` with whatever `var` holds; a file whose
+            ** `.varinfo` announces names or auxids that its node lines lack
+            ** (as the store functions write when called without them)
+            ** gives an out-of-range `var` and an out-of-bounds read. Here
+            ** such an index gives -1, so `Cudd_bddIthVar` fails and the
+            ** load fails. */
+            var = usize::try_from(var).ok().and_then(|k| convertids.get(k).copied()).unwrap_or(-1);
             let node = match dd_type {
                 DddmpDecompType::Bdd => match dd_mgr.bdd_ith_var(var) {
                     Some(v) => dd_mgr.bdd_ite(v, t, e),
