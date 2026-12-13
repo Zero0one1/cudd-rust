@@ -391,6 +391,14 @@ rules, gates, hazards, conflict-avoidance).
   g1a-flake 6b666f4: a model of the C recursion classifies each NonSimCompose call as cache-(in)dependent; the strict
   comparison is stronger than before.
   g3fix 5e4a7df: ADD apply operators propagate terminal-case failure (fixes the C segfault on Minus under reorder); queued.
+- 21:55 **Integrator round: merged g4b, ergo, st_strhash fix, san, capi2, nanotrav, mut, g1a-flake.** trans-v2 = 764ef97,
+  323/323 tests, 0 warnings, 0 rustdoc warnings. It checked the g4b generator restrictions against the C source and its own
+  C probes; all are justified.
+  - It audited all 64 merges for lost PROGRESS.md lines; only the 18 G4a lines were lost (restored by nanotrav).
+  - HOLD flakefix: `keys-dead` depends on GC timing, so it isn't a valid live measure; use CheckZeroRef. Sent back to g5.
+  - HOLD g3fix: the Minus negation failure without a reorder is defined in C ("not terminal, continue"); narrow the fix to
+    reordered==1. Sent back to g3.
+  The integrator's careful holds are paying off: both were subtle.
 
 ## Lessons (verification)
 - Mutation study: forcing auto-reordering inside every API call is the cheapest strong test; it killed mutants no difftest
