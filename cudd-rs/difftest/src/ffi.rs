@@ -1,0 +1,94 @@
+//! Hand-written FFI bindings to the subset of `cudd.h` (and two internal
+//! `cuddInt.h` functions) used by the differential tests.
+//!
+//! Later packages add the declarations they need here.
+
+#![allow(non_snake_case, dead_code)]
+
+use std::os::raw::{c_char, c_double, c_int, c_long, c_uint};
+
+/// Opaque C `DdManager`.
+#[repr(C)]
+pub struct DdManager {
+    _private: [u8; 0],
+}
+
+/// Opaque C `DdNode`.
+#[repr(C)]
+pub struct DdNode {
+    _private: [u8; 0],
+}
+
+pub const CUDD_UNIQUE_SLOTS: c_uint = 256;
+pub const CUDD_CACHE_SLOTS: c_uint = 262144;
+
+extern "C" {
+    /* cuddInit.c */
+    pub fn Cudd_Init(
+        numVars: c_uint,
+        numVarsZ: c_uint,
+        numSlots: c_uint,
+        cacheSize: c_uint,
+        maxMemory: usize,
+    ) -> *mut DdManager;
+    pub fn Cudd_Quit(unique: *mut DdManager);
+
+    /* cuddAPI.c */
+    pub fn Cudd_bddNewVar(dd: *mut DdManager) -> *mut DdNode;
+    pub fn Cudd_bddNewVarAtLevel(dd: *mut DdManager, level: c_int) -> *mut DdNode;
+    pub fn Cudd_bddIthVar(dd: *mut DdManager, i: c_int) -> *mut DdNode;
+    pub fn Cudd_ReadOne(dd: *mut DdManager) -> *mut DdNode;
+    pub fn Cudd_ReadLogicZero(dd: *mut DdManager) -> *mut DdNode;
+    pub fn Cudd_ReadSize(dd: *mut DdManager) -> c_int;
+    pub fn Cudd_ReadPerm(dd: *mut DdManager, i: c_int) -> c_int;
+    pub fn Cudd_ReadKeys(dd: *mut DdManager) -> c_uint;
+    pub fn Cudd_ReadDead(dd: *mut DdManager) -> c_uint;
+    pub fn Cudd_ReadMinDead(dd: *mut DdManager) -> c_uint;
+    pub fn Cudd_ReadSlots(dd: *mut DdManager) -> c_uint;
+    pub fn Cudd_ReadCacheSlots(dd: *mut DdManager) -> c_uint;
+    pub fn Cudd_ReadNodeCount(dd: *mut DdManager) -> c_long;
+    pub fn Cudd_ReadPeakNodeCount(dd: *mut DdManager) -> c_long;
+    pub fn Cudd_ReadPeakLiveNodeCount(dd: *mut DdManager) -> c_int;
+    pub fn Cudd_ReadGarbageCollections(dd: *mut DdManager) -> c_int;
+    pub fn Cudd_ReadMemoryInUse(dd: *mut DdManager) -> usize;
+    pub fn Cudd_ReadLooseUpTo(dd: *mut DdManager) -> c_uint;
+    pub fn Cudd_ReadMaxCacheHard(dd: *mut DdManager) -> c_uint;
+    pub fn Cudd_ReadReorderings(dd: *mut DdManager) -> c_uint;
+
+    /* cuddRef.c */
+    pub fn Cudd_Ref(n: *mut DdNode);
+    pub fn Cudd_RecursiveDeref(table: *mut DdManager, n: *mut DdNode);
+    pub fn Cudd_IterDerefBdd(table: *mut DdManager, n: *mut DdNode);
+    pub fn Cudd_DelayedDerefBdd(table: *mut DdManager, n: *mut DdNode);
+
+    /* cuddBddIte.c */
+    pub fn Cudd_bddIte(dd: *mut DdManager, f: *mut DdNode, g: *mut DdNode, h: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_bddIteConstant(dd: *mut DdManager, f: *mut DdNode, g: *mut DdNode, h: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_bddIntersect(dd: *mut DdManager, f: *mut DdNode, g: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_bddAnd(dd: *mut DdManager, f: *mut DdNode, g: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_bddOr(dd: *mut DdManager, f: *mut DdNode, g: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_bddNand(dd: *mut DdManager, f: *mut DdNode, g: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_bddNor(dd: *mut DdManager, f: *mut DdNode, g: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_bddXor(dd: *mut DdManager, f: *mut DdNode, g: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_bddXnor(dd: *mut DdManager, f: *mut DdNode, g: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_bddLeq(dd: *mut DdManager, f: *mut DdNode, g: *mut DdNode) -> c_int;
+
+    /* cuddUtil.c */
+    pub fn Cudd_DagSize(node: *mut DdNode) -> c_int;
+    pub fn Cudd_CountMinterm(manager: *mut DdManager, node: *mut DdNode, nvars: c_int) -> c_double;
+    pub fn Cudd_CountPath(node: *mut DdNode) -> c_double;
+    pub fn Cudd_SupportSize(dd: *mut DdManager, f: *mut DdNode) -> c_int;
+    pub fn Cudd_Support(dd: *mut DdManager, f: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_bddPickOneCube(ddm: *mut DdManager, node: *mut DdNode, string: *mut c_char) -> c_int;
+    pub fn Cudd_Random(dd: *mut DdManager) -> i32;
+    pub fn Cudd_Srandom(dd: *mut DdManager, seed: i32);
+
+    /* cuddSat.c */
+    pub fn Cudd_Eval(dd: *mut DdManager, f: *mut DdNode, inputs: *mut c_int) -> *mut DdNode;
+
+    /* cuddCheck.c */
+    pub fn Cudd_DebugCheck(table: *mut DdManager) -> c_int;
+
+    /* cuddInt.h (internal, but exported by libcudd.a) */
+    pub fn cuddGarbageCollect(unique: *mut DdManager, clearCache: c_int) -> c_int;
+}

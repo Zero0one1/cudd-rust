@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["cudd"]
-# "difftest" and "nanotrav" are added once they exist.
+members = ["cudd", "difftest"]
+# "nanotrav" is added once it exists.
 
 [workspace.package]
 edition = "2021"
