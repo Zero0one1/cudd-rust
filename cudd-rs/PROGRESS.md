@@ -224,6 +224,17 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   205/205 tests (31 ignored). `rust_port` 5/5 with fresh `SPEC_SEED=91357` and with
   `SPEC_SEED=424243 SPEC_CASES=200`: the Rust failing sets equal C's in approx, bdd and add; bdd_util
   differs only by C-only `cof_minterm`. No Rust-only failures.
+- 2026-12-13 g4a 97fa3ef (ZDD algebra, re-verified after the review fixes) MERGED before perf. be74c7a:
+  `Cudd_zddIthVar` follows C where C is defined (index sizeZ-1 at a higher level: C defect kept and
+  compared by the difftest); only C's out-of-bounds `univ` read is guarded and skipped. The GC return value is now
+  `ZRes::Freed`: soft only once the cache statistics differ and both DebugChecks pass. Every other result
+  (ZDD/BDD truth tables, DagSize, printed text, scalars) is still compared strictly, and live counts
+  (BDD and ZDD), sizes and the ZDD order are checked at every step, so the rule cannot hide a wrong
+  result or a leak. Seed 59286 (salt 50000) with ASLR: 20/20 pass (it failed 4/12 before). Fresh
+  salts 70707 and 81818: 300 seeds × 3000 = 900k steps each, 0 failures; soft divergences in 2 and 1
+  seeds. The cache tag spacing core-fix (f4c5fa5) now reaches every package. Merged tree: 0 warnings, 216/216
+  tests (31 ignored); all difftest and support-difftest suites with salt 70708 × 2 green; core
+  difftest seeds 7950-8049 and difftest_g3 9000-9059 × 3000 identical to C.
 
 ## Work packages
 
