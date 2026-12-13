@@ -40,3 +40,16 @@ impl DdManager {
         Some(cube)
     }
 }
+
+/// C conversion `(int) x` of a `double` as compiled for x86-64 (the
+/// reference platform): `cvttsd2si` truncates toward zero and yields
+/// `INT_MIN` (the "integer indefinite" value) for NaN and for values out of
+/// the `int` range. (Rust's `as i32` saturates instead, which differs for
+/// infinities and large values.)
+pub(crate) fn c_double_to_int(x: f64) -> i32 {
+    if x.is_nan() || x >= 2147483648.0 || x <= -2147483649.0 {
+        i32::MIN
+    } else {
+        x as i32
+    }
+}

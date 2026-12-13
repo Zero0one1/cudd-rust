@@ -3,6 +3,7 @@
 
 use super::cache::CacheOp;
 use super::cudd_int::*;
+use super::util_add::c_double_to_int;
 
 impl DdManager {
     /// Port of `Cudd_addFindMax`: finds the maximum discriminant of f.
@@ -110,8 +111,10 @@ impl DdManager {
     fn add_do_ith_bit(&mut self, f: DdNode, index: DdNode) -> Option<DdNode> {
         /* Check terminal case. */
         if self.is_constant_int(f) {
-            let mask: u32 = 1u32.wrapping_shl(self.cudd_v(index) as u32);
-            let value: u32 = (self.cudd_v(f) as i32) as u32;
+            /* mask = 1U << ((unsigned int) cuddV(index));
+            ** value = (unsigned) (int) cuddV(f); (x86-64 conversions) */
+            let mask: u32 = 1u32.wrapping_shl(self.cudd_v(index) as i64 as u32);
+            let value: u32 = c_double_to_int(self.cudd_v(f)) as u32;
             return Some(if value & mask == 0 { self.dd_zero() } else { self.dd_one() });
         }
 

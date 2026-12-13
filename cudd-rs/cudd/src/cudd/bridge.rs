@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use super::cache::CacheOp;
 use super::cudd_h::CuddValueType;
 use super::cudd_int::*;
+use super::util_add::c_double_to_int;
 
 impl DdManager {
     /// Port of `Cudd_addBddThreshold`: converts an ADD to a BDD.
@@ -421,8 +422,10 @@ impl DdManager {
     fn add_bdd_do_ith_bit(&mut self, f: DdNode, index: DdNode) -> Option<DdNode> {
         /* Check terminal case. */
         if self.is_constant_int(f) {
-            let mask: i32 = 1i32.wrapping_shl(self.cudd_v(index) as i32 as u32);
-            let value: i32 = self.cudd_v(f) as i32;
+            /* mask = 1 << ((int) cuddV(index)); value = (int) cuddV(f);
+            ** (x86-64 conversions) */
+            let mask: i32 = 1i32.wrapping_shl(c_double_to_int(self.cudd_v(index)) as u32);
+            let value: i32 = c_double_to_int(self.cudd_v(f));
             let one = self.dd_one();
             return Some(one.not_cond((value & mask) == 0));
         }
