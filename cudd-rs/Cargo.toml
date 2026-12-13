@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = ["cudd"]
+# "difftest" and "nanotrav" are added once they exist.
+
+[workspace.package]
+edition = "2021"
+license = "BSD-3-Clause"
+version = "0.1.0"
+
+[profile.release]
+debug = 1
