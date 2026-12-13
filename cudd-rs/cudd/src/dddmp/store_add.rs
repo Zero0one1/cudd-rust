@@ -35,7 +35,7 @@ pub fn cudd_add_store(
 
 /// Port of `Dddmp_cuddAddArrayStore`: writes a dump file representing the
 /// argument array of ADDs (text mode only). See
-/// [`cudd_bdd_array_store`](super::cudd_bdd_array_store).
+/// [`super::cudd_bdd_array_store`].
 #[doc(alias = "Dddmp_cuddAddArrayStore")]
 pub fn cudd_add_array_store(
     dd_mgr: &mut DdManager,

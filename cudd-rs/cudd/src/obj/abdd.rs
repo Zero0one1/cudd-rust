@@ -4,8 +4,11 @@
 /// Members of class `DD` (and the constructors, copy constructor, destructor and
 /// equality of the derived classes) for `$t`. `$zdd` selects
 /// `Cudd_RecursiveDerefZdd` in `Drop`.
+///
+/// The three attribute lists are the C++ names (doc aliases) of the destructor,
+/// the assignment operator and the equality operators of the class.
 macro_rules! impl_dd {
-    ($t:ident, $cxx:literal, $zdd:expr) => {
+    ($t:ident, $cxx:literal, $zdd:expr, #[$drop:meta], #[$assign:meta], #[$eq:meta]) => {
         impl $t {
             /// Port of the constructor `DD(Capsule *, DdNode *)`: references `node`
             /// and wraps it.
@@ -66,7 +69,6 @@ macro_rules! impl_dd {
 
             /// Builds a DD of the same manager from a call result, as the C++
             /// methods do: `checkReturnValue(result); return T(p, result);`.
-            #[allow(dead_code)] // unused for Zdd until the ZDD algebra (G4a) is merged
             pub(crate) fn mk(&self, r: Option<DdNode>) -> Result<$t> {
                 let n = self.mgr.check(r)?;
                 Ok($t::wrap(&self.mgr, n))
@@ -75,9 +77,12 @@ macro_rules! impl_dd {
 
         impl Clone for $t {
             /// Port of the copy constructor `DD(const DD &)`: `Cudd_Ref`.
+            /// Assignment (`operator=`) is `clone` (or `clone_from`) followed by
+            /// dropping the old value.
             #[doc(alias = "DD::DD")]
+            #[$assign]
             fn clone(&self) -> $t {
-                self.mgr.ref_node(self.node, "Copy DD constructor for node");
+                self.mgr.ref_copy(self.node, "Copy DD constructor for node");
                 $t { mgr: self.mgr.clone_quiet(), node: self.node }
             }
         }
@@ -85,6 +90,8 @@ macro_rules! impl_dd {
         impl Drop for $t {
             /// Port of the destructor (`Cudd_RecursiveDeref`, or
             /// `Cudd_RecursiveDerefZdd` for ZDDs).
+            #[doc(alias = "DD::~DD")]
+            #[$drop]
             fn drop(&mut self) {
                 self.mgr.deref_node(self.node, $zdd);
             }
@@ -95,6 +102,7 @@ macro_rules! impl_dd {
             /// this function equality. DDs of different managers are not equal
             /// (C++ calls the error handler instead).
             #[doc(alias = "operator==")]
+            #[$eq]
             fn eq(&self, other: &$t) -> bool {
                 self.mgr.same(&other.mgr) && self.node == other.node
             }
@@ -118,6 +126,9 @@ macro_rules! impl_dd {
         impl DdHandle for $t {
             fn node(&self) -> DdNode {
                 self.node
+            }
+            fn is_zdd() -> bool {
+                $zdd
             }
             fn cudd(&self) -> &Cudd {
                 &self.mgr

@@ -4,7 +4,6 @@ use cudd::{DdManager, DdNode, CUDD_REORDER_NONE, CUDD_REORDER_SAME, CUDD_REORDER
 
 use crate::bnet::*;
 use crate::ntr_h::*;
-use crate::pending::Pending;
 use crate::{eprintf, printf};
 
 /// Port of `Ntr_testZDD`: tests ZDDs. Returns 1 if successful; 0

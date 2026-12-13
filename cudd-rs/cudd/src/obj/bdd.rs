@@ -2,7 +2,7 @@
 
 use std::io::Write;
 
-use super::{Abdd, Add, Cudd, CuddError, DdHandle, Result};
+use super::{Abdd, Add, Cudd, CuddError, DdHandle, Result, Zdd};
 use crate::cudd::apa::DdApaNumber;
 use crate::cudd::cudd_h::CUDD_OUT_OF_MEM;
 use crate::cudd::cudd_int::{DdManager, DdNode, DD_NON_CONSTANT};
@@ -20,7 +20,14 @@ pub struct Bdd {
     pub(crate) node: DdNode,
 }
 
-impl_dd!(Bdd, "Bdd", false);
+impl_dd!(
+    Bdd,
+    "Bdd",
+    false,
+    #[doc(alias = "ABDD::~ABDD")],
+    #[doc(alias = "BDD::operator=")],
+    #[doc(alias = "ABDD::operator==", alias = "ABDD::operator!=")]
+);
 impl_abdd!(Bdd);
 
 impl Abdd for Bdd {
@@ -105,6 +112,20 @@ impl Bdd {
 
     /// Port of `BDD::ExistAbstract` with `limit = 0`: existential quantification
     /// of the variables of `cube`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.bdd_var(0)?;
+    /// let y = mgr.bdd_var(1)?;
+    /// let f = &x & &y;
+    /// assert!(f.exist_abstract(&x)? == y);
+    /// let both = mgr.compute_cube(&[x.clone(), y.clone()])?;
+    /// assert!(f.exist_abstract(&both)?.is_one());
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "BDD::ExistAbstract")]
     pub fn exist_abstract(&self, cube: &Bdd) -> Result<Bdd> {
         self.exist_abstract_limit(cube, 0)
@@ -162,6 +183,19 @@ impl Bdd {
     }
 
     /// Port of `BDD::Ite` with `limit = 0`: if `self` then `g` else `h`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.bdd_var(0)?;
+    /// let y = mgr.bdd_var(1)?;
+    /// let z = mgr.bdd_var(2)?;
+    /// let f = x.ite(&y, &z)?; // x ? y : z
+    /// assert!(f == (&x & &y) | (!&x & &z));
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "BDD::Ite")]
     pub fn ite(&self, g: &Bdd, h: &Bdd) -> Result<Bdd> {
         self.ite_limit(g, h, 0)
@@ -290,6 +324,8 @@ impl Bdd {
             let mut dst = destination.p.manager.borrow_mut();
             src.bdd_transfer(&mut dst, self.node)
         };
+        self.mgr.resume_callback_panic();
+        destination.resume_callback_panic();
         let n = destination.check(r)?;
         Ok(Bdd::wrap(destination, n))
     }
@@ -327,6 +363,19 @@ impl Bdd {
     }
 
     /// Port of `BDD::Permute`: renames variable `i` to `permut[i]`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.bdd_var(0)?;
+    /// let y = mgr.bdd_var(1)?;
+    /// let f = &x & !&y;
+    /// // permut[i] is the new index of variable i.
+    /// assert!(f.permute(&[1, 0])? == &y & !&x);
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "BDD::Permute")]
     pub fn permute(&self, permut: &[i32]) -> Result<Bdd> {
         self.op1(|dd, f| dd.bdd_permute(f, permut))
@@ -555,7 +604,7 @@ impl Bdd {
 
     /// Port of `BDD::PrintCover()`: prints a sum-of-products cover on the
     /// manager's stdout (`Cudd_bddPrintCover(f, f)`).
-    #[doc(alias = "BDD::PrintCover")]
+    #[doc(alias = "BDD::PrintCover", alias = "BDD::PrintCover()")]
     pub fn print_cover(&self) -> Result<()> {
         let r = self.mgr.with(|dd| {
             let _ = dd.read_stdout().flush();
@@ -609,5 +658,263 @@ impl Bdd {
         self.check_vec(vars);
         let vs = nodes(vars);
         self.op1(|dd, f| dd.bdd_pick_one_minterm(f, &vs, vs.len() as i32))
+    }
+}
+
+/// Approximation, decomposition, subsetting, ISOP and factored forms (C files of
+/// work packages G4a and G5).
+impl Bdd {
+    /// Port of `BDD::UnderApprox` (`Cudd_UnderApprox`): a subset of `self`
+    /// with at most about `threshold` nodes (0: as small as possible).
+    #[doc(alias = "BDD::UnderApprox")]
+    pub fn under_approx(&self, num_vars: i32, threshold: i32, safe: bool, quality: f64) -> Result<Bdd> {
+        self.op1(|dd, f| dd.under_approx(f, num_vars, threshold, safe as i32, quality))
+    }
+
+    /// Port of `BDD::OverApprox` (`Cudd_OverApprox`): a superset of `self`.
+    #[doc(alias = "BDD::OverApprox")]
+    pub fn over_approx(&self, num_vars: i32, threshold: i32, safe: bool, quality: f64) -> Result<Bdd> {
+        self.op1(|dd, f| dd.over_approx(f, num_vars, threshold, safe as i32, quality))
+    }
+
+    /// Port of `BDD::RemapUnderApprox` (`Cudd_RemapUnderApprox`). C++
+    /// defaults: `threshold = 0`, `quality = 1.0`.
+    #[doc(alias = "BDD::RemapUnderApprox")]
+    pub fn remap_under_approx(&self, num_vars: i32, threshold: i32, quality: f64) -> Result<Bdd> {
+        self.op1(|dd, f| dd.remap_under_approx(f, num_vars, threshold, quality))
+    }
+
+    /// Port of `BDD::RemapOverApprox` (`Cudd_RemapOverApprox`).
+    #[doc(alias = "BDD::RemapOverApprox")]
+    pub fn remap_over_approx(&self, num_vars: i32, threshold: i32, quality: f64) -> Result<Bdd> {
+        self.op1(|dd, f| dd.remap_over_approx(f, num_vars, threshold, quality))
+    }
+
+    /// Port of `BDD::BiasedUnderApprox` (`Cudd_BiasedUnderApprox`).
+    #[doc(alias = "BDD::BiasedUnderApprox")]
+    pub fn biased_under_approx(
+        &self,
+        bias: &Bdd,
+        num_vars: i32,
+        threshold: i32,
+        quality1: f64,
+        quality0: f64,
+    ) -> Result<Bdd> {
+        self.op2(bias, |dd, f, b| dd.biased_under_approx(f, b, num_vars, threshold, quality1, quality0))
+    }
+
+    /// Port of `BDD::BiasedOverApprox` (`Cudd_BiasedOverApprox`).
+    #[doc(alias = "BDD::BiasedOverApprox")]
+    pub fn biased_over_approx(
+        &self,
+        bias: &Bdd,
+        num_vars: i32,
+        threshold: i32,
+        quality1: f64,
+        quality0: f64,
+    ) -> Result<Bdd> {
+        self.op2(bias, |dd, f, b| dd.biased_over_approx(f, b, num_vars, threshold, quality1, quality0))
+    }
+
+    /// The two-way decompositions. C++ checks `result == 2`, then wraps both
+    /// pieces (`Cudd_Ref`) and releases the references C returned. C returns a
+    /// single piece (`result == 1`) when the decomposition is trivial, and C++
+    /// then reports "Unexpected error."; Rust returns that piece with the
+    /// neutral element (one for conjunctive, zero for disjunctive
+    /// decompositions) instead.
+    fn decomp(&self, disj: bool, f: impl FnOnce(&mut DdManager, DdNode) -> (i32, Vec<DdNode>)) -> Result<(Bdd, Bdd)> {
+        let (r, pieces) = self.mgr.with(|dd| f(dd, self.node));
+        if r != 2 && r != 1 {
+            self.mgr.with(|dd| {
+                for &p in &pieces {
+                    dd.recursive_deref(p);
+                }
+            });
+            return Err(self.mgr.dd_error(true));
+        }
+        let g = Bdd::wrap(&self.mgr, pieces[0]);
+        let h = if r == 2 {
+            Bdd::wrap(&self.mgr, pieces[1])
+        } else if disj {
+            self.mgr.bdd_zero()
+        } else {
+            self.mgr.bdd_one()
+        };
+        self.mgr.with(|dd| {
+            for &p in &pieces {
+                dd.recursive_deref(p);
+            }
+        });
+        Ok((g, h))
+    }
+
+    /// Port of `BDD::ApproxConjDecomp`: `(g, h)` with `g & h == self`.
+    #[doc(alias = "BDD::ApproxConjDecomp")]
+    pub fn approx_conj_decomp(&self) -> Result<(Bdd, Bdd)> {
+        self.decomp(false, |dd, f| dd.bdd_approx_conj_decomp(f))
+    }
+
+    /// Port of `BDD::ApproxDisjDecomp`: `(g, h)` with `g | h == self`.
+    #[doc(alias = "BDD::ApproxDisjDecomp")]
+    pub fn approx_disj_decomp(&self) -> Result<(Bdd, Bdd)> {
+        self.decomp(true, |dd, f| dd.bdd_approx_disj_decomp(f))
+    }
+
+    /// Port of `BDD::IterConjDecomp`.
+    #[doc(alias = "BDD::IterConjDecomp")]
+    pub fn iter_conj_decomp(&self) -> Result<(Bdd, Bdd)> {
+        self.decomp(false, |dd, f| dd.bdd_iter_conj_decomp(f))
+    }
+
+    /// Port of `BDD::IterDisjDecomp`.
+    #[doc(alias = "BDD::IterDisjDecomp")]
+    pub fn iter_disj_decomp(&self) -> Result<(Bdd, Bdd)> {
+        self.decomp(true, |dd, f| dd.bdd_iter_disj_decomp(f))
+    }
+
+    /// Port of `BDD::GenConjDecomp`.
+    #[doc(alias = "BDD::GenConjDecomp")]
+    pub fn gen_conj_decomp(&self) -> Result<(Bdd, Bdd)> {
+        self.decomp(false, |dd, f| dd.bdd_gen_conj_decomp(f))
+    }
+
+    /// Port of `BDD::GenDisjDecomp`.
+    #[doc(alias = "BDD::GenDisjDecomp")]
+    pub fn gen_disj_decomp(&self) -> Result<(Bdd, Bdd)> {
+        self.decomp(true, |dd, f| dd.bdd_gen_disj_decomp(f))
+    }
+
+    /// Port of `BDD::VarConjDecomp`.
+    #[doc(alias = "BDD::VarConjDecomp")]
+    pub fn var_conj_decomp(&self) -> Result<(Bdd, Bdd)> {
+        self.decomp(false, |dd, f| dd.bdd_var_conj_decomp(f))
+    }
+
+    /// Port of `BDD::VarDisjDecomp`.
+    #[doc(alias = "BDD::VarDisjDecomp")]
+    pub fn var_disj_decomp(&self) -> Result<(Bdd, Bdd)> {
+        self.decomp(true, |dd, f| dd.bdd_var_disj_decomp(f))
+    }
+
+    /// Port of `BDD::Minimize` (`Cudd_bddMinimize`): a small BDD that agrees
+    /// with `self` where `c` holds.
+    #[doc(alias = "BDD::Minimize")]
+    pub fn minimize(&self, c: &Bdd) -> Result<Bdd> {
+        self.op2(c, |dd, f, c| dd.bdd_minimize(f, c))
+    }
+
+    /// Port of `BDD::SubsetCompress`.
+    #[doc(alias = "BDD::SubsetCompress")]
+    pub fn subset_compress(&self, nvars: i32, threshold: i32) -> Result<Bdd> {
+        self.op1(|dd, f| dd.subset_compress(f, nvars, threshold))
+    }
+
+    /// Port of `BDD::SupersetCompress`.
+    #[doc(alias = "BDD::SupersetCompress")]
+    pub fn superset_compress(&self, nvars: i32, threshold: i32) -> Result<Bdd> {
+        self.op1(|dd, f| dd.superset_compress(f, nvars, threshold))
+    }
+
+    /// Port of `BDD::SplitSet` (`Cudd_SplitSet`): a subset of `self` with `m`
+    /// minterms over `x_vars`.
+    #[doc(alias = "BDD::SplitSet")]
+    pub fn split_set(&self, x_vars: &[Bdd], m: f64) -> Result<Bdd> {
+        self.check_vec(x_vars);
+        let xs = nodes(x_vars);
+        self.op1(|dd, f| dd.split_set(f, &xs, xs.len() as i32, m))
+    }
+
+    /// Port of `BDD::SubsetHeavyBranch`.
+    #[doc(alias = "BDD::SubsetHeavyBranch")]
+    pub fn subset_heavy_branch(&self, num_vars: i32, threshold: i32) -> Result<Bdd> {
+        self.op1(|dd, f| dd.subset_heavy_branch(f, num_vars, threshold))
+    }
+
+    /// Port of `BDD::SupersetHeavyBranch`.
+    #[doc(alias = "BDD::SupersetHeavyBranch")]
+    pub fn superset_heavy_branch(&self, num_vars: i32, threshold: i32) -> Result<Bdd> {
+        self.op1(|dd, f| dd.superset_heavy_branch(f, num_vars, threshold))
+    }
+
+    /// Port of `BDD::SubsetShortPaths`.
+    #[doc(alias = "BDD::SubsetShortPaths")]
+    pub fn subset_short_paths(&self, num_vars: i32, threshold: i32, hardlimit: bool) -> Result<Bdd> {
+        self.op1(|dd, f| dd.subset_short_paths(f, num_vars, threshold, hardlimit as i32))
+    }
+
+    /// Port of `BDD::SupersetShortPaths`.
+    #[doc(alias = "BDD::SupersetShortPaths")]
+    pub fn superset_short_paths(&self, num_vars: i32, threshold: i32, hardlimit: bool) -> Result<Bdd> {
+        self.op1(|dd, f| dd.superset_short_paths(f, num_vars, threshold, hardlimit as i32))
+    }
+
+    /// Port of `BDD::zddIsop` (`Cudd_zddIsop`): an irredundant sum of products
+    /// between `self` (lower bound) and `u` (upper bound). Returns the BDD of
+    /// the cover and the cover as a ZDD (C++ `*zdd_I`), which uses the ZDD
+    /// variables `2i` and `2i+1` for the literals of BDD variable `i` (see
+    /// [`Cudd::zdd_vars_from_bdd_vars`]).
+    #[doc(alias = "BDD::zddIsop")]
+    pub fn zdd_isop(&self, u: &Bdd) -> Result<(Bdd, Zdd)> {
+        self.mgr.check_same(&u.mgr);
+        let r = self.mgr.with(|dd| dd.zdd_isop(self.node, u.node));
+        let (b, z) = match r {
+            Some(p) => p,
+            None => return Err(self.mgr.dd_error(false)),
+        };
+        let z = Zdd::wrap(&self.mgr, z);
+        Ok((Bdd::wrap(&self.mgr, b), z))
+    }
+
+    /// Port of `BDD::Isop` (`Cudd_bddIsop`): the BDD of an irredundant sum of
+    /// products between `self` and `u`.
+    #[doc(alias = "BDD::Isop")]
+    pub fn isop(&self, u: &Bdd) -> Result<Bdd> {
+        self.op2(u, |dd, l, u| dd.bdd_isop(l, u))
+    }
+
+    /// Port of `BDD::PortToZdd` (`Cudd_zddPortFromBdd`).
+    #[doc(alias = "BDD::PortToZdd")]
+    pub fn port_to_zdd(&self) -> Result<Zdd> {
+        let r = self.mgr.with(|dd| dd.zdd_port_from_bdd(self.node));
+        let n = self.mgr.check(r)?;
+        Ok(Zdd::wrap(&self.mgr, n))
+    }
+
+    /// Port of `BDD::PrintFactoredForm` with `fp = stdout`: prints the
+    /// factored form on the manager's stdout. `inames` are the variable names
+    /// (`None`: C's `NULL`, which prints `x<index>`).
+    #[doc(alias = "BDD::PrintFactoredForm")]
+    pub fn print_factored_form(&self, inames: Option<&[&str]>) -> Result<()> {
+        let r = self.mgr.with_out(|dd, out| dd.dump_factored_form(0, &[self.node], inames, None, out));
+        self.mgr.check_int(r == 1)
+    }
+
+    /// Port of `BDD::PrintFactoredForm` with an explicit `fp`.
+    pub fn print_factored_form_to(&self, inames: Option<&[&str]>, fp: &mut dyn Write) -> Result<()> {
+        let r = self.mgr.with(|dd| dd.dump_factored_form(0, &[self.node], inames, None, fp));
+        self.mgr.check_int(r == 1)
+    }
+
+    /// Port of `BDD::FactoredFormString` (`Cudd_FactoredFormString`).
+    #[doc(alias = "BDD::FactoredFormString")]
+    pub fn factored_form_string(&self, inames: Option<&[&str]>) -> Result<String> {
+        let r = self.mgr.with(|dd| dd.factored_form_string(self.node, inames));
+        r.ok_or_else(|| self.mgr.dd_error(false))
+    }
+}
+
+impl std::fmt::Display for Bdd {
+    /// Port of `operator<<(ostream &, BDD const &)`: the factored form, with
+    /// the names pushed by [`Cudd::push_variable_name`] if there is one for
+    /// every variable. On failure the error handler is called (C++ throws) and
+    /// `fmt::Error` is returned.
+    #[doc(alias = "operator<<")]
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names = self.mgr.variable_names_if_complete();
+        let inames: Option<Vec<&str>> = names.as_ref().map(|v| v.iter().map(String::as_str).collect());
+        match self.factored_form_string(inames.as_deref()) {
+            Ok(s) => f.write_str(&s),
+            Err(_) => Err(std::fmt::Error),
+        }
     }
 }

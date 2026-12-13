@@ -1,8 +1,8 @@
 //! Differential operations of work package G1a (cuddBddAbs.c, cuddAndAbs.c,
 //! cuddCof.c, cuddCompose.c, cuddGenCof.c).
 //!
-//! [`run_g1a`] runs a lockstep sequence that interleaves the core operations
-//! of [`crate::gen_op`] with the G1a operations of [`G1aOp`], and compares
+//! [`run_g1a`](crate::ops_g1a::run_g1a) runs a lockstep sequence that interleaves the core operations
+//! of [`crate::gen_op`] with the G1a operations of [`G1aOp`](crate::ops_g1a::G1aOp), and compares
 //! after every step exactly what [`crate::run`] compares: truth tables and
 //! `Cudd_DagSize` of every new result, scalar results, the manager counters
 //! (`keys`, `dead`, slots, `minDead`, GCs, peak nodes, order) and periodic
@@ -798,7 +798,7 @@ pub fn run_g1a_stats(cfg: &RunConfig, g1a_percent: usize) -> Result<(RunStats, G
 }
 
 /* ------------------------------------------------------------------------ */
-/* ADD part (cuddCompose.c ADD functions, Cudd_addConstrain).               */
+/* ADD part (cuddCompose.c ADD functions, Cudd_addConstrain/addRestrict).   */
 /* ------------------------------------------------------------------------ */
 
 mod add {
@@ -839,6 +839,7 @@ mod add {
         ) -> *mut CDdNode;
         fn Cudd_addNonSimCompose(dd: *mut CDdManager, f: *mut CDdNode, vector: *mut *mut CDdNode) -> *mut CDdNode;
         fn Cudd_addConstrain(dd: *mut CDdManager, f: *mut CDdNode, c: *mut CDdNode) -> *mut CDdNode;
+        fn Cudd_addRestrict(dd: *mut CDdManager, f: *mut CDdNode, c: *mut CDdNode) -> *mut CDdNode;
         fn Cudd_addConst(dd: *mut CDdManager, c: f64) -> *mut CDdNode;
         fn Cudd_addIte(dd: *mut CDdManager, f: *mut CDdNode, g: *mut CDdNode, h: *mut CDdNode) -> *mut CDdNode;
     }
@@ -863,6 +864,8 @@ mod add {
         NonSimCompose(usize, Vec<Option<usize>>),
         /// `Cudd_addConstrain(F, Z)`.
         Constrain(usize, usize),
+        /// `Cudd_addRestrict(F, Z)`.
+        Restrict(usize, usize),
     }
 
     impl G1aAddOp {
@@ -875,13 +878,22 @@ mod add {
                 G1aAddOp::GeneralVectorCompose(..) => "GeneralVectorCompose",
                 G1aAddOp::NonSimCompose(..) => "NonSimCompose",
                 G1aAddOp::Constrain(..) => "Constrain",
+                G1aAddOp::Restrict(..) => "Restrict",
             }
         }
     }
 
     /// Names of all ADD operations (for coverage checks).
-    pub const ADD_OP_NAMES: [&str; 7] =
-        ["Compose", "Permute", "Swap", "VectorCompose", "GeneralVectorCompose", "NonSimCompose", "Constrain"];
+    pub const ADD_OP_NAMES: [&str; 8] = [
+        "Compose",
+        "Permute",
+        "Swap",
+        "VectorCompose",
+        "GeneralVectorCompose",
+        "NonSimCompose",
+        "Constrain",
+        "Restrict",
+    ];
 
     fn shuffled(rng: &mut Rng, n: usize) -> Vec<usize> {
         let mut v: Vec<usize> = (0..n).collect();
@@ -957,7 +969,7 @@ mod add {
         let entries = |rng: &mut Rng| -> Vec<Option<usize>> {
             (0..nvars).map(|_| if rng.below(100) < p_sub { Some(rng.below(1 << 16)) } else { None }).collect()
         };
-        match rng.below(14) {
+        match rng.below(16) {
             0..=1 => G1aAddOp::Compose(a, b, rng.below(nvars)),
             2..=3 => G1aAddOp::Permute(a, shuffled(rng, nvars).into_iter().map(|x| x as i32).collect()),
             4 => {
@@ -974,7 +986,8 @@ mod add {
                 let e = entries(rng);
                 G1aAddOp::NonSimCompose(a, e)
             }
-            _ => G1aAddOp::Constrain(a, b),
+            12..=13 => G1aAddOp::Constrain(a, b),
+            _ => G1aAddOp::Restrict(a, b),
         }
     }
 
@@ -1053,6 +1066,7 @@ mod add {
                     Cudd_addGeneralVectorCompose(dd, g(*f), on.as_mut_ptr(), off.as_mut_ptr())
                 }
                 G1aAddOp::Constrain(f, cc) => Cudd_addConstrain(dd, g(*f), z(*cc)),
+                G1aAddOp::Restrict(f, cc) => Cudd_addRestrict(dd, g(*f), z(*cc)),
             };
             if !r.is_null() {
                 ffi::Cudd_Ref(r);
@@ -1126,6 +1140,7 @@ mod add {
                 dd.add_general_vector_compose(g(*f), &on, &off)
             }
             G1aAddOp::Constrain(f, cc) => dd.add_constrain(g(*f), z(*cc)),
+            G1aAddOp::Restrict(f, cc) => dd.add_restrict(g(*f), z(*cc)),
         };
         if let Some(n) = res {
             dd.ref_(n);
@@ -1146,11 +1161,24 @@ mod add {
         pub percent: usize,
         pub check_every: usize,
         pub verbose: bool,
+        /// `Cudd_addRestrict` is cache-sensitive like the G3 abstractions
+        /// (see [`crate::ops_g3::is_cache_sensitive`]): on a computed-table
+        /// miss it builds the OR of the cofactors of c and possibly a result
+        /// larger than f, which then die; on a hit it does not. Hits
+        /// legitimately differ between C and Rust (slot collisions depend
+        /// on node addresses), and then keys/dead differ by the number of
+        /// such nodes. With `exact` the computed table is cleared on both
+        /// sides before each `Cudd_addRestrict` (through `Cudd_SetVarMap`)
+        /// and all counters are compared; without it the table is left
+        /// alone and only the live node count (keys - dead), the number of
+        /// variables and the order are compared once keys/dead diverged
+        /// (values and `Cudd_DagSize` are always compared exactly).
+        pub exact: bool,
     }
 
     impl AddConfig {
         pub fn new(seed: u64, steps: usize) -> AddConfig {
-            AddConfig { seed, steps, nvars: 7, percent: 40, check_every: 100, verbose: false }
+            AddConfig { seed, steps, nvars: 7, percent: 40, check_every: 100, verbose: false, exact: true }
         }
     }
 
@@ -1162,6 +1190,10 @@ mod add {
         pub per_op: std::collections::BTreeMap<&'static str, (usize, usize, usize)>,
         /// Number of substituted entries passed to `Cudd_addNonSimCompose`.
         pub non_sim_substitutions: usize,
+        /// `Cudd_addRestrict` calls whose result differs from f.
+        pub restrict_proper: usize,
+        /// Steps (non-exact runs) after which keys/dead differed.
+        pub counter_divergences: usize,
         pub final_counters: Option<Counters>,
     }
 
@@ -1177,6 +1209,7 @@ mod add {
         let mut r = G3R::new(0);
         let fail = |step: usize, what: String| Mismatch { seed: cfg.seed, step, op: Op::NewVar, what };
         let mut stats = AddStats::default();
+        let mut last_op: String;
 
         /* Variables at random levels. */
         for i in 0..n {
@@ -1187,6 +1220,10 @@ mod add {
         }
         c.nvars = n;
         r.nvars = n;
+        if cfg.exact {
+            /* Allocates the variable map, so later calls clear the cache. */
+            flush_caches(&c, &mut r);
+        }
 
         /* Initial pools: ADD projection functions, constants, BDD vars. */
         let mut init: Vec<AOp> = (0..n).map(AOp::IthVar).collect();
@@ -1216,6 +1253,7 @@ mod add {
                 if let G1aAddOp::NonSimCompose(f, e) = op {
                     op = G1aAddOp::NonSimCompose(f, non_sim_filter(&r, e, true));
                 }
+                last_op = format!("{:?}", op);
                 if cfg.verbose {
                     eprintln!("step {} {:?}", step, op);
                 }
@@ -1223,6 +1261,13 @@ mod add {
                     stats.non_sim_substitutions += e.iter().filter(|e| e.is_some()).count();
                 }
                 let what = |m: String| fail(step, format!("{:?}: {}", op, m));
+                let restrict_f = match op {
+                    G1aAddOp::Restrict(f, _) => Some(g_of(&r.pools.add, &r.pools.add01, f)),
+                    _ => None,
+                };
+                if cfg.exact && restrict_f.is_some() {
+                    flush_caches(&c, &mut r);
+                }
                 let cn = apply_c(&c, &op);
                 let rn = apply_r(&mut r, &op);
                 let entry = stats.per_op.entry(op.name()).or_default();
@@ -1231,6 +1276,9 @@ mod add {
                     (None, None) => entry.2 += 1,
                     (Some(cn), Some(rn)) => {
                         entry.1 += 1;
+                        if restrict_f.is_some_and(|f| f != rn) {
+                            stats.restrict_proper += 1;
+                        }
                         let (cv, rv) = (c.values(cn), r.values(rn));
                         if cv != rv {
                             return Err(what(format!("ADD values differ:\n  C    {:?}\n  Rust {:?}", cv, rv)));
@@ -1257,6 +1305,7 @@ mod add {
                 if let AOp::Transfer(a) = op {
                     op = AOp::Cmpl(a);
                 }
+                last_op = format!("{:?}", op);
                 if cfg.verbose {
                     eprintln!("step {} {:?}", step, op);
                 }
@@ -1292,7 +1341,10 @@ mod add {
                         }
                     },
                     (G3Result::Scalar(cs), G3Result::Scalar(rs)) => {
-                        if cs != rs {
+                        /* A GC frees the dead nodes, whose number may differ
+                        ** after a divergence (non-exact runs). */
+                        let gc_after_divergence = op == AOp::GarbageCollect && stats.counter_divergences > 0;
+                        if cs != rs && !gc_after_divergence {
                             return Err(what(format!("result C {} Rust {}", cs, rs)));
                         }
                     }
@@ -1302,8 +1354,21 @@ mod add {
             }
             let cc = c.side.counters();
             let rc = r.side.counters();
-            if cc != rc {
-                return Err(fail(step, format!("counters differ:\n  C    {:?}\n  Rust {:?}", cc, rc)));
+            if cfg.exact {
+                if cc != rc {
+                    return Err(fail(step, format!("{}: counters differ:\n  C    {:?}\n  Rust {:?}", last_op, cc, rc)));
+                }
+            } else {
+                let live = |k: &Counters| (k.keys - k.dead, k.size, k.perm.clone());
+                if live(&cc) != live(&rc) {
+                    return Err(fail(
+                        step,
+                        format!("{}: live counters differ:\n  C    {:?}\n  Rust {:?}", last_op, cc, rc),
+                    ));
+                }
+                if cc != rc {
+                    stats.counter_divergences += 1;
+                }
             }
             if (cfg.check_every != 0 && step % cfg.check_every == 0) || step == cfg.steps {
                 let cd = c.side.debug_check();
@@ -1379,7 +1444,7 @@ mod add {
     /// sides before each call through `Cudd_SetVarMap`).
     ///
     /// C's result then depends on the computed-table contents (see
-    /// [`non_sim_filter`]): within one call, whether the entry stored for
+    /// `non_sim_filter`): within one call, whether the entry stored for
     /// one cofactor is still there when the other cofactor looks it up
     /// depends on slot collisions, i.e. on node addresses in C and arena
     /// indices in Rust, and on the cache size. The mismatch rate falls with

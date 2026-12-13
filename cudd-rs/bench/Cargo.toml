@@ -1,0 +1,15 @@
+[package]
+name = "cudd-bench"
+description = "Benchmarks: identical workloads on the C CUDD library (FFI) and the Rust port"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+build = "build.rs"
+publish = false
+
+[dependencies]
+cudd = { path = "../cudd" }
+
+[[bin]]
+name = "cudd-bench"
+path = "src/main.rs"

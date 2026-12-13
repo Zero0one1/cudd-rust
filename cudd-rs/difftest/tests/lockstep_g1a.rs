@@ -135,15 +135,22 @@ fn lockstep_g1a_limits_hit() {
 ** G3 ADD operations, with variables at random levels. */
 
 fn run_add(seeds: std::ops::Range<u64>, steps: usize, nvars: usize) -> difftest::ops_g1a::AddStats {
+    run_add_mode(seeds, steps, nvars, true)
+}
+
+fn run_add_mode(seeds: std::ops::Range<u64>, steps: usize, nvars: usize, exact: bool) -> difftest::ops_g1a::AddStats {
     let (salt, scale) = (salt(), scale());
     let mut total = difftest::ops_g1a::AddStats::default();
     for seed in seeds {
         let mut cfg = difftest::ops_g1a::AddConfig::new(seed + salt * 1000, steps * scale);
         cfg.nvars = nvars;
+        cfg.exact = exact;
         match difftest::ops_g1a::run_g1a_add(&cfg) {
             Ok(s) => {
                 total.steps += s.steps;
                 total.non_sim_substitutions += s.non_sim_substitutions;
+                total.restrict_proper += s.restrict_proper;
+                total.counter_divergences += s.counter_divergences;
                 for (k, v) in s.per_op {
                     let e = total.per_op.entry(k).or_default();
                     e.0 += v.0;
@@ -166,11 +173,20 @@ fn lockstep_g1a_add_7_vars() {
         assert!(calls > 50 && nodes > 0, "{} not exercised: {} calls, {} results", name, calls, nodes);
     }
     assert!(s.non_sim_substitutions > 0);
+    assert!(s.restrict_proper > 100, "Cudd_addRestrict rarely restricts: {}", s.restrict_proper);
 }
 
 #[test]
 fn lockstep_g1a_add_10_vars() {
     run_add(100..106, 2000, 10);
+}
+
+#[test]
+fn lockstep_g1a_add_live_counters() {
+    // Cudd_addRestrict without clearing the computed table: values and
+    // DagSize exact, live counters compared (see AddConfig::exact).
+    let s = run_add_mode(400..410, 2000, 8, false);
+    eprintln!("steps {} restrict {:?} divergent steps {}", s.steps, s.per_op.get("Restrict"), s.counter_divergences);
 }
 
 #[test]

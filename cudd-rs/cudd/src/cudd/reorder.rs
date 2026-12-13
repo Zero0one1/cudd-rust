@@ -1,6 +1,6 @@
 //! Functions for dynamic variable reordering (port of `cuddReorder.c`).
 //!
-//! The core of all methods is [`DdManager::cudd_swap_in_place`], which swaps
+//! The core of all methods is `cudd_swap_in_place` (`cuddSwapInPlace`), which swaps
 //! two adjacent variables (Rudell's algorithm). The reordering methods
 //! themselves live in the modules that port their C files; the dispatch is
 //! `cuddTreeSifting` / `ddReorderChildren` in `group.rs`.
@@ -10,7 +10,7 @@
 //! C keeps sifting moves in singly linked lists of `Move` records that are
 //! carved out of the node free list (`cuddDynamicAllocNode`) and returned to
 //! it with `cuddDeallocMove`. The port keeps the move data in a
-//! [`MoveList`] (a `Vec` whose *last* element is the C list head), but still
+//! `MoveList` (a `Vec` whose *last* element is the C list head), but still
 //! takes one arena node from the free list per move and gives it back in the
 //! same order as C, so that the free list, the memory chunks and therefore
 //! all later node allocations evolve exactly as in C.
@@ -115,6 +115,34 @@ impl DdManager {
     /// annealing, genetic algorithm, exact). Returns 1 in case of success;
     /// 0 otherwise. In the case of symmetric sifting (with and without
     /// convergence) returns 1 plus the number of symmetric variables.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// use cudd::CUDD_REORDER_SIFT;
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// // f = x0 y0 | x1 y1 | x2 y2 in the bad order x0 x1 x2 y0 y1 y2.
+    /// let v: Vec<_> = (0..6).map(|i| dd.bdd_ith_var(i).unwrap()).collect();
+    /// let mut f = dd.read_logic_zero();
+    /// dd.ref_(f);
+    /// for i in 0..3 {
+    ///     let t = dd.bdd_and(v[i], v[i + 3]).unwrap();
+    ///     dd.ref_(t);
+    ///     let g = dd.bdd_or(f, t).unwrap();
+    ///     dd.ref_(g);
+    ///     dd.recursive_deref(t);
+    ///     dd.recursive_deref(f);
+    ///     f = g;
+    /// }
+    /// assert_eq!(dd.dag_size(f), 15);
+    /// // Sifting brings each x_i next to its y_i. Referenced nodes stay valid.
+    /// assert_eq!(dd.reduce_heap(CUDD_REORDER_SIFT, 0), 1);
+    /// assert_eq!(dd.dag_size(f), 7);
+    /// assert_eq!(dd.count_minterm(f, 6), 37.0);
+    /// dd.recursive_deref(f);
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_ReduceHeap")]
     pub fn reduce_heap(&mut self, heuristic: CuddReorderingType, minsize: i32) -> i32 {
         let mut heuristic = heuristic;
@@ -264,22 +292,43 @@ impl DdManager {
     ///
     /// Similar to `cuddAllocNode`, but it does not attempt garbage
     /// collection, because during reordering there are no dead nodes.
-    /// (Allocation cannot fail in safe Rust, so the C out-of-memory branch,
-    /// which releases the stash, is unreachable.)
+    /// A Rust allocation cannot fail (the process aborts), but the node
+    /// arena has a hard size limit (`DD_MAX_ARENA_NODES`); reaching it takes
+    /// C's path for a failed `ALLOC` (handlers, stash, `CUDD_MEMORY_OUT`).
     #[doc(alias = "cuddDynamicAllocNode")]
     pub(crate) fn cudd_dynamic_alloc_node(&mut self) -> Option<DdNode> {
         if self.next_free.is_null() {
             /* free list is empty */
-            /* Allocate a new block; slice memory. */
-            self.memused += (DD_MEM_CHUNK + 1) * SIZEOF_DDNODE;
-            let start = self.nodes.len();
-            self.nodes.reserve(DD_MEM_CHUNK);
-            for i in 1..=DD_MEM_CHUNK {
-                let next = if i < DD_MEM_CHUNK { DdNode::from_idx(start + i) } else { DdNode::NULL };
-                self.nodes.push(DdNodeData { index: 0, ref_: 0, next, t: DdNode::NULL, e: DdNode::NULL });
+            /* Try to allocate a new block. */
+            let size = SIZEOF_DDNODE * (DD_MEM_CHUNK + 1);
+            let mut mem = self.arena_has_room();
+            if !mem {
+                /* MMalloc calls the handler, here table->outOfMemCallback. */
+                (self.out_of_mem_callback)(size);
+                if self.stash {
+                    self.stash = false;
+                    /* Inhibit resizing of tables. */
+                    self.max_cache_hard = self.cache_slots.wrapping_sub(1);
+                    self.cache_slack = -(self.cache_slots.wrapping_add(1) as i32);
+                    for i in 0..self.size as usize {
+                        self.subtables[i].max_keys <<= 2;
+                    }
+                    mem = self.arena_has_room();
+                    if !mem {
+                        (super::api::mm_out_of_memory_handler())(size);
+                    }
+                }
             }
-            self.memory_list.push(start as u32);
-            self.next_free = DdNode::from_idx(start);
+            if !mem {
+                /* Out of luck. Call the default handler to do
+                ** whatever it specifies for a failed malloc. If this
+                ** handler returns, then set error code and return. */
+                (super::api::mm_out_of_memory_handler())(size);
+                self.error_code = CuddErrorType::MemoryOut;
+                return None;
+            }
+            /* Successful allocation; slice memory. */
+            self.slice_new_chunk();
         }
 
         let node = self.next_free;

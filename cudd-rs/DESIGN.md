@@ -7,7 +7,9 @@ instead of silently deviating.
 
 The previous attempt (`../trans_rs`) is kept for later review. **Do not copy code from it.** Its
 core representation is unsound: there are two terminals plus complement edges, so false can be
-`0` or `!1`, and several of its functions hang.
+`0` or `!1`; several operations return wrong results, and `bdd_get_one_assignment` loops forever on
+40% of inputs. (An earlier note here said that constrain, restrict, and_abstract and xor_exist_abstract
+hang. That was a probe artefact, corrected in `../review.md`.)
 
 ## 1. Goals
 
@@ -43,7 +45,9 @@ that path. Scratch files go in `/utils/trans_proj/.temp/`, **never `/tmp`**.
 ## 3. Core representation (mirrors cuddInt.h)
 
 - **Edge handle**: `pub struct DdNode(u32)` — `Copy`, `Eq`, `Hash`, `Ord`. This plays the role
-  of a C `DdNode *`: bit 0 is the complement bit, bits 1.. are the arena index. Provide
+  of a C `DdNode *`: bit 0 is the complement bit, bits 4.. are the arena index (bits 1..3
+  are zero, so the value is the pseudo address `index << 4 | c` the hash functions use;
+  the arena holds at most 2^28 nodes; PERF). Use the accessors, never the raw bits. Provide
   `Cudd_Not` -> `.not()`, `Cudd_Regular` -> `.regular()`, `Cudd_Complement` -> `.complement()`,
   `Cudd_IsComplement` -> `.is_complement()`, `Cudd_NotCond` -> `.not_cond(bool)`.
   Ordering (`<`) on handles replaces C pointer comparison (the unique-table chains are sorted by

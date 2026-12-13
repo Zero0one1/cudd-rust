@@ -21,7 +21,14 @@ pub struct Add {
     pub(crate) node: DdNode,
 }
 
-impl_dd!(Add, "Add", false);
+impl_dd!(
+    Add,
+    "Add",
+    false,
+    #[doc(alias = "ABDD::~ABDD")],
+    #[doc(alias = "ADD::operator=")],
+    #[doc(alias = "ABDD::operator==", alias = "ABDD::operator!=")]
+);
 impl_abdd!(Add);
 
 impl Abdd for Add {
@@ -91,6 +98,18 @@ impl Add {
     }
 
     /// Port of `ADD::Plus` (`Cudd_addPlus`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.add_var(0)?; // 0/1-valued
+    /// let f = x.plus(&mgr.constant(2.0)?)?; // the operator form is &x + &two
+    /// assert_eq!(f.eval(&[0]).value(), Some(2.0));
+    /// assert_eq!(f.eval(&[1]).value(), Some(3.0));
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "ADD::Plus")]
     pub fn plus(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Plus, g)
@@ -362,6 +381,12 @@ impl Add {
     #[doc(alias = "ADD::Constrain")]
     pub fn constrain(&self, c: &Add) -> Result<Add> {
         self.op2(c, |dd, f, c| dd.add_constrain(f, c))
+    }
+
+    /// Port of `ADD::Restrict` (`Cudd_addRestrict`).
+    #[doc(alias = "ADD::Restrict")]
+    pub fn restrict(&self, c: &Add) -> Result<Add> {
+        self.op2(c, |dd, f, c| dd.add_restrict(f, c))
     }
 
     /// Port of `ADD::MatrixMultiply`: `self × b`, summing over the variables `z`.

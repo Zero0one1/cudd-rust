@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["cudd", "difftest", "nanotrav", "support-difftest", "spec", "spec-vs-c"]
+members = ["cudd", "difftest", "nanotrav", "support-difftest", "spec", "spec-vs-c", "bench", "ctests", "capi"]
 # spec: executable specification (no CUDD dependency); spec-vs-c: checks C CUDD (and the Rust port) against it.
 
 [workspace.package]
@@ -10,3 +10,10 @@ version = "0.1.0"
 
 [profile.release]
 debug = 1
+
+# Benchmarks (cudd-bench): release + fat LTO + one codegen unit.
+# cargo build -p cudd-bench --profile perf
+[profile.perf]
+inherits = "release"
+lto = "fat"
+codegen-units = 1

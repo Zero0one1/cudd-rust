@@ -1,7 +1,7 @@
 //! Value-vector oracle for the ADD part of work package G1a (cuddCompose.c:
 //! `Cudd_addCompose`, `Cudd_addPermute`, `Cudd_addSwapVariables`,
 //! `Cudd_addVectorCompose`, `Cudd_addGeneralVectorCompose`,
-//! `Cudd_addNonSimCompose`).
+//! `Cudd_addNonSimCompose`) and of cuddGenCof.c (`Cudd_addRestrict`).
 //!
 //! An ADD over n variables is represented by its value vector over all 2^n
 //! assignments (entry `a` has variable `i` equal to bit `i` of `a`). Every
@@ -439,3 +439,102 @@ fn add_compose_constants_and_errors() {
     ctx.finish("constants");
 }
 
+
+/// Functional model of `cuddAddRestrictRecur` on value vectors (`c` a 0-1
+/// vector).
+fn restrict_model(ctx: &Ctx, f: &Vals, c: &Vals) -> Vals {
+    let is_const = |t: &Vals| t.iter().all(|&v| v == t[0]);
+    let ones: Vals = vec![1.0; f.len()];
+    if c.iter().all(|&v| v == 1.0) {
+        return f.clone();
+    }
+    if c.iter().all(|&v| v == 0.0) {
+        return vec![0.0; f.len()];
+    }
+    if is_const(f) {
+        return f.clone();
+    }
+    if f == c {
+        return ones;
+    }
+    let x = ctx.top(f).unwrap();
+    let y = ctx.top(c).unwrap();
+    if ctx.level(y) < ctx.level(x) {
+        let (s1, s2) = (cof(c, y, true), cof(c, y, false));
+        let d: Vals = s1.iter().zip(&s2).map(|(a, b)| if *a == 1.0 || *b == 1.0 { 1.0 } else { 0.0 }).collect();
+        return restrict_model(ctx, f, &d);
+    }
+    let (fv, fnv) = (cof(f, x, true), cof(f, x, false));
+    let (cv, cnv) = if x == y { (cof(c, x, true), cof(c, x, false)) } else { (c.clone(), c.clone()) };
+    let t = if !is_const(&cv) {
+        restrict_model(ctx, &fv, &cv)
+    } else if cv[0] == 1.0 {
+        fv
+    } else {
+        return if cnv == ones { fnv } else { restrict_model(ctx, &fnv, &cnv) };
+    };
+    let e = if !is_const(&cnv) {
+        restrict_model(ctx, &fnv, &cnv)
+    } else if cnv[0] == 1.0 {
+        fnv
+    } else {
+        return t;
+    };
+    (0..f.len()).map(|a| if a >> x & 1 == 1 { t[a] } else { e[a] }).collect()
+}
+
+#[test]
+fn add_restrict_oracle() {
+    // Documented properties: the result agrees with f wherever c = 1, is
+    // never larger than f (f itself otherwise), and f is returned when the
+    // supports of f and c are disjoint. Also: support within f's support,
+    // and exact agreement with a functional model of the C recursion.
+    let mut shrunk = 0;
+    for (mut ctx, mut rng) in contexts(0x6A1A_0008) {
+        let (rows, n) = (ctx.rows(), ctx.n);
+        for it in 0..150 {
+            let fv = random_vals(&mut rng, rows, &DOM);
+            let cv = match it % 5 {
+                0 => (0..rows).map(|_| if rng.below(4) == 0 { 0.0 } else { 1.0 }).collect(),
+                1 => {
+                    /* A cube. */
+                    let (m, p) = (rng.below(rows), rng.below(rows));
+                    (0..rows).map(|a| if (a ^ p) & m == 0 { 1.0 } else { 0.0 }).collect()
+                }
+                _ => random_vals(&mut rng, rows, &DOM01),
+            };
+            let f = ctx.build(&fv);
+            let c = ctx.build(&cv);
+            let r = ctx.dd.add_restrict(f, c).unwrap();
+            ctx.dd.ref_(r);
+            let rv = ctx.eval(r);
+            let what = format!("addRestrict it {} f {:?} c {:?}", it, fv, cv);
+            for a in 0..rows {
+                if cv[a] == 1.0 {
+                    assert_eq!(rv[a], fv[a], "{}: disagrees with f on the care set", what);
+                }
+            }
+            let (sf, sr) = (ctx.dd.dag_size(f), ctx.dd.dag_size(r));
+            assert!(r == f || sr < sf, "{}: result not smaller ({} vs {})", what, sr, sf);
+            for i in 0..n {
+                assert!(!depends(&rv, i) || depends(&fv, i), "{}: new support variable {}", what, i);
+            }
+            let disjoint = (0..n).all(|i| !(depends(&fv, i) && depends(&cv, i)));
+            if disjoint {
+                assert_eq!(r, f, "{}: disjoint supports must return f", what);
+            } else {
+                let m = restrict_model(&ctx, &fv, &cv);
+                let mn = ctx.build(&m);
+                let expect = if sf <= ctx.dd.dag_size(mn) { fv.clone() } else { m };
+                ctx.release(&[mn]);
+                if r != f {
+                    shrunk += 1;
+                }
+                ctx.check(r, &expect, &what);
+            }
+            ctx.release(&[r, f, c]);
+        }
+        ctx.finish("addRestrict");
+    }
+    assert!(shrunk > 300, "only {} proper restrictions", shrunk);
+}

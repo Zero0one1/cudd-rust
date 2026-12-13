@@ -1,0 +1,10 @@
+[package]
+name = "ctests"
+description = "Ports of CUDD's own C test programs (testcudd.c, testextra.c) and their golden-output runner"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+cudd = { path = "../cudd" }

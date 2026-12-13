@@ -1,4 +1,11 @@
-//! Port of `cudd/` (one Rust module per C file).
+//! Port of `cudd/` (one Rust module per C file): the C-style API.
+//!
+//! Almost every public function is a method of [`DdManager`](cudd_int::DdManager); the modules
+//! only say which C file a method comes from (`cuddBddAbs.c` -> `bdd_abs`,
+//! `cuddZddSetop.c` -> `zdd_setop`, ...). Start at [`DdManager`](cudd_int::DdManager) (or search
+//! for the C name, e.g. `Cudd_bddAnd`). The C types and constants of `cudd.h`
+//! are in [`cudd_h`] and are re-exported at the crate root. Reference counting
+//! and error rules are described in the [crate documentation](crate).
 
 // The core exposes crate-internal functions (`cudd*` internals, cache
 // variants, operator tags) that the later work packages call; until those
@@ -31,6 +38,9 @@ pub mod sat;
 pub mod table;
 pub mod util;
 pub mod zdd_reord;
+pub mod zdd_group;
+pub mod zdd_lin;
+pub mod zdd_symm;
 pub mod api_zdd;
 pub mod zdd_count;
 pub mod zdd_funcs;
@@ -75,3 +85,4 @@ pub mod bdd_corr;
 pub mod solve;
 pub mod priority;
 pub mod util_g1;
+pub mod raw_handle; // X-capi core-fix: DdNode::from_raw

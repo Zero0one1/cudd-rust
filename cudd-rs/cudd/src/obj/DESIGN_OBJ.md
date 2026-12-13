@@ -24,9 +24,28 @@ diagrams are values that own a reference, and the compiler does the bookkeeping.
   `Cudd_RecursiveDeref(node)`).
 - **Lifetime.** A DD holds an `Rc` to its manager, so the manager lives until the last
   `Cudd` handle and the last DD are gone. (In C++ a DD keeps a raw `Capsule *` and
-  dangles if it outlives every `Cudd`.) When a DD is dropped while the manager is
-  mutably borrowed, for example while the user holds `cudd.manager()`, its deref is
-  queued and runs at the next access to the manager. Nothing leaks and nothing panics.
+  dangles if it outlives every `Cudd`.)
+- **Borrowing the manager.** The manager sits in a `RefCell`; every method borrows it
+  for the duration of one C call. While the user holds `cudd.manager()` (the C-style
+  API), cloning and dropping DDs still work: their `Cudd_Ref`/`Cudd_RecursiveDeref` are
+  queued and run in order at the next access. A queued `Cudd_Ref` is safe because the
+  DD being cloned holds a reference until its own (queued, later) deref. Any other
+  method of this module panics during the borrow with a message that says so
+  ("the manager is already in use"); `RefCell` cannot give out a second mutable
+  borrow, and there is no `unsafe` to work around it.
+- **Callbacks.** The manager runs the termination callback (and hooks, and writes to
+  its output streams) while it is borrowed, so callbacks cannot use this module: a call
+  panics as above. The termination callback is wrapped: if it panics (for this reason
+  or any other), the panic is caught, the callback answers "terminate", the running C
+  operation unwinds through its own termination path (releasing its intermediate
+  results), and the panic is resumed when the operation has returned. So a panicking
+  callback leaves no references behind (C++ would re-enter non-reentrant C code).
+  Hooks are `fn` pointers that receive the `DdManager`, so they need no `Cudd`.
+- **Cycles.** Anything the manager owns (the termination callback, the stdout and
+  stderr writers) must not own a `Cudd` or a DD of the same manager: that is an `Rc`
+  cycle, and the manager is never freed. `unregister_termination_callback` (or
+  replacing the writer) breaks the cycle. Since such a callback cannot use the manager
+  anyway (see above), there is no reason to capture one.
 - **Threads.** `Rc` and `RefCell` make `Cudd` and the DDs `!Send`. A manager and all its
   DDs belong to one thread. To use several threads, give each thread its own `Cudd`,
   created inside the thread (see `tests/obj_testmulti.rs`, the port of
@@ -92,6 +111,10 @@ distinct names:
 | `computeCube(vector<BDD>)` / `computeCube(vector<ADD>)` | `compute_cube(&[D])`, generic over `Bdd`/`Add` |
 | `bddComputeCube(..)` / `addComputeCube(..)` | `bdd_compute_cube(vars, phase)` / `add_compute_cube(vars, phase)` |
 | `PrintCover()` / `PrintCover(u)` | `print_cover()` / `print_cover_with(u)` |
+| `DumpDot(vector<BDD/ADD/ZDD>)` | `dump_dot(&[D])` for any `D: DdHandle` (`Cudd_zddDumpDot` for `Zdd`) |
+| `ApproxConjDecomp(BDD *g, BDD *h)` and the other decompositions | `approx_conj_decomp() -> (Bdd, Bdd)` |
+| `zddIsop(U, ZDD *zdd_I)` | `zdd_isop(u) -> (Bdd, Zdd)` |
+| `operator<<(ostream &, const BDD &)` | `impl Display for Bdd` |
 | `DumpDot(vector<BDD/ADD/ZDD>)`, `SupportIndices`, `VectorSupport`, ... | one generic method over `&[D]` with `D: DdHandle` |
 | `SharingSize(DD*, int)` / `SharingSize(vector<BDD>)` | `sharing_size(&[D])` |
 
@@ -108,6 +131,13 @@ Default arguments become explicit parameters, plus a short form for the common c
   `None` meaning "not constant".
 - `Cudd::Read(.. vector<BDD>& y ..)` copies `y` with the bound of `x`. Rust copies `y`
   using its own length.
+- `ZDD::DiffConst` wraps `DD_NON_CONSTANT` too. Rust returns `Option<Zdd>`: `Some(empty)`
+  means inclusion; otherwise the C function returns a non-empty ZDD or
+  `DD_NON_CONSTANT` (`None`).
+- The two-way decompositions (`BDD::ApproxConjDecomp`, ...) check `result == 2`, so
+  C++ reports "Unexpected error." when C returns a single piece (a trivial
+  decomposition, legal in C). Rust returns that piece with the neutral element: one for
+  the conjunctive, zero for the disjunctive decompositions.
 
 ## Other differences from C++
 
@@ -131,34 +161,35 @@ Default arguments become explicit parameters, plus a short form for the common c
 - `testErrorHandling` exhausts memory on purpose. Afterwards `Cudd_CheckKeys` reports
   "Wrong number of total keys found" in C as well. This is a bug on CUDD's failure path,
   and the port reproduces it. The failure is not counted in the return value.
-- In C++, `Cudd_zddDumpDot` grows the number of BDD variables from 7 to 14 in
-  `testZdd2`. While `zddDumpDot` is pending, the port creates `bddVar(13)` to reproduce
-  that side effect, so the later minterm lines keep 14 columns.
+- In the C++ run, `zddVarsFromBddVars(2)` in `testZdd2` finds the two ZDD variables of
+  `Cudd(0, 2)` and calls `Cudd_zddShuffleHeap` (G4b), so the main test compares all 602
+  filtered reference lines in sequence (2 of them emulated "empty DD." lines). A second
+  test runs `testZdd2` in a manager without ZDD variables, where `zddVarsFromBddVars`
+  takes its all-new path, and compares the whole `testZdd2` section again.
+- `Cudd_SplitSet` leaks references in C (53 of 2000 random calls in libcudd; the port
+  reproduces it), so `split_set` is tested for its contract but not for balanced
+  reference counts.
 - `tests/obj_testmulti.rs` ports `testmulti.cc`: four threads, each with its own manager,
   automatic sifting and `ReduceHeap(SIFT_CONVERGE)`. Its output equals `multi.out` byte
   for byte.
 
 ## Pending (C function not on `trans-v2` yet)
 
-These C++ members are not ported because the C function they call is missing:
+None: `Cudd::zddShuffleHeap`, `Cudd::zddSymmProfile` and `Cudd::MakeZddTreeNode` were
+added with the G4b merge.
 
-- **ZDD algebra (G4a):** `ZDD::Ite`, `Union`, `Intersect`, `Diff`, `DiffConst`,
-  `Subset0`, `Subset1`, `Change`, `Product`, `UnateProduct`, `WeakDiv`, `Divide`,
-  `WeakDivF`, `DivideF`, `Count`, `CountDouble`, `CountMinterm`, `Support`,
-  `PrintMinterm`, `PrintCover`, `print`, `PortToBdd`; the ZDD operators
-  (`* & + | -`, their `op=` forms, and `<= >= < >`, which need `Cudd_zddDiffConst`);
-  `BDD::zddIsop`, `BDD::Isop`, `BDD::PortToZdd`; `Cudd::zddVarsFromBddVars`,
-  `ReadZddTree`, `SetZddTree`, `FreeZddTree`, `MakeZddTreeNode`, `zddShuffleHeap`,
-  `zddSymmProfile`, `zddPrintSubtable`, `DumpDot(vector<ZDD>)`.
-- **Approximation, decomposition, export (G5):** `BDD::UnderApprox`, `OverApprox`,
-  `RemapUnderApprox`, `RemapOverApprox`, `BiasedUnderApprox`, `BiasedOverApprox`,
-  `{Approx,Iter,Gen,Var}{Conj,Disj}Decomp`, `Minimize`, `SubsetCompress`,
-  `SupersetCompress`, `SplitSet`, `Subset/SupersetHeavyBranch`,
-  `Subset/SupersetShortPaths`, `PrintFactoredForm`, `FactoredFormString`;
-  `Cudd::DumpBlif`, `DumpDot`, `DumpDaVinci` (BDD and ADD), `DumpDDcal`,
-  `DumpFactoredForm`; `operator<<` (becomes `Display`, which needs
-  `Cudd_FactoredFormString`).
-- **`ADD::Restrict`:** `Cudd_addRestrict` is not ported yet (see G1a in `PROGRESS.md`).
+Deliberately not ported: the empty constructors `DD()`, `ABDD()`, `BDD()`, `ADD()`,
+`ZDD()`, and `DD::operator bool`. A Rust DD always has a node.
 
-Deliberately not ported: the empty constructors `BDD()`, `ADD()`, `ZDD()`, `ABDD()`, and
-`DD::operator bool`. A Rust DD always has a node.
+## Coverage
+
+`python3 -I api/coverage.py --wp X-cpp` counts a row as covered when some item carries
+`#[doc(alias = "<c_name>")]`. It reports 445/496. Of the 51 rows it misses:
+
+- 41 are ported but cannot be matched, because their api_map name contains spaces
+  (overloads such as `Cudd::SharingSize(DD *, int)`, `DD::DD(Capsule *, DdNode *)`,
+  `DD::checkReturnValue(int, int)`), and rustdoc rejects whitespace in an alias;
+- 4 are pending (above);
+- 6 are not ported on purpose (above).
+
+So 486 of 496 rows are ported.
