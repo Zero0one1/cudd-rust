@@ -270,8 +270,16 @@ rules, gates, hazards, conflict-avoidance).
   g1a-r done (6d01e4c, addRestrict; exact runs clear the cache before Restrict because cache misses create temporary nodes).
   spec2 dab02f5 merges g1a-r and wires add_restrict, so Rust now runs every spec item except ZDD and ADD is identical to C.
   Integrator queue: perf → g1a-r + spec2 dab02f5 together.
+- 19:50 nanotrav: G6 and G4a stand-ins swapped (b796bf1, edf524d); still 11/13. C17 and s641 now fail at the ISOP test because
+  zddVarsFromBddVars has a `TODO(G4b)` placeholder (the zddShuffleHeap path) that returns 0 quietly. g4b was asked to wire it
+  (the only TODO(G4b) in the crate). dddmp -store/-loadfile is byte-identical to C.
 
 ## Lessons (verification)
+- Placeholders for unported cases must fail loudly (panic "not ported" or a dedicated error), not return a plausible
+  error code. nanotrav found a `TODO(G4b)` path only because C17's golden output diverged at the ISOP test.
+- Downstream stand-ins can shadow real library methods (a `&mut self` stand-in beats a `&self` method on `&mut DdManager`),
+  so after a merge the stand-ins compile and keep running. Delete stand-ins as soon as the real function lands.
+- Tests that copy C's fixed buffer limits (testdddmp's 80-char line) fail when paths are long (worktrees): an environment-dependent test.
 
 - Fresh-seed re-runs by a separate agent pay off at once: the author's fixed seeds never
   produced a 33-char flag token. Make seeds overridable in every difftest.
