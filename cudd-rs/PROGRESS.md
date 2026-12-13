@@ -50,13 +50,13 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 
 | WP | C files | Status | Owner / notes |
 |----|---------|--------|---------------|
-| P0-core | cuddInt.h, cudd.h types, cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI (manager/vars/ref/read/set), cuddBddIte, cuddUtil (core subset), cuddLCache | ported | branch `trans-v2-core`; conventions in `cudd/CORE_API.md`. coverage.py: 247/256 P0-core rows. Missing: mtr tree functions (`Cudd_ReadTree/SetTree/FreeTree`, `fixVarTree`, `ddPatchTree`, `cuddPrintVarGroups`), `Cudd_InstallOutOfMemoryHandler` (util global), st-based `cuddCollectNodes`/`cuddStCountfree`; all wait for P0-support. Stubs (TODO G2/G4): see Deviations. Not `verified` until P0-support is merged and the st/mtr parts are done |
-| P0-test | oracle helpers, `assert_invariants`, `difftest` crate + FFI + random-op generator | ported | `cudd/tests/common`, `cudd/tests/oracle_bdd_ite.rs`, `difftest/` (lib + `difftest` binary + `tests/lockstep.rs`). testcudd.c left to G7 (needs ADD/ZDD/export functions) |
+| P0-core | cuddInt.h, cudd.h types, cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI (manager/vars/ref/read/set), cuddBddIte, cuddUtil (core subset), cuddLCache | ported (awaiting integrator) | branch `trans-v2-core` (trans-v2 incl. P0-support merged in); conventions and dated API changes in `cudd/CORE_API.md`. coverage.py: P0-core 256/256. Stubs left to G2/G4 (see Deviations). Integrates support: `StKeyBits for DdNode`, `ApaDdView for DdManager` + `apa_*` wrappers, printing via `util::cfmt`, `util_qsort`, group trees in an `MtrArena` |
+| P0-test | oracle helpers, `assert_invariants`, `difftest` crate + FFI + random-op generator | ported (awaiting integrator) | `cudd/tests/common`, `cudd/tests/oracle_bdd_ite.rs`, `difftest/` (lib + `difftest` binary + `tests/lockstep.rs`; ops incl. EstimateCofactor, APA printing, group trees). testcudd.c left to G7 (needs ADD/ZDD/export functions) |
 | P0-support | st/, mtr/, epd/, util/ (cpu time, strings), cuddApa | verified (see notes) | Branch `trans-v2-support`. Ported: st.c (all functions), mtrBasic.c + mtrGroup.c (all), epd.c (all but EpdAlloc/EpdFree), util/ (see "P0-support API"), cuddApa.c (all). Gates: zero warnings, `cargo test --workspace` green (~6 s), no `unsafe` in `cudd`; ported testst.c (5/5 ok) and testmtr.c (matches `mtr/test.out` under the `test_mtr.test` filter); `support-difftest` vs libcudd.a all green with committed seeds and with salts 1/2/3/77 at scale 10 (numbers in Log; re-run instructions under "Re-running the differential tests"). Not verifiable against C: `util_cpu_time`/`util_cpu_ctime`/`util_print_cpu_stats`/`getSoftDataLimit` read `/proc` (format checked, values are machine state). `Cudd_ApaCountMinterm`/`PrintMinterm`/`PrintMintermExp`/`PrintDensity` are verified through `ApaDdView` over the C DAG; the `DdManager` impl of `ApaDdView` is pending (P0-core). |
 | G1-bdd | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (rest) | todo | |
 | G1a | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof | verified (BDD part + addConstrain); ADD part blocked | 57/73 api_map functions (54 ported + 3 `MarkCache*` replaced by a `HashMap` key). Blocked on G3 (`cuddAddIteRecur`, `cuddAddApplyRecur`, `cuddAddExistAbstractRecur`): `Cudd_addCompose`, `cuddAddComposeRecur`, `Cudd_addPermute`, `cuddAddPermuteRecur`, `Cudd_addSwapVariables`, `Cudd_addVectorCompose`, `cuddAddVectorComposeRecur`, `Cudd_addGeneralVectorCompose`, `cuddAddGeneralVectorComposeRecur`, `Cudd_addNonSimCompose`, `cuddAddNonSimComposeRecur`; on G3 + cuddLiteral (`Cudd_bddLiteralSetIntersection`): `Cudd_addRestrict`, `cuddAddRestrictRecur`; on G5: `Cudd_bddMinimize` (`Cudd_RemapOverApprox`), `Cudd_SubsetCompress` (`Cudd_SubsetShortPaths`, `Cudd_RemapUnderApprox`), `Cudd_SupersetCompress`. Tests: `cudd/tests/oracle_g1a.rs`, `gen_cof::tests`, `difftest/src/ops_g1a.rs`, `difftest/tests/lockstep_g1a.rs` |
 | G2-reorder | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddLevelQ, cuddInteract | todo | |
-| G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | todo | |
+| G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | verified (see notes) | Branch `trans-v2-g3`. coverage.py: G3-add **77/77** (the 4 cuddAPI.c rows `Cudd_addNewVar/NewVarAtLevel/IthVar/Const` were already in P0-core), plus `Cudd_addComputeCube` (cuddUtil.c, in `util_add.rs`). **Also ported from cuddRead.c (G5-approx): `Cudd_addRead`, `Cudd_bddRead`** (`read.rs`, with `CFile`, an `fscanf` emulation over a `BufRead`, shared with `Cudd_addHarwell`); G5 must not port them again. Not ported: none. Gates: zero warnings, `cargo test` green; oracle `cudd/tests/oracle_g3.rs` (12 tests: every operator/function pointwise over all 2^n assignments, canonicity, DebugCheck/CheckKeys/zero refs after each test); difftest vs libcudd.a (`difftest/src/ops_g3.rs`, bin `difftest_g3`, `tests/lockstep_g3.rs`, `tests/readers_g3.rs`); testcudd ADD parts (`cudd/tests/testcudd_g3.rs`) match `r7x8.1.out` line by line. testcudd's `Cudd_ShortestPath` (G1) is replaced by the golden's cube `000000--` built with `Cudd_bddComputeCube`; G7 should switch to the real call once G1 lands. |
 | G4-zdd | cuddZddCount, cuddZddFuncs, cuddZddGroup, cuddZddIsop, cuddZddLin, cuddZddMisc, cuddZddPort, cuddZddReord, cuddZddSetop, cuddZddSymm, cuddZddUtil | todo | |
 | G5-approx | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddLCache, cuddExport, cuddRead | todo | |
 | G6-dddmp | dddmp/* | todo | |
@@ -138,9 +138,9 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   - Printing addresses: `cuddP`/`Cudd_PrintDebug` with `pr >= 3`, `dp2` print the arena index
     as the node ID; `cuddHeapProfile` prints address `0x0`; `Cudd_AverageDistance` uses
     pseudo-addresses. `Cudd_DebugCheck` reports errors in arena order.
-  - When P0-support lands: st tables keyed by `DdNode` hash the handle, so `st_foreach` order
-    differs from C. Any function whose *output* depends on st iteration order (e.g. DumpDot,
-    which uses `cuddCollectNodes`) must document or avoid this.
+  - st tables keyed by `DdNode` hash the pseudo-address (`impl StKeyBits for DdNode`), so
+    `st_foreach`/generator order differs from C. Any function whose *output* depends on st
+    iteration order (e.g. DumpDot, which uses `cuddCollectNodes`) must document or avoid this.
 - `Cudd_CountPath`, `Cudd_CountPathsToNonZero`, `cuddP` and `Cudd_EstimateCofactor` use
   `HashMap`/`HashSet` instead of a pointer-keyed `st_table` (lookups only, no iteration, so no
   visible difference). `Cudd_CountMinterm` uses the ported `DdHashTable`.
@@ -150,10 +150,19 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 - Allocation-failure paths (`MMalloc` returning NULL, `CUDD_MEMORY_OUT` from alloc) are kept
   where they are cheap but are unreachable: Rust aborts on OOM. `maxmem`/`maxMemory` limits
   still work as in C.
-- `util_cpu_time` reads `/proc/self/stat` (100 ticks/s assumed; wall clock as fallback) and
-  `getSoftDataLimit` reads `/proc/self/limits`, because safe Rust cannot call `times`/
-  `getrlimit` (`port_util.rs`; to be replaced by `util` from P0-support).
-- Printing of `%g`/`%e` values uses `port_util::fmt_g*` until `util::cfmt` is merged.
+- Timing and data limit come from `crate::util` (`/proc`, see P0-support deviations);
+  `port_util.rs` only adapts types and adds the `% g`/`%-9g` flags on top of `util::cfmt`.
+- `ApaDdView::dag_size` for `DdManager` counts with a `HashSet` (the trait takes `&self`,
+  the visited-flag `dag_size` needs `&mut self`); same count.
+- `Cudd_InstallOutOfMemoryHandler` stores the handler in a process-wide `Mutex` (C's global
+  `MMoutOfMemory`) and returns the previous one; it is never invoked because Rust
+  allocations abort instead of failing.
+- `cuddCollectNodes` stores `V::default()` where C stores `NULL` records; `cuddStCountfree`
+  only returns `Continue` (records are owned and dropped with the table).
+- Group trees: `Cudd_SetTree` takes a tree built in the manager's `MtrArena`. A tree whose
+  root covers levels past `size` (e.g. `Mtr_InitGroupTree(0, n)` passed to `Cudd_SetTree`
+  after `perm[0] != 0`) makes `Mtr_PrintGroupedOrder` read `invperm` out of bounds in C
+  (undefined behaviour); Rust panics with an index error.
 - **Stubs** (TODO(G2)): `cuddTreeSifting`, `cuddZddTreeSifting`, `cuddInitInteract` return
   failure (0) after their checks; `Cudd_ReduceHeap`/`Cudd_zddReduceHeap` are otherwise
   faithful (hooks, GC, retry loops, `nextDyn` update). `cuddBddAlignToZdd`/`cuddZddAlignToBdd`
@@ -193,6 +202,42 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   (`MarkCacheKey` with `MarkCacheHash`/`MarkCacheCompare`/`MarkCacheCleanUp`) are `HashMap`s. C never
   enumerates them (only to free keys), so behaviour is identical.
 - G1a `Cudd_bddConstrainDecomp`/`Cudd_bddCharToVect` return `Vec<DdNode>` (C: malloc'ed array).
+### G3-add
+
+- Operators of `Cudd_addApply`/`Cudd_addMonadicApply` are the enums `DdAop` (16 operators) and
+  `DdMaop` (`Log`) instead of function pointers, so user-defined operators are not supported.
+  Each operator has its own `CacheOp` variant (C keys the cache by the function address).
+- `cuddBddTransferRecur` uses a `HashMap` instead of a pointer-keyed st table: the table is
+  only looked up and, at the end, iterated to deref its values (order irrelevant).
+- `Cudd_addWalsh`/`addWalshInt`: C checks `u == NULL` after building `t` (a typo: `u` is
+  already checked); Rust checks `t`. Only reachable on allocation failure.
+- `cuddAddOuterSumRecur`: C dereferences the results of `cuddUniqueConst`/`Cudd_addApply`
+  without NULL checks in the constant case; Rust returns NULL (only on failure/timeout).
+- `Cudd_addResidue` with `m < 0`: C's `ALLOC(int, m)` fails; Rust sets `CUDD_MEMORY_OUT`
+  and returns NULL without allocating.
+- double -> int conversions in `addDoIthBit`/`addBddDoIthBit` emulate x86-64 `cvttsd2si`
+  (`INT_MIN` for NaN and out-of-range values; `c_double_to_int` in `util_add.rs`). The
+  difftest found the difference on ±inf leaves.
+- `Cudd_addHarwell`: C evaluates `1 << (lny - 1)` with `lny == 0` (one column plus right-hand
+  sides; shift by -1 is UB). Rust emulates x86 shift-count masking (`wrapping_shl`), which
+  `readers_g3` confirms against the C library.
+- Readers take a `CFile` (`fscanf` emulation: `%d`, `%lf`, `%Ns`, `%Nc`, `%*`, literals,
+  EOF rules) instead of `FILE *`; the variable arrays are `&mut Vec<DdNode>` instead of
+  ALLOC/REALLOC'd `DdNode **`.
+- `Cudd_bddTransfer` is `dd_source.bdd_transfer(&mut dd_destination, f)`.
+- C quirks kept on purpose (all verified against the C library): `Cudd_addResidue` rejects
+  only `n < 1 && m < 2`, and `CUDD_RESIDUE_TC` has no effect (the adjustment happens after
+  the last use); `Cudd_addEvalConst` looks up the cache with `DD_ADD_EVAL_CONST_TAG` but
+  inserts with `Cudd_addEvalConst` as a 2-operand op, so it never hits its own entries;
+  `Cudd_addRoundOff` ignores `N` in its cache key; `addMMRecur` keys the cache on (A, B)
+  only, so the summation variables of an earlier call leak into later ones (the difftest
+  uses one z set per run for this reason).
+- Cache-dependent counts: functions that create intermediate nodes which become garbage
+  (abstractions, MatrixMultiply, TimesPlus, Triangle, OuterSum, BddToAdd) can leave a
+  different number of dead nodes than C when the cache hits differ (the cache hashes C
+  addresses vs. Rust handles); results, DagSize and live node counts always agree.
+  `addLog` on a non-positive leaf creates NaN constants, which never match in
+  `cuddUniqueConst`, so their count is also cache-dependent.
 
 ## Design issues
 
@@ -273,3 +318,29 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   `lockstep_g1a_limits_hit` drives 14-var operands: 3200 limit calls per salt, 29-34 NULL results
   (salts 0-3) with identical error codes and counters; the oracle also checks NULL + TOO_MANY_NODES
   and recovery (`limit_variants_fail_and_recover`).
+- 2026-12-13: merged trans-v2 (P0-support) into `trans-v2-core`; `cudd::apa` inside the core
+  module; `StKeyBits for DdNode`, `ApaDdView for DdManager`, cfmt printing, `util_qsort`;
+  ported the remaining P0-core rows (group tree functions, `fixVarTree`, `ddPatchTree`,
+  `cuddPrintVarGroups`, `cuddCollectNodes`, `cuddStCountfree`,
+  `Cudd_InstallOutOfMemoryHandler`): coverage 256/256. difftest gained `ApaPrint` and `Tree`
+  ops. Fresh-seed campaign (release, all bounded, foreground): seeds 2000–2399 × 5000
+  (10 vars, default sizes, 99 s), 3000–3029 × 3000 and 3100–3299 × 5000 (20 vars, pool
+  200, 50 s), 4000–4059 × 3000 and 4100–4399 × 5000 (12 vars, 16 unique / 16 cache slots,
+  34 s), 5000–5199 × 5000 (16 vars, pool 100, 64 / 256 slots, 48 s): all results, truth
+  tables, printed text and hard counters equal to C. The first run found a generator bug
+  (tree root built with low 0, C UB in `Mtr_PrintGroupedOrder`), fixed in the generator.
+  `cargo test --workspace`: 41 tests green, zero warnings.
+- 2026-12-13 (G3-add, branch `trans-v2-g3`): ADDs and the BDD<->ADD bridge ported (77/77
+  G3-add rows, plus `Cudd_addRead`/`Cudd_bddRead` from cuddRead.c). No core-fix commits (only
+  new `CacheOp` variants, per CORE_API.md). Verification: `oracle_g3` 12 tests green;
+  `difftest_g3` (release) seeds 100-399 x 3000 steps (5-8 vars), 1000-1049 x 2000 (9 vars),
+  5000-5199 x 1000: all 550 seeds agree with C, 760,443 node results compared (value vectors,
+  DagSize, scalars); even seeds compare all hard counters exactly, odd seeds compare live
+  nodes/size/order (keys/dead diverged in 1 seed, 221, through cache-dependent garbage, see
+  Deviations). `lockstep_g3` 30 seeds x 1000 steps in `cargo test`. `readers_g3` (C via
+  `fmemopen`): 300 random addRead/bddRead/Harwell inputs per run, and salts 0-3 at scale 10
+  (12,000 inputs, 10,863 successful reads): return value, printed output, nx/ny/m/n, values,
+  DagSize and counters equal; it found the `lny == 0` shift in addHarwell. `testcudd_g3`: 222
+  output lines of testcudd's ADD parts equal to `r7x8.1.out`. Merged `trans-v2-core` (e145a66):
+  `cargo test` green, zero warnings; after the merge `difftest_g3` seeds 7000-7099 x 2000
+  steps: 100/100 agree, 126,834 node results, no keys/dead divergence.

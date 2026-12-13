@@ -508,7 +508,68 @@ impl DdManager {
         self.err = err;
     }
 
-    // TODO(mtr): cuddPrintVarGroups needs MtrNode.
+    /// Port of `cuddPrintVarGroups`: prints the variable groups as a
+    /// parenthesized list (on the process stdout, like C's `printf`).
+    /// `zdd`: 0 for BDD, 1 for ZDD levels. With `silent != 0` only the syntax
+    /// of the group tree is checked (C `assert`s, kept as `assert!`).
+    #[doc(alias = "cuddPrintVarGroups")]
+    pub(crate) fn cudd_print_var_groups(&self, root: crate::mtr::MtrNode, zdd: i32, silent: i32) {
+        let mut out = std::io::stdout();
+        self.cudd_print_var_groups_to(&mut out, root, zdd, silent);
+    }
+
+    /// [`Self::cudd_print_var_groups`] writing to `out` (for tests).
+    pub(crate) fn cudd_print_var_groups_to(
+        &self,
+        out: &mut dyn Write,
+        root: crate::mtr::MtrNode,
+        zdd: i32,
+        silent: i32,
+    ) {
+        use crate::mtr::{MTR_DEFAULT, MTR_FIXED, MTR_NEWNODE, MTR_SOFT, MTR_TERMINAL};
+        let arena = &self.mtr;
+        let r = &arena[root];
+        assert!(r.younger.is_none_or(|y| arena[y].elder == Some(root)));
+        assert!(r.elder.is_none_or(|e| arena[e].younger == Some(root)));
+        let level = if zdd != 0 { self.perm_z[r.index as usize] } else { self.perm[r.index as usize] };
+        if silent == 0 {
+            let _ = write!(out, "({}", level);
+        }
+        if r.test(MTR_TERMINAL) || r.child.is_none() {
+            if silent == 0 {
+                let _ = write!(out, ",");
+            }
+        } else {
+            let mut node = r.child;
+            while let Some(n) = node {
+                let nd = &arena[n];
+                assert!(nd.low >= r.low && (nd.low + nd.size) as i32 <= (r.low + r.size) as i32);
+                assert!(nd.parent == Some(root));
+                self.cudd_print_var_groups_to(out, n, zdd, silent);
+                node = arena[n].younger;
+            }
+        }
+        if silent == 0 {
+            let _ = write!(out, "{}", (level as i64 + r.size as i64 - 1) as i32);
+            if r.flags != MTR_DEFAULT {
+                let _ = write!(out, "|");
+                if r.test(MTR_FIXED) {
+                    let _ = write!(out, "F");
+                }
+                if r.test(MTR_NEWNODE) {
+                    let _ = write!(out, "N");
+                }
+                if r.test(MTR_SOFT) {
+                    let _ = write!(out, "S");
+                }
+            }
+            let _ = write!(out, ")");
+            if r.parent.is_none() {
+                let _ = writeln!(out);
+            }
+        }
+        assert!(r.flags & !(MTR_TERMINAL | MTR_SOFT | MTR_FIXED | MTR_NEWNODE) == 0);
+    }
 
     /// Port of `debugFindParent`: searches the subtables above node for its
     /// parents.
@@ -536,5 +597,46 @@ impl DdManager {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::cudd::cudd_h::{CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    use crate::cudd::cudd_int::DdManager;
+    use crate::mtr::MTR_FIXED;
+    use crate::st::StTable;
+
+    #[test]
+    fn var_groups_tree_patch_and_collect_nodes() {
+        let mut dd = DdManager::init(4, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+        let t = dd.mtr_mut().init_group_tree(0, 4);
+        dd.set_tree(Some(t));
+        let g = dd.mtr_mut().make_group(t, 1, 2, MTR_FIXED).unwrap();
+        let mut out = Vec::new();
+        dd.cudd_print_var_groups_to(&mut out, t, 0, 0);
+        // `Mtr_MakeGroup` leaves `index` 0, so the group prints level perm[0].
+        assert_eq!(String::from_utf8(out).unwrap(), "(0(0,1|F)3)\n");
+
+        // Inserting a variable at level 0 grows the tree and patches `low`.
+        dd.mtr_mut()[g].index = 1;
+        let _ = dd.bdd_new_var_at_level(0).unwrap();
+        assert_eq!(dd.mtr()[t].size, 5);
+        assert_eq!(dd.mtr()[t].index, 4);
+        assert_eq!(dd.mtr()[t].low, 0);
+        assert_eq!(dd.mtr()[g].low, 2);
+        let _ = dd.bdd_new_var().unwrap();
+        assert_eq!(dd.mtr()[t].size, 6);
+        dd.free_tree();
+        assert!(dd.read_tree().is_none());
+
+        let x0 = dd.bdd_ith_var(0).unwrap();
+        let x1 = dd.bdd_ith_var(1).unwrap();
+        let f = dd.bdd_and(x0, x1.not()).unwrap();
+        dd.ref_(f);
+        let mut visited: StTable<_, ()> = StTable::new_ptr();
+        assert_eq!(dd.cudd_collect_nodes(f.regular(), &mut visited), 1);
+        assert_eq!(visited.count(), 3);
+        dd.recursive_deref(f);
     }
 }
