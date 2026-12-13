@@ -25,6 +25,78 @@ pub(crate) enum CacheOp {
     BddIntersect,
     /// `Cudd_bddLeq`.
     BddLeq,
+    /* G3-add: ADD operators (cuddAddApply.c; C uses their addresses). */
+    /// `Cudd_addPlus`.
+    AddPlus,
+    /// `Cudd_addTimes`.
+    AddTimes,
+    /// `Cudd_addThreshold`.
+    AddThreshold,
+    /// `Cudd_addSetNZ`.
+    AddSetNZ,
+    /// `Cudd_addDivide`.
+    AddDivide,
+    /// `Cudd_addMinus`.
+    AddMinus,
+    /// `Cudd_addMinimum`.
+    AddMinimum,
+    /// `Cudd_addMaximum`.
+    AddMaximum,
+    /// `Cudd_addOneZeroMaximum`.
+    AddOneZeroMaximum,
+    /// `Cudd_addDiff`.
+    AddDiff,
+    /// `Cudd_addAgreement`.
+    AddAgreement,
+    /// `Cudd_addOr`.
+    AddOr,
+    /// `Cudd_addNand`.
+    AddNand,
+    /// `Cudd_addNor`.
+    AddNor,
+    /// `Cudd_addXor`.
+    AddXor,
+    /// `Cudd_addXnor`.
+    AddXnor,
+    /// `Cudd_addLog` (monadic).
+    AddLog,
+    /* G3-add: other ADD functions cached by function address. */
+    /// `Cudd_addExistAbstract` (cuddAddAbs.c).
+    AddExistAbstract,
+    /// `Cudd_addUnivAbstract` (cuddAddAbs.c).
+    AddUnivAbstract,
+    /// `Cudd_addOrAbstract` (cuddAddAbs.c).
+    AddOrAbstract,
+    /// `Cudd_addFindMax` (cuddAddFind.c).
+    AddFindMax,
+    /// `Cudd_addFindMin` (cuddAddFind.c).
+    AddFindMin,
+    /// `addDoIthBit` (static, cuddAddFind.c).
+    AddDoIthBit,
+    /// `Cudd_addScalarInverse` (cuddAddInv.c).
+    AddScalarInverse,
+    /// `Cudd_addEvalConst` (cuddAddIte.c).
+    AddEvalConst,
+    /// `Cudd_addCmpl` (cuddAddIte.c).
+    AddCmpl,
+    /// `Cudd_addLeq` (cuddAddIte.c).
+    AddLeq,
+    /// `Cudd_addNegate` (cuddAddNeg.c).
+    AddNegate,
+    /// `Cudd_addRoundOff` (cuddAddNeg.c).
+    AddRoundOff,
+    /// `addMMRecur` (static, cuddMatMult.c).
+    AddMMRecur,
+    /// `Cudd_addBddPattern` (cuddBridge.c).
+    AddBddPattern,
+    /// `addBddDoThreshold` (static, cuddBridge.c).
+    AddBddDoThreshold,
+    /// `addBddDoStrictThreshold` (static, cuddBridge.c).
+    AddBddDoStrictThreshold,
+    /// `addBddDoIthBit` (static, cuddBridge.c).
+    AddBddDoIthBit,
+    /// `ddBddToAddRecur` (static, cuddBridge.c).
+    DdBddToAddRecur,
 }
 
 impl CacheOp {
