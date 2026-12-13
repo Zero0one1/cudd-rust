@@ -4,7 +4,7 @@
 //! `CUDD_DIFFTEST_SALT` (added to every seed, default 0) and
 //! `CUDD_DIFFTEST_SCALE` (multiplies the number of steps, default 1).
 
-use difftest::ops_g1b::{clipping_semantic, run_g1b, G1bStats};
+use difftest::ops_g1b::{clipping_semantic, closest_cube_semantic, run_g1b, G1bStats};
 
 fn env_u64(name: &str, default: u64) -> u64 {
     std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
@@ -88,4 +88,11 @@ fn clipping_bounds_both_sides() {
     let (salt, scale) = (salt(), scale());
     let (total, same) = clipping_semantic(77 + salt, 20 * scale, 9).unwrap_or_else(|e| panic!("{}", e));
     eprintln!("clipping: {} cases, {} identical C/Rust results", total, same);
+}
+
+#[test]
+fn closest_cube_both_sides() {
+    let (salt, scale) = (salt(), scale());
+    let (total, same) = closest_cube_semantic(91 + salt, 25 * scale, 9).unwrap_or_else(|e| panic!("{}", e));
+    eprintln!("closest cube: {} cases, {} identical C/Rust cubes", total, same);
 }

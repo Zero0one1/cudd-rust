@@ -1,11 +1,11 @@
 //! Priority functions (port of `cuddPriority.c`).
 //!
-//! Not ported yet (they need the ADD package, work package G3):
-//! `Cudd_addXeqy` (`Cudd_addIte`), `Cudd_addHamming` (`Cudd_BddToAdd`,
-//! `Cudd_addApply`, `Cudd_addPlus`) and `Cudd_bddClosestCube`
-//! (`cuddAddBddDoPattern`). The recursive step `cuddBddClosestCube` and its
-//! helpers are ported.
+//! `Cudd_addXeqy`, `Cudd_addHamming` and `Cudd_bddClosestCube` use the ADD
+//! package (work package G3: `Cudd_addIte`, `Cudd_BddToAdd`,
+//! `Cudd_addApply`, `cuddAddBddDoPattern`).
 
+use super::add_apply::DdAop;
+use super::util_add::c_double_to_int;
 use super::cache::CacheOp;
 use super::cudd_h::*;
 use super::cudd_int::*;
@@ -1383,5 +1383,206 @@ fn dd_min_f(x: f64, y: f64) -> f64 {
         y
     } else {
         x
+    }
+}
+
+impl DdManager {
+    /// Port of `Cudd_addXeqy`: generates an ADD for the function x==y.
+    ///
+    /// This function generates an ADD for the function x==y. Both x and y
+    /// are N-bit numbers, x\[0\] x\[1\] ... x\[N-1\] and y\[0\]
+    /// y\[1\] ... y\[N-1\]. The ADD is built bottom-up. It has 3*N-1
+    /// internal nodes, if the variables are ordered as follows: x\[0\]
+    /// y\[0\] x\[1\] y\[1\] ... x\[N-1\] y\[N-1\]. Returns the ADD
+    /// if successful; `None` otherwise.
+    ///
+    /// C checks `w` instead of `u` after the last `Cudd_addIte` of the loop
+    /// (and would then reference NULL); here a failure of that call is
+    /// propagated as `None`.
+    #[doc(alias = "Cudd_addXeqy")]
+    pub fn add_xeqy(&mut self, n: i32, x: &[DdNode], y: &[DdNode]) -> Option<DdNode> {
+        let one = self.dd_one();
+        let zero = self.dd_zero();
+        let n = n as usize;
+
+        /* Build bottom part of ADD outside loop. */
+        let v = self.add_ite(y[n - 1], one, zero)?;
+        self.cudd_ref(v);
+        let w = match self.add_ite(y[n - 1], zero, one) {
+            Some(w) => w,
+            None => {
+                self.recursive_deref(v);
+                return None;
+            }
+        };
+        self.cudd_ref(w);
+        let mut u = match self.add_ite(x[n - 1], v, w) {
+            Some(u) => u,
+            None => {
+                self.recursive_deref(v);
+                self.recursive_deref(w);
+                return None;
+            }
+        };
+        self.cudd_ref(u);
+        self.recursive_deref(v);
+        self.recursive_deref(w);
+
+        /* Loop to build the rest of the ADD. */
+        let mut i = n as i64 - 2;
+        while i >= 0 {
+            let iu = i as usize;
+            let v = match self.add_ite(y[iu], u, zero) {
+                Some(v) => v,
+                None => {
+                    self.recursive_deref(u);
+                    return None;
+                }
+            };
+            self.cudd_ref(v);
+            let w = match self.add_ite(y[iu], zero, u) {
+                Some(w) => w,
+                None => {
+                    self.recursive_deref(u);
+                    self.recursive_deref(v);
+                    return None;
+                }
+            };
+            self.cudd_ref(w);
+            self.recursive_deref(u);
+            u = match self.add_ite(x[iu], v, w) {
+                Some(u) => u,
+                None => {
+                    self.recursive_deref(v);
+                    self.recursive_deref(w);
+                    return None;
+                }
+            };
+            self.cudd_ref(u);
+            self.recursive_deref(v);
+            self.recursive_deref(w);
+            i -= 1;
+        }
+        self.cudd_deref(u);
+        Some(u)
+    }
+
+    /// Port of `Cudd_addHamming`: computes the Hamming distance ADD.
+    ///
+    /// Returns an ADD that gives the Hamming distance between its two
+    /// arguments if successful; `None` otherwise. The two vectors xVars and
+    /// yVars identify the variables that form the two arguments.
+    #[doc(alias = "Cudd_addHamming")]
+    pub fn add_hamming(&mut self, x_vars: &[DdNode], y_vars: &[DdNode], n_vars: i32) -> Option<DdNode> {
+        let mut result = self.dd_zero();
+        self.cudd_ref(result);
+
+        for i in 0..n_vars.max(0) as usize {
+            let temp_bdd = match self.bdd_ite(x_vars[i], y_vars[i].not(), y_vars[i]) {
+                Some(t) => t,
+                None => {
+                    self.recursive_deref(result);
+                    return None;
+                }
+            };
+            self.cudd_ref(temp_bdd);
+            let temp_add = match self.bdd_to_add(temp_bdd) {
+                Some(t) => t,
+                None => {
+                    self.recursive_deref(temp_bdd);
+                    self.recursive_deref(result);
+                    return None;
+                }
+            };
+            self.cudd_ref(temp_add);
+            self.recursive_deref(temp_bdd);
+            let temp = match self.add_apply(DdAop::Plus, temp_add, result) {
+                Some(t) => t,
+                None => {
+                    self.recursive_deref(temp_add);
+                    self.recursive_deref(result);
+                    return None;
+                }
+            };
+            self.cudd_ref(temp);
+            self.recursive_deref(temp_add);
+            self.recursive_deref(result);
+            result = temp;
+        }
+        self.cudd_deref(result);
+        Some(result)
+    }
+
+    /// Port of `Cudd_bddClosestCube`: finds a cube of f at minimum Hamming
+    /// distance from the minterms of g.
+    ///
+    /// All the minterms of the cube are at the minimum distance. If the
+    /// distance is 0, the cube belongs to the intersection of f and g.
+    /// Returns the cube and the minimum distance if successful; `None`
+    /// otherwise.
+    #[doc(alias = "Cudd_bddClosestCube")]
+    pub fn bdd_closest_cube(&mut self, f: DdNode, g: DdNode) -> Option<(DdNode, i32)> {
+        /* Compute the cube and distance as a single ADD. */
+        let mut res;
+        loop {
+            self.reordered = 0;
+            res = self.cudd_bdd_closest_cube(f, g, CUDD_CONST_INDEX as CuddValueType + 1.0);
+            if self.reordered != 1 {
+                break;
+            }
+        }
+        let res = match res {
+            Some(r) => r,
+            None => {
+                self.timeout_handler_check();
+                return None;
+            }
+        };
+        self.cudd_ref(res);
+
+        /* Unpack distance and cube. */
+        let mut sep;
+        loop {
+            self.reordered = 0;
+            sep = self.separate_cube(res);
+            if self.reordered != 1 {
+                break;
+            }
+        }
+        let (acube, rdist) = match sep {
+            Some(x) => x,
+            None => {
+                self.recursive_deref(res);
+                self.timeout_handler_check();
+                return None;
+            }
+        };
+        self.cudd_ref(acube);
+        self.recursive_deref(res);
+
+        /* Convert cube from ADD to BDD. */
+        let mut r;
+        loop {
+            self.reordered = 0;
+            r = self.cudd_add_bdd_do_pattern(acube);
+            if self.reordered != 1 {
+                break;
+            }
+        }
+        let r = match r {
+            Some(x) => x,
+            None => {
+                self.recursive_deref(acube);
+                self.timeout_handler_check();
+                return None;
+            }
+        };
+        self.cudd_ref(r);
+        self.recursive_deref(acube);
+        /* (int) rdist: CUDD_CONST_INDEX + 1 (no pair of minterms) is out of
+        ** the int range; x86-64 gives INT_MIN. */
+        let distance = c_double_to_int(rdist);
+        self.cudd_deref(r);
+        Some((r, distance))
     }
 }

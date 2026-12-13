@@ -1129,3 +1129,97 @@ fn maximally_expand_regression() {
     assert_eq!(got, vec![18, 26]);
     finish(&mut dd, vec![r, lb, ub, f]);
 }
+
+/// Values of an ADD over variables `0..n` (Cudd_Eval + Cudd_V).
+fn add_values(dd: &DdManager, f: DdNode, n: usize) -> Vec<f64> {
+    let size = std::cmp::max(dd.read_size() as usize, n);
+    let mut inputs = vec![0i32; size];
+    (0..1usize << n)
+        .map(|a| {
+            for (i, x) in inputs.iter_mut().enumerate().take(n) {
+                *x = ((a >> i) & 1) as i32;
+            }
+            let r = dd.eval(f, &inputs);
+            dd.v(r)
+        })
+        .collect()
+}
+
+#[test]
+fn add_xeqy_hamming_and_closest_cube() {
+    const B: usize = 3;
+    let (mut dd, vars) = new_manager(2 * B);
+    let xi: Vec<usize> = (0..B).map(|k| 2 * k).collect();
+    let yi: Vec<usize> = (0..B).map(|k| 2 * k + 1).collect();
+    let x: Vec<DdNode> = xi.iter().map(|&i| vars[i]).collect();
+    let y: Vec<DdNode> = yi.iter().map(|&i| vars[i]).collect();
+    let nv = 2 * B;
+    /* Cudd_addXeqy takes ADD variables, Cudd_addHamming BDD variables. */
+    let ax: Vec<DdNode> = xi.iter().map(|&i| dd.add_ith_var(i as i32).unwrap()).collect();
+    let ay: Vec<DdNode> = yi.iter().map(|&i| dd.add_ith_var(i as i32).unwrap()).collect();
+    for &v in ax.iter().chain(&ay) {
+        dd.ref_(v);
+    }
+    for n in 1..=B {
+        let a = dd.add_xeqy(n as i32, &ax[..n], &ay[..n]).unwrap();
+        dd.ref_(a);
+        let vals = add_values(&dd, a, nv);
+        for (r, &v) in vals.iter().enumerate() {
+            let eq = (0..n).all(|k| (r >> xi[k]) & 1 == (r >> yi[k]) & 1);
+            assert_eq!(v, if eq { 1.0 } else { 0.0 }, "addXeqy n={}", n);
+        }
+        dd.recursive_deref(a);
+        let h = dd.add_hamming(&x[..n], &y[..n], n as i32).unwrap();
+        dd.ref_(h);
+        let vals = add_values(&dd, h, nv);
+        for (r, &v) in vals.iter().enumerate() {
+            let d = (0..n).filter(|&k| (r >> xi[k]) & 1 != (r >> yi[k]) & 1).count();
+            assert_eq!(v, d as f64, "addHamming n={}", n);
+        }
+        dd.recursive_deref(h);
+    }
+    for &v in ax.iter().chain(&ay) {
+        dd.recursive_deref(v);
+    }
+    assert_invariants(&mut dd);
+
+    /* ClosestCube: a cube of f whose minterms are all at the minimum
+    ** distance from g. */
+    let mut rng = Rng(0xc105_e57c);
+    for round in 0..80 {
+        let tf = random_table(&mut rng, nv, 3 + round % 30);
+        let tg = random_table(&mut rng, nv, 3 + round % 20);
+        let f = from_table(&mut dd, &vars, &tf);
+        let g = from_table(&mut dd, &vars, &tg);
+        let r = dd.bdd_closest_cube(f, g);
+        if count(&tf) == 0 || count(&tg) == 0 {
+            /* The distance is CUDD_CONST_INDEX + 1 ("infinite"). */
+            if let Some((c, d)) = r {
+                dd.ref_(c);
+                /* C: (int) (CUDD_CONST_INDEX + 1.0) is INT_MIN on x86-64. */
+                assert_eq!(d, i32::MIN, "no minterm pair: distance {}", d);
+                dd.recursive_deref(c);
+            }
+        } else {
+            let (c, d) = r.unwrap();
+            dd.ref_(c);
+            let best = (0..1usize << nv)
+                .filter(|&a| tf[a])
+                .flat_map(|a| (0..1usize << nv).filter(|&b| tg[b]).map(move |b| (a ^ b).count_ones()))
+                .min()
+                .unwrap();
+            assert_eq!(d as u32, best, "ClosestCube distance");
+            let cc = cube_array_of(&dd, c, nv);
+            let ct = cube_array_table(&cc, nv);
+            assert!(leq(&ct, &tf), "ClosestCube is not contained in f");
+            for a in (0..1usize << nv).filter(|&a| ct[a]) {
+                let da = (0..1usize << nv).filter(|&b| tg[b]).map(|b| (a ^ b).count_ones()).min().unwrap();
+                assert_eq!(da, best, "a minterm of the cube is not at minimum distance");
+            }
+            dd.recursive_deref(c);
+        }
+        dd.recursive_deref(f);
+        dd.recursive_deref(g);
+    }
+    finish(&mut dd, vec![]);
+}
