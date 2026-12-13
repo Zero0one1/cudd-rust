@@ -63,7 +63,9 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | verif | VERIF-1 Kani bounded proofs | .temp/wt/verif | 18:12 | | | |
 | g5 | approx/subset/decomp/split/export (+ bddMinimize, SubsetCompress) | .temp/wt/g5 (from g1a) | 17:28 | 18:05 | 260k | done; queued |
 | capi | C-ABI drop-in cdylib (unsafe only there) | .temp/wt/capi | 19:52 | | | |
-| docs | crate docs, examples, publish dry-run | .temp/wt/docs | 19:52 | | | |
+| docs | crate docs, examples, publish dry-run | .temp/wt/docs | 19:52 | 20:22 | 236k | done; queued |
+| san | ASan/UBSan audit of C defects | .temp/wt/san | 20:32 | | | |
+| ergo | additive obj conveniences | .temp/wt/ergo | 20:32 | | | |
 
 The phase-B agents branch from trans-v2-core and follow `.temp/briefs/COMMON.md` (the shared brief:
 rules, gates, hazards, conflict-avoidance).
@@ -305,6 +307,14 @@ rules, gates, hazards, conflict-avoidance).
   - a `Zdd::manager` naming alias;
   - `rust-version = 1.85`.
   Keep the faithful C-style signatures (i32 returns etc.) as they are.
+- 20:30 **g7tests + xcpp2 merged** (+ testdddmp path fix, + obj Add::restrict by the integrator). verif c6b1162: 12 L1/L2 Kani
+  harnesses pass on the new layout. Cudd_Init verifies (213 s, 3.7 GB); a symbolic cuddUniqueInter step exceeds 8 GiB.
+  New C defect: Cudd_Prime 32-bit i*i overflow (kept).
+  Usage 24%, only 3%/h, projecting about 70%. **Launched 2 agents:**
+  - SAN (a6094d4f3929f0301, wt/san): ASan+UBSan build of C CUDD; runs our C-side harnesses and classifies reports against the
+    C-defect tally (research data point: differential testing vs sanitizers).
+  - ERGO (aa3f81ab27a9f1a1e, wt/ergo): additive obj conveniences (dddmp for obj, from_referenced, DdManager::new, rust-version).
+    It avoids README/lib.rs until docs merges.
 
 ## Lessons (verification)
 - Placeholders for unported cases must fail loudly (panic "not ported" or a dedicated error), not return a plausible
@@ -336,6 +346,7 @@ rules, gates, hazards, conflict-avoidance).
 | 19:30 | 20% | 3%/h over the last 20 min (fewer agents); 5.6%/h average projects about 79%. ZDD follow-ups will raise it; re-check 20:10. |
 | 19:50 | 21% | about 3%/h for the last 40 min; projecting about 72%. Added CAPI and DOCS agents. |
 | 20:10 | 23% | 6%/h with CAPI and DOCS running; projecting about 82%. Fine; re-check 20:30. |
+| 20:30 | 24% | 3%/h; projecting about 70%. Added SAN and ERGO. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |
