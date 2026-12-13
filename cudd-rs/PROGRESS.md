@@ -549,6 +549,11 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
 - st: `st_delete` on tables with a non-zero `reorder_flag` unlinks through a stale pointer in C
   after the move-to-front (corrupts the chain unless the entry was first); Rust unlinks correctly.
   CUDD never creates such tables.
+- st: `st_strhash` returns `((val < 0) ? -val : val) % modulus`; for `val == INT_MIN` the
+  negation overflows (UB; in practice a negative bin index and a heap underflow, found by the
+  sanitizer audit, trans-v2-san). Rust takes `val.unsigned_abs() % modulus`, the same value for
+  every other `val`, always in range (unit test `st::tests::strhash_int_min_is_in_range` with
+  the crafted key `"dOhCPJ"`).
 - mtr: `Mtr_FindGroup` dereferences NULL when the range lies after the last child; Rust returns
   `None`. `Mtr_ReadGroups` leaks the partial tree on an unknown flag letter; Rust frees it.
   `Mtr_PrintTree` prints handle numbers where C prints addresses (the C test filters addresses).

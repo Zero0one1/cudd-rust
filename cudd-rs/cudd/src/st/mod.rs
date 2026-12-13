@@ -115,6 +115,13 @@ pub fn st_ptrcmp<K: StKeyBits + ?Sized>(x: &K, y: &K) -> i32 {
 /// String hash function. Bytes are taken as C `char` (signed on x86) and the
 /// string ends at the first NUL, as in C.
 ///
+/// Deviation where C has undefined behaviour: C returns
+/// `((val < 0) ? -val : val) % modulus` with `int val`; for `val == INT_MIN`
+/// the negation overflows (in practice it stays `INT_MIN`, and the result is a
+/// negative bin index, a heap underflow in `st_insert`). The port takes the
+/// absolute value as unsigned, so the result is always in `0..modulus`; for
+/// every other `val` it equals C's. Example: `"dOhCPJ"` hashes to `INT_MIN`.
+///
 /// C origin: `st_strhash` (same name).
 pub fn st_strhash<K: AsRef<[u8]> + ?Sized>(string: &K, modulus: i32) -> i32 {
     let mut val: i32 = 0;
@@ -124,7 +131,7 @@ pub fn st_strhash<K: AsRef<[u8]> + ?Sized>(string: &K, modulus: i32) -> i32 {
         }
         val = val.wrapping_mul(997).wrapping_add(c as i8 as i32);
     }
-    (if val < 0 { val.wrapping_neg() } else { val }) % modulus
+    (val.unsigned_abs() % modulus as u32) as i32
 }
 
 #[doc(alias = "strcmp")]
@@ -657,5 +664,35 @@ impl<'a, K, V> IntoIterator for &'a StTable<K, V> {
 
     fn into_iter(self) -> Self::IntoIter {
         self.init_gen()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `"dOhCPJ"` makes the C hash accumulator `INT_MIN` (C: UB, negative bin
+    /// index). The port's bin is `2^31 % modulus`, in range, and a string
+    /// table stores and finds the key.
+    #[test]
+    fn strhash_int_min_is_in_range() {
+        let mut val: i32 = 0;
+        for &c in b"dOhCPJ" {
+            val = val.wrapping_mul(997).wrapping_add(c as i8 as i32);
+        }
+        assert_eq!(val, i32::MIN);
+        for m in [1, 2, 7, 11, 13, 1000, i32::MAX] {
+            let h = st_strhash("dOhCPJ", m);
+            assert_eq!(h as u32, (1u32 << 31) % m as u32);
+            assert!((0..m).contains(&h));
+        }
+        // Other values are C's: `abs(val) % modulus`.
+        assert_eq!(st_strhash("ab", 11), (97 * 997 + 98) % 11);
+        let mut t: StTable<&str, i32> = StTable::new_str();
+        for (i, k) in ["dOhCPJ", "a", "b", "dOhCPJ!"].into_iter().enumerate() {
+            t.insert(k, i as i32);
+        }
+        assert_eq!(t.lookup(&"dOhCPJ"), Some(&0));
+        assert_eq!(t.lookup(&"dOhCPJ!"), Some(&3));
     }
 }
