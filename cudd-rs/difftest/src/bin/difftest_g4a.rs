@@ -15,6 +15,7 @@ fn main() {
     let oneshot = nums.get(3).copied().unwrap_or(0) as usize;
     let mut failed = 0;
     let (mut z, mut b, mut sc, mut total) = (0, 0, 0, 0);
+    let mut diverged = Vec::new();
     for s in seed..seed + count {
         match run_lockstep(&ZConfig { seed: s, steps, verbose, check_every: 100 }) {
             Ok(st) => {
@@ -25,6 +26,9 @@ fn main() {
                         s, st.mult, st.nb, st.steps, st.zdd_results, st.bdd_results, st.scalars, fc.keys_z, fc.dead_z,
                         fc.keys, fc.gcs
                     );
+                }
+                if let Some(d) = st.diverged_at {
+                    diverged.push((s, d));
                 }
                 z += st.zdd_results;
                 b += st.bdd_results;
@@ -40,6 +44,11 @@ fn main() {
     println!(
         "lockstep: {} seeds, {} steps, {} ZDD results, {} BDD results, {} scalar/print results, {} failed",
         count, total, z, b, sc, failed
+    );
+    println!(
+        "address-dependent keys/dead divergence (cache stats differed, live counts equal) in {} seeds (seed, step): {:?}",
+        diverged.len(),
+        diverged
     );
     if oneshot > 0 {
         match run_oneshot(seed, oneshot) {

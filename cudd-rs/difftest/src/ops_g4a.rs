@@ -275,6 +275,17 @@ pub enum ZRes {
     Unit,
 }
 
+/// Cache statistics (look-ups, hits, slots) of the C side.
+fn c_cache_stats(c: &ZCSide) -> (f64, f64, u32) {
+    // SAFETY: read-only accessors.
+    unsafe { (ffi::Cudd_ReadCacheLookUps(c.dd), ffi::Cudd_ReadCacheHits(c.dd), ffi::Cudd_ReadCacheSlots(c.dd)) }
+}
+
+/// Cache statistics (look-ups, hits, slots) of the Rust side.
+fn r_cache_stats(r: &ZRSide) -> (f64, f64, u32) {
+    (r.dd.read_cache_look_ups(), r.dd.read_cache_hits(), r.dd.read_cache_slots())
+}
+
 /// Counters that must agree exactly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ZCounters {
@@ -324,11 +335,24 @@ pub fn rename_hex(s: &str) -> String {
 }
 
 /// Replaces hexadecimal tokens by `X` and sorts the lines (for output whose
-/// order depends on hash values of addresses).
+/// order depends on hash values of addresses). Dot node names are printed
+/// with `%#lx`, which gives a bare `0` (no `0x`) when the masked address is
+/// zero; a quoted `"0"` that is not a `label` value is masked as well.
 pub fn mask_hex_sorted(s: &str) -> String {
     let mut lines: Vec<String> = s
         .lines()
         .map(|l| {
+            let mut l = l.to_string();
+            let mut from = 0;
+            while let Some(k) = l[from..].find("\"0\"").map(|k| k + from) {
+                if l[..k].ends_with("label = ") {
+                    from = k + 3;
+                } else {
+                    l.replace_range(k..k + 3, "\"0x0\"");
+                    from = k + 5;
+                }
+            }
+            let l = l.as_str();
             let mut out = String::new();
             let b = l.as_bytes();
             let mut i = 0;
@@ -434,6 +458,14 @@ fn c_family_set(dd: *mut CMgr, f: *mut CNode) -> FamSet {
         }
     }
     rec(dd, f, &mut HashMap::new())
+}
+
+impl ZCounters {
+    /// The address-independent part: live BDD nodes (`keys - dead`), live
+    /// ZDD nodes (`Cudd_zddReadNodeCount`), variable counts and ZDD order.
+    pub fn live(&self) -> (i64, i64, i32, i32, &[i32]) {
+        (self.keys as i64 - self.dead as i64, self.zdd_node_count, self.size, self.size_z, &self.perm_z)
+    }
 }
 
 impl ZCSide {
@@ -1098,6 +1130,17 @@ pub struct ZStats {
     pub mult: i32,
     pub nb: usize,
     pub final_counters: Option<ZCounters>,
+    /// First step at which `keys`/`dead` (BDD or ZDD) differed from C
+    /// because the computed tables diverged. Cache slots are chosen by
+    /// hashing node addresses; C's heap addresses alias in other slots than
+    /// Rust's pseudo-addresses (and vary with the process heap layout), so a
+    /// result may be a cache hit on one side and recomputed on the other.
+    /// A recomputation after a GC re-creates intermediate nodes that die
+    /// again, so the dead counts (and then GC timing, `slots`, `minDead`)
+    /// may differ. From that step on the run still compares every result,
+    /// DAG size, printed text, live node counts (BDD and ZDD), variable
+    /// counts and the ZDD order, and both sides must pass `Cudd_DebugCheck`.
+    pub diverged_at: Option<usize>,
     pub zdd_results: usize,
     pub bdd_results: usize,
     pub scalars: usize,
@@ -1227,23 +1270,32 @@ pub fn run_lockstep(cfg: &ZConfig) -> Result<ZStats, ZMismatch> {
             ZRes::Unit => {}
         }
         if trace {
-            // SAFETY: read-only accessors.
-            let cs = unsafe {
-                (ffi::Cudd_ReadCacheLookUps(c.dd), ffi::Cudd_ReadCacheHits(c.dd), ffi::Cudd_ReadCacheSlots(c.dd))
-            };
-            let rs = (r.dd.read_cache_look_ups(), r.dd.read_cache_hits(), r.dd.read_cache_slots());
+            let (cs, rs) = (c_cache_stats(&c), r_cache_stats(&r));
             eprintln!("cache step {} {:?} C {:?} Rust {:?}{}", step, op, cs, rs, if cs != rs { " DIFF" } else { "" });
         }
         let full = step % every == 0 || step == cfg.steps;
         let cc = c.counters(full);
         let rc = r.counters(full);
         if cc != rc {
+            /* Address-dependent divergence (see ZStats::diverged_at): allowed
+             * only once the cache statistics differ, with equal live node
+             * counts and clean DebugChecks; afterwards only the
+             * address-independent counters are compared. */
             let (cd, rd) = (c.debug_check(), r.debug_check());
-            return Err(fail(
-                step,
-                Some(op),
-                format!("counters differ (DebugCheck C {} Rust {}):\n  C    {:?}\n  Rust {:?}", cd, rd, cc, rc),
-            ));
+            let cache_differs = c_cache_stats(&c) != r_cache_stats(&r);
+            if st.diverged_at.is_none() && cache_differs && cc.live() == rc.live() && cd == 0 && rd == 0 {
+                st.diverged_at = Some(step);
+            }
+            if st.diverged_at.is_none() || cc.live() != rc.live() {
+                return Err(fail(
+                    step,
+                    Some(op),
+                    format!(
+                        "counters differ (DebugCheck C {} Rust {}, cache stats differ: {}):\n  C    {:?}\n  Rust {:?}",
+                        cd, rd, cache_differs, cc, rc
+                    ),
+                ));
+            }
         }
         if (cfg.check_every != 0 && step % cfg.check_every == 0) || step == cfg.steps {
             let cd = c.debug_check();
