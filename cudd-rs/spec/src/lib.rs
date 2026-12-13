@@ -21,8 +21,9 @@
 //! * a **relation** `..._ok(inputs.., result) -> bool` when the documentation
 //!   only constrains the result (approximations, picking, covers, ...).
 //!
-//! Each item quotes the C documentation it formalises (`file:line`, relative to
-//! `src_c/`). Where the documentation is silent or ambiguous, the choice made is
+//! Each item quotes the C documentation it formalises (`file:line` relative to the
+//! repository root, e.g. `src_c/cudd/cuddBddIte.c:302`). Where the documentation is
+//! silent or ambiguous, the choice made is
 //! listed in `AMBIGUITIES.md` and referenced from the item by ID: `B-n` (module
 //! [`bdd`]), `U-n` ([`bdd_util`]), `A-n` ([`add`]), `Z-n` ([`zdd`]), `P-n` ([`approx`]),
 //! `G-n` (general conventions).
