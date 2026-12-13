@@ -139,6 +139,10 @@ Default arguments become explicit parameters, plus a short form for the common c
   decomposition, legal in C). Rust returns that piece with the neutral element: one for
   the conjunctive, zero for the disjunctive decompositions.
 
+- `ZDD::operator<=` (`Cudd_zddDiffConst` discarded after a cache revival) can abort the
+  next garbage collection in C. `Zdd::leq` and `<=` reference and release the result (see
+  "Rust conveniences beyond cuddObj").
+
 ## Other differences from C++
 
 - `Bdd::transfer(&dest)` borrows the source manager immutably and the destination
@@ -181,15 +185,84 @@ added with the G4b merge.
 Deliberately not ported: the empty constructors `DD()`, `ABDD()`, `BDD()`, `ADD()`,
 `ZDD()`, and `DD::operator bool`. A Rust DD always has a node.
 
+## Rust conveniences beyond cuddObj
+
+Additions with no C++ counterpart (`src/obj/extra.rs`, `src/obj/dddmp_io.rs`, and
+`DdManager::new` in `src/cudd/init.rs`). The C-style API keeps its C signatures; these only
+call it. Tests: `tests/obj_ergo.rs` (random cases checked against the existing functions,
+then `Cudd_CheckZeroRef`/`Cudd_DebugCheck`/`Cudd_CheckKeys`).
+
+| Addition | What it is |
+|---|---|
+| `Bdd/Add/Zdd::from_referenced(&Cudd, DdNode)` | Wraps a node and takes over a reference the caller already owns (no `Cudd_Ref`). For results of C-style calls followed by `ref_`, and for dddmp roots, which C returns referenced. `from_node` adds a reference instead. Needs no manager borrow, so it works inside a `manager()` borrow. Misuse unbalances counts (a leak or an early free) but is not UB. |
+| `Bdd/Add/Zdd::cudd()` | The owning `Cudd` handle, same as `manager()` (C++ `DD::manager`). `Cudd::manager()` borrows the C-style `DdManager`; the new name avoids the clash. `manager()` stays. |
+| `DdManager::new()`, `Default`, `DdManager::with_vars(n, nz)` | `Cudd_Init(n, nz, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0)`; panic if `init` fails (it does not for lack of memory). |
+| `Cudd::with_vars(n, nz)` | `Cudd::with_params(n, nz, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0)` (C++ `Cudd(n, nz)`). |
+| `Bdd::is_tautology()` | `is_one()` under the name users look for. `Bdd::leq` (bool) already existed. |
+| `Zdd::leq(&Zdd) -> bool` | Set inclusion, the test behind `<=`, now public. |
+| `Zdd::count_u64() -> Option<u64>` | Exact number of sets, `None` past `u64::MAX`. `count()` (`Cudd_zddCount`, `i32`) overflows past 2^31-1, `count_double()` is exact only up to 2^53. One memoized pass over the DAG (no manager allocation). |
+| `Cudd::zdd_empty_set_family()` | `{{}}`, the ZDD terminal `DD_ONE`. It does not depend on the number of ZDD variables (unlike `zdd_one(i)`, whose meaning changes when variables are added). Equals `zdd_one(read_zdd_size())`. |
+| dddmp: `Bdd::store(path, &StoreOptions)`, `Bdd::store_to(&mut dyn Write, ..)`, `Add::store`/`store_to`, `Cudd::{bdd,add}_array_store(&[D], path, ..)`/`_store_to`, `Cudd::{bdd,add}_load(path, &LoadOptions)`/`_load_from(&mut dyn Read, ..)`, `Cudd::{bdd,add}_array_load`/`_array_load_from` | Store and load through `Dddmp_cudd{Bdd,Add}ArrayStore` and `DddmpCuddDdArrayLoad`. `StoreOptions` (all `Default`): `mode: DddmpMode` (`Text` default, `Binary`), `dd_name`, `var_names`, `aux_ids`, `root_names`, `var_info` (`VarIds`). `LoadOptions { var_match: VarMatch }` with `VarMatch::{Ids (default), PermIds, AuxIds(v), Names(v), ComposeIds(v)}`. The format of a load is read from the file. Roots are matched by list (`DDDMP_ROOT_MATCHLIST`); single loads return the first root, as `Dddmp_cuddBddLoad`. Errors: `DddmpError::{Io, InvalidOptions, Failed, Cudd}`. |
+
+What the dddmp methods do that a user of the C functions must do by hand:
+
+- **Binary load and the constant one.** A binary load never references the terminal
+  entries of the file (the constant one) but dereferences them at the end, so each load
+  leaves the constant one with one reference less (C bug, kept in `cudd::dddmp`; after a
+  few loads C frees the constant). The internal `dddmp_cudd_dd_array_load_counting`
+  counts these entries; the obj load references the constant one that many times after a
+  successful load, under a guard reference taken before the load.
+- **ADD load and projection nodes.** The ADD loader builds each node as
+  `Cudd_addIte(var, T, E)` between `Cudd_Ref`/`Cudd_RecursiveDeref` of
+  `var = Cudd_addIthVar(..)` and then `cuddRef`s the result. When the result is the
+  projection node itself (`T = 1`, `E = 0`) and nothing else references it, the deref
+  kills it and `cuddRef` revives it without fixing the dead counts: `Cudd_DebugCheck`
+  fails and the next garbage collection aborts (C bug, reproduced with libcudd; kept in
+  `cudd::dddmp`; PROGRESS.md's "exp/1.add ... difference=1" is this). The obj ADD loads
+  reference the projection nodes of all existing variables and of the file's target
+  variables (`Ids`, `ComposeIds`) for the duration of the load. Not covered: with
+  `Names`/`AuxIds`, a file variable that matches nothing falls back to its support
+  position, and if that index is beyond the manager's variables the C bug can still
+  occur.
+- **Store and the constant table.** The stores (BDD and ADD) set the `next` field of the
+  stored constants to `NULL` when relinking ("StQ bug fix" in C), which cuts the
+  collision lists of the constant table: later lookups of the cut-off constants create
+  duplicates, and `Cudd_DebugCheck` fails (C bug, kept in `cudd::dddmp`). The obj stores
+  save the `next` fields of the reachable constants, run the store with garbage
+  collection and automatic reordering paused (so the constant table cannot change), and
+  restore them. `tests/obj_ergo.rs` shows the C-style store breaking canonicity of
+  constants and the obj store keeping it.
+- **Options checked first.** Options the C functions would index out of bounds, or that
+  make them write files they cannot read back, return `InvalidOptions` and write
+  nothing: names or auxids shorter than the number of variables, names with whitespace,
+  `root_names` of the wrong length, `var_info` `VarNames`/`VarAuxIds` without the names
+  or ids, binary ADD stores, and on load `Names`/`AuxIds`/`ComposeIds`/`PermIds` tables
+  that do not cover the file's variables (checked against the header first).
+- Not changed: text files hold ADD values as `printf("%g")`, so 6 significant digits
+  (C format); `VarMatch::AuxIds` keeps the C matching bug (correct only when the file's
+  support contains every target variable); dddmp prints its diagnostics on the process's
+  stderr, as in C.
+
+`Zdd::leq` and `<=` also deviate from C++ (listed here because the fix came with this
+work): `Cudd_zddDiffConst` can return a dead `Cudd_zddDiff` result that its cache lookup
+revived without a reference. Such a node is neither live nor counted as dead, and the next
+garbage collection aborts in C ("dead count != deleted", reproduced with libcudd). The obj
+method references and releases the result, which counts a revived node as dead and
+changes nothing else.
+
+Not done: `Zdd::count` and the C-style `Cudd_zddCount` keep their `i32`. There is no
+`Bdd::is_contradiction` (it would be `is_zero`). The C-style `cudd::dddmp` functions are
+unchanged, quirks included.
+
 ## Coverage
 
 `python3 -I api/coverage.py --wp X-cpp` counts a row as covered when some item carries
-`#[doc(alias = "<c_name>")]`. It reports 445/496. Of the 51 rows it misses:
+`#[doc(alias = "<c_name>")]`. It reports 446/496. Of the 50 rows it misses:
 
 - 41 are ported but cannot be matched, because their api_map name contains spaces
   (overloads such as `Cudd::SharingSize(DD *, int)`, `DD::DD(Capsule *, DdNode *)`,
   `DD::checkReturnValue(int, int)`), and rustdoc rejects whitespace in an alias;
-- 4 are pending (above);
+- 3 are pending (above);
 - 6 are not ported on purpose (above).
 
-So 486 of 496 rows are ported.
+So 487 of 496 rows are ported.

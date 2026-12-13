@@ -134,6 +134,48 @@ impl DdManager {
     }
 }
 
+/// Rust conveniences (not in C): constructors with CUDD's default parameters.
+impl DdManager {
+    /// A manager with CUDD's default parameters:
+    /// `Cudd_Init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0)` (no variables,
+    /// default table and cache sizes, memory limit taken from the system).
+    ///
+    /// Panics if [`DdManager::init`] fails, which does not happen for lack of
+    /// memory in Rust. Same as `DdManager::default()`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::DdManager;
+    ///
+    /// let mut dd = DdManager::new();
+    /// let x = dd.bdd_new_var().unwrap();
+    /// assert_eq!(dd.read_size(), 1);
+    /// assert_eq!(dd.read_cache_slots(), cudd::CUDD_CACHE_SLOTS);
+    /// # let _ = x;
+    /// ```
+    pub fn new() -> DdManager {
+        DdManager::with_vars(0, 0)
+    }
+
+    /// A manager with `num_vars` BDD and `num_vars_z` ZDD variables and CUDD's
+    /// default sizes: `Cudd_Init(num_vars, num_vars_z, CUDD_UNIQUE_SLOTS,
+    /// CUDD_CACHE_SLOTS, 0)`. Panics if [`DdManager::init`] fails.
+    pub fn with_vars(num_vars: u32, num_vars_z: u32) -> DdManager {
+        match DdManager::init(num_vars, num_vars_z, super::cudd_h::CUDD_UNIQUE_SLOTS, super::cudd_h::CUDD_CACHE_SLOTS, 0) {
+            Some(dd) => dd,
+            None => panic!("Cudd_Init failed"),
+        }
+    }
+}
+
+impl Default for DdManager {
+    /// [`DdManager::new`]: `Cudd_Init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0)`.
+    fn default() -> DdManager {
+        DdManager::new()
+    }
+}
+
 impl Drop for DdManager {
     /// Port of `cuddFreeTable` (called by `Cudd_Quit`). All memory is owned by
     /// Rust containers; only the output streams are flushed.

@@ -395,6 +395,7 @@ names (addresses), DOT equal up to addresses and line order (st order, see Desig
 `-p 3` (equal after replacing `0x...` IDs), Harwell input `-H` (single and `-m` multi-matrix,
 `-p 1/2/3`); testextra verbosity 0, 1, 3, " 4", and the usage errors `x`, `1a` (exit 255 both).
 | X-cpp (update, xcpp2) | cuddObj.cc wrappers of G4a/G5 C functions | ported (awaiting integrator); supersedes the X-cpp row above | Branch `trans-v2-xcpp2` (from xcpp, merges trans-v2 350e7ae incl. G4a, G5). `coverage.py --wp X-cpp`: **445/496**. Of the 51 rows it misses, 41 are ported but unmatchable (their api_map names contain spaces, e.g. `Cudd::SharingSize(DD *, int)`, `DD::checkReturnValue(int, int)`, and rustdoc rejects whitespace in aliases), 6 are not ported on purpose (`DD()`, `ABDD()`, `BDD()`, `ADD()`, `ZDD()`, `DD::operator bool`), and 4 are pending: `Cudd::zddShuffleHeap`, `zddSymmProfile`, `MakeZddTreeNode` (G4b) and `ADD::Restrict` (`Cudd_addRestrict`). So 486/496 are ported. testobj: all 602 filtered lines of the C++ binary output are compared (426 in the main sequence, 2 of them emulated "empty DD."; the 176 lines after `zddVarsFromBddVars(2)` in testZdd2 need `Cudd_zddShuffleHeap` (G4b) and are compared by a second test in a manager without ZDD variables). testmulti equals `multi.out`. RefCell fixes (verifier notes): clones during `manager()` are deferred, termination-callback panics are caught and resumed after cleanup (no leaked refs), re-entrant use panics with a clear message, Rc cycles documented. Tests: `obj_refcount` 20, `obj_testobj` 2, `obj_testmulti` 1 |
+| X-ergo | (no C files; additions to `cudd::obj`, `DdManager::new`) | done (awaiting integrator) | Branch `trans-v2-ergo` (from trans-v2 4d16555, merges trans-v2 bb7d1ba incl. X-docs). Additive only; no C-style signature changed. New: obj dddmp store/load (`Bdd/Add::store`/`store_to`, `Cudd::{bdd,add}_array_store[_to]`, `Cudd::{bdd,add}_[array_]load[_from]`, `StoreOptions`, `LoadOptions`, `VarMatch`, `DddmpMode`, `DddmpError`), `Bdd/Add/Zdd::from_referenced` and `cudd()`, `DdManager::new`/`Default`/`with_vars`, `Cudd::with_vars`, `Cudd::zdd_empty_set_family`, `Bdd::is_tautology`, `Zdd::count_u64`, `Zdd::leq` public; `rust-version = "1.85"`. The obj dddmp methods work around three C bugs (binary load drops a reference of the constant one; ADD load revives a killed projection node without fixing dead counts; store cuts the constant table's collision lists), and `Zdd::leq`/`<=` one more (`Cudd_zddDiffConst` returns a cache-revived node unreferenced); each reproduced with libcudd (GC abort) and documented in DESIGN_OBJ.md "Rust conveniences beyond cuddObj". Internal: `dddmp_cudd_dd_array_load_counting` (load.rs; counts binary terminal entries, behaviour unchanged). Tests: `cudd/tests/obj_ergo.rs` (16), 13 new doc-tests. Examples `dddmp_roundtrip`, `zdd_sets` now use the obj layer |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -1024,6 +1025,28 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   `cargo publish` would fail. `cudd-rs`, `safe-cudd` and `cudd-safe` were free on 2026-12-13. Renaming the package
   while keeping `[lib] name = "cudd"` would keep every `use cudd::...` path; that is the manager's call.
 
+- X-ergo: C bugs found while adding the obj conveniences (all reproduced with libcudd from
+  `.temp/cinstall`, each ends in `cuddGarbageCollect: dead count != deleted` + `abort()`; the
+  C-style port keeps them, the obj layer works around them):
+  (1) `Cudd_zddDiffConst` looks up the cache it shares with `cuddZddDiff` through
+  `cuddCacheLookup2Zdd`, which revives a dead result (`cuddReclaimZdd`) and returns it with
+  ref 0 and no dead count; a caller that only compares the result (C++ `ZDD::operator<=`)
+  leaves a node the next GC miscounts. Sequence: `d = zddDiff(a,b)`, deref `d`,
+  `zddDiffConst(a,b)`, GC. obj `Zdd::leq` now does `Cudd_Ref` + `Cudd_RecursiveDerefZdd` on
+  the result.
+  (2) `DddmpCuddDdArrayLoad` (ADD): `Cudd_Ref(var)`, `Cudd_addIte(var,T,E)`,
+  `Cudd_RecursiveDeref(var)`, `cuddRef(result)`: if the result is the projection node and
+  nothing else holds it, the deref kills it and `cuddRef` revives it without reclaiming (this
+  is the G6 note "Loading an ADD (e.g. exp/1.add) leaves a wrong dead count"). obj ADD loads
+  hold the projection nodes during the load.
+  (3) The BDD and ADD stores relink stored constants with `next = NULL`: in a manager with
+  4000 constants, an ADD store duplicates 9 of them on the next lookup (DebugCheck and
+  CheckKeys fail). obj stores save/restore the constants' `next` with GC and autodyn paused.
+  A faithful C-style fix would change behaviour that difftest compares with C, so none is
+  proposed for the core; the integrator may decide otherwise.
+- X-ergo: `cargo clippy -W clippy::incompatible_msrv` with `rust-version = "1.84"` flags only
+  `std::ptr::fn_addr_eq` (api.rs, 3 uses); at 1.85 it reports nothing. Edition 2021, no
+  supertrait objects (no trait upcasting), so no newer language feature is used either.
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
@@ -1348,3 +1371,11 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   cuddZddSifting, missing `univ` update in cuddZddSwapInPlace, `<=` in symmetric sifting
   backward, linear-step undo threshold (lockstep, seed 1 each), memused without the C wrap
   (shrink test).
+- 2026-12-13 (X-ergo, branch `trans-v2-ergo`, merges trans-v2 bb7d1ba): obj conveniences and
+  dddmp store/load (see X-ergo row). `cudd/tests/obj_ergo.rs` 16 tests (random cases vs the C-style
+  dddmp functions: byte-identical files for text/binary, single/array, names/auxids; loads vs the
+  C-style loader for Ids/Names/AuxIds/ComposeIds and semantically incl. PermIds; truth tables;
+  `count`/`count_double`; `Cudd_Init`; CheckZeroRef/DebugCheck/CheckKeys clean after GC) green
+  with salts 0/911/31337/4242/77 at scale 5. Gates: `cargo build --workspace --all-targets`
+  0 warnings; `cargo doc --workspace --no-deps` 0 warnings; `cargo test --workspace` 291 passed,
+  0 failed, 31 ignored.
