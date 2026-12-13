@@ -1,19 +1,19 @@
 //! Application interface functions (port of `cuddAPI.c`).
 //!
-//! Not ported yet (they need the `mtr` group trees or ZDD reordering):
-//! `Cudd_zddVarsFromBddVars`, `Cudd_ReadTree`, `Cudd_SetTree`,
-//! `Cudd_FreeTree`, `Cudd_ReadZddTree`, `Cudd_SetZddTree`, `Cudd_FreeZddTree`,
-//! the tree branch of `Cudd_PrintGroupedOrder`, and the static helpers
-//! `fixVarTree` and `addMultiplicityGroups`. `Cudd_InstallOutOfMemoryHandler`
-//! manipulates the global `MMoutOfMemory` of the util package and is left to
-//! that package.
+//! Not ported here (assigned to G4-zdd): `Cudd_zddVarsFromBddVars`,
+//! `addMultiplicityGroups`, `Cudd_ReadZddTree`, `Cudd_SetZddTree`,
+//! `Cudd_FreeZddTree` (the `tree_z` field exists).
 
 use std::any::Any;
 use std::io::Write;
+use std::sync::Mutex;
+
+use crate::mtr::{MtrArena, MtrNode};
 
 use super::cudd_h::*;
 use super::cudd_int::*;
 use super::port_util::{fmt_g, get_soft_data_limit, util_cpu_time};
+use crate::util::cfmt;
 
 /// Selects the hook list for `where_` (shared by the hook functions).
 fn hook_list(dd: &mut DdManager, where_: CuddHookType) -> &mut Vec<DdHfp> {
@@ -92,12 +92,15 @@ pub fn std_post_reord_hook(dd: &mut DdManager, str_: &str, data: usize) -> i32 {
 /// the manager's stdout a parenthesized list that describes the variable
 /// groups. Returns 1 if successful; 0 otherwise.
 ///
-/// TODO(mtr): with a group tree C calls `Mtr_PrintGroupedOrder`; trees are
-/// not supported yet, so the flat order is always printed.
 #[doc(alias = "Cudd_PrintGroupedOrder")]
 pub fn print_grouped_order(dd: &mut DdManager, str_: &str, _data: usize) -> i32 {
     let is_bdd = str_ != "ZDD";
+    let tree = if is_bdd { dd.tree } else { dd.tree_z };
     let size = if is_bdd { dd.size } else { dd.size_z };
+    if let Some(tree) = tree {
+        let invperm = if is_bdd { &dd.invperm } else { &dd.invperm_z };
+        return dd.mtr.print_grouped_order(tree, invperm, &mut *dd.out);
+    }
     for i in 0..size as usize {
         let v = if is_bdd { dd.invperm[i] } else { dd.invperm_z[i] };
         if write!(dd.out, "{}{}", if i == 0 { '(' } else { ',' }, v).is_err() {
@@ -973,8 +976,48 @@ impl DdManager {
         self.reord_cycle = cycle;
     }
 
-    // TODO(mtr): Cudd_ReadTree, Cudd_SetTree, Cudd_FreeTree, Cudd_ReadZddTree,
-    // Cudd_SetZddTree, Cudd_FreeZddTree.
+    /// Port of `Cudd_ReadTree`: returns the variable group tree of the
+    /// manager (a node of [`Self::mtr`]).
+    #[doc(alias = "Cudd_ReadTree")]
+    pub fn read_tree(&self) -> Option<MtrNode> {
+        self.tree
+    }
+
+    /// Port of `Cudd_SetTree`: sets the variable group tree of the manager.
+    /// The tree must have been built in this manager's arena
+    /// ([`Self::mtr_mut`]); the previous tree is freed.
+    #[doc(alias = "Cudd_SetTree")]
+    pub fn set_tree(&mut self, tree: Option<MtrNode>) {
+        if self.tree.is_some() {
+            self.mtr.free_tree(self.tree);
+        }
+        self.tree = tree;
+        let Some(tree) = tree else { return };
+
+        fix_var_tree(&mut self.mtr, tree, &self.perm, self.size);
+    }
+
+    /// Port of `Cudd_FreeTree`: frees the variable group tree of the manager.
+    #[doc(alias = "Cudd_FreeTree")]
+    pub fn free_tree(&mut self) {
+        if self.tree.is_some() {
+            self.mtr.free_tree(self.tree);
+            self.tree = None;
+        }
+    }
+
+    /// Rust-only: the arena holding this manager's variable group trees. In
+    /// C, `MtrNode`s are separately allocated; here trees passed to
+    /// [`Self::set_tree`] must be built with `dd.mtr_mut().init_group_tree(..)`
+    /// and friends.
+    pub fn mtr(&self) -> &MtrArena {
+        &self.mtr
+    }
+
+    /// Rust-only: mutable access to the group tree arena (see [`Self::mtr`]).
+    pub fn mtr_mut(&mut self) -> &mut MtrArena {
+        &mut self.mtr
+    }
 
     /// Port of `Cudd_NodeReadIndex`: returns the index of the node (the
     /// complement bit is ignored).
@@ -1261,34 +1304,34 @@ impl DdManager {
         p!("Number of BDD variables: {}\n", self.size);
         p!("Number of ZDD variables: {}\n", self.size_z);
         p!("Number of cache entries: {}\n", self.cache_slots);
-        p!("Number of cache look-ups: {:.0}\n", self.read_cache_look_ups());
-        p!("Number of cache hits: {:.0}\n", self.read_cache_hits());
-        p!("Number of cache insertions: {:.0}\n", self.cacheinserts);
-        p!("Number of cache collisions: {:.0}\n", self.cachecollisions);
-        p!("Number of cache deletions: {:.0}\n", self.cachedeletions);
+        p!("Number of cache look-ups: {}\n", cfmt::fmt_f(self.read_cache_look_ups(), 0));
+        p!("Number of cache hits: {}\n", cfmt::fmt_f(self.read_cache_hits(), 0));
+        p!("Number of cache insertions: {}\n", cfmt::fmt_f(self.cacheinserts, 0));
+        p!("Number of cache collisions: {}\n", cfmt::fmt_f(self.cachecollisions, 0));
+        p!("Number of cache deletions: {}\n", cfmt::fmt_f(self.cachedeletions, 0));
         if self.cudd_cache_profile(fp) == 0 {
             return 0;
         }
         p!("Soft limit for cache size: {}\n", self.read_max_cache());
         p!("Number of buckets in unique table: {}\n", self.slots);
         p!(
-            "Used buckets in unique table: {:.2}% (expected {:.2}%)\n",
-            100.0 * self.read_used_slots(),
-            100.0 * self.expected_used_slots()
+            "Used buckets in unique table: {}% (expected {}%)\n",
+            cfmt::fmt_f(100.0 * self.read_used_slots(), 2),
+            cfmt::fmt_f(100.0 * self.expected_used_slots(), 2)
         );
         p!("Number of BDD and ADD nodes: {}\n", self.keys);
         p!("Number of ZDD nodes: {}\n", self.keys_z);
         p!("Number of dead BDD and ADD nodes: {}\n", self.dead);
         p!("Number of dead ZDD nodes: {}\n", self.dead_z);
-        p!("Total number of nodes allocated: {:.0}\n", self.allocated);
-        p!("Total number of nodes reclaimed: {:.0}\n", self.reclaimed);
+        p!("Total number of nodes allocated: {}\n", cfmt::fmt_f(self.allocated, 0));
+        p!("Total number of nodes reclaimed: {}\n", cfmt::fmt_f(self.reclaimed, 0));
         p!("Garbage collections so far: {}\n", self.read_garbage_collections());
         p!(
-            "Time for garbage collection: {:.2} sec\n",
-            self.read_garbage_collection_time() as f64 / 1000.0
+            "Time for garbage collection: {} sec\n",
+            cfmt::fmt_f(self.read_garbage_collection_time() as f64 / 1000.0, 2)
         );
         p!("Reorderings so far: {}\n", self.reorderings as i32);
-        p!("Time for reordering: {:.2} sec\n", self.read_reordering_time() as f64 / 1000.0);
+        p!("Time for reordering: {} sec\n", cfmt::fmt_f(self.read_reordering_time() as f64 / 1000.0, 2));
 
         1
     }
@@ -1766,3 +1809,43 @@ impl DdManager {
         self.cudd_garbage_collect(1)
     }
 }
+
+/// Port of `fixVarTree`: fixes a variable group tree (moves the variable
+/// indices stored in `low` to `index` and stores their levels in `low`).
+#[doc(alias = "fixVarTree")]
+fn fix_var_tree(arena: &mut MtrArena, treenode: MtrNode, perm: &[i32], size: i32) {
+    let t = &mut arena[treenode];
+    t.index = t.low;
+    t.low = if (t.index as i32) < size { perm[t.index as usize] as u32 } else { t.index };
+    let (child, younger) = (t.child, t.younger);
+    if let Some(c) = child {
+        fix_var_tree(arena, c, perm, size);
+    }
+    if let Some(y) = younger {
+        fix_var_tree(arena, y, perm, size);
+    }
+}
+
+/// `MMout_of_memory` (util/safe_mem.c): flushes stdout, prints a message on
+/// stderr and exits with status 1. The default `MMoutOfMemory` handler.
+fn mm_out_of_memory(size: usize) {
+    let _ = std::io::stdout().flush();
+    eprint!("\nCUDD: out of memory allocating {} bytes\n", size);
+    std::process::exit(1);
+}
+
+/// The global `MMoutOfMemory` handler of util/safe_mem.c.
+static MM_OUT_OF_MEMORY: Mutex<DdOomfp> = Mutex::new(mm_out_of_memory);
+
+/// Port of `Cudd_InstallOutOfMemoryHandler`: installs a handler for failed
+/// memory allocations and returns the previous one.
+///
+/// As in C, this is a process-wide setting. Rust allocations abort instead
+/// of failing, so the handler is stored and returned but never invoked (C
+/// only calls it from the `safe_mem.c` wrappers).
+#[doc(alias = "Cudd_InstallOutOfMemoryHandler")]
+pub fn install_out_of_memory_handler(new_handler: DdOomfp) -> DdOomfp {
+    let mut h = MM_OUT_OF_MEMORY.lock().unwrap_or_else(|e| e.into_inner());
+    std::mem::replace(&mut *h, new_handler)
+}
+

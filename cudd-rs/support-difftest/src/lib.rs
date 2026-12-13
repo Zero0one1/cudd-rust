@@ -287,6 +287,37 @@ extern "C" {
 
 // ---------------------------------------------------------------- random
 
+/// Seed salt from env `CUDD_DIFFTEST_SALT` (default 0 = the committed seeds).
+pub fn salt() -> u64 {
+    std::env::var("CUDD_DIFFTEST_SALT").ok().and_then(|s| s.parse().ok()).unwrap_or(0)
+}
+
+/// Scale factor for iteration counts from env `CUDD_DIFFTEST_SCALE`
+/// (default 1).
+pub fn scale() -> usize {
+    std::env::var("CUDD_DIFFTEST_SCALE")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .filter(|&k: &usize| k > 0)
+        .unwrap_or(1)
+}
+
+/// The seed to use for a test whose committed seed is `base`: `base` itself
+/// when the salt is 0, otherwise a mix of `base` and the salt.
+pub fn seed(base: u64) -> u64 {
+    let s = salt();
+    if s == 0 {
+        base
+    } else {
+        Rng::new(base ^ s.wrapping_mul(0x9e37_79b9_7f4a_7c15)).next_u64()
+    }
+}
+
+/// `n` multiplied by the scale factor.
+pub fn scaled(n: usize) -> usize {
+    n * scale()
+}
+
 /// SplitMix64 pseudo-random generator (deterministic test sequences).
 #[derive(Clone, Debug)]
 pub struct Rng(u64);
@@ -294,6 +325,12 @@ pub struct Rng(u64);
 impl Rng {
     pub fn new(seed: u64) -> Self {
         Rng(seed)
+    }
+
+    /// Generator for a test whose committed seed is `base`, salted by
+    /// `CUDD_DIFFTEST_SALT` (see [`seed`]).
+    pub fn seeded(base: u64) -> Self {
+        Rng(seed(base))
     }
 
     pub fn next_u64(&mut self) -> u64 {

@@ -8,6 +8,7 @@
 use super::cfmt;
 
 /// Simple extensible string buffer (`cstringstream`).
+#[doc(alias = "cstringstream", alias = "_cstringstream")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CStringStream {
     data: Vec<u8>,

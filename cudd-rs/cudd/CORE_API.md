@@ -4,12 +4,44 @@ The full contract is `../DESIGN.md`. This file lists the concrete core signature
 the conventions that every package built on the core must follow. All items live in
 `cudd/src/cudd/`. "Internal" means `pub(crate)`.
 
+## Changes
+
+- 2026-12-13 (merge of P0-support into `trans-v2-core`; all additive, nothing renamed):
+  - Crate layout: `crate::{st, mtr, epd, util}` are top-level modules; `apa.rs` moved
+    into `crate::cudd` (`crate::cudd::apa`). Note `crate::util` (support: cfmt, qsort,
+    cpu time) vs `crate::cudd::util` (cuddUtil.c).
+  - `impl StKeyBits for DdNode` (`st_ptrhash` sees `n.ptr()`), so
+    `StTable<DdNode, V>::new_ptr()` works. Iteration order of such tables differs
+    from C (PROGRESS.md, Design issues).
+  - `impl ApaDdView for DdManager` (`cudd/apa_dd.rs`) and wrappers
+    `dd.apa_count_minterm(f, nvars)`, `dd.apa_print_minterm(fp, f, nvars)`,
+    `dd.apa_print_minterm_exp(fp, f, nvars, prec)`, `dd.apa_print_density(fp, f, nvars)`.
+  - Manager fields `mtr: MtrArena`, `tree: Option<MtrNode>`, `tree_z: Option<MtrNode>`
+    (internal) and public `read_tree`, `set_tree(Option<MtrNode>)`, `free_tree`,
+    `mtr()`, `mtr_mut()`. Trees given to `set_tree` must be built in `dd.mtr_mut()`.
+    `cuddInsertSubtables`/`ddResizeTable` now update `tree` as in C. **G2/G4: do not
+    add your own tree fields; use these.** `Cudd_ReadZddTree/SetZddTree/FreeZddTree`,
+    `Cudd_zddVarsFromBddVars` and `addMultiplicityGroups` are still G4's.
+  - `print_grouped_order` (api.rs) now has its tree branch (`Mtr_PrintGroupedOrder`).
+  - New internal: `cudd_print_var_groups(root, zdd, silent)` (check.rs),
+    `cudd_collect_nodes(f, &mut StTable<DdNode, V>)` and `cudd_st_countfree` (util.rs).
+    New public: `install_out_of_memory_handler` (free fn in api.rs),
+    `estimate_cofactor`, `node_ref_count`.
+  - Printing: `port_util::{fmt_g, fmt_g_space, fmt_g_left9}` now delegate to
+    `crate::util::cfmt`; new code should call `crate::util::cfmt::{fmt_e, fmt_f, fmt_g,
+    fmt_g6}` directly for every `%e/%f/%g`. Use `crate::util::util_qsort` wherever C
+    calls `util_qsort`. `port_util::util_cpu_time()` (`u64`) wraps
+    `crate::util::util_cpu_time`.
+
 ## Handles and nodes (`cudd_int.rs`)
 
 - `pub struct DdNode(pub(crate) u32)` stands for C's `DdNode *`. Bit 0 is the complement
   bit; bits 1.. are the arena index. It is `Copy + Eq + Ord + Hash`, and `<` replaces
   pointer comparison.
   - `n.not()`, `n.not_cond(bool)`, `n.regular()`, `n.complement()`, `n.is_complement()`.
+    `Cudd_Complement` *sets* the bit (`complement()`), `Cudd_Not` *toggles* it (`not()`);
+    do not mix them up (difftest caught this once).
+  - `dd.node_ref_count(n)` reads `Cudd_Regular(n)->ref` (C apps read the field directly).
   - Internal: `DdNode::NULL` (C `NULL`, also the unique-table sentinel), `n.is_null()`,
     `n.idx()`, `n.ptr()` (pseudo address `idx<<4 | c`, used for hashing).
   - `DD_NON_CONSTANT == DdNode(1)`.
@@ -164,3 +196,21 @@ As in C, DFS helpers mark nodes by complementing `next`. Use `dd_clear_flag(f)` 
 `reduce_heap` and `zdd_reduce_heap` are faithful at the top level. The algorithms are
 stubs (TODO G2): `cudd_tree_sifting`, `cudd_zdd_tree_sifting` and `cudd_init_interact`
 in `reorder.rs` and `zdd_reord.rs`.
+
+## Differential tests (`difftest/`)
+
+`cargo test -p difftest` runs C and Rust in lockstep; `target/release/difftest SEED STEPS
+COUNT MAXVARS POOLMAX SLOTS CACHE [-v]` runs longer campaigns (`-v` prints the steps and,
+on a scalar mismatch, comparable listings of the first operand on both sides). To test a
+new function:
+
+1. declare it in `difftest/src/ffi.rs`;
+2. add a variant to `Op` (and to `Op::first_operand`);
+3. generate it in `gen_op` (reuse an existing roll with a sub-choice so other ops keep
+   their frequencies);
+4. implement it in `CSide::apply` and `RSide::apply`. Node results are referenced and
+   pushed on the pool; scalars are compared as strings.
+
+Hard counters (keys, dead, slots, GC count, ...) must match after every step. Cache
+hits, cache size and memory in use are "soft" counters: they may differ because slots
+are hashed from pseudo-addresses (see PROGRESS.md, Deviations).

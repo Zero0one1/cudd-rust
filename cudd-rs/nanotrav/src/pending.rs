@@ -39,7 +39,7 @@ fn unimplemented_fatal(name: &'static str) -> ! {
 
 use std::io::Write;
 
-use cudd::mtr::{MtrArena, MtrNode};
+use cudd::mtr::MtrNode;
 use cudd::{DdGen, DdManager, DdNode};
 
 /// Stand-ins for `Cudd_*` (and `Dddmp_*`) functions that the Rust port does
@@ -210,15 +210,6 @@ pub trait Pending {
     /// `Cudd_SymmProfile` (G2, cuddSymmetry.c).
     fn symm_profile(&mut self, _lower: i32, _upper: i32) {
         unimplemented_fatal("Cudd_SymmProfile")
-    }
-    /// `Cudd_ReadTree` (mtr trees in the manager, P0-core). Without
-    /// `Cudd_SetTree` no tree can exist, so `NULL` is the correct answer.
-    fn read_tree(&mut self) -> Option<MtrNode> {
-        None
-    }
-    /// `Cudd_SetTree` (mtr trees in the manager, P0-core).
-    fn set_tree(&mut self, _arena: MtrArena, _tree: MtrNode) {
-        unimplemented_fatal("Cudd_SetTree")
     }
     /// `Cudd_MakeTreeNode` (mtr trees in the manager, P0-core).
     fn make_tree_node(&mut self, _low: u32, _size: u32, _type: u32) -> Option<MtrNode> {

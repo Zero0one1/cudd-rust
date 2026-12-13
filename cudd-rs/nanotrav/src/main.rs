@@ -1105,11 +1105,12 @@ fn ntr_read_tree(dd: &mut DdManager, treefile: Option<&str>, nvars: i32) -> i32 
             return 0;
         }
     };
-    let mut arena = ::cudd::mtr::MtrArena::new();
-    let root = match arena.read_groups(&mut fp, dd.read_size().max(nvars)) {
+    // The tree must live in the manager's arena (see CORE_API.md).
+    let n = dd.read_size().max(nvars);
+    let group = match dd.mtr_mut().read_groups(&mut fp, n) {
         Some(r) => r,
         None => return 0,
     };
-    dd.set_tree(arena, root);
+    dd.set_tree(Some(group));
     1
 }
