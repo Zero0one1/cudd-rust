@@ -339,6 +339,10 @@ rules, gates, hazards, conflict-avoidance).
   misbehaviours (group-tree corruption, hangs in subgroup methods, illegal ZDDs under autodyn in zddIthVar, ...); the
   generator avoids them. Queued to the integrator with priority. After the merge: nanotrav 13/13, xcpp (testobj in order,
   SymmProfile/MakeZddTreeNode), capi (drop 3 stubs).
+- 21:10 ERGO done (303k): obj dddmp I/O, from_referenced, DdManager::new/Default, MSRV 1.85 (checked with clippy), count_u64.
+  It found 4 more C bugs (dddmp ADD load revives a dead node, which explains G6's "difference=1"; stores cut the constant-table
+  links; zddDiffConst returns an unreferenced node; the binary-load ref). **Decision:** fix them in the obj layer and keep
+  the C-style layer faithful. Queued after g4b.
 
 ## Lessons (verification)
 - A C-ABI layer turns every existing C client into a differential harness. It found a silent stub (ZDD reorder no-op) that
