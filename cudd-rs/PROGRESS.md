@@ -311,6 +311,39 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   testobj aborts on the Rust side (`Invalid argument` from the unported `Cudd_zddShuffleHeap`, G4b) and C's
   own testobj differs from test.out by an upstream newline quirk (3 lines). capi tests 2/2. Merged
   tree: 0 warnings, 265/265 tests (31 ignored).
+- 2026-12-13 g4b 4ee7311 (ZDD reordering) MERGED (daad4fe), plus integrator follow-ups 3d20847 and
+  39883ef. No new `unsafe` outside difftest FFI. Generator restrictions reviewed against the C source
+  and the agent's probes, which I rebuilt and re-ran myself: RANDOM_PIVOT's `x` lacks `+ lower`
+  (cuddZddReord.c:735); SymmSiftConv's later passes read stale `var[]` entries past `classes` without
+  the range test; ZDD reordering never calls `Mtr_ReorderGroups` (only zddFixTree at alignment);
+  `Cudd_zddShuffleHeap` ignores the tree; `Mtr_MakeGroup` accepts a partial overlap (probe_mtr:
+  `(0(0(0,2)4)(3,5)7)`); `Cudd_zddIthVar` computes `lower` before its retry loop (probe_ithvar:
+  DebugCheck errors, then SIGSEGV); the cover ops need paired levels (`level >> 1` in
+  cuddZddGetCofactors3; probe_cover: illegal children). ZDD LINEAR changes the families in C
+  (probe_lin: 200/200, LINEAR_CONVERGE 50/50); the port matches C. The restrictions apply to both
+  sides and only to regimes where C misbehaves. Kept C quirk: the memused wrap is checked against
+  zddReorderPostprocess (`unsigned int` `slots - oldslots`, times 8, about 34 GB per shrink, so about
+  206 GB after 6). The port uses wrapping_sub then `as usize`, which is the same.
+  Fresh lockstep runs on a frozen release binary with checks on:
+  - seeds 731101-731900 × 400 steps at 25 %, and 742001-742200 × 1000 steps at 50 %;
+  - 0 failures, about 179k reorder ops, 2.9M ZDD comparisons.
+  Mutation check (env-gated, wt-g4bx): `limit_size` not updated after a group move in
+  zddGroupSiftingDown. Caught in 3 of the first 18 seeds.
+  - Spec `rust_port`: 7/7 at SPEC_SEED 731731/200 and 88001/400. The remaining documented differences
+    are all C-only (cof_minterm, zdd_divide, zdd_divide_f).
+  - capi `run_diff.sh`: 7/7 identical, t_zddreord included (47 lines).
+  - capi `run_upstream.sh`: testobj now gets past testZdd2, then segfaults in testBdd5.
+    - Cause: a shim bug. `Cudd_DumpDot` (generated) reads `names_in(inames, Cudd_ReadSize)`, i.e. 14
+      entries, but testBdd5 passes 4 names. C reads only the names of support variables.
+    - The 3 capi stubs (zddShuffleHeap, zddSymmProfile, MakeZddTreeNode) can now be real calls.
+    - Both are capi follow-ups.
+  - Integration fix: obj_testobj failed on the merged tree. G4b makes `zddVarsFromBddVars(2)` succeed,
+    while the test still expected the old InvalidArg path.
+    - 3d20847 removes the PENDING range, so testobj now compares 602/602 lines in sequence.
+    - It also adds the 3 pending obj wrappers `make_zdd_tree_node`, `zdd_shuffle_heap` and
+      `zdd_symm_profile`, with the test `obj_refcount::zdd_shuffle_group_and_symm_profile`.
+  - 39883ef: rustdoc had 7 private-link warnings (3 from G4b, 4 from capi), now 0.
+  - Merged tree: 0 warnings, 283/283 tests (31 ignored).
 
 ## Work packages
 
