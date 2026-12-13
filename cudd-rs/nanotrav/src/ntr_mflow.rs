@@ -542,8 +542,8 @@ fn maximal_pull(fl: &mut Flow, l: usize, ty: DdNode, e: DdNode) -> Option<()> {
 }
 
 /// Port of `propagate_maximal_flow`: pulls flow through a bilayer, pruning
-/// U[m-1] (and new[m-1]) so that the edges in U[m] drain all the flow
-/// supplied by the edges in U[m-1]. Chooses rhombus, hourglass or trellis
+/// `U[m-1]` (and `new[m-1]`) so that the edges in `U[m]` drain all the flow
+/// supplied by the edges in `U[m-1]`. Chooses rhombus, hourglass or trellis
 /// according to the "shape" of the layers.
 fn propagate_maximal_flow(fl: &mut Flow, m: usize) -> Option<()> {
     let pr = fl.stats.pr;
