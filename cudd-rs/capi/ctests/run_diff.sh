@@ -1,8 +1,8 @@
 #!/bin/sh
 # Differential run of the C programs in this directory: each one is built
 # against the C libcudd and against libcudd_capi (the Rust port), run, and
-# the two outputs are compared after the upstream address filter
-# (s/0x[0-9a-f]+//g, as in cplusplus/test_obj.test.in).
+# the two outputs are compared after normalize.py (the upstream address
+# filter s/0x[0-9a-f]+//g, plus renaming of address-named BLIF nodes).
 #
 # Usage: run_diff.sh [program.c ...]       (default: all t_*.c)
 # Env:   CUDD_C_PREFIX (default /utils/trans_proj/.temp/cinstall)
@@ -31,8 +31,8 @@ for src in "$@"; do
     fi
     "$out/$name.c.bin" > "$out/$name.c.out" 2>&1; cs=$?
     "$out/$name.rs.bin" > "$out/$name.rs.out" 2>&1; rs=$?
-    sed -E 's/0x[0-9a-f]+//g' "$out/$name.c.out" > "$out/$name.c.flt"
-    sed -E 's/0x[0-9a-f]+//g' "$out/$name.rs.out" > "$out/$name.rs.flt"
+    python3 -I "$here/normalize.py" < "$out/$name.c.out" > "$out/$name.c.flt"
+    python3 -I "$here/normalize.py" < "$out/$name.rs.out" > "$out/$name.rs.flt"
     lines=$(wc -l < "$out/$name.c.flt")
     if [ $cs -ne $rs ]; then
         echo "FAIL $name: exit status C=$cs Rust=$rs"; fail=$((fail+1))

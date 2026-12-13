@@ -1685,13 +1685,6 @@ pub unsafe extern "C" fn Cudd_addBddPattern(dd: *mut DdManagerC, f: *mut DdNodeC
     node_opt_out(slot_, dd.add_bdd_pattern(node_in(f)))
 }
 
-/// `DdNode * Cudd_bddTransfer(DdManager * ddSource, DdManager * ddDestination, DdNode * f)` (cudd.h).
-#[no_mangle]
-pub unsafe extern "C" fn Cudd_bddTransfer(ddSource: *mut DdManagerC, ddDestination: *mut DdManagerC, f: *mut DdNodeC) -> *mut DdNodeC {
-    let (dd, slot_) = unsafe { mgr(ddSource) };
-    node_opt_out(slot_, dd.bdd_transfer(unsafe { mgr(ddDestination) }.0, node_in(f)))
-}
-
 /// `int Cudd_DebugCheck(DdManager * table)` (cudd.h).
 #[no_mangle]
 pub unsafe extern "C" fn Cudd_DebugCheck(table: *mut DdManagerC) -> c_int {

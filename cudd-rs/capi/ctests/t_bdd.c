@@ -51,7 +51,10 @@ int main(void)
     Cudd_RecursiveDeref(dd, t);
     t = Cudd_bddNand(dd, f, g); Cudd_Ref(t); show(dd, "nand", t, N); Cudd_RecursiveDeref(dd, t);
     t = Cudd_bddNor(dd, f, g); Cudd_Ref(t); show(dd, "nor", t, N); Cudd_RecursiveDeref(dd, t);
-    printf("leq(f&g,f)=%d leq(f,g)=%d\n", Cudd_bddLeq(dd, Cudd_bddAnd(dd, f, g), f), Cudd_bddLeq(dd, f, g));
+    t = Cudd_bddAnd(dd, f, g); Cudd_Ref(t);
+    printf("leq(f&g,f)=%d leq(f,g)=%d\n", Cudd_bddLeq(dd, t, f), Cudd_bddLeq(dd, f, g));
+    { DdNode *u = Cudd_bddSqueeze(dd, t, f); Cudd_Ref(u); show(dd, "squeeze", u, N); Cudd_RecursiveDeref(dd, u); }
+    Cudd_RecursiveDeref(dd, t);
     Cudd_RecursiveDeref(dd, h);
 
     /* Quantification. */
@@ -65,7 +68,6 @@ int main(void)
     t = Cudd_bddConstrain(dd, f, g); Cudd_Ref(t); show(dd, "constrain", t, N); Cudd_RecursiveDeref(dd, t);
     t = Cudd_bddRestrict(dd, f, g); Cudd_Ref(t); show(dd, "restrict", t, N); Cudd_RecursiveDeref(dd, t);
     t = Cudd_bddLICompaction(dd, f, g); Cudd_Ref(t); show(dd, "licomp", t, N); Cudd_RecursiveDeref(dd, t);
-    t = Cudd_bddSqueeze(dd, Cudd_bddAnd(dd, f, g), f); Cudd_Ref(t); show(dd, "squeeze", t, N); Cudd_RecursiveDeref(dd, t);
 
     /* Composition, permutation, swapping. */
     t = Cudd_bddCompose(dd, f, g, 1); Cudd_Ref(t); show(dd, "compose x1:=g", t, N); Cudd_RecursiveDeref(dd, t);

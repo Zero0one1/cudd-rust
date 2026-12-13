@@ -1,4 +1,4 @@
-cudd.h public functions: 468; generated 374, manual 77, stub (aborts) 17, not exported 0
+cudd.h public functions: 468; generated 373, manual 78, stub (aborts) 17, not exported 0
 generated  Cudd_addNewVar
 generated  Cudd_addNewVarAtLevel
 generated  Cudd_bddNewVar
@@ -269,7 +269,7 @@ generated  Cudd_addBddInterval
 generated  Cudd_addBddIthBit
 generated  Cudd_BddToAdd
 generated  Cudd_addBddPattern
-generated  Cudd_bddTransfer
+manual     Cudd_bddTransfer
 generated  Cudd_DebugCheck
 generated  Cudd_CheckKeys
 generated  Cudd_bddClippingAnd

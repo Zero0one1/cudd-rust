@@ -94,6 +94,24 @@ pub unsafe extern "C" fn Cudd_SharingSize(nodeArray: *mut *mut DdNodeC, n: c_int
     dd.sharing_size(&v)
 }
 
+/// `DdNode * Cudd_bddTransfer(DdManager * ddSource, DdManager * ddDestination, DdNode * f)`:
+/// the result is a node of the destination manager (so it gets that
+/// manager's slot; the generator would use the source's).
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_bddTransfer(
+    ddSource: *mut DdManagerC,
+    ddDestination: *mut DdManagerC,
+    f: *mut DdNodeC,
+) -> *mut DdNodeC {
+    if ddSource == ddDestination {
+        // Two `&mut` to one manager would alias; C allows the call.
+        unsupported("Cudd_bddTransfer with source == destination");
+    }
+    let (src, _) = unsafe { mgr(ddSource) };
+    let (dst, s) = unsafe { mgr(ddDestination) };
+    node_opt_out(s, src.bdd_transfer(dst, node_in(f)))
+}
+
 /*---------------------------------------------------------------------------*/
 /* Out-parameters                                                            */
 /*---------------------------------------------------------------------------*/
@@ -378,7 +396,8 @@ pub unsafe extern "C" fn Cudd_SolveEqn(
     node_opt_out(s, r)
 }
 
-/// `DdNode * Cudd_VerifySol(DdManager * bdd, DdNode * F, DdNode ** G, int * yIndex, int n)`.
+/// `DdNode * Cudd_VerifySol(DdManager * bdd, DdNode * F, DdNode ** G, int * yIndex, int n)`:
+/// frees `yIndex`, as C does.
 #[no_mangle]
 pub unsafe extern "C" fn Cudd_VerifySol(
     bdd: *mut DdManagerC,
@@ -390,6 +409,9 @@ pub unsafe extern "C" fn Cudd_VerifySol(
     let (dd, s) = unsafe { mgr(bdd) };
     let g = unsafe { nodes_in(G, n) };
     let yi = unsafe { arr_in(yIndex, n) }.to_vec();
+    // C frees yIndex (it was allocated by Cudd_SolveEqn); the Rust port
+    // takes the Vec by value for the same reason.
+    unsafe { free(yIndex as *mut c_void) };
     node_opt_out(s, dd.verify_sol(node_in(F), &g, yi, n))
 }
 
