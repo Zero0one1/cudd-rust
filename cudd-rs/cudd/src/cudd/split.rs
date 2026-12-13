@@ -339,8 +339,13 @@ impl DdManager {
     /// `cuddSplitSetRecur`, and extracts the required number of minterms
     /// from a constant 1. The BDD has at most log(n) nodes.
     ///
-    /// As in C, the variable of level `i` is built with index `perm[i]`
-    /// (not `invperm[i]`); with the identity order these coincide.
+    /// As in C, `varSeen` is indexed by `invperm[index]` and entry `i` is
+    /// turned back into the variable of index `perm[i]`; the two maps
+    /// cancel, so the variables are exactly those not yet seen.
+    ///
+    /// The result is returned referenced and the callers reference it again,
+    /// so `Cudd_SplitSet` leaks one reference per call of this function
+    /// (C behaviour, kept: the difftest compares the node counters).
     #[doc(alias = "selectMintermsFromUniverse")]
     fn select_minterms_from_universe(&mut self, var_seen: &[i32], n: f64) -> Option<DdNode> {
         let size = self.size;
