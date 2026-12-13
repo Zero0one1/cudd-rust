@@ -11,6 +11,8 @@ pub mod st;
 pub mod util;
 
 pub mod cudd;
+pub mod dddmp;
+pub mod obj; // X-cpp: RAII layer (port of cplusplus/cuddObj)
 
 #[cfg(kani)]
 #[doc(hidden)]

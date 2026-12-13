@@ -2,8 +2,11 @@
 //!
 //! Representation (see `DESIGN.md` section 3):
 //! * [`DdNode`] is an edge handle playing the role of a C `DdNode *`: bit 0 is
-//!   the complement bit, bits 1.. are an index into the node arena
-//!   (`DdManager::nodes`).
+//!   the complement bit, bits 4.. are an index into the node arena
+//!   (`DdManager::nodes`), bits 1..3 are zero. The value is thus the
+//!   pseudo address `index << 4 | complement` ([`DdNode::ptr`]) that the hash
+//!   functions see, at no cost (C hashes the pointer itself). The arena is
+//!   limited to [`DD_MAX_ARENA_NODES`] = 2^28 nodes, so it fits in 32 bits.
 //! * Arena slot 0 is the unique-table *sentinel* (`unique->sentinel` in C). Its
 //!   handle `DdNode(0)` doubles as C's `NULL`: the sentinel is never a valid
 //!   result, its children are `NULL`, and it terminates both sentinel-ended
@@ -100,6 +103,12 @@ pub const CUDD_MAXINDEX: u32 = u32::MAX >> 1;
 /// The index of constant nodes (`CUDD_CONST_INDEX`).
 pub const CUDD_CONST_INDEX: u32 = CUDD_MAXINDEX;
 
+/// Upper bound on the size of the node arena. It keeps every pseudo pointer
+/// ([`DdNode::ptr`], `index << 4 | tag bits`) below 2^32, so the computed
+/// table can store 32-bit keys. Growing the arena beyond it is handled like
+/// a failed `malloc` in `cuddAllocNode` (268M nodes, about 5.4 GB of nodes).
+pub(crate) const DD_MAX_ARENA_NODES: usize = 1 << 28;
+
 pub(crate) const STAB_SIZE: usize = 64;
 pub(crate) const CUDD_CHECK_MASK: i64 = 0x7ff;
 
@@ -119,8 +128,9 @@ pub(crate) const SIZEOF_INT: usize = 4;
 
 /// A decision-diagram edge: the Rust counterpart of a C `DdNode *`.
 ///
-/// Bit 0 is the complement bit; the remaining bits are the arena index of the
-/// node. Handles are plain values; they are only meaningful together with the
+/// Bit 0 is the complement bit; bits 4.. are the arena index of the node
+/// (bits 1..3 are zero, like the low bits of an aligned C pointer). Handles
+/// are plain values; they are only meaningful together with the
 /// [`DdManager`] that created them.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct DdNode(pub(crate) u32);
@@ -128,9 +138,9 @@ pub struct DdNode(pub(crate) u32);
 impl std::fmt::Debug for DdNode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.is_complement() {
-            write!(f, "!#{}", self.0 >> 1)
+            write!(f, "!#{}", self.idx())
         } else {
-            write!(f, "#{}", self.0 >> 1)
+            write!(f, "#{}", self.idx())
         }
     }
 }
@@ -184,16 +194,17 @@ impl DdNode {
     /// Arena index of the node this edge points to.
     #[inline(always)]
     pub(crate) fn idx(self) -> usize {
-        (self.0 >> 1) as usize
+        (self.0 >> 4) as usize
     }
 
     /// Regular handle of arena slot `i`.
     #[inline(always)]
     pub(crate) fn from_idx(i: usize) -> DdNode {
-        DdNode((i as u32) << 1)
+        debug_assert!(i < DD_MAX_ARENA_NODES);
+        DdNode((i as u32) << 4)
     }
 
-    /// Raw handle value (index and complement bit), e.g. for debugging or for
+    /// Raw handle value (`index << 4 | complement`), e.g. for debugging or for
     /// external tools that need a stable integer key.
     #[inline(always)]
     pub fn raw(self) -> u32 {
@@ -203,15 +214,16 @@ impl DdNode {
     /// "Pointer" value of this edge as C would see it, assuming 16-byte
     /// aligned nodes: `(index << 4) | complement`. Bits 1..3 are free; they
     /// are used for the operator tags of the computed table, exactly as in C.
+    /// This is the handle value itself.
     #[inline(always)]
     pub(crate) fn ptr(self) -> u64 {
-        (((self.0 >> 1) as u64) << 4) | (self.0 & 1) as u64
+        self.0 as u64
     }
 
     /// Inverse of [`DdNode::ptr`] for values whose bits 1..3 are clear.
     #[inline(always)]
     pub(crate) fn from_ptr(p: u64) -> DdNode {
-        DdNode((((p >> 4) as u32) << 1) | (p & 1) as u32)
+        DdNode(((p >> 4) << 4 | (p & 1)) as u32)
     }
 }
 
@@ -262,11 +274,13 @@ impl DdNodeData {
 
 /// Computed-table entry (`DdCache`). `f`, `g`, `h` are pseudo pointers
 /// (possibly carrying tag bits); `data` is `NULL` for an invalid entry.
+/// The pseudo pointers are kept as their low 32 bits (`uptr`), which is
+/// lossless because the arena is limited to [`DD_MAX_ARENA_NODES`] nodes.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct DdCache {
-    pub(crate) f: u64,
-    pub(crate) g: u64,
-    pub(crate) h: u64,
+    pub(crate) f: u32,
+    pub(crate) g: u32,
+    pub(crate) h: u32,
     pub(crate) data: DdNode,
 }
 
@@ -360,6 +374,10 @@ pub struct DdManager {
     pub(crate) isolated: u32,
     pub(crate) original_size: u32,
     pub(crate) linear_size: i32,
+    /// Interacting variable matrix (`interact`, a bit vector of `ptruint`).
+    pub(crate) interact: Vec<u64>,
+    /// Linear transform matrix (`linear`).
+    pub(crate) linear: Vec<u64>,
     /* Memory Management */
     /// Start index (in `nodes`) of each chunk of `DD_MEM_CHUNK` nodes, in
     /// allocation order (C keeps the newest chunk at the head of its list).
@@ -423,6 +441,10 @@ pub struct DdManager {
     pub(crate) termination_callback: Option<DdThfp>,
     pub(crate) out_of_mem_callback: DdOomfp,
     pub(crate) timeout_handler: Option<DdTohfp>,
+    /// Incremented by every `register_timeout_handler`; lets
+    /// `timeout_handler_check` tell whether the handler re-registered
+    /// (C: the handler may overwrite `dd->timeoutHandler` while it runs).
+    pub(crate) timeout_handler_gen: u64,
     /* Statistical counters. */
     pub(crate) memused: usize,
     pub(crate) maxmem: usize,
@@ -442,6 +464,15 @@ pub struct DdManager {
     pub(crate) cudd_rand2: i32,
     pub(crate) shuffle_select: i32,
     pub(crate) shuffle_table: [i32; STAB_SIZE],
+    /// Arena size limit (no C counterpart): [`DD_MAX_ARENA_NODES`]; tests
+    /// lower it to exercise the failed-allocation path of `cuddAllocNode`.
+    pub(crate) max_arena_nodes: usize,
+    /// `(int64_t) cacheMisses`, kept in step with `cache_misses` by
+    /// cache.rs (the only writer, as cuddCache.c is in C). The periodic
+    /// checks `(int64_t) MASK & (int64_t) cacheMisses` read it instead of
+    /// converting the double each time. `cache_misses` is always integral
+    /// and far below 2^53, so the two agree exactly.
+    pub(crate) cache_misses_i: i64,
 }
 
 /*---------------------------------------------------------------------------*/
@@ -609,7 +640,8 @@ impl DdManager {
     /// the caller must return `NULL`.
     #[inline(always)]
     pub(crate) fn check_whether_to_give_up(&mut self) -> bool {
-        if CUDD_CHECK_MASK & (self.cache_misses as i64) == 0 {
+        debug_assert_eq!(self.cache_misses_i, self.cache_misses as i64);
+        if CUDD_CHECK_MASK & self.cache_misses_i == 0 {
             if self.termination_requested() {
                 self.error_code = CuddErrorType::Termination;
                 return true;
@@ -624,11 +656,17 @@ impl DdManager {
 
     /// Invokes the timeout handler, if any; used by the public wrappers after
     /// `if (dd->errorCode == CUDD_TIMEOUT_EXPIRED && dd->timeoutHandler)`.
+    ///
+    /// C calls `dd->timeoutHandler(dd, dd->tohArg)`; whatever the handler
+    /// stores in `dd->timeoutHandler` during the call (NULL, another handler)
+    /// stays. Here the closure is moved out for the call and put back only if
+    /// no `register_timeout_handler` happened meanwhile.
     pub(crate) fn timeout_handler_check(&mut self) {
         if self.error_code == CuddErrorType::TimeoutExpired && self.timeout_handler.is_some() {
+            let gen = self.timeout_handler_gen;
             let mut h = self.timeout_handler.take().unwrap();
             h(self);
-            if self.timeout_handler.is_none() {
+            if self.timeout_handler_gen == gen {
                 self.timeout_handler = Some(h);
             }
         }

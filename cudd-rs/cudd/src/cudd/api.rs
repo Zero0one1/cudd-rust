@@ -189,11 +189,15 @@ impl DdManager {
     }
 
     /// Port of `Cudd_bddIsVar`: returns 1 if the given node is a BDD
-    /// variable; 0 otherwise.
+    /// variable; 0 otherwise (also for a complemented variable `!x`).
+    ///
+    /// C applies `cuddT`/`cuddE` to `f` without `Cudd_Regular`; for a
+    /// complemented handle that reads through a misaligned pointer (UB) and
+    /// in practice yields 0. Here complemented handles return 0 explicitly.
     #[doc(alias = "Cudd_bddIsVar")]
     pub fn bdd_is_var(&self, f: DdNode) -> i32 {
         let one = self.dd_one();
-        (!f.is_null() && self.cudd_t(f) == one && self.cudd_e(f) == one.not()) as i32
+        (!f.is_null() && !f.is_complement() && self.cudd_t(f) == one && self.cudd_e(f) == one.not()) as i32
     }
 
     /// Port of `Cudd_addIthVar`: returns the ADD variable with index i.
@@ -250,8 +254,22 @@ impl DdManager {
         */
 
         /* First we build the node at the level of index i. */
+        // C tests `i < dd->sizeZ - 1` (the index) and then reads
+        // `dd->univ[dd->permZ[i] + 1]`. With a non-identity ZDD order:
+        // * C defect kept: index `sizeZ - 1` at a level above the last one
+        //   gets `DD_ONE` as lower part, so the result is not the i-th
+        //   variable function (C is well defined here; the port follows it).
+        // * Deviation (C undefined behaviour): an index below `sizeZ - 1`
+        //   whose level is the last one makes C read `univ[sizeZ]`, past the
+        //   end of the array. The port uses `DD_ONE` (the correct lower part
+        //   for the last level) instead of reading out of bounds.
         let lower = if i < self.size_z - 1 {
-            self.univ.as_ref().unwrap()[(self.perm_z[i as usize] + 1) as usize]
+            let level = self.perm_z[i as usize];
+            if level + 1 < self.size_z {
+                self.univ.as_ref().unwrap()[(level + 1) as usize]
+            } else {
+                self.dd_one()
+            }
         } else {
             self.dd_one()
         };
@@ -465,8 +483,13 @@ impl DdManager {
     /// function (the closure captures its own argument). Passing `None`
     /// unregisters a previously registered handler.
     #[doc(alias = "Cudd_RegisterTimeoutHandler")]
+    ///
+    /// A handler may (un)register handlers while it runs, as in C; the last
+    /// registration wins. While a handler runs, `read_timeout_handler`
+    /// returns `None` (the closure is borrowed by the call).
     pub fn register_timeout_handler(&mut self, handler: Option<DdTohfp>) {
         self.timeout_handler = handler;
+        self.timeout_handler_gen = self.timeout_handler_gen.wrapping_add(1);
     }
 
     /// Port of `Cudd_ReadTimeoutHandler`: reads the current timeout handler
@@ -1837,12 +1860,18 @@ fn mm_out_of_memory(size: usize) {
 /// The global `MMoutOfMemory` handler of util/safe_mem.c.
 static MM_OUT_OF_MEMORY: Mutex<DdOomfp> = Mutex::new(mm_out_of_memory);
 
+/// The current global `MMoutOfMemory` handler (what `MMalloc` calls when an
+/// allocation fails).
+pub(crate) fn mm_out_of_memory_handler() -> DdOomfp {
+    *MM_OUT_OF_MEMORY.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Port of `Cudd_InstallOutOfMemoryHandler`: installs a handler for failed
 /// memory allocations and returns the previous one.
 ///
 /// As in C, this is a process-wide setting. Rust allocations abort instead
-/// of failing, so the handler is stored and returned but never invoked (C
-/// only calls it from the `safe_mem.c` wrappers).
+/// of failing; the handler is invoked only when the node arena reaches its
+/// size limit (`DD_MAX_ARENA_NODES`, see `cuddAllocNode`).
 #[doc(alias = "Cudd_InstallOutOfMemoryHandler")]
 pub fn install_out_of_memory_handler(new_handler: DdOomfp) -> DdOomfp {
     let mut h = MM_OUT_OF_MEMORY.lock().unwrap_or_else(|e| e.into_inner());

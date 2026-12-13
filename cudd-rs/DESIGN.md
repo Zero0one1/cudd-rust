@@ -43,7 +43,9 @@ that path. Scratch files go in `/utils/trans_proj/.temp/`, **never `/tmp`**.
 ## 3. Core representation (mirrors cuddInt.h)
 
 - **Edge handle**: `pub struct DdNode(u32)` — `Copy`, `Eq`, `Hash`, `Ord`. This plays the role
-  of a C `DdNode *`: bit 0 is the complement bit, bits 1.. are the arena index. Provide
+  of a C `DdNode *`: bit 0 is the complement bit, bits 4.. are the arena index (bits 1..3
+  are zero, so the value is the pseudo address `index << 4 | c` the hash functions use;
+  the arena holds at most 2^28 nodes; PERF). Use the accessors, never the raw bits. Provide
   `Cudd_Not` -> `.not()`, `Cudd_Regular` -> `.regular()`, `Cudd_Complement` -> `.complement()`,
   `Cudd_IsComplement` -> `.is_complement()`, `Cudd_NotCond` -> `.not_cond(bool)`.
   Ordering (`<`) on handles replaces C pointer comparison (the unique-table chains are sorted by
