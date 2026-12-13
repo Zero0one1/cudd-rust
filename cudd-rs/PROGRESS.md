@@ -266,6 +266,21 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   live Restrict calls identical to C, 0 live divergences. Merged tree: 0 warnings, 221/221 tests (31
   ignored); rust_port 7/7 at the default seed and at SPEC_SEED=71001/120 cases. Documented Rust-only
   gap `zdd_vars_from_bdd_vars` (G4b shuffle stub) must be removed in the g4b merge.
+- 2026-12-13 a9d18f8 (integrator): `dddmp_testdddmp` no longer depends on the checkout path. As in
+  the C scripts (`dest=.`), the scripts run from `CARGO_TARGET_TMPDIR/dddmp_cwd` with the short relative
+  names `WHERE.d` (a copy of src_c/dddmp/exp) and `DEST<n>.d`; the 79-character line check is
+  unchanged. 7/7 with a normal target dir and with a 117-character one.
+- 2026-12-13 g7tests 959e818 (ctests: testcudd, testextra) MERGED. Core changes are visibility only
+  (`cudd_cache_profile`, `cudd_heap_profile`, `cudd_unique_inter`, `cudd_destroy_subtables` pub, as
+  cuddInt.h) plus a `#[doc(hidden)]` `testcudd_clear_cache_data` (testcudd's `-c` loop). Conflicts:
+  table.rs (perf's `cudd_unique_inter` body kept, made pub with g7tests' doc), Cargo.toml (members
+  bench + ctests), PROGRESS (union). Golden: testcudd 319/319, testextra 31/31 (Rust and C
+  binaries; the filter emulates the test script's sed + `diff -b` and has a self-test that detects a planted
+  difference). My option-set check on the merged tree (with perf): `-a 0,2..17 -k`, `-c`, `-C`, `-g 5`, `-a 6
+  -n 6 -C -k`, `-a 5 -x 128 -S 8 -v 1 -n 7 -k` identical to C. With `-p 1`/`-p 2` (9 sets, 91-381
+  lines) the only differences are address- or environment-dependent (soft cache statistics, "Average
+  distance", RSS/page faults, argv[0]), which are exactly what the golden filter strips. Merged tree: 0
+  warnings, 228/228 tests (31 ignored).
 
 ## Work packages
 
