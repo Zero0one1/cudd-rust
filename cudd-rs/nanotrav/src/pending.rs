@@ -305,6 +305,125 @@ pub trait Pending {
     fn zdd_symm_profile(&mut self, _lower: i32, _upper: i32) {
         unimplemented_fatal("Cudd_zddSymmProfile")
     }
+    /// `Cudd_bddMinimize` (G1, cuddGenCof.c).
+    fn bdd_minimize(&mut self, _f: DdNode, _c: DdNode) -> Option<DdNode> {
+        unimplemented_feature("Cudd_bddMinimize");
+        None
+    }
+    /// `Cudd_bddConstrain` (G1, cuddGenCof.c).
+    fn bdd_constrain(&mut self, _f: DdNode, _c: DdNode) -> Option<DdNode> {
+        unimplemented_feature("Cudd_bddConstrain");
+        None
+    }
+    /// `Cudd_bddNPAnd` (G1, cuddGenCof.c).
+    fn bdd_np_and(&mut self, _f: DdNode, _g: DdNode) -> Option<DdNode> {
+        unimplemented_feature("Cudd_bddNPAnd");
+        None
+    }
+    /// `Cudd_SubsetCompress` (G1, cuddGenCof.c).
+    fn subset_compress(&mut self, _f: DdNode, _nvars: i32, _threshold: i32) -> Option<DdNode> {
+        unimplemented_feature("Cudd_SubsetCompress");
+        None
+    }
+    /// `Cudd_bddCharToVect` (G1, cuddGenCof.c).
+    fn bdd_char_to_vect(&mut self, _f: DdNode) -> Option<Vec<DdNode>> {
+        unimplemented_feature("Cudd_bddCharToVect");
+        None
+    }
+    /// `Cudd_bddVectorCompose` (G1, cuddCompose.c).
+    fn bdd_vector_compose(&mut self, _f: DdNode, _vector: &[DdNode]) -> Option<DdNode> {
+        unimplemented_feature("Cudd_bddVectorCompose");
+        None
+    }
+    /// `Cudd_bddPrintCover` (G1, cuddUtil.c).
+    fn bdd_print_cover(&mut self, _l: DdNode, _u: DdNode) -> i32 {
+        unimplemented_feature("Cudd_bddPrintCover");
+        0
+    }
+    /// `Cudd_EstimateCofactorSimple` (G1, cuddUtil.c). C takes no manager;
+    /// the port needs one to read the node store.
+    fn estimate_cofactor_simple(&mut self, _node: DdNode, _i: i32) -> i32 {
+        unimplemented_fatal("Cudd_EstimateCofactorSimple")
+    }
+    /// `Cudd_bddClippingAnd` (G1, cuddClip.c).
+    fn bdd_clipping_and(&mut self, _f: DdNode, _g: DdNode, _max_depth: i32, _direction: i32) -> Option<DdNode> {
+        unimplemented_feature("Cudd_bddClippingAnd");
+        None
+    }
+    /// `Cudd_EquivDC` (G1, cuddSat.c). Has no failure value.
+    fn equiv_dc(&mut self, _f: DdNode, _g: DdNode, _d: DdNode) -> i32 {
+        unimplemented_fatal("Cudd_EquivDC")
+    }
+    /// `Cudd_bddLeqUnless` (G1, cuddSat.c). Has no failure value.
+    fn bdd_leq_unless(&mut self, _f: DdNode, _g: DdNode, _d: DdNode) -> i32 {
+        unimplemented_fatal("Cudd_bddLeqUnless")
+    }
+    /// `Cudd_bddClosestCube` (G1, cuddPriority.c): the cube and C's
+    /// `distance` out-parameter.
+    fn bdd_closest_cube(&mut self, _f: DdNode, _g: DdNode) -> Option<(DdNode, i32)> {
+        unimplemented_feature("Cudd_bddClosestCube");
+        None
+    }
+    /// `Cudd_MinHammingDist` (G1, cuddPriority.c).
+    fn min_hamming_dist(&mut self, _f: DdNode, _minterm: &[i32], _upper_bound: i32) -> i32 {
+        unimplemented_fatal("Cudd_MinHammingDist")
+    }
+    /// `Cudd_PrintTwoLiteralClauses` (G1, cuddEssent.c); `fp == None` is
+    /// C's `NULL` (the manager's output stream).
+    fn print_two_literal_clauses(&mut self, _f: DdNode, _names: Option<&[&str]>, _fp: Option<&mut dyn Write>) -> i32 {
+        unimplemented_feature("Cudd_PrintTwoLiteralClauses");
+        0
+    }
+    /// `Cudd_UnderApprox` (G5, cuddApprox.c).
+    fn under_approx(&mut self, _f: DdNode, _num_vars: i32, _threshold: i32, _safe: i32, _quality: f64) -> Option<DdNode> {
+        unimplemented_feature("Cudd_UnderApprox");
+        None
+    }
+    /// `Cudd_BiasedUnderApprox` (G5, cuddApprox.c).
+    #[allow(clippy::too_many_arguments)]
+    fn biased_under_approx(
+        &mut self,
+        _f: DdNode,
+        _b: DdNode,
+        _num_vars: i32,
+        _threshold: i32,
+        _quality1: f64,
+        _quality0: f64,
+    ) -> Option<DdNode> {
+        unimplemented_feature("Cudd_BiasedUnderApprox");
+        None
+    }
+    /// `Cudd_SubsetHeavyBranch` (G5, cuddSubsetHB.c).
+    fn subset_heavy_branch(&mut self, _f: DdNode, _num_vars: i32, _threshold: i32) -> Option<DdNode> {
+        unimplemented_feature("Cudd_SubsetHeavyBranch");
+        None
+    }
+    /// `Cudd_SubsetShortPaths` (G5, cuddSubsetSP.c).
+    fn subset_short_paths(&mut self, _f: DdNode, _num_vars: i32, _threshold: i32, _hardlimit: i32) -> Option<DdNode> {
+        unimplemented_feature("Cudd_SubsetShortPaths");
+        None
+    }
+    /// `Cudd_bddApproxConjDecomp` (G5, cuddDecomp.c): the conjuncts (C's
+    /// return value is their number, 0 on failure).
+    fn bdd_approx_conj_decomp(&mut self, _f: DdNode) -> Option<Vec<DdNode>> {
+        unimplemented_feature("Cudd_bddApproxConjDecomp");
+        None
+    }
+    /// `Cudd_bddIterConjDecomp` (G5, cuddDecomp.c).
+    fn bdd_iter_conj_decomp(&mut self, _f: DdNode) -> Option<Vec<DdNode>> {
+        unimplemented_feature("Cudd_bddIterConjDecomp");
+        None
+    }
+    /// `Cudd_bddGenConjDecomp` (G5, cuddDecomp.c).
+    fn bdd_gen_conj_decomp(&mut self, _f: DdNode) -> Option<Vec<DdNode>> {
+        unimplemented_feature("Cudd_bddGenConjDecomp");
+        None
+    }
+    /// `Cudd_bddVarConjDecomp` (G5, cuddDecomp.c).
+    fn bdd_var_conj_decomp(&mut self, _f: DdNode) -> Option<Vec<DdNode>> {
+        unimplemented_feature("Cudd_bddVarConjDecomp");
+        None
+    }
 }
 
 impl Pending for DdManager {}
