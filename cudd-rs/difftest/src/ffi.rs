@@ -127,6 +127,7 @@ extern "C" {
         precision: c_int,
     ) -> c_int;
     pub fn Cudd_ApaPrintDensity(fp: *mut FILE, dd: *mut DdManager, node: *mut DdNode, nvars: c_int) -> c_int;
+    pub fn Cudd_ReadInvPerm(dd: *mut DdManager, i: c_int) -> c_int;
     pub fn Cudd_ReadTree(dd: *mut DdManager) -> *mut MtrNode;
     pub fn Cudd_SetTree(dd: *mut DdManager, tree: *mut MtrNode);
     pub fn Cudd_FreeTree(dd: *mut DdManager);

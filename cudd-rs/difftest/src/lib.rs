@@ -85,7 +85,10 @@ pub enum Op {
     /// `extra + 3`), 2 `Cudd_ApaPrintDensity`.
     ApaPrint(usize, u8, i32),
     /// Variable group tree (scalar): kind 0 creates the tree if needed
-    /// (`Mtr_InitGroupTree(0, size)` + `Cudd_SetTree`) and calls
+    /// (`Mtr_InitGroupTree(invperm[0], size)` + `Cudd_SetTree`, whose
+    /// `fixVarTree` turns the index `invperm[0]` into level 0; a root built
+    /// with low 0 would cover levels past the end once `perm[0] != 0`, and C
+    /// then reads `invperm` out of bounds) and calls
     /// `Mtr_MakeGroup` with a level range derived from the two values;
     /// kind 1 `Cudd_PrintGroupedOrder(dd, "BDD", NULL)`; kind 2
     /// `Cudd_FreeTree`. Later variable insertions exercise `ddPatchTree`.
@@ -274,7 +277,8 @@ impl CSide {
                         0 => {
                             let mut tree = ffi::Cudd_ReadTree(dd);
                             if tree.is_null() {
-                                tree = ffi::Mtr_InitGroupTree(0, ffi::Cudd_ReadSize(dd));
+                                /* Indices as Cudd_SetTree expects them (see Op::Tree). */
+                                tree = ffi::Mtr_InitGroupTree(ffi::Cudd_ReadInvPerm(dd, 0), ffi::Cudd_ReadSize(dd));
                                 ffi::Cudd_SetTree(dd, tree);
                             }
                             let n = ffi::mtr_size(tree) as usize;
@@ -624,7 +628,8 @@ impl RSide {
                             Some(t) => t,
                             None => {
                                 let size = self.dd.read_size();
-                                let t = self.dd.mtr_mut().init_group_tree(0, size);
+                                let lower = self.dd.read_inv_perm(0);
+                                let t = self.dd.mtr_mut().init_group_tree(lower, size);
                                 self.dd.set_tree(Some(t));
                                 t
                             }
