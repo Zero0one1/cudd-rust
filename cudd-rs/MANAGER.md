@@ -54,7 +54,10 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | g4a | ZDD algebra | .temp/wt/g4a | 17:03 | | | |
 | g6 | dddmp | .temp/wt/g6 | 17:03 | 17:45 | 366k | done; queued for the integrator |
 | perf | C-vs-Rust benchmarks + safe optimisation | .temp/wt/perf | 17:52 | | | |
-| g5 | approx/subset/decomp/split/export (+ bddMinimize, SubsetCompress) | .temp/wt/g5 (from g1a) | 17:28 | | | |
+| xcpp | cuddObj → RAII API + examples | .temp/wt/xcpp | 18:12 | | | |
+| g7tests | testcudd/testextra golden | .temp/wt/g7tests | 18:12 | | | |
+| verif | VERIF-1 Kani bounded proofs | .temp/wt/verif | 18:12 | | | |
+| g5 | approx/subset/decomp/split/export (+ bddMinimize, SubsetCompress) | .temp/wt/g5 (from g1a) | 17:28 | 18:05 | 260k | done; queued |
 
 The phase-B agents branch from trans-v2-core and follow `.temp/briefs/COMMON.md` (the shared brief:
 rules, gates, hazards, conflict-avoidance).
@@ -159,10 +162,32 @@ rules, gates, hazards, conflict-avoidance).
   projection is about 85–100%. **PERF agent launched** (C-vs-Rust benchmarks plus behaviour-preserving safe
   optimisation; answers the user's "speed?" question). The spec agent has uncommitted edits (active, not stuck).
 
+- 17:58 **g1a ADD update done** (185k tokens). 11 ADD compose/permute functions; cuddCompose 24/24; G1a 68/73.
+  **C defects found in Cudd_addNonSimCompose**: (1) a heap overflow (arrays sized by the max substituted index but
+  indexed by the top variable's index); (2) WRONG RESULTS when substitutions interact (a shared cache key across branches),
+  e.g. f=x1, x1:=x0, x0:=x2 gives 1 instead of x2, cache-size dependent. The port keeps C's semantics where defined.
+  `Cudd_addRestrict` waits for g1b (needs bddLiteralSetIntersection). Queued for the integrator after g1b.
+
+- 18:05 **g5 done** (260k tokens, 37 min). Approx 20/20, SubsetHB 12/12, SubsetSP 11/11, Decomp 18/18, Split 5/5,
+  Export 12/12, LevelQ 9/9, plus G1a's blocked bddMinimize/Subset/SupersetCompress. Difftest about 1.1M steps identical;
+  mutation check: 7/10 caught at default scale, 1 only at scale 6, 2 not observable. Kept C bugs: SplitSet leaks refs; the
+  factored-form dump prints `(` instead of `)`. Queued for the integrator. G2 told that LevelQ is done.
+
+- 18:12 **g1b merged** (a7262ac). Usage 14%; the recent rate is only about 3%/h (projecting 50–75%, UNDER target). Launched 3
+  packages from trans-v2: **X-cpp** (cuddObj → RAII Rust API, examples, README "Using cudd-rs"), **G7-tests**
+  (testcudd/testextra golden outputs r7x8.1.out and extra.out), **VERIF-1** (Kani bounded proofs: handle algebra,
+  hash bounds, unique-table canonicity, ITE correctness over all 2-var functions, refcount safety; stretch: CBMC
+  C-vs-Rust equivalence). Still pending: G4b (ZDD reordering, after G2), nanotrav resume (after G2/G4a/G5).
+
 ## Lessons (verification)
 
 - Fresh-seed re-runs by a separate agent pay off at once: the author's fixed seeds never
   produced a 33-char flag token. Make seeds overridable in every difftest.
+- Tally of C defects found so far by C-vs-Rust differential testing (17:58): Mtr_ReadGroups buffer overflow;
+  Harwell UB shift; cuddEssent two-literal-clause list overrun; CofMinterm OOB on constants; the
+  addNonSimCompose heap overflow AND wrong results; several dddmp bugs (ADD store corrupts the constant table, binary-load
+  ref leak, CNF double deref, files C can't reload). These came from porting faithfully plus lockstep comparison:
+  the porter must explain every mismatch, which forces root-causing in C.
 - The differential "oracle" (compiled C) is not the spec. The C binary and the C source disagree
   where there's UB, and a faithful port follows the source. A research data point: C-vs-Rust
   differential testing found a C memory-safety bug.
@@ -174,6 +199,7 @@ rules, gates, hazards, conflict-avoidance).
 | 16:48 | 5% | 4 |
 | 16:50 | 6% | 4 (2 just finished) |
 | 16:59 | 7% | 10 |
+| 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |
 | 17:50 | 13% | 6 active (spec, g1a-add, g2, g4a, g5, integrator) + perf launched. |
 | 17:30 | 12% | 9 (g1a resumed for ADD functions). 9%/h over 17:10–17:30, projecting about 124% if sustained. Hold, no new agents. Phase B agents should finish within about 1 h. Spec told to checkpoint and narrow its scope. If still ≥ 8%/h at 17:47, ask nanotrav and spec to wrap up. |
 | 17:27 | 11% | 8 (core and g1a done; g5 added). About 7%/h, projecting about 98%. |

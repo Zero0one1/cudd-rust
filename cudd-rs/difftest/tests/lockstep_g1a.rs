@@ -130,3 +130,72 @@ fn lockstep_g1a_limits_hit() {
     eprintln!("limit calls {}, NULL results {}", checks, nulls);
     assert!(nulls > 0, "the node limit was never hit");
 }
+
+/* ADD part: cuddCompose.c ADD functions and Cudd_addConstrain on top of the
+** G3 ADD operations, with variables at random levels. */
+
+fn run_add(seeds: std::ops::Range<u64>, steps: usize, nvars: usize) -> difftest::ops_g1a::AddStats {
+    let (salt, scale) = (salt(), scale());
+    let mut total = difftest::ops_g1a::AddStats::default();
+    for seed in seeds {
+        let mut cfg = difftest::ops_g1a::AddConfig::new(seed + salt * 1000, steps * scale);
+        cfg.nvars = nvars;
+        match difftest::ops_g1a::run_g1a_add(&cfg) {
+            Ok(s) => {
+                total.steps += s.steps;
+                total.non_sim_substitutions += s.non_sim_substitutions;
+                for (k, v) in s.per_op {
+                    let e = total.per_op.entry(k).or_default();
+                    e.0 += v.0;
+                    e.1 += v.1;
+                    e.2 += v.2;
+                }
+            }
+            Err(m) => panic!("{}", m),
+        }
+    }
+    total
+}
+
+#[test]
+fn lockstep_g1a_add_7_vars() {
+    let s = run_add(1..21, 1500, 7);
+    eprintln!("{:?}", s);
+    for name in difftest::ops_g1a::ADD_OP_NAMES {
+        let (calls, nodes, _) = s.per_op.get(name).copied().unwrap_or_default();
+        assert!(calls > 50 && nodes > 0, "{} not exercised: {} calls, {} results", name, calls, nodes);
+    }
+    assert!(s.non_sim_substitutions > 0);
+}
+
+#[test]
+fn lockstep_g1a_add_10_vars() {
+    run_add(100..106, 2000, 10);
+}
+
+#[test]
+fn lockstep_g1a_add_3_vars() {
+    run_add(200..230, 800, 3);
+}
+
+#[test]
+fn lockstep_g1a_add_non_sim_interacting() {
+    // Cudd_addNonSimCompose with substituted functions that depend on
+    // substituted variables (cache-dependent in C, see
+    // run_non_sim_interacting), one call per fresh manager with a 2^20-entry
+    // computed table. Measured on 3000 7-variable seeds: 478 mismatches with
+    // 32 cache slots, 110 with 4096, 0 with the default size and with 2^20
+    // (slot collisions decide which stale entries survive).
+    let salt = salt();
+    let mut interacting = 0;
+    let seeds = 600 * scale() as u64;
+    for seed in 300..300 + seeds {
+        let nvars = 3 + (seed % 5) as usize;
+        match difftest::ops_g1a::run_non_sim_interacting(seed + salt * 100_000, nvars, 1, 1 << 20) {
+            Ok(k) => interacting += k,
+            Err(m) => panic!("{}", m),
+        }
+    }
+    eprintln!("interacting NonSimCompose calls: {}", interacting);
+    assert!(interacting as u64 > seeds / 2);
+}
