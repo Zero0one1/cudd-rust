@@ -40,6 +40,12 @@ pub unsafe fn mtr_size(n: *mut MtrNode) -> u32 {
     *(n as *const u32).add(2)
 }
 
+/// `DD_TOHFP`: timeout handler.
+pub type DdTohfp = unsafe extern "C" fn(dd: *mut DdManager, arg: *mut std::os::raw::c_void);
+
+/// `CUDD_TIMEOUT_EXPIRED` (value of `Cudd_ErrorType`).
+pub const CUDD_TIMEOUT_EXPIRED: c_int = 4;
+
 /// `Cudd_Regular`.
 pub fn regular(n: *mut DdNode) -> *mut DdNode {
     (n as usize & !1usize) as *mut DdNode
@@ -158,6 +164,13 @@ extern "C" {
     pub fn fflush(fp: *mut FILE) -> c_int;
     pub fn rewind(fp: *mut FILE);
     pub fn fread(ptr: *mut std::os::raw::c_void, size: usize, n: usize, fp: *mut FILE) -> usize;
+
+    /* Time limits and timeout handlers (cuddAPI.c) */
+    pub fn Cudd_SetTimeLimit(unique: *mut DdManager, tl: std::os::raw::c_ulong) -> std::os::raw::c_ulong;
+    pub fn Cudd_ResetStartTime(unique: *mut DdManager);
+    pub fn Cudd_RegisterTimeoutHandler(unique: *mut DdManager, handler: Option<DdTohfp>, arg: *mut std::os::raw::c_void);
+    pub fn Cudd_ReadTimeoutHandler(unique: *mut DdManager, argp: *mut *mut std::os::raw::c_void) -> Option<DdTohfp>;
+    pub fn Cudd_ReadErrorCode(dd: *mut DdManager) -> c_int;
 
     /* cuddInt.h (internal, but exported by libcudd.a) */
     pub fn cuddGarbageCollect(unique: *mut DdManager, clearCache: c_int) -> c_int;
