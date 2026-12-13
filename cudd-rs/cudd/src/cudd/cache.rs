@@ -4,7 +4,7 @@
 //! scheme for three-operand operators (tag bits stored in bits 1..3 of the
 //! first two operands) carries over unchanged. They are stored as 32 bits
 //! (`uptr`, the value the hash functions see anyway): the arena never holds
-//! more than [`DD_MAX_ARENA_NODES`] nodes, so `index << 4 | tags` fits and
+//! more than `DD_MAX_ARENA_NODES` nodes, so `index << 4 | tags` fits and
 //! the truncation loses nothing. A 16-byte entry (C: 32 bytes) halves the
 //! memory traffic of the computed table. Operations that C caches by
 //! function pointer (`cuddCacheLookup2(dd, Cudd_bddAnd, ...)`) use a

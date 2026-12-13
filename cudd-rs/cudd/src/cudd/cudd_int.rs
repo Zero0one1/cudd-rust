@@ -4,9 +4,9 @@
 //! * [`DdNode`] is an edge handle playing the role of a C `DdNode *`: bit 0 is
 //!   the complement bit, bits 4.. are an index into the node arena
 //!   (`DdManager::nodes`), bits 1..3 are zero. The value is thus the
-//!   pseudo address `index << 4 | complement` ([`DdNode::ptr`]) that the hash
+//!   pseudo address `index << 4 | complement` (`DdNode::ptr`) that the hash
 //!   functions see, at no cost (C hashes the pointer itself). The arena is
-//!   limited to [`DD_MAX_ARENA_NODES`] = 2^28 nodes, so it fits in 32 bits.
+//!   limited to `DD_MAX_ARENA_NODES` = 2^28 nodes, so it fits in 32 bits.
 //! * Arena slot 0 is the unique-table *sentinel* (`unique->sentinel` in C). Its
 //!   handle `DdNode(0)` doubles as C's `NULL`: the sentinel is never a valid
 //!   result, its children are `NULL`, and it terminates both sentinel-ended
