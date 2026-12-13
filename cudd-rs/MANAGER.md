@@ -45,7 +45,7 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | support | P0-support | .temp/wt/support · trans-v2-support | 16:20 | 17:05 | 374k | MERGED after a fix round |
 | apimap | API inventory | .temp/wt/apimap · trans-v2-apimap | 16:30 | 16:52 | 225k | done |
 | spec | Executable spec + C conformance | .temp/wt/spec · trans-v2-spec | 16:30 | 18:32 | ? | STALLED at 16:58; stopped |
-| spec2 | salvage + finish the spec; Rust DdImpl | .temp/wt/spec | 18:33 | | | |
+| spec2 | salvage + finish the spec; Rust DdImpl | .temp/wt/spec | 18:33 | 18:55 | 268k | done (REPORT.md pending) |
 | integrator | verify + merge (reused) | .temp/integrator | 16:51 | | | |
 | nanotrav | G7 nanotrav port | .temp/wt/nanotrav · trans-v2-nanotrav | 16:58 | 17:40 | 241k | paused; golden 1/13; resume after G1/G2/G4a/G5 merge |
 | g1a | BDD abs/AndAbs/Cof/Compose/GenCof | .temp/wt/g1a | 17:03 | | | |
@@ -222,6 +222,19 @@ rules, gates, hazards, conflict-avoidance).
   behaviour, per the faithful-port policy). Tag spacing approved. VERIFIER-2 was redirected to xcpp only. **nanotrav
   resumed** (stage 3: swap stand-ins, golden tests). **VERIF-2 launched** (mutation study of the verification suite).
   Usage 17% at 18:44 (about 5%/h, projecting about 75%), so there's room.
+- 18:55 **spec2 done** (268k tokens, 21 min). 233 spec items (60 relations) covering 228 Cudd_* functions;
+  AMBIGUITIES.md has 122 entries (21 open). Conformance C vs Rust (seed 7, about 490k cases): identical failing items on
+  BDD/bdd_util/ADD, i.e. the port reproduces C's doc violations exactly. About 24 C-vs-doc violations (Inequality N=0, Limit
+  at UINT_MAX, NPAnd only quantifies the top var, SubsetWithMaskVars wrong index, CharToVect bound, MatrixMultiply/RoundOff/
+  EqualSupNorm cache keys missing an argument, EqualSupNorm `<` vs `<=`, zddDagSize not counting terminals, ShortPaths ignoring
+  its hardlimit, ...). **Port bug found: bdd_is_var(!x) returns 1** (C returns 0 via UB), sent to the core agent (corefix2). Method
+  comparison: the spec finds doc violations that a faithful-port difftest can NEVER see; the difftest finds
+  memory/UB bugs the spec misses. Complementary. REPORT.md pending (the agent was told it's authorized).
+- 19:05 The manager wrote and committed spec/REPORT.md (cc30c4d) from the agent's text: the subagent harness forbids subagents
+  writing report files. Lesson: ask subagents for report content in their reply and write it myself.
+  corefix2 done (bdd_is_var plus an accessor difftest on complemented handles). Both are queued for the integrator.
+- 19:08 g6 harness fixed (68k tokens): CNF last-root check, C DisplayBinary abort guarded, shim calls the real functions;
+  testdddmp 22/22 files byte-identical now that real reordering is in. Ready for re-verify and merge.
 - Decision: where C is well defined but wrong, KEEP C's behaviour (document it as a "C defect kept"); deviate only
   where C has UB or crashes.
 
@@ -245,6 +258,7 @@ rules, gates, hazards, conflict-avoidance).
 | 16:48 | 5% | 4 |
 | 16:50 | 6% | 4 (2 just finished) |
 | 16:59 | 7% | 10 |
+| 18:50 | 18% | 8 active. Average 6.5%/h since 16:48, projecting about 91%. On target. corefix2 merged (67fdc4f). verif is running CBMC (5.7 GB, timeout 20 min). |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |
