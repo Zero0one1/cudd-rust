@@ -438,7 +438,9 @@ fn store_keeps_the_constant_table_intact() {
     assert_eq!((dbg, keys), (0, 0), "{}", msgs);
     // The C-style store reproduces the C bug (this is what the obj layer fixes).
     let (same_c, (dbg_c, keys_c, _)) = run(false);
-    assert!(same_c.iter().any(|&s| !s) || dbg_c != 0 || keys_c != 0, "the C bug did not show");
+    // (Observed: 9 of the 4000 constants duplicated, DebugCheck and CheckKeys fail.)
+    assert!(same_c.iter().any(|&s| !s), "C-style store: no constant duplicated");
+    assert!(dbg_c != 0 && keys_c != 0, "C-style store: the checks passed");
 }
 
 #[test]
