@@ -272,3 +272,22 @@ fn genetic() {
     assert!(total.order_changes > 0);
     autodyn_sweep(R::Genetic, 3);
 }
+
+/// Exact reordering (exponential, so small variable counts).
+#[test]
+fn exact() {
+    let mut total = ReorderStats::default();
+    for seed in seeds(15) {
+        let mut cfg = ReorderConfig::new(seed, R::Exact);
+        cfg.nvars = 3 + (seed % 7) as u32;
+        cfg.shuffle = seed % 2 == 0;
+        let s = check(&cfg);
+        total.reorders += s.reorders;
+        total.order_changes += s.order_changes;
+        total.functions_checked += s.functions_checked;
+        total.shuffles += s.shuffles;
+    }
+    eprintln!("Exact: {:?}", total);
+    assert!(total.order_changes > 0);
+    autodyn_sweep(R::Exact, 3);
+}

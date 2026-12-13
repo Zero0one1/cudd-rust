@@ -1355,8 +1355,3 @@ impl DdManager {
         self.subtables[self.perm[index as usize] as usize].var_handled
     }
 }
-
-// TEMPORARY stubs (replaced as the method modules land).
-impl DdManager {
-    pub(crate) fn cudd_exact(&mut self, _l: i32, _u: i32) -> i32 { 0 }
-}
