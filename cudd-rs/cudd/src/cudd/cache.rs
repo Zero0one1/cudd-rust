@@ -25,6 +25,43 @@ pub(crate) enum CacheOp {
     BddIntersect,
     /// `Cudd_bddLeq`.
     BddLeq,
+    /* G4a (ZDD algebra). */
+    /// `cuddZddUnion`.
+    CuddZddUnion,
+    /// `cuddZddIntersect`.
+    CuddZddIntersect,
+    /// `cuddZddDiff` (shared with `Cudd_zddDiffConst`).
+    CuddZddDiff,
+    /// `cuddZddChangeAux`.
+    CuddZddChangeAux,
+    /// `zdd_subset1_aux`.
+    ZddSubset1Aux,
+    /// `zdd_subset0_aux`.
+    ZddSubset0Aux,
+    /// `cuddZddProduct`.
+    CuddZddProduct,
+    /// `cuddZddUnateProduct`.
+    CuddZddUnateProduct,
+    /// `cuddZddWeakDiv`.
+    CuddZddWeakDiv,
+    /// `cuddZddWeakDivF`.
+    CuddZddWeakDivF,
+    /// `cuddZddDivide`.
+    CuddZddDivide,
+    /// `cuddZddDivideF`.
+    CuddZddDivideF,
+    /// `cuddZddComplement`.
+    CuddZddComplement,
+    /// `cuddBddIsop`.
+    CuddBddIsop,
+    /// `cuddZddIsop`.
+    CuddZddIsop,
+    /// `cuddMakeBddFromZddCover`.
+    CuddMakeBddFromZddCover,
+    /// `Cudd_zddPortFromBdd`.
+    ZddPortFromBdd,
+    /// `Cudd_zddPortToBdd`.
+    ZddPortToBdd,
 }
 
 impl CacheOp {
