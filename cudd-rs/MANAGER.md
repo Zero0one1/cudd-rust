@@ -343,6 +343,10 @@ rules, gates, hazards, conflict-avoidance).
   It found 4 more C bugs (dddmp ADD load revives a dead node, which explains G6's "difference=1"; stores cut the constant-table
   links; zddDiffConst returns an unreferenced node; the binary-load ref). **Decision:** fix them in the obj layer and keep
   the C-style layer faithful. Queued after g4b.
+- 21:15 flakefix done (4cf7c2c): shared check_counters_soft/soft_gc_result; 20/20 at salt 70909. Queue: g4b → flakefix → ergo.
+  Disk: .temp grew 36→54G in 80 min (about 13G/h) and /utils had 123G free. Ran manager-clean-finished-targets.py (deletes only
+  <wt>/cudd-rs/target with CACHEDIR.TAG for 11 finished worktrees), so 138G free now. Re-check every tick; ask the integrator
+  to queue cleanup of its probe/ and target-trial/ (8G) if needed.
 
 ## Lessons (verification)
 - A C-ABI layer turns every existing C client into a differential harness. It found a silent stub (ZDD reorder no-op) that
@@ -379,6 +383,7 @@ rules, gates, hazards, conflict-avoidance).
 | 20:10 | 23% | 6%/h with CAPI and DOCS running; projecting about 82%. Fine; re-check 20:30. |
 | 20:30 | 24% | 3%/h; projecting about 70%. Added SAN and ERGO. |
 | 20:50 | 25% | about 3%/h recently, 5%/h on average; projecting 60–70%. Added REVIEW and STRESS. |
+| 21:10 | 27% | 6%/h; projecting about 80%. The g4b follow-ups (nanotrav, xcpp, capi) will add more. Hold. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |
