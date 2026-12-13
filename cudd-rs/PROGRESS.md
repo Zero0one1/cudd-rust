@@ -375,6 +375,14 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
     - `cargo doc` 0 warnings;
     - all 9 examples exit 0;
     - merged tree: 0 warnings, 311/311 tests (31 ignored, doc-tests included).
+- 2026-12-13 core-fix e6a6db0 (integrator, requested by the manager from the SAN audit): `st_strhash`
+  takes `val.unsigned_abs() % modulus`, so a string hashing to INT_MIN (C: UB, negative bin index)
+  no longer panics. The result equals C's for every other value. Unit test with the crafted key
+  `"dOhCPJ"` (checked in C: accumulator `INT_MIN`, C's bin `-2` for modulus 11). Documented
+  under Deviations/P0-support.
+- 2026-12-13 san 7b33b9e (verif-san/ scripts + REPORT.md, one PROGRESS log line) MERGED (a655fdc).
+  No library changes. `verif-san/` is not a workspace member and has no build.rs, so nothing in
+  it runs under `cargo test`. Merged tree with e6a6db0: 0 warnings, 312/312 tests (31 ignored).
 
 ## Work packages
 
