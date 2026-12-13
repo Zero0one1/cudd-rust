@@ -40,7 +40,8 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 
 | Agent | Work package | Worktree / branch | Started | Ended | Tokens | Result |
 |-------|--------------|-------------------|---------|-------|--------|--------|
-| core | P0-core + P0-test | .temp/wt/core · trans-v2-core | 16:20 | | | |
+| core | P0-core + P0-test | .temp/wt/core · trans-v2-core | 16:20 | 17:26 | 380k | done; integrator verifying |
+| g1a (done) | | | 17:03 | 17:20 | 329k | done; merge after core |
 | support | P0-support | .temp/wt/support · trans-v2-support | 16:20 | 17:05 | 374k | MERGED after a fix round |
 | apimap | API inventory | .temp/wt/apimap · trans-v2-apimap | 16:30 | 16:52 | 225k | done |
 | spec | Executable spec + C conformance | .temp/wt/spec · trans-v2-spec | 16:30 | | | |
@@ -52,6 +53,7 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | g3 | ADD + bridge + Harwell + cuddRead | .temp/wt/g3 | 17:03 | | | |
 | g4a | ZDD algebra | .temp/wt/g4a | 17:03 | | | |
 | g6 | dddmp | .temp/wt/g6 | 17:03 | | | |
+| g5 | approx/subset/decomp/split/export (+ bddMinimize, SubsetCompress) | .temp/wt/g5 (from g1a) | 17:28 | | | |
 
 The phase-B agents branch from trans-v2-core and follow `.temp/briefs/COMMON.md` (the shared brief:
 rules, gates, hazards, conflict-avoidance).
@@ -109,6 +111,31 @@ rules, gates, hazards, conflict-avoidance).
   documented skips). trans-v2 builds with 0 warnings and passes 29/29 tests. Pushed at 273930d.
   The integrator costs about 110–135k tokens per merge.
 
+- 17:15 **core reports P0 ported** (138k tokens, 52 min, 10 commits). The difftest matched C on every
+  result, truth table, DagSize and hard counter (keys/dead/slots/minDead/GC count/peak/perm):
+  seeds 1–200×5000 steps at 10 vars, 10 seeds×3000 at 20 vars, 30 seeds with 16 slots (heavy
+  GC/resize). The difftest caught one of the agent's own bugs (Cudd_Complement vs Cudd_Not in
+  EstimateCofactor). Soft deviation: cache hit/lookup statistics differ (pseudo-address hashing).
+  Missing: the mtr/st-dependent functions. Stubs: tree sifting and interaction (for G2), ZddGetNodeIVO (G4a).
+  Manager stopped a runaway 4.5 GB difftest (PID 2425824) via a reviewed Python script, then resumed the core
+  agent to merge support, add StKeyBits/ApaDdView/cfmt, port the remaining mtr/st functions, and re-run.
+
+- 17:20 **g1a done** (329k tokens, 20 min). 54/73 ported, 3 replaced by HashMap, 16 blocked (11 on G3,
+  2 on G3 + cuddLiteral, 3 on G5). Oracle: all 65,536 pairs of 3-var functions × 3 orders, plus 13.6k hang
+  regressions on the 2025-failing ops (all instant). Difftest: about 760k steps, identical to C. An injected
+  mutation was caught at seed 1, step 69. Merge order: core → g1a (g1b already merged g1a). Reviewed and ran
+  g1a's stray-file cleanup script. **Follow-up WP "G1a-add"**: the ADD compose/permute family after G3 merges.
+
+- 17:27 **core finished** (P0-core coverage 256/256, 41 tests; fresh seeds 2000–5199 match C; total
+  380k tokens, 65 min). The integrator was asked to verify and merge core, then g1a, with an adversarial
+  canonicity check of its own. **G5 launched** (from trans-v2-g1a), replacing core and g1a in the pool.
+  Usage 11% at 17:27 (+2% in 17 min ≈ 7%/h, projecting about 98%). Hold at about 8 agents; trim if the rate stays
+  ≥ 7%/h.
+
+- 17:35 **g3 done**: 77/77 ADD functions; 650 difftest seeds plus 12k reader inputs agree with C; testcudd
+  ADD output is 222 lines identical to r7x8.1.out. Found C UB in Harwell (`1 << (lny-1)` with lny=0). Queued for
+  the integrator after core and g1a. The g1a agent was resumed for its 13 G3-blocked ADD compose/permute/restrict functions.
+
 ## Lessons (verification)
 
 - Fresh-seed re-runs by a separate agent pay off at once: the author's fixed seeds never
@@ -123,6 +150,10 @@ rules, gates, hazards, conflict-avoidance).
 |------|---------------|-------------------|
 | 16:48 | 5% | 4 |
 | 16:50 | 6% | 4 (2 just finished) |
+| 16:59 | 7% | 10 |
+| 17:30 | 12% | 9 (g1a resumed for ADD functions). 9%/h over 17:10–17:30, projecting about 124% if sustained. Hold, no new agents. Phase B agents should finish within about 1 h. Spec told to checkpoint and narrow its scope. If still ≥ 8%/h at 17:47, ask nanotrav and spec to wrap up. |
+| 17:27 | 11% | 8 (core and g1a done; g5 added). About 7%/h, projecting about 98%. |
+| 17:10 | 9% | 10. Rate ≈ 11%/h, so the naive projection is about 150%. Don't add agents; re-check at 17:27. Phase B agents will finish and the rate should drop. Pause the lowest-priority agents (spec, nanotrav) if the rate stays above 8%/h. |
 
 Per-package size from api_map (functions/LoC): P0-core 256/6.6k, G1 206/10k, G2 142/8.1k,
 G3 77/3.2k, G4 140/7.8k, G5 105/7.7k, G6 111/6.6k, G7 177/12k, X-cpp 496/3.6k.
