@@ -287,9 +287,32 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G6-dddmp | dddmp/* | ported (awaiting integrator) | Branch `trans-v2-g6`, module `cudd::dddmp`. api_map: 111/111 functions ported (all 13 C files), plus the macros `Dddmp_Warning`/`Dddmp_CheckAndReturn`/`Dddmp_CheckAndGotoLabel`; not ported: `Dddmp_Assert` (only under `DDDMP_DEBUG`), `DDDMP_ALLOC`/`DDDMP_FREE` (Vec). Gates: zero warnings; testdddmp.c ported (`cudd/tests/dddmp_testdddmp.rs`, scripts test1-7: all diff checks pass, transcripts equal to the C program, every written file byte-identical to C, DebugCheck/CheckKeys verdicts equal to C); `cudd/tests/oracle_g6.rs` (11 tests); `difftest/src/ops_g6.rs` + `difftest/tests/dddmp_g6.rs` against libcudd.a. Depends on two **temporary shims** (see Design issues): `Cudd_addIte` (G3) and `Cudd_bddExistAbstract` (G1). |
 | G6-dddmp (update) | dddmp/* | ported (awaiting integrator); supersedes the row above | Merged `trans-v2` (core, g1a, g1b, g3, g2, g5, corefix1). `shim.rs` now only forwards to the real `DdManager::add_ite` (G3) and `DdManager::bdd_exist_abstract` (G1); no temporary ports left. With G2's real reordering, testdddmp's `4b.bdd.tmp` (stored after sifting) is byte-identical to C and now compared (22 files). Two difftest harness defects fixed (see Deviations/G6-dddmp and Log). |
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
+| G7-tests | testcudd.c, testextra.c (mtr/st tests: already ported by P0-support) | verified (testcudd 319/319, testextra 31/31) | Branch `trans-v2-g7tests`. Crate `ctests/` (workspace member): bins `testcudd`, `testextra` (faithful ports: same options, calls, printing via `util::cfmt`), `src/lib.rs` = the `sed` script + `diff -b` of `test_cudd.test.in`, `tests/golden.rs` (runner checked on the C binaries first). See "Golden tests" below. No stubs left (after merging trans-v2 350e7ae: G2, G4a, G5 all present). `cudd/tests/testcudd_g3.rs` now uses the real `Cudd_ShortestPath`. |
 | V-spec | executable spec `spec/` + `spec-vs-c/` (C and Rust adapters) | done for bdd, bdd_util, add (C and Rust); zdd, approx (C only) | Branch `trans-v2-spec`. 233 spec items, AMBIGUITIES.md 122 entries. Port divergence: `Cudd_bddIsVar(!x)` returns 1 (C: 0 via UB; doc: 0), fix suggested in api.rs:194. |
 | X-cpp | cplusplus/cuddObj.hh, cuddObj.cc (+ testobj.cc, testmulti.cc) | ported (awaiting integrator) | Branch `trans-v2-xcpp`. Module `cudd::obj` (`Cudd`, `Bdd`, `Add`, `Zdd`, `CuddError`; design in `cudd/src/obj/DESIGN_OBJ.md`). api_map X-cpp rows: **410/496 ported** (353 methods matched by `#[doc(alias)]`, 57 constructors/destructors/operators/assignments as `Clone`/`Drop`/`std::ops`/`PartialEq`/`PartialOrd`), 5 not ported on purpose (empty constructors `BDD()`/`ADD()`/`ZDD()`/`ABDD()`, `DD::operator bool`), 81 pending because the C function is not on trans-v2: ZDD algebra/printing/tree/port + ZDD operators (G4a), approx/decomp/subset/dump/factored form + `operator<<` (G5), `ADD::Restrict` (`Cudd_addRestrict`). Every row whose C callees exist is ported. Tests: `cudd/tests/obj_testobj.rs` (testobj.cc; 209 of 602 filtered C-binary lines compared, 393 pending G4a/G5), `cudd/tests/obj_testmulti.rs` (equals `multi.out`), `cudd/tests/obj_refcount.rs` (12 tests). Examples `cudd/examples/{n_queens,reachability,add_arithmetic}.rs`; `cudd-rs/README.md` "Using cudd-rs" |
 | PERF | (no C files; `bench/`) | done | Branch `trans-v2-perf`. `cudd-bench` crate (C vs Rust on identical workloads, FFI to libcudd.a; `cargo build -p cudd-bench --profile perf`). Rust/C wall time geomean 1.04 -> 0.91 over 28 workloads, peak RSS about 40% below C, instructions 1.59x -> 1.31x C. Behaviour gated by bit-identical bench fingerprints (all counters) plus tests and difftest. Details: `bench/RESULTS.md` |
+
+## Golden tests (G7-tests)
+
+Run as `src_c/cudd/test_cudd.test.in` does (`testcudd -p 2 r7x8.1.mat`, `testextra 2`, output and
+golden filtered with its `sed` script, compared with `diff -b`): `cargo test -p ctests --test golden`.
+The same runner passes on the C binaries of `.temp/cbuild` (test `runner_passes_on_c_binaries`).
+"Matched" = golden lines (after the filter) found in order in the port's output.
+
+| Test | Golden file | Lines matched / total | Blocker |
+|------|-------------|-----------------------|---------|
+| testcudd -p 2 r7x8.1.mat | r7x8.1.out | 319/319 (identical, exit 0) | none |
+| testextra 2 | extra.out | 31/31 (identical, exit 0) | none |
+| testmtr, testst | mtr/test.out | see P0-support (done there) | none |
+
+With trans-v2 350e7ae merged (G2, G4a, G5 present, no stubs), C and Rust testcudd outputs (same
+filter) are identical for `-a 0,2..17 -k` (every reordering method, permutations printed),
+`-D -n 9`, `-a 4 -n 8 -D -k`, `-a 6 -n 6 -C -k`, `-a 14 -g 0 -n 7 -k`, `-a 5 -x 128 -S 8 -v 1 -n 7 -k`,
+`-C`, `-c`, `-g 5` (25 option sets); `-d` dumps: BLIF equal up to a bijective renaming of node
+names (addresses), DOT equal up to addresses and line order (st order, see Design issues). Earlier
+(before the merge): `-P` (only the heap-profile address differs), `-k`, `-n 6/7`, `-x 64 -S 16 -v 2`, `-p 0/1`,
+`-p 3` (equal after replacing `0x...` IDs), Harwell input `-H` (single and `-m` multi-matrix,
+`-p 1/2/3`); testextra verbosity 0, 1, 3, " 4", and the usage errors `x`, `1a` (exit 255 both).
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -744,6 +767,16 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   `cuddAllocNode` and `cuddDynamicAllocNode` (callbacks, stash, `CUDD_MEMORY_OUT`). C has no such
   limit; before, the Rust handles silently wrapped beyond 2^31 nodes.
 - Computed-table entries keep 32-bit keys (16 bytes instead of C's 32). Lossless under the limit above.
+### G7-tests (testcudd.c, testextra.c)
+
+- testextra's `testTimeout` handler `longjmp`s out of `Cudd_bddAnd`. The port's handler sets a
+  flag; the CUDD call returns NULL and the code checks the flag after every call of the protected
+  region and continues at the `setjmp` branch (same `f`/`clause` state as C).
+- `%Lg` of the `long double` count: exact formatter in testextra (`fmt_lg6`, from the x87 bits,
+  round half to even); identical to glibc on 200000 random values (scratch check).
+- testcudd: `-g` values outside 0..9 (C stores any int in the enum) are rejected with the usage
+  message; `-p 3` node IDs are arena indices (C: address / sizeof(DdNode)); the C program's
+  `fopen("/dev/null")` for `pr == 0` is `std::io::sink()`.
 
 ## Design issues
 
@@ -790,24 +823,11 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   (`add_ite`, `bdd_to_add`, `add_apply`, `cudd_add_bdd_do_pattern`): merge G1a/G3 before G1b.
 - G1b's difftest `build.rs` compiles `difftest/csrc/g1b_shim.c` with `$CC` (default `cc`).
 
-- core-fix (G4a): `DdGen` fields `pub(crate)` (ZDD path generators live in zdd_util.rs).
-- core-fix (G4a): `cudd_cache_lookup2_zdd` does not reclaim `DD_NON_CONSTANT` (C crashes there).
-- core-fix (G4a): `Cudd_zddIthVar` guards C's out-of-bounds `univ[sizeZ]` read (c217036, narrowed
-  after review to the UB case only; the defined-but-wrong case keeps C's behaviour).
-- core-fix (G4a): `CacheOp::h()` tags spaced `1 << 20` apart (were 16). The two-operand hash adds
-  the tag to the pseudo-pointer `index << 4`, so keys `(f, op)` and `(f - 16, op + 1)` aliased to
-  the same slot in every cache size. Rust then missed where C hits; after a GC the recomputation
-  re-creates intermediate ZDD nodes and `keys`/`dead` drifted from C (7 of 200 G4a seeds × 3000
-  steps before, 0 after). Core `difftest` (20 seeds × 2000): hard counters equal before and after;
-  the first soft (cache-hit) mismatch moves from step ~912 to ~1527 on average.
-- Cache hits still depend on addresses on the C side (C's heap addresses alias in other slots,
-  and differ with the heap layout of the process), so a long run can legitimately see one side
-  recompute what the other finds in the cache. The G4a lockstep therefore accepts a `keys`/`dead`
-  difference, or a different `cuddGarbageCollect` return value (nodes freed), only when the cache
-  statistics already differ, live node counts (BDD and ZDD) are equal and both
-  `Cudd_DebugCheck`s pass, and from then on still compares results, DAG sizes, text, live counts,
-  sizes and the ZDD order (`ZStats::diverged_at`). Heap-layout dependent: seed 59286 (salt
-  50000) diverged at step 2664 in 5 of 24 runs (integrator: GC return 12 vs 11 at step 2668).
+- G7-tests core-fix `1906b8d`: `cuddUniqueInter`, `cuddDestroySubtables`, `cuddHeapProfile`,
+  `cuddCacheProfile` are `pub` (testcudd.c includes cuddInt.h), plus a doc-hidden
+  `testcudd_clear_cache_data` for testcudd's `-c` loop over `dd->cache[i].data`.
+- Core bug reported by G7-tests (timeout handler re-registered after unregistering itself) is
+  fixed on trans-v2 by `trans-v2-corefix1` (see Log).
 
 ## Re-running the differential tests
 
@@ -943,6 +963,12 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   (×5, release): all green. The first runs found the C UB cases above (essent sentinel, CofMinterm
   on constants) and the address dependence of ClosestCube. `cargo test --workspace` green, zero
   warnings.
+- 2026-12-13 (G7-tests, branch `trans-v2-g7tests`): crate `ctests` with testcudd/testextra ports
+  and the golden runner. Runner passes on the C binaries; testcudd 319/319 golden lines,
+  testextra 26/31 (5 testZdd lines blocked on G4); with G4a+G2+G5 trial-merged 31/31 and 319/319,
+  and C/Rust testcudd outputs identical for all 17 reordering methods and the other options listed
+  under "Golden tests". `cargo test -p ctests`: 7 tests green (2 lib, 1 bin, 4 golden), zero
+  warnings. Found: the timeout-handler re-registration bug (Design issues).
 - 2026-12-13 (G2-reorder, branch `trans-v2-g2`): all of cuddReorder, cuddInteract, cuddGroup,
   cuddWindow, cuddSymmetry, cuddLinear, cuddAnneal, cuddGenetic, cuddExact ported (coverage
   133/142, missing = cuddLevelQ, owned by G5; no G2 code uses the level queue). Gates: zero
@@ -1064,3 +1090,12 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   it before each Restrict via `Cudd_SetVarMap`; `lockstep_g1a_add_live_counters` runs without
   clearing and compares live counters (0 divergent steps in 6 x 60k steps). Mutations: OR ->
   XOR of the cofactors caught by both; a missing `cuddDeref` caught by the oracle (leak).
+- 2026-12-13 (G7-tests, after merging trans-v2 350e7ae): stubs replaced by the real calls
+  (`Cudd_zddIntersect/Diff/PrintMinterm`, `Cudd_SymmProfile`, `Cudd_DumpDot/Blif`); golden:
+  testcudd 319/319, testextra 31/31, runner still passes on the C binaries. 25 testcudd option
+  sets identical to C (all reordering methods, autodyn, CMU, cache clear). Workspace gate
+  `cargo test --workspace --no-fail-fast`: 222 passed, 31 ignored, 1 failed:
+  `dddmp_testdddmp::test2_load_dddmp1_bdd_array` asserts every testdddmp input line is shorter than
+  79 chars, and the file paths under this worktree's `target/tmp` are too long. It passes with
+  `CARGO_TARGET_DIR=/utils/trans_proj/.temp/t7` (7/7): this depends on where the checkout lives
+  and is not a library failure (G6 test design; suggest a shorter temp dir).

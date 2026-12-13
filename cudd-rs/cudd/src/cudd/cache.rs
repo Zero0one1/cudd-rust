@@ -490,7 +490,9 @@ impl DdManager {
     /// Port of `cuddCacheProfile`: computes and prints a profile of the cache
     /// usage (the version compiled without `DD_CACHE_PROFILE`).
     #[doc(alias = "cuddCacheProfile")]
-    pub(crate) fn cudd_cache_profile(&mut self, fp: &mut dyn Write) -> i32 {
+    ///
+    /// Public because C applications include cuddInt.h for it (testcudd.c).
+    pub fn cudd_cache_profile(&mut self, fp: &mut dyn Write) -> i32 {
         let slots = self.cache_slots as usize;
         let mut nzeroes = 0;
         for i in 0..slots {
@@ -544,6 +546,17 @@ impl DdManager {
         self.tot_cachehits += self.cache_hits;
         self.cache_hits = 0.0;
         self.cache_last_inserts = self.cacheinserts - moved as f64;
+    }
+
+    /// Clears the result of every computed-table slot, highest slot first:
+    /// what testcudd.c's `-c` option does through cuddInt.h
+    /// (`for (i = dd->cacheSlots - 1; i >= 0; i--) dd->cache[i].data = NULL;`).
+    /// Unlike `cuddCacheFlush` it updates no statistics.
+    #[doc(hidden)]
+    pub fn testcudd_clear_cache_data(&mut self) {
+        for i in (0..self.cache_slots as usize).rev() {
+            self.cache[i].data = DdNode::NULL;
+        }
     }
 
     /// Port of `cuddCacheFlush`: flushes the cache.

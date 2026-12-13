@@ -664,7 +664,9 @@ impl DdManager {
     /// `None` if memory is exhausted, if a termination request was detected,
     /// if a timeout expired, or if reordering took place.
     #[doc(alias = "cuddUniqueInter")]
-    pub(crate) fn cudd_unique_inter(&mut self, index: i32, t: DdNode, e: DdNode) -> Option<DdNode> {
+    ///
+    /// Public because C applications include cuddInt.h for it (testcudd.c).
+    pub fn cudd_unique_inter(&mut self, index: i32, t: DdNode, e: DdNode) -> Option<DdNode> {
         debug_assert_eq!(self.cache_misses_i, self.cache_misses as i64);
         if 0x1ffffi64 & self.cache_misses_i == 0 && self.unique_inter_give_up() {
             return None;
@@ -1358,7 +1360,9 @@ impl DdManager {
     /// Port of `cuddDestroySubtables`: destroys the `n` most recently created
     /// subtables in a unique table. Returns 1 if successful; 0 otherwise.
     #[doc(alias = "cuddDestroySubtables")]
-    pub(crate) fn cudd_destroy_subtables(&mut self, n: i32) -> i32 {
+    ///
+    /// Public because C applications include cuddInt.h for it (testcudd.c).
+    pub fn cudd_destroy_subtables(&mut self, n: i32) -> i32 {
         /* Sanity check and set up. */
         if n <= 0 {
             return 0;
