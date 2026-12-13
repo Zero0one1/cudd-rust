@@ -207,6 +207,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G4-zdd | cuddZddCount, cuddZddFuncs, cuddZddGroup, cuddZddIsop, cuddZddLin, cuddZddMisc, cuddZddPort, cuddZddReord, cuddZddSetop, cuddZddSymm, cuddZddUtil | todo | |
 | G5-approx | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddLCache, cuddExport, cuddRead | verified (all G5 rows except cuddRead/cuddLCache, see notes) | Branch `trans-v2-g5`. Ported (api_map rows with `doc(alias)`): cuddApprox 20/20, cuddSubsetHB 12/12, cuddSubsetSP 11/11, cuddDecomp 18/18, cuddSplit 5/5, cuddExport 12/12; also cuddLevelQ 9/9 (api_map says G2-reorder; ported here because cuddApprox needs it, `pub(crate) mod level_q`) and, for G1a, `Cudd_bddMinimize`/`Cudd_SubsetCompress`/`Cudd_SupersetCompress` (gen_cof.rs, api_map G1-bdd rows). Not ported here: cuddRead (`Cudd_addRead`/`Cudd_bddRead` ported by G3), cuddLCache (core). Tests: `cudd/tests/oracle_g5.rs`, `difftest/src/ops_g5.rs`, `difftest/tests/lockstep_g5.rs` |
 | G6-dddmp | dddmp/* | ported (awaiting integrator) | Branch `trans-v2-g6`, module `cudd::dddmp`. api_map: 111/111 functions ported (all 13 C files), plus the macros `Dddmp_Warning`/`Dddmp_CheckAndReturn`/`Dddmp_CheckAndGotoLabel`; not ported: `Dddmp_Assert` (only under `DDDMP_DEBUG`), `DDDMP_ALLOC`/`DDDMP_FREE` (Vec). Gates: zero warnings; testdddmp.c ported (`cudd/tests/dddmp_testdddmp.rs`, scripts test1-7: all diff checks pass, transcripts equal to the C program, every written file byte-identical to C, DebugCheck/CheckKeys verdicts equal to C); `cudd/tests/oracle_g6.rs` (11 tests); `difftest/src/ops_g6.rs` + `difftest/tests/dddmp_g6.rs` against libcudd.a. Depends on two **temporary shims** (see Design issues): `Cudd_addIte` (G3) and `Cudd_bddExistAbstract` (G1). |
+| G6-dddmp (update) | dddmp/* | ported (awaiting integrator); supersedes the row above | Merged `trans-v2` (core, g1a, g1b, g3, g2, g5, corefix1). `shim.rs` now only forwards to the real `DdManager::add_ite` (G3) and `DdManager::bdd_exist_abstract` (G1); no temporary ports left. With G2's real reordering, testdddmp's `4b.bdd.tmp` (stored after sifting) is byte-identical to C and now compared (22 files). Two difftest harness defects fixed (see Deviations/G6-dddmp and Log). |
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
 
 ## P0-support API (for core / ZDD / reordering agents)
@@ -589,6 +590,16 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   Names are converted with lossy UTF-8. Diagnostics print the Rust `file!()`/`line!()`.
 - Binary node codes: C leaves the `Unused` bit of `struct binary_dd_code` uninitialised; the
   port writes 0. All binary files written by C in the tests have it 0 (byte-identical).
+- C defect, guarded in the difftest: `Dddmp_cuddBddDisplayBinary` decodes the `.rootnames`/
+  `.nodes` header lines as node codes; when those bytes contain five consecutive continuation
+  bits, `DddmpReadInt`'s plain `assert(i<4)` (dddmpBinary.c:226) aborts the process, even on a
+  binary file C wrote itself (salt 2718 seed 2803). The port keeps the assertion as a panic; the
+  harness calls Rust first under `catch_unwind` and does not call C when it panics
+  (`display_binary_c_aborts`, 1 per 300 seeds at salts 2718 and 60606).
+- CNF load, harness note: with overlapping root clause ranges (`toLine = rootids[i+1]`), every
+  root but the last also gets the first clause of the next root (e.g. stored roots x7, x6 load
+  as x6&x7, x6 in C and Rust). The difftest compares all loaded roots with C's, but only the last
+  one with the stored function (salt 4242 seed 4491 had compared all of them).
 
 ## Design issues
 
@@ -604,6 +615,9 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   three-operand interface with tag 0 and a private `h` key (same entry layout as a two-operand
   entry; the GC never dereferences `h` for untagged entries). **When G1/G3 land, replace the
   two shim calls (`load.rs`, `load_cnf.rs`) and delete `shim.rs`.**
+- G6 (update): after merging `trans-v2`, `cudd/src/dddmp/shim.rs` only forwards to the real
+  `Cudd_addIte`/`Cudd_bddExistAbstract`; the private ports and the `EXIST_ABSTRACT_KEY` cache
+  key are gone (the file is kept as thin wrappers).
 - G6: the reference files `src_c/dddmp/exp/*.bdd` are ignored by the root `.gitignore` (`*.bdd`);
   they were added with `git add -f` on `trans-v2-g6` (the scripted tests need them).
 - st iteration order for tables keyed by `DdNode` follows `st_ptrhash` of the key bits, which in C
@@ -816,4 +830,13 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   CheckKeys verdicts equal per salt (about 900 failing on both sides: the ADD/CNF bugs above;
   0-3 C DebugChecks skipped because C's `debugFindParent` would crash on a constant). Skipped
   as not comparable: ~400 CNF and ~95 BDD files per salt that C cannot read back (C bugs above).
+  `cargo test --workspace` green, zero warnings.
+- 2026-12-13 (G6-dddmp, after merging `trans-v2`): shims forward to the real G1/G3 functions;
+  testdddmp 7/7 with 22 files byte-identical (now including `4b.bdd.tmp` after real sifting);
+  oracle_g6 11/11. Difftest harness fixes: CNF round trip checks only the last root against the
+  stored function (C's overlapping ranges); DisplayBinary guarded against C's `assert(i<4)`
+  abort. `CUDD_DIFFTEST_SCALE=10`, 300 seeds each, salts 4242 / 2718 / 7331 / 60606: 8016 /
+  8034 / 7969 / 8012 files byte-identical, 6460 / 6723 / 6473 / 6618 roots equal to C,
+  6545 / 6616 / 6580 / 6657 DebugCheck+CheckKeys verdicts equal (875 / 879 / 902 / 871 failing
+  on both sides; 6 / 4 / 13 / 7 C DebugChecks skipped), DisplayBinary C calls skipped 0 / 1 / 0 / 1.
   `cargo test --workspace` green, zero warnings.
