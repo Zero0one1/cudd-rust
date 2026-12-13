@@ -909,3 +909,47 @@ fn testcudd_test_xor() {
     }
     ctx.assert_clean("testcudd_test_xor");
 }
+
+/// The `Limit` variants return NULL with `CUDD_TOO_MANY_NODES` when the
+/// result needs more new nodes than allowed (C checks `maxLive` when a new
+/// block of nodes is allocated), and succeed with a large limit.
+#[test]
+fn limit_variants_fail_and_recover() {
+    let n = 14;
+    let mut rng = Rng(4242);
+    let mut ctx = Ctx::new(n, None);
+    let tf: Table = (0..1usize << n).map(|_| rng.below(2) == 0).collect();
+    let tg: Table = (0..1usize << n).map(|_| rng.below(2) == 0).collect();
+    let f = ctx.build(&tf);
+    let g = ctx.build(&tg);
+    let cube = ctx.positive_cube(1 << 13);
+    let mut failures = 0;
+    for _ in 0..2 {
+        match ctx.dd.bdd_and_abstract_limit(f, g, cube, 0) {
+            None => {
+                assert_eq!(ctx.dd.read_error_code(), CuddErrorType::TooManyNodes);
+                failures += 1;
+            }
+            Some(r) => ctx.check(r, &exist(&and(&tf, &tg), 1 << 13), "andAbstractLimit 0"),
+        }
+        ctx.dd.clear_error_code();
+        let h = ctx.dd.bdd_xor(f, g).unwrap();
+        ctx.dd.ref_(h);
+        match ctx.dd.bdd_exist_abstract_limit(h, cube, 0) {
+            None => {
+                assert_eq!(ctx.dd.read_error_code(), CuddErrorType::TooManyNodes);
+                failures += 1;
+            }
+            Some(r) => ctx.check(r, &exist(&xor(&tf, &tg), 1 << 13), "existAbstractLimit 0"),
+        }
+        ctx.dd.clear_error_code();
+        ctx.dd.recursive_deref(h);
+    }
+    assert!(failures > 0, "the node limit was never hit");
+    let r = ctx.dd.bdd_and_abstract_limit(f, g, cube, 1 << 30).unwrap();
+    ctx.check(r, &exist(&and(&tf, &tg), 1 << 13), "andAbstractLimit large");
+    for x in [f, g, cube] {
+        ctx.dd.recursive_deref(x);
+    }
+    ctx.assert_clean("limit_variants_fail_and_recover");
+}

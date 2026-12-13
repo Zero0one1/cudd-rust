@@ -84,6 +84,8 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   (10 vars, 16 vars sampled, 16-slot unique table + 64-entry cache) plus salts 1-3 at scale 3
   (≈678k steps): truth tables, DagSize, keys/dead/slots/minDead/GCs/peak and DebugCheck identical to C
   at every step. Mutation check: replacing one `Cudd_DelayedDerefBdd` in cuddBddAndAbstractRecur by
-  `Cudd_IterDerefBdd` is caught (dead count, seed 1 step 69). Limit variants never hit the
-  node limit in difftest (C only checks `maxLive` when a new node chunk is allocated); their NULL
-  path is covered by the oracle with limit 0.
+  `Cudd_IterDerefBdd` is caught (dead count, seed 1 step 69). The random runs rarely hit the
+  node limit of the Limit variants (C only checks `maxLive` when a new node block is allocated), so
+  `lockstep_g1a_limits_hit` drives 14-var operands: 3200 limit calls per salt, 29-34 NULL results
+  (salts 0-3) with identical error codes and counters; the oracle also checks NULL + TOO_MANY_NODES
+  and recovery (`limit_variants_fail_and_recover`).

@@ -74,3 +74,59 @@ fn lockstep_g1a_coverage() {
         assert!(v[1] + v[3] + v[4] > 0, "{} produced nothing to compare", name);
     }
 }
+
+#[test]
+fn lockstep_g1a_limits_hit() {
+    // Large operands so that the Limit variants actually run out of nodes;
+    // NULL results, error codes and all counters must agree with C.
+    use difftest::ops_g1a::{G1aOp, G1aResult};
+    use difftest::{CSide, Op, RSide, Rng};
+    let mut nulls = 0;
+    let mut checks = 0;
+    for k in 0..8u64 {
+        let mut c = CSide::new(0);
+        let mut r = RSide::new(0);
+        let mut rng = Rng::new(99 + k + 100 * salt());
+        for _ in 0..14 {
+            c.apply(&Op::NewVar);
+            r.apply(&Op::NewVar);
+        }
+        for step in 0..1500 {
+            let (a, b, d) = (rng.below(1 << 16), rng.below(1 << 16), rng.below(1 << 16));
+            let op = match rng.below(4) {
+                0 => Op::Xor(a, b),
+                1 => Op::Or(a, b),
+                2 => Op::Ite(a, b, d),
+                _ => Op::And(a, b),
+            };
+            c.apply(&op);
+            r.apply(&op);
+            if step >= 300 && step % 3 == 0 {
+                let lim = rng.below(4) as u32;
+                let g = if rng.below(2) == 0 {
+                    G1aOp::AndAbsLimit(a, b, rng.below(1 << 16), lim)
+                } else {
+                    G1aOp::ExistLimit(a, b, lim)
+                };
+                let co = c.apply_g1a(&g);
+                let ro = r.apply_g1a(&g);
+                checks += 1;
+                match (&co, &ro) {
+                    (G1aResult::Scalar(x), G1aResult::Scalar(y)) => {
+                        assert_eq!(x, y, "k {} step {} {:?}", k, step, g);
+                        nulls += 1;
+                    }
+                    (G1aResult::Node(Some(cn)), G1aResult::Node(Some(rn))) => {
+                        assert_eq!(c.dag_size(*cn), r.dd.dag_size(*rn), "k {} step {} {:?}", k, step, g);
+                    }
+                    _ => panic!("k {} step {} {:?}: C {:?} Rust {:?}", k, step, g, co, ro),
+                }
+            }
+            assert_eq!(c.counters(), r.counters(), "counters at k {} step {}", k, step);
+        }
+        assert_eq!(c.debug_check(), 0);
+        assert_eq!(r.debug_check(), 0);
+    }
+    eprintln!("limit calls {}, NULL results {}", checks, nulls);
+    assert!(nulls > 0, "the node limit was never hit");
+}
