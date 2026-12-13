@@ -25,6 +25,22 @@ pub(crate) enum CacheOp {
     BddIntersect,
     /// `Cudd_bddLeq`.
     BddLeq,
+    /// `Cudd_Decreasing` (G1-bdd, cuddSat.c).
+    Decreasing,
+    /// `Cudd_EqualSupNorm` (G1-bdd, cuddSat.c).
+    EqualSupNorm,
+    /// `Cudd_bddLiteralSetIntersection` (G1-bdd, cuddLiteral.c).
+    BddLiteralSetIntersection,
+    /// `Cudd_FindEssential` (G1-bdd, cuddEssent.c).
+    FindEssential,
+    /// `Cudd_bddClippingAnd` (G1-bdd, cuddClip.c; over-approximation).
+    BddClippingAnd,
+    /// `cuddBddClippingAnd` (G1-bdd, cuddClip.c; under-approximation).
+    CuddBddClippingAnd,
+    /// `Cudd_CProjection` (G1-bdd, cuddPriority.c).
+    CProjection,
+    /// `Cudd_bddClosestCube` (G1-bdd, cuddPriority.c).
+    BddClosestCube,
 }
 
 impl CacheOp {
