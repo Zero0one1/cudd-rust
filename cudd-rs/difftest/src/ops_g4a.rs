@@ -130,6 +130,13 @@ extern "C" {
     ) -> c_int;
 }
 
+/// Initial computed-table size of lockstep managers: `CUDD_CACHE_SLOTS`,
+/// or env `G4A_CACHE` (used to show that some counter differences come
+/// from cache-slot collisions, which depend on node addresses).
+pub fn cache_slots() -> u32 {
+    std::env::var("G4A_CACHE").ok().and_then(|s| s.parse().ok()).unwrap_or(cudd::CUDD_CACHE_SLOTS)
+}
+
 /// `CUDD_DIFFTEST_SALT` (default 0): added to every seed.
 pub fn salt() -> u64 {
     std::env::var("CUDD_DIFFTEST_SALT").ok().and_then(|s| s.parse().ok()).unwrap_or(0)
@@ -141,7 +148,63 @@ pub fn scale() -> usize {
 }
 
 /// A family of sets (bit i = ZDD variable i).
-pub type Fam = BTreeSet<u32>;
+pub type FamSet = BTreeSet<u32>;
+
+/// Families are enumerated only up to this many ZDD variables (the ZDD
+/// variable count can grow: `Cudd_zddSupport` creates BDD variables and the
+/// ISOP functions then create ZDD variables `2 * index + 1`).
+pub const FAM_MAX_VARS: i32 = 12;
+
+/// Printing operations and path enumeration run only on ZDDs with at most
+/// this many sets (their output is linear in the number of paths); larger
+/// ones compare `Cudd_zddCountDouble` instead.
+pub const PRINT_MAX_PATHS: f64 = 4096.0;
+
+/// A ZDD result as compared between C and Rust: its family of sets (when
+/// the manager has at most [`FAM_MAX_VARS`] ZDD variables) and its DAG in
+/// canonical form: nodes numbered in depth-first post-order (then before
+/// else), each `(index, then, else)` with `-1` = empty, `-2` = base. ZDDs
+/// are canonical for a variable order, so with equal `permZ` (also
+/// compared) equal DAGs mean equal families of any size.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fam {
+    pub sets: Option<FamSet>,
+    pub dag: Vec<(u32, i32, i32)>,
+}
+
+/// Canonical DAG serialisation shared by both sides; `node(f)` returns
+/// `Err(false)` for the empty family, `Err(true)` for the base, else
+/// `Ok((index, then, else))`.
+fn ser_dag<K: Copy + Eq + std::hash::Hash>(
+    f: K,
+    node: &dyn Fn(K) -> Result<(u32, K, K), bool>,
+) -> Vec<(u32, i32, i32)> {
+    fn rec<K: Copy + Eq + std::hash::Hash>(
+        f: K,
+        node: &dyn Fn(K) -> Result<(u32, K, K), bool>,
+        ids: &mut HashMap<K, i32>,
+        out: &mut Vec<(u32, i32, i32)>,
+    ) -> i32 {
+        match node(f) {
+            Err(false) => -1,
+            Err(true) => -2,
+            Ok((v, t, e)) => {
+                if let Some(&id) = ids.get(&f) {
+                    return id;
+                }
+                let ti = rec(t, node, ids, out);
+                let ei = rec(e, node, ids, out);
+                out.push((v, ti, ei));
+                let id = out.len() as i32 - 1;
+                ids.insert(f, id);
+                id
+            }
+        }
+    }
+    let mut out = Vec::new();
+    rec(f, node, &mut HashMap::new(), &mut out);
+    out
+}
 
 /// One step of a ZDD lockstep run. Operand fields are pool positions (ZDD
 /// pool for `a`, `b`, `c` unless noted; `x`, `y` index the BDD pool).
@@ -331,11 +394,29 @@ fn c_capture(dd: *mut CMgr, f: impl FnOnce(*mut File)) -> String {
 
 /// Family of a C ZDD.
 fn c_family(dd: *mut CMgr, f: *mut CNode) -> Fam {
-    fn rec(dd: *mut CMgr, f: *mut CNode, memo: &mut HashMap<usize, Fam>) -> Fam {
+    // SAFETY: f is a node of dd; read-only accessors.
+    unsafe {
+        let (zero, one) = (Cudd_ReadZero(dd), ffi::Cudd_ReadOne(dd));
+        let node = |n: *mut CNode| {
+            if n == zero {
+                Err(false)
+            } else if n == one {
+                Err(true)
+            } else {
+                Ok((Cudd_NodeReadIndex(n), Cudd_T(n), Cudd_E(n)))
+            }
+        };
+        let sets = if Cudd_ReadZddSize(dd) <= FAM_MAX_VARS { Some(c_family_set(dd, f)) } else { None };
+        Fam { sets, dag: ser_dag(f, &node) }
+    }
+}
+
+fn c_family_set(dd: *mut CMgr, f: *mut CNode) -> FamSet {
+    fn rec(dd: *mut CMgr, f: *mut CNode, memo: &mut HashMap<usize, FamSet>) -> FamSet {
         // SAFETY: f is a node of dd.
         unsafe {
             if f == Cudd_ReadZero(dd) {
-                return Fam::new();
+                return FamSet::new();
             }
             if f == ffi::Cudd_ReadOne(dd) {
                 return [0u32].into_iter().collect();
@@ -361,7 +442,7 @@ impl ZCSide {
     pub fn new(levels: &[i32], mult: i32) -> ZCSide {
         // SAFETY: plain C calls; the manager is freed in Drop.
         unsafe {
-            let dd = ffi::Cudd_Init(0, 0, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0);
+            let dd = ffi::Cudd_Init(0, 0, ffi::CUDD_UNIQUE_SLOTS, cache_slots(), 0);
             assert!(!dd.is_null());
             for &l in levels {
                 assert!(!ffi::Cudd_bddNewVarAtLevel(dd, l).is_null());
@@ -429,6 +510,11 @@ impl ZCSide {
             match *op {
                 ZOp::IthVar(i) if ithvar_c_bug(i % sz, Cudd_ReadPermZdd(dd, (i % sz) as c_int) as usize, sz) => {
                     ZRes::Scalar("zddIthVar C bug case skipped".to_string())
+                }
+                ZOp::PrintMinterm(a) | ZOp::PrintCover(a) | ZOp::PrintDebug(a, _) | ZOp::Paths(a)
+                    if Cudd_zddCountDouble(dd, self.z(a)) > PRINT_MAX_PATHS =>
+                {
+                    ZRes::Scalar(format!("print skipped: {} paths", Cudd_zddCountDouble(dd, self.z(a))))
                 }
                 ZOp::IthVar(i) => self.zres(Cudd_zddIthVar(dd, (i % sz) as c_int)),
                 ZOp::ReadZddOne(i) => self.zres(Cudd_ReadZddOne(dd, (i % (sz + 1)) as c_int)),
@@ -633,9 +719,24 @@ fn r_capture(dd: &mut DdManager, f: impl FnOnce(&mut DdManager)) -> String {
 
 /// Family of a Rust ZDD.
 pub fn r_family(dd: &DdManager, f: DdNode) -> Fam {
-    fn rec(dd: &DdManager, f: DdNode, memo: &mut HashMap<DdNode, Fam>) -> Fam {
+    let (zero, one) = (dd.read_zero(), dd.read_one());
+    let node = |n: DdNode| {
+        if n == zero {
+            Err(false)
+        } else if n == one {
+            Err(true)
+        } else {
+            Ok((dd.node_read_index(n), dd.t(n), dd.e(n)))
+        }
+    };
+    let sets = if dd.read_zdd_size() <= FAM_MAX_VARS { Some(r_family_set(dd, f)) } else { None };
+    Fam { sets, dag: ser_dag(f, &node) }
+}
+
+fn r_family_set(dd: &DdManager, f: DdNode) -> FamSet {
+    fn rec(dd: &DdManager, f: DdNode, memo: &mut HashMap<DdNode, FamSet>) -> FamSet {
         if f == dd.read_zero() {
-            return Fam::new();
+            return FamSet::new();
         }
         if f == dd.read_one() {
             return [0u32].into_iter().collect();
@@ -664,7 +765,7 @@ pub struct ZRSide {
 
 impl ZRSide {
     pub fn new(levels: &[i32], mult: i32) -> ZRSide {
-        let mut dd = DdManager::init(0, 0, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).expect("init");
+        let mut dd = DdManager::init(0, 0, cudd::CUDD_UNIQUE_SLOTS, cache_slots(), 0).expect("init");
         for &l in levels {
             dd.bdd_new_var_at_level(l).expect("new var");
         }
@@ -716,6 +817,11 @@ impl ZRSide {
         match *op {
             ZOp::IthVar(i) if ithvar_c_bug(i % sz, self.dd.read_perm_zdd((i % sz) as i32) as usize, sz) => {
                 ZRes::Scalar("zddIthVar C bug case skipped".to_string())
+            }
+            ZOp::PrintMinterm(a) | ZOp::PrintCover(a) | ZOp::PrintDebug(a, _) | ZOp::Paths(a)
+                if self.dd.zdd_count_double(self.z(a)) > PRINT_MAX_PATHS =>
+            {
+                ZRes::Scalar(format!("print skipped: {} paths", self.dd.zdd_count_double(self.z(a))))
             }
             ZOp::IthVar(i) => {
                 let r = self.dd.zdd_ith_var((i % sz) as i32);
@@ -1096,6 +1202,10 @@ pub fn run_lockstep(cfg: &ZConfig) -> Result<ZStats, ZMismatch> {
         return Err(fail(0, None, format!("initial counters differ:\n  C    {:?}\n  Rust {:?}", cc, rc)));
     }
 
+    /* G4A_FULL: compare the PrintInfo counters after every step. */
+    let every = if std::env::var_os("G4A_FULL").is_some() { 1 } else { 8 };
+    /* G4A_CACHETRACE: print the (soft) cache statistics of both sides. */
+    let trace = std::env::var_os("G4A_CACHETRACE").is_some();
     for step in 1..=cfg.steps {
         let op = gen_zop(&mut rng, r.zpool.len(), r.bpool.len(), mult);
         if cfg.verbose {
@@ -1116,11 +1226,24 @@ pub fn run_lockstep(cfg: &ZConfig) -> Result<ZStats, ZMismatch> {
             ZRes::Scalar(_) => st.scalars += 1,
             ZRes::Unit => {}
         }
-        let full = step % 8 == 0 || step == cfg.steps;
+        if trace {
+            // SAFETY: read-only accessors.
+            let cs = unsafe {
+                (ffi::Cudd_ReadCacheLookUps(c.dd), ffi::Cudd_ReadCacheHits(c.dd), ffi::Cudd_ReadCacheSlots(c.dd))
+            };
+            let rs = (r.dd.read_cache_look_ups(), r.dd.read_cache_hits(), r.dd.read_cache_slots());
+            eprintln!("cache step {} {:?} C {:?} Rust {:?}{}", step, op, cs, rs, if cs != rs { " DIFF" } else { "" });
+        }
+        let full = step % every == 0 || step == cfg.steps;
         let cc = c.counters(full);
         let rc = r.counters(full);
         if cc != rc {
-            return Err(fail(step, Some(op), format!("counters differ:\n  C    {:?}\n  Rust {:?}", cc, rc)));
+            let (cd, rd) = (c.debug_check(), r.debug_check());
+            return Err(fail(
+                step,
+                Some(op),
+                format!("counters differ (DebugCheck C {} Rust {}):\n  C    {:?}\n  Rust {:?}", cd, rd, cc, rc),
+            ));
         }
         if (cfg.check_every != 0 && step % cfg.check_every == 0) || step == cfg.steps {
             let cd = c.debug_check();
