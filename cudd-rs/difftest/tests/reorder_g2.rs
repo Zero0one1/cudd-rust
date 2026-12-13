@@ -28,6 +28,7 @@ fn method_sweep(method: R, nseeds: usize, shuffle: bool) {
         total.order_changes += s.order_changes;
         total.functions_checked += s.functions_checked;
         total.shuffles += s.shuffles;
+        total.printouts += s.printouts;
     }
     eprintln!("{:?}: {:?}", method, total);
     assert!(total.order_changes > 0, "{:?} never changed the order", method);
@@ -145,6 +146,7 @@ fn grouped_sweep(method: R, nseeds: usize) {
         total.order_changes += s.order_changes;
         total.reorders += s.reorders;
         total.shuffles += s.shuffles;
+        total.printouts += s.printouts;
     }
     eprintln!("grouped {:?}: {:?}", method, total);
 }

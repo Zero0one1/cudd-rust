@@ -21,7 +21,7 @@
 //! `CUDD_DIFFTEST_SALT` and multiplies sizes by `CUDD_DIFFTEST_SCALE` (see
 //! [`salt`] and [`scale`]).
 
-use std::os::raw::{c_double, c_int, c_long, c_uint};
+use std::os::raw::{c_char, c_double, c_int, c_long, c_uint, c_void};
 
 use cudd::{CuddAggregationType, CuddReorderingType};
 
@@ -70,7 +70,114 @@ mod cffi {
         pub fn Cudd_ReadKeys(dd: *mut DdManager) -> c_uint;
         pub fn Cudd_ReadSize(dd: *mut DdManager) -> c_int;
         pub fn Cudd_bddIthVar(dd: *mut DdManager, i: c_int) -> *mut DdNode;
+        pub fn Cudd_PrintGroupedOrder(dd: *mut DdManager, str_: *const c_char, data: *mut c_void) -> c_int;
+        pub fn Cudd_SymmProfile(table: *mut DdManager, lower: c_int, upper: c_int);
+        pub fn Cudd_PrintLinear(table: *mut DdManager) -> c_int;
+        pub fn Cudd_ReadStdout(dd: *mut DdManager) -> *mut c_void;
+        pub fn Cudd_SetStdout(dd: *mut DdManager, fp: *mut c_void);
+        pub fn tmpfile() -> *mut c_void;
+        pub fn fflush(fp: *mut c_void) -> c_int;
+        pub fn rewind(fp: *mut c_void);
+        pub fn fread(ptr: *mut c_void, size: usize, nmemb: usize, fp: *mut c_void) -> usize;
+        pub fn fclose(fp: *mut c_void) -> c_int;
     }
+}
+
+/// Runs `f` with the C manager's `out` redirected to a temporary file and
+/// returns what was printed.
+fn capture_c(dd: *mut ffi::DdManager, f: impl FnOnce()) -> String {
+    // SAFETY: plain C calls on a valid manager; the temporary FILE is
+    // installed only while `f` runs and closed afterwards.
+    unsafe {
+        let old = cffi::Cudd_ReadStdout(dd);
+        let tmp = cffi::tmpfile();
+        assert!(!tmp.is_null(), "tmpfile failed");
+        cffi::Cudd_SetStdout(dd, tmp);
+        f();
+        cffi::fflush(tmp);
+        cffi::rewind(tmp);
+        let mut out = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = cffi::fread(buf.as_mut_ptr() as *mut c_void, 1, buf.len(), tmp);
+            if n == 0 {
+                break;
+            }
+            out.extend_from_slice(&buf[..n]);
+        }
+        cffi::fclose(tmp);
+        cffi::Cudd_SetStdout(dd, old);
+        String::from_utf8_lossy(&out).into_owned()
+    }
+}
+
+/// A `Write` sink shared with the test, to read back what the Rust manager
+/// printed.
+#[derive(Clone, Default)]
+struct SharedBuf(std::rc::Rc<std::cell::RefCell<Vec<u8>>>);
+
+impl std::io::Write for SharedBuf {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Runs `f` with the Rust manager's `out` redirected to a buffer and returns
+/// what was printed.
+fn capture_r(dd: &mut cudd::DdManager, f: impl FnOnce(&mut cudd::DdManager)) -> String {
+    let buf = SharedBuf::default();
+    let old = dd.set_stdout(Box::new(buf.clone()));
+    f(dd);
+    dd.set_stdout(old);
+    let out = buf.0.borrow().clone();
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Compares the printouts of the G2 printing functions after a reordering:
+/// `Cudd_PrintGroupedOrder` (always; it prints the group tree if any),
+/// `Cudd_SymmProfile` after symmetric sifting, `Cudd_PrintLinear` after
+/// linear sifting.
+fn compare_printouts(c: &CSide, r: &mut RSide, method: CuddReorderingType, what: &str) -> Result<usize, String> {
+    let mut checked = 0;
+    let cdd = c.dd;
+    let bdd = std::ffi::CString::new("BDD").unwrap();
+    let mut cres = 0;
+    let cs = capture_c(cdd, || {
+        // SAFETY: valid manager and NUL-terminated string.
+        cres = unsafe { cffi::Cudd_PrintGroupedOrder(cdd, bdd.as_ptr(), std::ptr::null_mut()) };
+    });
+    let mut rres = 0;
+    let rs = capture_r(&mut r.dd, |dd| rres = cudd::cudd::api::print_grouped_order(dd, "BDD", 0));
+    if cs != rs || cres != rres {
+        return Err(format!("{}: Cudd_PrintGroupedOrder differs:\n  C    {:?} ({})\n  Rust {:?} ({})", what, cs, cres, rs, rres));
+    }
+    checked += 1;
+    let size = r.dd.read_size();
+    if matches!(method, CuddReorderingType::SymmSift | CuddReorderingType::SymmSiftConv) {
+        // SAFETY: valid manager; levels in range.
+        let cs = capture_c(cdd, || unsafe { cffi::Cudd_SymmProfile(cdd, 0, size - 1) });
+        let rs = capture_r(&mut r.dd, |dd| dd.symm_profile(0, size - 1));
+        if cs != rs {
+            return Err(format!("{}: Cudd_SymmProfile differs:\n  C    {:?}\n  Rust {:?}", what, cs, rs));
+        }
+        checked += 1;
+    }
+    if matches!(method, CuddReorderingType::Linear | CuddReorderingType::LinearConverge) {
+        let mut cres = 0;
+        // SAFETY: valid manager whose linear matrix exists after linear sifting.
+        let cs = capture_c(cdd, || cres = unsafe { cffi::Cudd_PrintLinear(cdd) });
+        let mut rres = 0;
+        let rs = capture_r(&mut r.dd, |dd| rres = dd.print_linear());
+        if cs != rs || cres != rres {
+            return Err(format!("{}: Cudd_PrintLinear differs:\n  C    {:?}\n  Rust {:?}", what, cs, rs));
+        }
+        checked += 1;
+    }
+    Ok(checked)
 }
 
 /// `CUDD_DIFFTEST_SALT` (default 0): mixed into every seed.
@@ -189,6 +296,8 @@ pub struct ReorderStats {
     pub functions_checked: usize,
     pub final_nodes: i64,
     pub ops: usize,
+    /// Printouts (PrintGroupedOrder, SymmProfile, PrintLinear) compared.
+    pub printouts: usize,
 }
 
 fn apply_params_c(c: &CSide, p: &ReorderParams) {
@@ -512,6 +621,7 @@ pub fn run_reorder(cfg: &ReorderConfig) -> Result<ReorderStats, String> {
         }
         let linear = matches!(cfg.method, CuddReorderingType::Linear | CuddReorderingType::LinearConverge);
         compare_after_reorder(&mut c, &mut r, &rows, &before, &minterms, linear, &what)?;
+        stats.printouts += compare_printouts(&c, &mut r, cfg.method, &what)?;
         // Shuffling preserves the functions as they are now.
         let (_, before) = pool_tables(&c, &r, &rows);
         let minterms = pool_minterms(&mut c, &mut r);
