@@ -286,6 +286,41 @@ pub(crate) fn dddmp_cudd_dd_array_load(
     file: Option<&str>,
     fp: Option<&mut DddmpFile>,
 ) -> (i32, Option<Vec<DdNode>>) {
+    dddmp_cudd_dd_array_load_counting(
+        dd_type,
+        dd_mgr,
+        root_match_mode,
+        rootmatchnames,
+        var_match_mode,
+        varmatchnames,
+        varmatchauxids,
+        varcomposeids,
+        mode,
+        file,
+        fp,
+        &mut 0,
+    )
+}
+
+/// [`dddmp_cudd_dd_array_load`] that also counts, in `unref_terminals`, the
+/// terminal entries read in binary mode: each is the constant one taken
+/// without a `Cudd_Ref` and dereferenced by the final loop of a successful
+/// load (the C quirk above). The behaviour is that of C; only `cudd::obj`
+/// uses the count, to give the references back.
+pub(crate) fn dddmp_cudd_dd_array_load_counting(
+    dd_type: DddmpDecompType,
+    dd_mgr: &mut DdManager,
+    root_match_mode: DddmpRootMatchType,
+    rootmatchnames: Option<&[Option<String>]>,
+    var_match_mode: DddmpVarMatchType,
+    varmatchnames: Option<&[Option<String>]>,
+    varmatchauxids: Option<&[i32]>,
+    varcomposeids: Option<&[i32]>,
+    mode: i32,
+    file: Option<&str>,
+    fp: Option<&mut DddmpFile>,
+    unref_terminals: &mut usize,
+) -> (i32, Option<Vec<DdNode>>) {
     let mut mode = mode;
     let mut var_match_mode = var_match_mode;
     let mut code = BinaryDdCode::default();
@@ -574,6 +609,7 @@ pub(crate) fn dddmp_cudd_dd_array_load(
                         DDDMP_TERMINAL => {
                             /* only 1 terminal presently supported */
                             pnodes[i] = dd_mgr.read_one();
+                            *unref_terminals += 1;
                             continue;
                         }
                         DDDMP_RELATIVE_1 => {}
