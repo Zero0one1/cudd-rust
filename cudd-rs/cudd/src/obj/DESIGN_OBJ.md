@@ -162,14 +162,10 @@ Default arguments become explicit parameters, plus a short form for the common c
   "Wrong number of total keys found" in C as well. This is a bug on CUDD's failure path,
   and the port reproduces it. The failure is not counted in the return value.
 - In the C++ run, `zddVarsFromBddVars(2)` in `testZdd2` finds the two ZDD variables of
-  `Cudd(0, 2)` and calls `Cudd_zddShuffleHeap` (ZDD reordering, G4b, not ported; the
-  port returns `CUDD_INVALID_ARG`). The main test skips the rest of `testZdd2` and
-  reproduces its one visible side effect (`Cudd_zddDumpDot` grows the BDD variables
-  from 7 to 14, so later minterm lines have 14 columns). A second test runs `testZdd2`
-  in a manager without ZDD variables, where `zddVarsFromBddVars` takes its all-new
-  path (the C++ shuffle is the identity, since no BDD reordering has happened), and
-  compares the whole `testZdd2` section. Together the two tests compare all 602
-  filtered reference lines (2 of them emulated "empty DD." lines).
+  `Cudd(0, 2)` and calls `Cudd_zddShuffleHeap` (G4b), so the main test compares all 602
+  filtered reference lines in sequence (2 of them emulated "empty DD." lines). A second
+  test runs `testZdd2` in a manager without ZDD variables, where `zddVarsFromBddVars`
+  takes its all-new path, and compares the whole `testZdd2` section again.
 - `Cudd_SplitSet` leaks references in C (53 of 2000 random calls in libcudd; the port
   reproduces it), so `split_set` is tested for its contract but not for balanced
   reference counts.
@@ -179,9 +175,8 @@ Default arguments become explicit parameters, plus a short form for the common c
 
 ## Pending (C function not on `trans-v2` yet)
 
-- `Cudd::zddShuffleHeap`, `Cudd::zddSymmProfile`, `Cudd::MakeZddTreeNode`: ZDD
-  reordering and groups (G4b). Also the case of `Cudd_zddVarsFromBddVars` with
-  existing ZDD variables (it calls `Cudd_zddShuffleHeap`).
+None: `Cudd::zddShuffleHeap`, `Cudd::zddSymmProfile` and `Cudd::MakeZddTreeNode` were
+added with the G4b merge.
 
 Deliberately not ported: the empty constructors `DD()`, `ABDD()`, `BDD()`, `ADD()`,
 `ZDD()`, and `DD::operator bool`. A Rust DD always has a node.

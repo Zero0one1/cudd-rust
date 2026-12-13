@@ -678,6 +678,30 @@ impl Cudd {
         self.with(|dd| dd.symm_profile(lower, upper))
     }
 
+    /// Port of `Cudd::MakeZddTreeNode`: creates a ZDD variable group of
+    /// `size` variables starting at index `low` (`type_` is `MTR_DEFAULT` or
+    /// `MTR_FIXED`). Like C++, a failure is `None` and is not reported to
+    /// the error handler.
+    #[doc(alias = "Cudd::MakeZddTreeNode")]
+    pub fn make_zdd_tree_node(&self, low: u32, size: u32, type_: u32) -> Option<MtrNode> {
+        self.with(|dd| dd.make_zdd_tree_node(low, size, type_))
+    }
+
+    /// Port of `Cudd::zddShuffleHeap`: reorders the ZDD variables so that
+    /// `permutation[i]` is the index of the ZDD variable at level `i`.
+    #[doc(alias = "Cudd::zddShuffleHeap")]
+    pub fn zdd_shuffle_heap(&self, permutation: &[i32]) -> Result<()> {
+        let r = self.with(|dd| dd.zdd_shuffle_heap(permutation));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::zddSymmProfile`: prints the ZDD symmetry groups between
+    /// levels `lower` and `upper` (on the manager's stdout).
+    #[doc(alias = "Cudd::zddSymmProfile")]
+    pub fn zdd_symm_profile(&self, lower: i32, upper: i32) {
+        self.with(|dd| dd.zdd_symm_profile(lower, upper))
+    }
+
     /// Port of `Cudd::PrintLinear`: prints the linear transform matrix (on
     /// the manager's stdout).
     #[doc(alias = "Cudd::PrintLinear")]

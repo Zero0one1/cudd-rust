@@ -861,3 +861,53 @@ fn add_restrict_agrees_on_care_set() {
     drop(vars);
     assert_clean(&mgr);
 }
+
+/// The G4b wrappers `Cudd::zddShuffleHeap`, `Cudd::MakeZddTreeNode` and
+/// `Cudd::zddSymmProfile`: the shuffle sets the requested order and keeps
+/// every family, a group can be made and survives group sifting, and the
+/// profile prints; references stay balanced.
+#[test]
+fn zdd_shuffle_group_and_symm_profile() {
+    const N: i32 = 6;
+    let mgr = Cudd::with_params(0, N as u32, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0);
+    let mut rng = Rng::new(0x6_4B0);
+    let vars: Vec<Zdd> = (0..N).map(|i| mgr.zdd_var(i).unwrap()).collect();
+    let mut pool = Vec::new();
+    for _ in 0..8 {
+        let mut f = vars[rng.below(N as usize)].clone();
+        for _ in 0..3 {
+            let g = &vars[rng.below(N as usize)];
+            f = if rng.below(2) == 0 { f.union(g).unwrap() } else { f.change(rng.below(N as usize) as i32).unwrap() };
+        }
+        pool.push(f);
+    }
+    let counts = |p: &[Zdd]| p.iter().map(|f| f.count_double().unwrap()).collect::<Vec<_>>();
+    let before = counts(&pool);
+    for _ in 0..5 {
+        let mut perm: Vec<i32> = (0..N).collect();
+        for i in (1..perm.len()).rev() {
+            perm.swap(i, rng.below(i + 1));
+        }
+        mgr.zdd_shuffle_heap(&perm).unwrap();
+        for (level, &index) in perm.iter().enumerate() {
+            assert_eq!(mgr.read_perm_zdd(index), level as i32);
+        }
+        assert_eq!(counts(&pool), before);
+    }
+    // A group of the two variables at levels 2 and 3.
+    let low = (0..N).find(|&i| mgr.read_perm_zdd(i) == 2).unwrap() as u32;
+    assert!(mgr.make_zdd_tree_node(low, 2, cudd::mtr::MTR_DEFAULT).is_some());
+    let (a, b) = ((0..N).find(|&i| mgr.read_perm_zdd(i) == 2).unwrap(), (0..N).find(|&i| mgr.read_perm_zdd(i) == 3).unwrap());
+    mgr.zdd_reduce_heap(cudd::CuddReorderingType::GroupSift, 0).unwrap();
+    assert_eq!((mgr.read_perm_zdd(a) - mgr.read_perm_zdd(b)).abs(), 1, "group kept together");
+    assert_eq!(counts(&pool), before);
+    let out = Shared::default();
+    let old = mgr.set_stdout(Box::new(out.clone()));
+    mgr.zdd_symm_profile(0, N - 1);
+    mgr.set_stdout(old);
+    let text = String::from_utf8(out.0.borrow().clone()).unwrap();
+    assert!(text.contains("Total Symmetric = ") && text.contains("Total Groups = "), "{}", text);
+    drop(pool);
+    drop(vars);
+    assert_clean(&mgr);
+}
