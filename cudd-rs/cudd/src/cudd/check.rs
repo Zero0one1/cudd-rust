@@ -427,6 +427,7 @@ impl DdManager {
     /// Prints to `out` the number of live nodes for each subtable. Returns 1
     /// if successful; 0 otherwise. The header names the manager by a fixed
     /// pseudo address of 0 (there is no stable address in Rust).
+    #[doc(alias = "cuddHeapProfile")]
     pub(crate) fn cudd_heap_profile(&mut self) -> i32 {
         let ntables = self.size;
         let mut largest: i32 = -1; /* index of the table with most live nodes */
@@ -485,6 +486,7 @@ impl DdManager {
     }
 
     /// Port of `cuddPrintNode`: prints out information on a node.
+    #[doc(alias = "cuddPrintNode")]
     pub(crate) fn cudd_print_node(&self, f: DdNode, fp: &mut dyn Write) {
         let f = f.regular();
         let nd = self.node(f);
@@ -510,6 +512,7 @@ impl DdManager {
 
     /// Port of `debugFindParent`: searches the subtables above node for its
     /// parents.
+    #[doc(alias = "debugFindParent")]
     fn debug_find_parent(&mut self, node: DdNode) {
         let top = self.cudd_i(self.index_of(node));
         for i in 0..std::cmp::min(top, self.size) as usize {

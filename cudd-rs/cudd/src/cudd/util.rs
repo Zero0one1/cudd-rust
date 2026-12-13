@@ -222,6 +222,21 @@ impl DdManager {
         i
     }
 
+    /// Port of `Cudd_EstimateCofactor`: estimates the number of nodes in a
+    /// cofactor of a DD with respect to the variable of index `i` (`phase`
+    /// 1: positive; 0: negative). Creates no new node.
+    #[doc(alias = "Cudd_EstimateCofactor")]
+    pub fn estimate_cofactor(&mut self, f: DdNode, i: i32, phase: i32) -> i32 {
+        let mut table: HashMap<DdNode, DdNode> = HashMap::new();
+        let mut ptr = DdNode::NULL;
+        let val = self.cudd_estimate_cofactor(&mut table, f.regular(), i, phase, &mut ptr);
+        self.dd_clear_flag(f.regular());
+        if val == CUDD_OUT_OF_MEM {
+            self.error_code = CuddErrorType::MemoryOut;
+        }
+        val
+    }
+
     /// Port of `Cudd_SharingSize`: counts the number of nodes in an array of
     /// DDs. Shared nodes are counted only once.
     #[doc(alias = "Cudd_SharingSize")]
@@ -309,7 +324,8 @@ impl DdManager {
     /// them (`util_qsort(..., indexCompare)`).
     fn collect_support_indices(&self, sp: usize) -> Vec<i32> {
         let mut indices: Vec<i32> = self.stack[..sp].iter().map(|n| n.0 as i32).collect();
-        indices.sort_unstable();
+        /* Distinct non-negative ints: any sort gives util_qsort's order. */
+        indices.sort_unstable_by(index_compare);
         indices
     }
 
@@ -1132,8 +1148,141 @@ impl DdManager {
         }
     }
 
+    /// Port of `cuddEstimateCofactor`: performs the recursive step of
+    /// `Cudd_EstimateCofactor`. Uses the complement bit of `next` as visited
+    /// flag; `node` must be regular. The C `st_table` (pointer keys) is a
+    /// `HashMap`; `st_add_direct` followed by `st_lookup` returns the most
+    /// recent entry, which `HashMap::insert` reproduces.
+    #[doc(alias = "cuddEstimateCofactor")]
+    fn cudd_estimate_cofactor(
+        &mut self,
+        table: &mut HashMap<DdNode, DdNode>,
+        node: DdNode,
+        i: i32,
+        phase: i32,
+        ptr: &mut DdNode,
+    ) -> i32 {
+        debug_assert!(!node.is_complement());
+        if self.nodes[node.idx()].next.is_complement() {
+            match table.get(&node) {
+                Some(&p) => *ptr = p,
+                None => {
+                    table.insert(node, node);
+                    *ptr = node;
+                }
+            }
+            return 0;
+        }
+        let nd = &mut self.nodes[node.idx()];
+        nd.next = nd.next.not();
+        let (nindex, nref, t, e) = (nd.index, nd.ref_, nd.t, nd.e);
+        if nindex == CUDD_CONST_INDEX {
+            *ptr = node;
+            table.insert(node, node);
+            return 1;
+        }
+        if nindex as i32 == i {
+            let val;
+            if phase == 1 {
+                *ptr = t;
+                val = self.dd_dag_int(t);
+            } else {
+                *ptr = e;
+                val = self.dd_dag_int(e.regular());
+            }
+            if nref > 1 {
+                table.insert(node, *ptr);
+            }
+            return val;
+        }
+        if self.perm[nindex as usize] > self.perm[i as usize] {
+            *ptr = node;
+            if nref > 1 {
+                table.insert(node, node);
+            }
+            return 1 + self.dd_dag_int(t) + self.dd_dag_int(e.regular());
+        }
+        let mut ptr_t = DdNode::NULL;
+        let mut ptr_e = DdNode::NULL;
+        let tval = self.cudd_estimate_cofactor(table, t, i, phase, &mut ptr_t);
+        if tval == CUDD_OUT_OF_MEM {
+            return CUDD_OUT_OF_MEM;
+        }
+        let eval = self.cudd_estimate_cofactor(table, e.regular(), i, phase, &mut ptr_e);
+        if eval == CUDD_OUT_OF_MEM {
+            return CUDD_OUT_OF_MEM;
+        }
+        ptr_e = ptr_e.not_cond(e.is_complement());
+        let val;
+        if ptr_t == ptr_e {
+            /* recombination */
+            *ptr = ptr_t;
+            val = tval;
+            if nref > 1 {
+                table.insert(node, *ptr);
+            }
+        } else {
+            let complement = ptr_t.is_complement();
+            if complement {
+                /* Cudd_Complement sets the complement bit (it does not
+                 * toggle it); kept as in C. */
+                ptr_t = ptr_t.regular();
+                ptr_e = ptr_e.complement();
+            }
+            let found = if ptr_t != t || ptr_e != e {
+                self.cudd_unique_lookup(nindex as i32, ptr_t, ptr_e)
+            } else {
+                None
+            };
+            if let Some(p) = found {
+                *ptr = p;
+                if self.nodes[p.idx()].next.is_complement() {
+                    val = 0;
+                } else {
+                    val = 1 + tval + eval;
+                }
+                if nref > 1 {
+                    table.insert(node, *ptr);
+                }
+                if complement {
+                    *ptr = ptr.complement();
+                }
+            } else {
+                *ptr = node;
+                val = 1 + tval + eval;
+            }
+        }
+        val
+    }
+
+    /// Port of `cuddUniqueLookup`: checks the unique table for the existence
+    /// of an internal node. Returns the node if it is in the table; `None`
+    /// otherwise. Tolerates visited flags (complemented `next` fields).
+    #[doc(alias = "cuddUniqueLookup")]
+    fn cudd_unique_lookup(&self, index: i32, t: DdNode, e: DdNode) -> Option<DdNode> {
+        if index >= self.size {
+            return None;
+        }
+        let level = self.perm[index as usize] as usize;
+        let subtable = &self.subtables[level];
+        let posn = dd_hash(uptr(t.ptr()), uptr(e.ptr()), subtable.shift) as usize;
+        let nodes = &self.nodes;
+        let mut looking = subtable.nodelist[posn];
+        while t < nodes[looking.idx()].t {
+            looking = nodes[looking.idx()].next.regular();
+        }
+        while t == nodes[looking.idx()].t && e < nodes[looking.idx()].e {
+            looking = nodes[looking.idx()].next.regular();
+        }
+        if nodes[looking.idx()].t == t && nodes[looking.idx()].e == e {
+            return Some(looking);
+        }
+        None
+    }
+
     /// Port of `ddDagInt`: performs the recursive step of `Cudd_DagSize`.
     /// Marks visited nodes by complementing their `next` field.
+    #[doc(alias = "ddDagInt")]
     fn dd_dag_int(&mut self, n: DdNode) -> i32 {
         let nd = &mut self.nodes[n.idx()];
         if nd.next.is_complement() {
@@ -1305,6 +1454,7 @@ impl DdManager {
 
     /// Port of `ddClearFlag`: performs a DFS from f, clearing the visited
     /// flag (the complement bit of `next`) of the nodes.
+    #[doc(alias = "ddClearFlag")]
     pub(crate) fn dd_clear_flag(&mut self, f: DdNode) {
         let nd = &mut self.nodes[f.idx()];
         if !nd.next.is_complement() {
@@ -1343,6 +1493,7 @@ impl DdManager {
     /// (each entry holds a variable index, as in C) as a side effect. Uses
     /// the complement bit of `next` as visited flag, both for the nodes of
     /// f and for the projection functions in `vars`.
+    #[doc(alias = "ddFindSupport")]
     fn dd_find_support(&mut self, f: DdNode, sp: &mut usize) {
         let nd = &self.nodes[f.idx()];
         if nd.index == CUDD_CONST_INDEX || nd.next.is_complement() {
@@ -1370,6 +1521,7 @@ impl DdManager {
     }
 
     /// Port of `ddClearVars`: clears visited flags for variables.
+    #[doc(alias = "ddClearVars")]
     fn dd_clear_vars(&mut self, sp: usize) {
         for i in 0..sp {
             let index = self.stack[i].0 as usize;
@@ -1378,4 +1530,11 @@ impl DdManager {
             vn.next = vn.next.regular();
         }
     }
+}
+
+/// Port of `indexCompare`: compares indices for sorting (C returns `ia - ib`;
+/// the indices are non-negative, so no overflow).
+#[doc(alias = "indexCompare")]
+fn index_compare(a: &i32, b: &i32) -> std::cmp::Ordering {
+    (a - b).cmp(&0)
 }

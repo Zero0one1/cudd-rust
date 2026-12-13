@@ -74,6 +74,8 @@ pub enum Op {
     CountMinterm(usize),
     /// `Cudd_CountPath` (scalar).
     CountPath(usize),
+    /// `Cudd_EstimateCofactor(dd, f, var, phase)` (scalar).
+    EstimateCofactor(usize, usize, i32),
     /// `Cudd_bddPickOneCube` (scalar: the cube; exercises `Cudd_Random`).
     PickOneCube(usize),
     /// `Cudd_PrintDebug(dd, f, size, pr)` with `pr` in 1..=2 (scalar: the
@@ -89,6 +91,22 @@ pub enum Op {
     GarbageCollect,
     /// `Cudd_ReadNodeCount` (scalar; clears the death row).
     ReadNodeCount,
+}
+
+impl Op {
+    /// The first pool operand of the operation, if any (used to print
+    /// operand listings on a mismatch in verbose mode).
+    pub fn first_operand(&self) -> Option<usize> {
+        use Op::*;
+        match *self {
+            NewVar | NewVarAtLevel(_) | IthVar(_) | GarbageCollect | ReadNodeCount => None,
+            Ite(a, _, _) | IteConstant(a, _, _) | And(a, _) | Or(a, _) | Nand(a, _) | Nor(a, _)
+            | Xor(a, _) | Xnor(a, _) | Intersect(a, _) | Leq(a, _) => Some(a),
+            Not(a) | Support(a) | SupportSize(a) | CountMinterm(a) | CountPath(a) | PickOneCube(a) => Some(a),
+            EstimateCofactor(a, _, _) | PrintDebug(a, _) => Some(a),
+            Deref(a) | IterDeref(a) | DelayedDeref(a) => Some(a),
+        }
+    }
 }
 
 /// Result of applying an [`Op`] to one side.
@@ -122,6 +140,8 @@ pub struct Counters {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SoftCounters {
     pub cache_slots: u32,
+    pub cache_look_ups: u64,
+    pub cache_hits: u64,
     pub memory_in_use: usize,
 }
 
@@ -208,6 +228,10 @@ impl CSide {
                     return OpResult::Scalar(format!("{:e}", ffi::Cudd_CountMinterm(dd, self.p(a), n)));
                 }
                 Op::CountPath(a) => return OpResult::Scalar(format!("{:e}", ffi::Cudd_CountPath(self.p(a)))),
+                Op::EstimateCofactor(a, v, phase) => {
+                    let v = (v % ffi::Cudd_ReadSize(dd) as usize) as c_int;
+                    return OpResult::Scalar(ffi::Cudd_EstimateCofactor(dd, self.p(a), v, phase).to_string());
+                }
                 Op::PickOneCube(a) => {
                     let size = ffi::Cudd_ReadSize(dd) as usize;
                     let mut s = vec![0 as std::os::raw::c_char; size.max(1)];
@@ -303,6 +327,8 @@ impl CSide {
         unsafe {
             SoftCounters {
                 cache_slots: ffi::Cudd_ReadCacheSlots(self.dd),
+                cache_look_ups: ffi::Cudd_ReadCacheLookUps(self.dd) as u64,
+                cache_hits: ffi::Cudd_ReadCacheHits(self.dd) as u64,
                 memory_in_use: ffi::Cudd_ReadMemoryInUse(self.dd),
             }
         }
@@ -345,6 +371,17 @@ impl CSide {
         }
     }
 
+    /// Structural listing of pool entry `i` (DFS, then-child first): one
+    /// line per node with index, reference count and children, numbered in
+    /// visit order so that C and Rust listings are directly comparable.
+    pub fn dump(&self, i: usize) -> String {
+        let mut ids = std::collections::HashMap::new();
+        let mut out = String::new();
+        // SAFETY: the pool entry and its descendants are live nodes.
+        unsafe { c_dump(self.p(i), &mut ids, &mut out) };
+        out
+    }
+
     pub fn debug_check(&self) -> i32 {
         // SAFETY: plain C call.
         unsafe { ffi::Cudd_DebugCheck(self.dd) }
@@ -354,6 +391,46 @@ impl CSide {
         // SAFETY: plain C call.
         unsafe { ffi::Cudd_Srandom(self.dd, seed) }
     }
+}
+
+unsafe fn c_dump(
+    f: *mut ffi::DdNode,
+    ids: &mut std::collections::HashMap<usize, usize>,
+    out: &mut String,
+) -> String {
+    let n = ffi::regular(f);
+    let c = if n == f { "" } else { "!" };
+    if let Some(id) = ids.get(&(n as usize)) {
+        return format!("{}{}", c, id);
+    }
+    let id = ids.len();
+    ids.insert(n as usize, id);
+    if ffi::Cudd_IsConstant(n) != 0 {
+        out.push_str(&format!("{} const ref {}\n", id, ffi::node_ref(n)));
+    } else {
+        let t = c_dump(ffi::Cudd_T(n), ids, out);
+        let e = c_dump(ffi::Cudd_E(n), ids, out);
+        out.push_str(&format!("{} var {} ref {} T {} E {}\n", id, ffi::Cudd_NodeReadIndex(n), ffi::node_ref(n), t, e));
+    }
+    format!("{}{}", c, id)
+}
+
+fn r_dump(dd: &DdManager, f: DdNode, ids: &mut std::collections::HashMap<DdNode, usize>, out: &mut String) -> String {
+    let n = f.regular();
+    let c = if n == f { "" } else { "!" };
+    if let Some(id) = ids.get(&n) {
+        return format!("{}{}", c, id);
+    }
+    let id = ids.len();
+    ids.insert(n, id);
+    if dd.is_constant(n) != 0 {
+        out.push_str(&format!("{} const ref {}\n", id, dd.node_ref_count(n)));
+    } else {
+        let t = r_dump(dd, dd.t(n), ids, out);
+        let e = r_dump(dd, dd.e(n), ids, out);
+        out.push_str(&format!("{} var {} ref {} T {} E {}\n", id, dd.node_read_index(n), dd.node_ref_count(n), t, e));
+    }
+    format!("{}{}", c, id)
 }
 
 impl Drop for CSide {
@@ -467,6 +544,11 @@ impl RSide {
                 let a = self.p(a);
                 return OpResult::Scalar(format!("{:e}", self.dd.count_path(a)));
             }
+            Op::EstimateCofactor(a, v, phase) => {
+                let a = self.p(a);
+                let v = (v % self.dd.read_size() as usize) as i32;
+                return OpResult::Scalar(self.dd.estimate_cofactor(a, v, phase).to_string());
+            }
             Op::PickOneCube(a) => {
                 let a = self.p(a);
                 let size = self.dd.read_size() as usize;
@@ -527,7 +609,12 @@ impl RSide {
     }
 
     pub fn soft_counters(&self) -> SoftCounters {
-        SoftCounters { cache_slots: self.dd.read_cache_slots(), memory_in_use: self.dd.read_memory_in_use() }
+        SoftCounters {
+            cache_slots: self.dd.read_cache_slots(),
+            cache_look_ups: self.dd.read_cache_look_ups() as u64,
+            cache_hits: self.dd.read_cache_hits() as u64,
+            memory_in_use: self.dd.read_memory_in_use(),
+        }
     }
 
     pub fn truth_table(&self, f: DdNode, n: usize) -> Vec<bool> {
@@ -552,6 +639,14 @@ impl RSide {
 
     /// `Cudd_DebugCheck` plus `Cudd_CheckKeys` (its statistics line is sent
     /// to a sink). Returns 0 if both are clean.
+    /// Same listing as [`CSide::dump`].
+    pub fn dump(&self, i: usize) -> String {
+        let mut ids = std::collections::HashMap::new();
+        let mut out = String::new();
+        r_dump(&self.dd, self.p(i), &mut ids, &mut out);
+        out
+    }
+
     pub fn debug_check(&mut self) -> i32 {
         let old = self.dd.set_stdout(Box::new(std::io::sink()));
         let ck = self.dd.check_keys();
@@ -653,7 +748,13 @@ pub fn gen_op(rng: &mut Rng, pool_len: usize, nvars: usize, max_vars: usize, poo
         66..=67 => Op::Support(a),
         68 => Op::SupportSize(a),
         69..=70 => Op::CountMinterm(a),
-        71 => Op::CountPath(a),
+        71 => {
+            if rng.below(2) == 0 {
+                Op::CountPath(a)
+            } else {
+                Op::EstimateCofactor(a, b, (c % 2) as i32)
+            }
+        }
         72 => {
             if rng.below(4) == 0 {
                 Op::PrintDebug(a, 1 + (b % 2) as i32)
@@ -781,6 +882,15 @@ pub fn run(cfg: &RunConfig) -> Result<RunStats, Mismatch> {
             },
             (OpResult::Scalar(cs), OpResult::Scalar(rs)) => {
                 if cs != rs {
+                    if cfg.verbose {
+                        if let Some(a) = op.first_operand() {
+                            let (cd, rd) = (c.dump(a), r.dump(a));
+                            eprintln!("operand listing C:\n{}operand listing Rust:\n{}", cd, rd);
+                            if cd == rd {
+                                eprintln!("(listings identical)");
+                            }
+                        }
+                    }
                     return Err(fail(step, op, format!("result C {} Rust {}", cs, rs)));
                 }
             }

@@ -10,6 +10,9 @@ the conventions that every package built on the core must follow. All items live
   bit; bits 1.. are the arena index. It is `Copy + Eq + Ord + Hash`, and `<` replaces
   pointer comparison.
   - `n.not()`, `n.not_cond(bool)`, `n.regular()`, `n.complement()`, `n.is_complement()`.
+    `Cudd_Complement` *sets* the bit (`complement()`), `Cudd_Not` *toggles* it (`not()`);
+    do not mix them up (difftest caught this once).
+  - `dd.node_ref_count(n)` reads `Cudd_Regular(n)->ref` (C apps read the field directly).
   - Internal: `DdNode::NULL` (C `NULL`, also the unique-table sentinel), `n.is_null()`,
     `n.idx()`, `n.ptr()` (pseudo address `idx<<4 | c`, used for hashing).
   - `DD_NON_CONSTANT == DdNode(1)`.
@@ -164,3 +167,21 @@ As in C, DFS helpers mark nodes by complementing `next`. Use `dd_clear_flag(f)` 
 `reduce_heap` and `zdd_reduce_heap` are faithful at the top level. The algorithms are
 stubs (TODO G2): `cudd_tree_sifting`, `cudd_zdd_tree_sifting` and `cudd_init_interact`
 in `reorder.rs` and `zdd_reord.rs`.
+
+## Differential tests (`difftest/`)
+
+`cargo test -p difftest` runs C and Rust in lockstep; `target/release/difftest SEED STEPS
+COUNT MAXVARS POOLMAX SLOTS CACHE [-v]` runs longer campaigns (`-v` prints the steps and,
+on a scalar mismatch, comparable listings of the first operand on both sides). To test a
+new function:
+
+1. declare it in `difftest/src/ffi.rs`;
+2. add a variant to `Op` (and to `Op::first_operand`);
+3. generate it in `gen_op` (reuse an existing roll with a sub-choice so other ops keep
+   their frequencies);
+4. implement it in `CSide::apply` and `RSide::apply`. Node results are referenced and
+   pushed on the pool; scalars are compared as strings.
+
+Hard counters (keys, dead, slots, GC count, ...) must match after every step. Cache
+hits, cache size and memory in use are "soft" counters: they may differ because slots
+are hashed from pseudo-addresses (see PROGRESS.md, Deviations).

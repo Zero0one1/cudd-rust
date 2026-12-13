@@ -8,7 +8,7 @@ used to schedule the cudd-rs v2 port and to track coverage (`../DESIGN.md`, `../
 | `api_map.csv` | one row per function definition (plus header function-like macros) |
 | `README.md` | this file; everything between the `GENERATED` markers is rewritten by the generator |
 | `gen_api_map.py` | the generator (libclang); dev tool, not part of the crate |
-| `coverage.py` | per-WP port coverage from `#[doc(alias = "C_NAME")]` in the Rust sources |
+| `coverage.py` | per-WP port coverage: `#[doc(alias = ..)]` in any form, or a `fn` named like the C function (C name, snake_case, or `rust_name`) in the module DESIGN prescribes |
 
 ```sh
 # regenerate (needs python3-clang/libclang 18 and a configured build dir holding config.h)
