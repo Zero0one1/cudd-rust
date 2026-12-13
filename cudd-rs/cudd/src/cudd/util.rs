@@ -324,8 +324,7 @@ impl DdManager {
     /// them (`util_qsort(..., indexCompare)`).
     fn collect_support_indices(&self, sp: usize) -> Vec<i32> {
         let mut indices: Vec<i32> = self.stack[..sp].iter().map(|n| n.0 as i32).collect();
-        /* Distinct non-negative ints: any sort gives util_qsort's order. */
-        indices.sort_unstable_by(index_compare);
+        crate::util::util_qsort(&mut indices, index_compare);
         indices
     }
 
@@ -1577,11 +1576,11 @@ impl DdManager {
     }
 }
 
-/// Port of `indexCompare`: compares indices for sorting (C returns `ia - ib`;
-/// the indices are non-negative, so no overflow).
+/// Port of `indexCompare`: compares indices for `util_qsort` (the indices
+/// are non-negative, so `ia - ib` cannot overflow).
 #[doc(alias = "indexCompare")]
-fn index_compare(a: &i32, b: &i32) -> std::cmp::Ordering {
-    (a - b).cmp(&0)
+fn index_compare(a: &i32, b: &i32) -> i32 {
+    a - b
 }
 
 /// Port of `cuddStCountfree`: the `st_foreach` callback that frees the
