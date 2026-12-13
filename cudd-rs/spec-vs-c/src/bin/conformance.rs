@@ -1,14 +1,14 @@
 //! Runs the conformance checks against the C library and the Rust port and prints
 //! per-operation pass/fail counts side by side. Configure with `SPEC_SEED`, `SPEC_CASES`,
 //! `SPEC_NMAX`, `SPEC_NMAX_SLOW`; restrict to categories with arguments
-//! (`bdd bdd_util add zdd approx`); `--c-only` / `--rust-only` select one implementation.
+//! (`bdd bdd_util add zdd approx order`); `--c-only` / `--rust-only` select one implementation.
 //!
 //! Verdict column: `both-fail` = C and Rust both violate the spec (a documentation/spec
 //! issue or a C bug the faithful port reproduces); `C-only` / `RUST-only` = the two
 //! implementations disagree on whether the spec holds (for `RUST-only`: a port bug).
 
 use spec_vs_c::harness::{run_checks, Check};
-use spec_vs_c::{ops_add, ops_approx, ops_bdd, ops_bdd_util, ops_zdd, CImpl, Cfg, DdImpl, RustImpl, Stats};
+use spec_vs_c::{ops_add, ops_approx, ops_bdd, ops_bdd_util, ops_order, ops_zdd, CImpl, Cfg, DdImpl, RustImpl, Stats};
 
 type Cat = (&'static str, Vec<Check>, Option<Vec<Check>>);
 
@@ -24,6 +24,7 @@ fn main() {
         ("add", ops_add::checks::<CImpl>(), Some(ops_add::checks::<RustImpl>())),
         ("zdd", ops_zdd::checks::<CImpl>(), Some(ops_zdd::checks::<RustImpl>())),
         ("approx", ops_approx::checks::<CImpl>(), Some(ops_approx::checks::<RustImpl>())),
+        ("order", ops_order::checks::<CImpl>(), Some(ops_order::checks::<RustImpl>())),
     ];
     println!("implementations: {} | {}   config: {cfg:?}", CImpl::NAME, RustImpl::NAME);
     let (mut tc, mut tr) = (Stats::default(), Stats::default());

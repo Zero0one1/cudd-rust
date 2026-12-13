@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 
 use spec_vs_c::harness::{run_checks, Check};
-use spec_vs_c::{ops_add, ops_approx, ops_bdd, ops_bdd_util, ops_zdd, CImpl, Cfg, RustImpl, Stats};
+use spec_vs_c::{ops_add, ops_approx, ops_bdd, ops_bdd_util, ops_order, ops_zdd, CImpl, Cfg, RustImpl, Stats};
 
 /// Spec items where C and Rust disagree, with the reason. `(item, failing side)`.
 const DOCUMENTED_DIFFERENCES: &[(&str, &str, &str)] = &[
@@ -117,4 +117,13 @@ fn rust_zdd_crashing_checks() {
     let st = run_checks(&Cfg::from_env(), &ops_zdd::crashing_checks::<RustImpl>());
     println!("{}", st.table());
     assert!(st.failing().is_empty(), "Rust fails: {:?}", st.failing());
+}
+
+/// Variable reordering and the order API. The check that exhausts memory on both sides
+/// (`zdd_group_tree@symm_sift_conv`) is compared in `tests/order.rs`
+/// (`rust_vs_c_order_crashing_checks`), in child processes with a memory limit.
+#[test]
+fn rust_vs_c_order() {
+    let (c, r) = run(ops_order::checks::<CImpl>(), ops_order::checks::<RustImpl>());
+    compare("order", &c, &r);
 }
