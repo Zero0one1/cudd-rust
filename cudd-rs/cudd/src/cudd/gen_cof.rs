@@ -2,9 +2,9 @@
 //!
 //! Not ported yet: `Cudd_addRestrict` and `cuddAddRestrictRecur` (they need
 //! `Cudd_bddLiteralSetIntersection` from cuddLiteral.c and
-//! `cuddAddApplyRecur(Cudd_addOr)` from G3), `Cudd_bddMinimize`,
-//! `Cudd_SubsetCompress` and `Cudd_SupersetCompress` (they need the
-//! approximation package G5).
+//! `cuddAddApplyRecur(Cudd_addOr)` from G3). `Cudd_bddMinimize`,
+//! `Cudd_SubsetCompress` and `Cudd_SupersetCompress` were ported by G5
+//! (they need the approximation package).
 
 use std::collections::HashMap;
 
@@ -1514,6 +1514,81 @@ impl DdManager {
 
         self.cudd_cache_insert2(CacheOp::BddInterpolate, l, u, r);
         Some(r.not_cond(comple))
+    }
+}
+
+/* G5: the functions of cuddGenCof.c that need the approximation package. */
+impl DdManager {
+    /// Port of `Cudd_bddMinimize`: finds a small BDD that agrees with `f`
+    /// over `c`. Returns the result if successful; `None` otherwise.
+    #[doc(alias = "Cudd_bddMinimize")]
+    pub fn bdd_minimize(&mut self, f: DdNode, c: DdNode) -> Option<DdNode> {
+        let one = self.dd_one();
+        if c == one.not() {
+            return Some(c);
+        }
+        if self.is_constant_int(f) {
+            return Some(f);
+        }
+        if f == c {
+            return Some(one);
+        }
+        if f == c.not() {
+            return Some(one.not());
+        }
+
+        let cplus = self.remap_over_approx(c, 0, 0, 1.0)?;
+        self.cudd_ref(cplus);
+        let res = match self.bdd_li_compaction(f, cplus) {
+            Some(r) => r,
+            None => {
+                self.iter_deref_bdd(cplus);
+                return None;
+            }
+        };
+        self.cudd_ref(res);
+        self.iter_deref_bdd(cplus);
+        self.cudd_deref(res);
+        Some(res)
+    }
+
+    /// Port of `Cudd_SubsetCompress`: finds a dense subset of BDD `f`.
+    ///
+    /// Density is the ratio of number of minterms to number of nodes. Uses
+    /// several techniques in series (short paths, remapping, squeezing). See
+    /// `Cudd_SubsetShortPaths` for the threshold and nvars parameters.
+    #[doc(alias = "Cudd_SubsetCompress")]
+    pub fn subset_compress(&mut self, f: DdNode, nvars: i32, threshold: i32) -> Option<DdNode> {
+        let tmp1 = self.subset_short_paths(f, nvars, threshold, 0)?;
+        self.cudd_ref(tmp1);
+        let tmp2 = match self.remap_under_approx(tmp1, nvars, 0, 0.95) {
+            Some(t) => t,
+            None => {
+                self.iter_deref_bdd(tmp1);
+                return None;
+            }
+        };
+        self.cudd_ref(tmp2);
+        self.iter_deref_bdd(tmp1);
+        let res = match self.bdd_squeeze(tmp2, f) {
+            Some(r) => r,
+            None => {
+                self.iter_deref_bdd(tmp2);
+                return None;
+            }
+        };
+        self.cudd_ref(res);
+        self.iter_deref_bdd(tmp2);
+        self.cudd_deref(res);
+        Some(res)
+    }
+
+    /// Port of `Cudd_SupersetCompress`: finds a dense superset of BDD `f`
+    /// (the complement of a dense subset of the complement).
+    #[doc(alias = "Cudd_SupersetCompress")]
+    pub fn superset_compress(&mut self, f: DdNode, nvars: i32, threshold: i32) -> Option<DdNode> {
+        let subset = self.subset_compress(f.not(), nvars, threshold);
+        subset.map(|s| s.not())
     }
 }
 

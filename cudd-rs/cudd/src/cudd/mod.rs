@@ -34,3 +34,5 @@ pub mod approx;
 pub(crate) mod level_q;
 pub mod subset_hb;
 pub mod subset_sp;
+pub mod decomp;
+pub mod split;

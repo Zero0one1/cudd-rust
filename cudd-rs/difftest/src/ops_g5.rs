@@ -90,6 +90,21 @@ extern "C" {
         threshold: c_int,
         hardlimit: c_int,
     ) -> *mut CDdNode;
+    fn Cudd_bddMinimize(dd: *mut CDdManager, f: *mut CDdNode, c: *mut CDdNode) -> *mut CDdNode;
+    fn Cudd_SubsetCompress(dd: *mut CDdManager, f: *mut CDdNode, nvars: c_int, threshold: c_int) -> *mut CDdNode;
+    fn Cudd_SupersetCompress(dd: *mut CDdManager, f: *mut CDdNode, nvars: c_int, threshold: c_int)
+        -> *mut CDdNode;
+    fn Cudd_bddApproxConjDecomp(dd: *mut CDdManager, f: *mut CDdNode, c: *mut *mut *mut CDdNode) -> c_int;
+    fn Cudd_bddApproxDisjDecomp(dd: *mut CDdManager, f: *mut CDdNode, c: *mut *mut *mut CDdNode) -> c_int;
+    fn Cudd_bddIterConjDecomp(dd: *mut CDdManager, f: *mut CDdNode, c: *mut *mut *mut CDdNode) -> c_int;
+    fn Cudd_bddIterDisjDecomp(dd: *mut CDdManager, f: *mut CDdNode, c: *mut *mut *mut CDdNode) -> c_int;
+    fn Cudd_bddGenConjDecomp(dd: *mut CDdManager, f: *mut CDdNode, c: *mut *mut *mut CDdNode) -> c_int;
+    fn Cudd_bddGenDisjDecomp(dd: *mut CDdManager, f: *mut CDdNode, c: *mut *mut *mut CDdNode) -> c_int;
+    fn Cudd_bddVarConjDecomp(dd: *mut CDdManager, f: *mut CDdNode, c: *mut *mut *mut CDdNode) -> c_int;
+    fn Cudd_bddVarDisjDecomp(dd: *mut CDdManager, f: *mut CDdNode, c: *mut *mut *mut CDdNode) -> c_int;
+    fn Cudd_SplitSet(dd: *mut CDdManager, s: *mut CDdNode, xVars: *mut *mut CDdNode, n: c_int, m: c_double)
+        -> *mut CDdNode;
+    fn Cudd_SupportIndices(dd: *mut CDdManager, f: *mut CDdNode, indices: *mut *mut c_int) -> c_int;
     fn Cudd_Deref(n: *mut CDdNode);
     fn Cudd_ReadStderr(dd: *mut CDdManager) -> *mut FILE;
     fn Cudd_SetStderr(dd: *mut CDdManager, fp: *mut FILE);
@@ -129,7 +144,30 @@ pub enum G5Op {
     /// A random sum of cubes over the current variables (core operations
     /// only), to get operands with tens of nodes.
     RandomFn(u64),
+    /// `Cudd_bddMinimize(f, c)`.
+    Minimize(usize, usize),
+    /// `Cudd_SubsetCompress(f, nvars, threshold)`.
+    SubsetCompress(usize, u64),
+    /// `Cudd_SupersetCompress(f, nvars, threshold)`.
+    SupersetCompress(usize, u64),
+    /// One of the eight `Cudd_bdd{Approx,Iter,Gen,Var}{Conj,Disj}Decomp`
+    /// (kind 0..8 in that order, conjunctive first).
+    Decomp(usize, u8),
+    /// `Cudd_SplitSet(f, xVars, n, m)`; xVars and m derived from the seed.
+    SplitSet(usize, u64),
 }
+
+/// Names of the decomposition functions, indexed by `G5Op::Decomp` kind.
+pub const DECOMP_NAMES: [&str; 8] = [
+    "ApproxConjDecomp",
+    "ApproxDisjDecomp",
+    "IterConjDecomp",
+    "IterDisjDecomp",
+    "GenConjDecomp",
+    "GenDisjDecomp",
+    "VarConjDecomp",
+    "VarDisjDecomp",
+];
 
 impl G5Op {
     /// Pool position of the first operand.
@@ -145,20 +183,28 @@ impl G5Op {
             | G5Op::SupersetHeavyBranch(a, _)
             | G5Op::SubsetShortPaths(a, _)
             | G5Op::SupersetShortPaths(a, _)
-            | G5Op::Mix(a, _, _, _) => a,
+            | G5Op::Mix(a, _, _, _)
+            | G5Op::Minimize(a, _)
+            | G5Op::SubsetCompress(a, _)
+            | G5Op::SupersetCompress(a, _)
+            | G5Op::Decomp(a, _)
+            | G5Op::SplitSet(a, _) => a,
             G5Op::RandomFn(_) => 0,
         }
     }
 
-    /// Name of the operation (variant name).
+    /// Name of the operation (variant name; decompositions by function).
     pub fn name(&self) -> String {
+        if let G5Op::Decomp(_, k) = self {
+            return DECOMP_NAMES[*k as usize].to_string();
+        }
         let n = format!("{:?}", self);
         n.split('(').next().unwrap().to_string()
     }
 }
 
 /// Number of distinct G5 operations (for the coverage test).
-pub const G5_OP_COUNT: usize = 12;
+pub const G5_OP_COUNT: usize = 24;
 
 /// Generates a G5 operation. `big` is the pool position of a large
 /// function; three quarters of the time it is the first operand.
@@ -169,6 +215,14 @@ pub fn gen_g5(rng: &mut Rng, big: usize) -> G5Op {
     match rng.below(8) {
         0 => return G5Op::Mix(a, b, rng.below(1 << 16), rng.below(1 << 16)),
         1 => return G5Op::RandomFn(s),
+        _ => {}
+    }
+    match rng.below(16) {
+        10 => return G5Op::Minimize(a, b),
+        11 => return G5Op::SubsetCompress(a, s),
+        12 => return G5Op::SupersetCompress(a, s),
+        13 | 14 => return G5Op::Decomp(a, (s % 8) as u8),
+        15 => return G5Op::SplitSet(a, s),
         _ => {}
     }
     match rng.below(10) {
@@ -246,6 +300,19 @@ pub fn random_cubes(size: usize, s: u64) -> Vec<(Vec<usize>, Vec<bool>)> {
             (vars, ph)
         })
         .collect()
+}
+
+/// `Cudd_SplitSet` arguments: whether xVars is the support (else all
+/// variables), and m (from the minterm count of f over n variables; one
+/// case in 16 asks for more than 2^n minterms).
+pub fn split_params(count: f64, n: i32, s: u64) -> f64 {
+    if s % 16 == 0 {
+        return 2.0f64.powi(n) + 1.0;
+    }
+    if count <= 0.0 {
+        return (s % 3) as f64;
+    }
+    ((s >> 8) % (count as u64 + 1)) as f64
 }
 
 /// Result of a G5 operation on one side.
@@ -328,10 +395,78 @@ impl CSide {
         (r, m.finish())
     }
 
+    /// Decompositions and SplitSet (results not of the plain node kind).
+    fn apply_g5_ext(&mut self, op: &G5Op, size: usize, dag: i32) -> Option<G5Result<*mut CDdNode>> {
+        let _ = dag;
+        match *op {
+            G5Op::Decomp(a, k) => {
+                let (res, text) = self.with_stderr(|c| {
+                    let mut arr: *mut *mut CDdNode = std::ptr::null_mut();
+                    let f = c.g5(a);
+                    // SAFETY: f is referenced; C allocates arr on success.
+                    unsafe {
+                        let n = match k {
+                            0 => Cudd_bddApproxConjDecomp(c.dd, f, &mut arr),
+                            1 => Cudd_bddApproxDisjDecomp(c.dd, f, &mut arr),
+                            2 => Cudd_bddIterConjDecomp(c.dd, f, &mut arr),
+                            3 => Cudd_bddIterDisjDecomp(c.dd, f, &mut arr),
+                            4 => Cudd_bddGenConjDecomp(c.dd, f, &mut arr),
+                            5 => Cudd_bddGenDisjDecomp(c.dd, f, &mut arr),
+                            6 => Cudd_bddVarConjDecomp(c.dd, f, &mut arr),
+                            _ => Cudd_bddVarDisjDecomp(c.dd, f, &mut arr),
+                        };
+                        let v: Vec<*mut CDdNode> = (0..n.max(0) as usize).map(|i| *arr.add(i)).collect();
+                        if n > 0 {
+                            free(arr as *mut c_void);
+                        }
+                        (n, v)
+                    }
+                });
+                let text = format!("err {} {}#meta n {}", err_code_c(self.dd), text, res.0);
+                Some(if res.0 == 0 { G5Result::Nodes(None, text) } else { G5Result::Nodes(Some(res.1), text) })
+            }
+            G5Op::SplitSet(a, s) => {
+                let f = self.g5(a);
+                let dd = self.dd;
+                // SAFETY: plain C calls; arrays have the sizes C expects.
+                let (mut xvars, n) = unsafe {
+                    if (s >> 4) & 1 == 1 {
+                        let mut idx: *mut c_int = std::ptr::null_mut();
+                        let k = Cudd_SupportIndices(dd, f, &mut idx);
+                        let v: Vec<*mut CDdNode> =
+                            (0..k as usize).map(|i| crate::ffi::Cudd_bddIthVar(dd, *idx.add(i))).collect();
+                        if !idx.is_null() {
+                            free(idx as *mut c_void);
+                        }
+                        (v, k)
+                    } else {
+                        ((0..size).map(|i| crate::ffi::Cudd_bddIthVar(dd, i as c_int)).collect::<Vec<_>>(), size as c_int)
+                    }
+                };
+                let count = unsafe { crate::ffi::Cudd_CountMinterm(dd, f, n) };
+                let m = split_params(count, n, s);
+                let (node, text) =
+                    self.with_stderr(|c| unsafe { Cudd_SplitSet(c.dd, f, xvars.as_mut_ptr(), n, m) });
+                let text = format!("err {} {}#meta m {}", err_code_c(self.dd), text, m);
+                if node.is_null() {
+                    return Some(G5Result::Node(None, text));
+                }
+                // SAFETY: node is a valid result of this manager.
+                unsafe { crate::ffi::Cudd_Ref(node) };
+                self.pool.push(node);
+                Some(G5Result::Node(Some(node), text))
+            }
+            _ => None,
+        }
+    }
+
     /// Applies a G5 operation; node results are referenced and pushed.
     pub fn apply_g5(&mut self, op: &G5Op) -> G5Result<*mut CDdNode> {
         let size = unsafe { crate::ffi::Cudd_ReadSize(self.dd) } as usize;
         let dag = self.dag_size(self.g5(op.first_operand()));
+        if let Some(r) = self.apply_g5_ext(op, size, dag) {
+            return r;
+        }
         let (node, text) = self.with_stderr(|c| {
             let dd = c.dd;
             // SAFETY: all pointers come from this manager and are referenced.
@@ -401,6 +536,16 @@ impl CSide {
                         Cudd_Deref(f);
                         f
                     }
+                    G5Op::Minimize(a, b) => Cudd_bddMinimize(dd, c.g5(a), c.g5(b)),
+                    G5Op::SubsetCompress(a, s) => {
+                        let p = params(size, dag, s);
+                        Cudd_SubsetCompress(dd, c.g5(a), p.num_vars_sp, p.threshold)
+                    }
+                    G5Op::SupersetCompress(a, s) => {
+                        let p = params(size, dag, s);
+                        Cudd_SupersetCompress(dd, c.g5(a), p.num_vars_sp, p.threshold)
+                    }
+                    G5Op::Decomp(..) | G5Op::SplitSet(..) => unreachable!(),
                     G5Op::Mix(a, b, x, y) => {
                         let t = crate::ffi::Cudd_bddXor(dd, c.g5(b), c.g5(x));
                         crate::ffi::Cudd_Ref(t);
@@ -434,11 +579,58 @@ impl RSide {
         (r, buf.text())
     }
 
+    /// Decompositions and SplitSet (results not of the plain node kind).
+    fn apply_g5_ext(&mut self, op: &G5Op, size: usize) -> Option<G5Result<DdNode>> {
+        match *op {
+            G5Op::Decomp(a, k) => {
+                let f = self.pool[a % self.pool.len()];
+                let ((n, v), text) = self.with_stderr(|r| match k {
+                    0 => r.dd.bdd_approx_conj_decomp(f),
+                    1 => r.dd.bdd_approx_disj_decomp(f),
+                    2 => r.dd.bdd_iter_conj_decomp(f),
+                    3 => r.dd.bdd_iter_disj_decomp(f),
+                    4 => r.dd.bdd_gen_conj_decomp(f),
+                    5 => r.dd.bdd_gen_disj_decomp(f),
+                    6 => r.dd.bdd_var_conj_decomp(f),
+                    _ => r.dd.bdd_var_disj_decomp(f),
+                });
+                let text = format!("err {} {}#meta n {}", err_code_r(&mut self.dd), text, n);
+                Some(if n == 0 { G5Result::Nodes(None, text) } else { G5Result::Nodes(Some(v), text) })
+            }
+            G5Op::SplitSet(a, s) => {
+                let f = self.pool[a % self.pool.len()];
+                let (xvars, n): (Vec<DdNode>, i32) = if (s >> 4) & 1 == 1 {
+                    let idx = self.dd.support_indices(f);
+                    let k = idx.len() as i32;
+                    (idx.iter().map(|&i| self.dd.bdd_ith_var(i).unwrap()).collect(), k)
+                } else {
+                    ((0..size).map(|i| self.dd.bdd_ith_var(i as i32).unwrap()).collect(), size as i32)
+                };
+                let count = self.dd.count_minterm(f, n);
+                let m = split_params(count, n, s);
+                let (node, text) = self.with_stderr(|r| r.dd.split_set(f, &xvars, n, m));
+                let text = format!("err {} {}#meta m {}", err_code_r(&mut self.dd), text, m);
+                Some(match node {
+                    None => G5Result::Node(None, text),
+                    Some(nd) => {
+                        self.dd.ref_(nd);
+                        self.pool.push(nd);
+                        G5Result::Node(Some(nd), text)
+                    }
+                })
+            }
+            _ => None,
+        }
+    }
+
     /// Applies a G5 operation; node results are referenced and pushed.
     pub fn apply_g5(&mut self, op: &G5Op) -> G5Result<DdNode> {
         let size = self.dd.read_size() as usize;
         let operand = self.pool[op.first_operand() % self.pool.len()];
         let dag = self.dd.dag_size(operand);
+        if let Some(r) = self.apply_g5_ext(op, size) {
+            return r;
+        }
         let (node, text) = self.with_stderr(|r| {
             let dd = &mut r.dd;
             match *op {
@@ -516,6 +708,21 @@ impl RSide {
                     dd.deref(f);
                     Some(f)
                 }
+                G5Op::Minimize(a, b) => {
+                    let n = r.pool.len();
+                    dd.bdd_minimize(r.pool[a % n], r.pool[b % n])
+                }
+                G5Op::SubsetCompress(a, s) => {
+                    let p = params(size, dag, s);
+                    let f = r.pool[a % r.pool.len()];
+                    dd.subset_compress(f, p.num_vars_sp, p.threshold)
+                }
+                G5Op::SupersetCompress(a, s) => {
+                    let p = params(size, dag, s);
+                    let f = r.pool[a % r.pool.len()];
+                    dd.superset_compress(f, p.num_vars_sp, p.threshold)
+                }
+                G5Op::Decomp(..) | G5Op::SplitSet(..) => unreachable!(),
                 G5Op::Mix(a, b, x, y) => {
                     let n = r.pool.len();
                     let t = dd.bdd_xor(r.pool[b % n], r.pool[x % n]).unwrap();
@@ -628,7 +835,8 @@ pub fn run_g5(cfg: &RunConfig, g5_percent: usize) -> Result<(RunStats, G5Stats),
                     if ct != rt {
                         return Err(what(format!("error stream / code differ:\n  C    {:?}\n  Rust {:?}", ct, rt)));
                     }
-                    if ct.len() > "err 0 ".len() {
+                    let ct_err = ct.rsplit_once("#meta").map_or(ct.as_str(), |p| p.0);
+                    if ct_err.len() > "err 0 ".len() {
                         g5.bump(&op, 5, 1);
                     }
                     Ok(())
@@ -653,6 +861,9 @@ pub fn run_g5(cfg: &RunConfig, g5_percent: usize) -> Result<(RunStats, G5Stats),
                     (G5Result::Nodes(Some(cv), ct), G5Result::Nodes(Some(rv), rt)) => {
                         check_text(&ct, &rt, &mut g5)?;
                         g5.bump(&op, 4, cv.len());
+                        if cv.len() > 1 {
+                            g5.bump(&op, 6, 1);
+                        }
                         if cv.len() != rv.len() {
                             return Err(what(format!("vector lengths C {} Rust {}", cv.len(), rv.len())));
                         }
