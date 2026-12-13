@@ -11,8 +11,12 @@ mkdir -p "$out"
 inc="-I$cfg -I$src/cudd -I$src/st -I$src/mtr -I$src/epd -I$src/util"
 gcc -E -P $inc "$here/csrc/c_side.c" -o "$out/c_side.i"
 gcc -E -P $inc "$src/cudd/cuddTable.c" -o "$out/cuddTable.i"
+gcc -E -P $inc "$src/cudd/cuddApa.c" -o "$out/cuddApa.i"
 h=$1; shift
 cd "$here"
-cargo kani --target-dir "$out/target" -Z c-ffi \
-  --c-lib "$out/c_side.i" --c-lib "$out/cuddTable.i" \
+ulimit -s unlimited
+ulimit -v 8388608
+export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
+timeout 1200 cargo kani --target-dir "$out/target" -Z c-ffi \
+  --c-lib "$out/c_side.i" --c-lib "$out/cuddTable.i" --c-lib "$out/cuddApa.i" \
   --exact --harness "harnesses::$h" "$@"

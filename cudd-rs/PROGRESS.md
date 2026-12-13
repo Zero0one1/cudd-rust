@@ -290,6 +290,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | V-spec | executable spec `spec/` + `spec-vs-c/` (C and Rust adapters) | done for bdd, bdd_util, add (C and Rust); zdd, approx (C only) | Branch `trans-v2-spec`. 233 spec items, AMBIGUITIES.md 122 entries. Port divergence: `Cudd_bddIsVar(!x)` returns 1 (C: 0 via UB; doc: 0), fix suggested in api.rs:194. |
 | X-cpp | cplusplus/cuddObj.hh, cuddObj.cc (+ testobj.cc, testmulti.cc) | ported (awaiting integrator) | Branch `trans-v2-xcpp`. Module `cudd::obj` (`Cudd`, `Bdd`, `Add`, `Zdd`, `CuddError`; design in `cudd/src/obj/DESIGN_OBJ.md`). api_map X-cpp rows: **410/496 ported** (353 methods matched by `#[doc(alias)]`, 57 constructors/destructors/operators/assignments as `Clone`/`Drop`/`std::ops`/`PartialEq`/`PartialOrd`), 5 not ported on purpose (empty constructors `BDD()`/`ADD()`/`ZDD()`/`ABDD()`, `DD::operator bool`), 81 pending because the C function is not on trans-v2: ZDD algebra/printing/tree/port + ZDD operators (G4a), approx/decomp/subset/dump/factored form + `operator<<` (G5), `ADD::Restrict` (`Cudd_addRestrict`). Every row whose C callees exist is ported. Tests: `cudd/tests/obj_testobj.rs` (testobj.cc; 209 of 602 filtered C-binary lines compared, 393 pending G4a/G5), `cudd/tests/obj_testmulti.rs` (equals `multi.out`), `cudd/tests/obj_refcount.rs` (12 tests). Examples `cudd/examples/{n_queens,reachability,add_arithmetic}.rs`; `cudd-rs/README.md` "Using cudd-rs" |
 | PERF | (no C files; `bench/`) | done | Branch `trans-v2-perf`. `cudd-bench` crate (C vs Rust on identical workloads, FFI to libcudd.a; `cargo build -p cudd-bench --profile perf`). Rust/C wall time geomean 1.04 -> 0.91 over 28 workloads, peak RSS about 40% below C, instructions 1.59x -> 1.31x C. Behaviour gated by bit-identical bench fingerprints (all counters) plus tests and difftest. Details: `bench/RESULTS.md` |
+| VERIF-1 | (no C files; `cudd/src/verif_kani.rs`, `verif/`) | partial (L1, L2, L6 proven; L3-L5 intractable with Kani, see notes) | Branch `trans-v2-verif`. Kani 0.68 / CBMC 6.11 bounded proofs. Proven for all inputs: handle algebra and the `index<<4` pseudo-pointer encoding (5 harnesses), unique-table and cache hashes stay in bounds for every valid shift plus the rehash split law (4), cache keys of 3-operand tags are injective and never equal 2-/1-operand keys, tags distinct (3); C-vs-Rust (CBMC, real C macros/sources via `-Z c-ffi`): `ddHash`, unique-table slot, both cache slots, `Cudd_ApaAdd/Subtract/Compare/ShiftRight/PowerOfTwo` equal on all inputs. Manager-level harnesses (unique-table canonicity, ite/and truth tables, GC safety) are written but out of reach: a concrete `Cudd_Init` alone costs 213 s / 3.7 GB, one symbolic `cuddUniqueInter` exceeds 8 GB. Two C defects kept (Deviations). Kani-only hook `DD_MEM_CHUNK = 16` (Design issues). Write-up: `verif/REPORT.md` |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -745,8 +746,23 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   limit; before, the Rust handles silently wrapped beyond 2^31 nodes.
 - Computed-table entries keep 32-bit keys (16 bytes instead of C's 32). Lossless under the limit above.
 
+- VERIF-1, C defects kept (pinned by `cudd/tests/verif_c_defects.rs`):
+  `Cudd_Prime` tests divisors while `(unsigned)(i * i) <= p`; above 65535^2 the square wraps, so
+  every prime there is rejected and the search wraps past 2^32: `Cudd_Prime(4294967291) == 1` in
+  libcudd.a and in the port (also `Cudd_Prime(2) == 3` and `Cudd_Prime(0) == 1`). Unused near
+  2^32 inside CUDD. `Cudd_ApaIntDivision` (deprecated in C) divides through `double`: with
+  2-digit dividends the quotient digit can round up to 2^32 and wrap to 0
+  (`0xfffffffe_ffffffff / 0xffffffff` gives q = 0, r = 0 in C and Rust); found by the Kani
+  harness `apa_int_division_exact`. Not called inside CUDD (only by `Cudd_ApaCompareRatios`).
+
 ## Design issues
 
+- VERIF-1 Kani hook: `DD_MEM_CHUNK` is 16 under `cfg(kani)` (1022 otherwise; normal builds are
+  unchanged). With 1022 the model checker must unroll 1022-iteration allocation and GC loops and
+  a concrete `Cudd_Init` did not finish in 20 min (> 5.5 GB). Only chunk-granular memory
+  accounting differs, which matters to table policies far beyond the bounded scenarios.
+  `cudd/src/lib.rs` has `#[cfg(kani)] pub mod verif_kani` (exports for `verif/`), and
+  `cudd/Cargo.toml` declares `cfg(kani)` for `check-cfg`.
 - V-spec: `bdd_is_var` (api.rs:194) returns 1 for a complemented projection function; C's
   cuddAPI.c:241 reads the complemented pointer (UB) and returns 0, which the doc and the spec
   require. Suggested core-fix: `!f.is_complement() && ...`. Found by `spec-vs-c` (`rust_port` test).

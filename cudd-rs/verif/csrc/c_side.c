@@ -29,3 +29,18 @@ unsigned c_cache_posn3(unsigned long long op, unsigned long long f,
     uh = (ptruint) as_ptr(h);
     return ddCHash2(uh, uf, ug, shift);
 }
+
+/* Kani's c-ffi cannot link Rust declarations of `void` C functions (it
+ * declares them as returning a unit struct), so void Apa functions are
+ * called through int-returning wrappers. */
+int c_ApaShiftRight(int digits, DdApaDigit in, DdConstApaNumber a, DdApaNumber b)
+{
+    Cudd_ApaShiftRight(digits, in, a, b);
+    return 0;
+}
+
+int c_ApaPowerOfTwo(int digits, DdApaNumber number, int power)
+{
+    Cudd_ApaPowerOfTwo(digits, number, power);
+    return 0;
+}
