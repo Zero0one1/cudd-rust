@@ -1856,7 +1856,7 @@ pub unsafe extern "C" fn Cudd_bddIsVarEssential(manager: *mut DdManagerC, f: *mu
 pub unsafe extern "C" fn Cudd_DumpBlif(dd: *mut DdManagerC, n: c_int, f: *mut *mut DdNodeC, inames: *const *const c_char, onames: *const *const c_char, mname: *mut c_char, fp: *mut FILE, mv: c_int) -> c_int {
     let (dd, _) = unsafe { mgr(dd) };
     let f_v = unsafe { nodes_in(f, n as i32) };
-    let inames_s = unsafe { names_in(inames, dd.read_size()) };
+    let inames_s = unsafe { names_in_used(inames, &used_indices(dd, &f_v, dd.read_size())) };
     let inames_r = strs(&inames_s);
     let onames_s = unsafe { names_in(onames, n as i32) };
     let onames_r = strs(&onames_s);
@@ -1869,7 +1869,7 @@ pub unsafe extern "C" fn Cudd_DumpBlif(dd: *mut DdManagerC, n: c_int, f: *mut *m
 pub unsafe extern "C" fn Cudd_DumpBlifBody(dd: *mut DdManagerC, n: c_int, f: *mut *mut DdNodeC, inames: *const *const c_char, onames: *const *const c_char, fp: *mut FILE, mv: c_int) -> c_int {
     let (dd, _) = unsafe { mgr(dd) };
     let f_v = unsafe { nodes_in(f, n as i32) };
-    let inames_s = unsafe { names_in(inames, dd.read_size()) };
+    let inames_s = unsafe { names_in_used(inames, &used_indices(dd, &f_v, dd.read_size())) };
     let inames_r = strs(&inames_s);
     let onames_s = unsafe { names_in(onames, n as i32) };
     let onames_r = strs(&onames_s);
@@ -1881,7 +1881,7 @@ pub unsafe extern "C" fn Cudd_DumpBlifBody(dd: *mut DdManagerC, n: c_int, f: *mu
 pub unsafe extern "C" fn Cudd_DumpDot(dd: *mut DdManagerC, n: c_int, f: *mut *mut DdNodeC, inames: *const *const c_char, onames: *const *const c_char, fp: *mut FILE) -> c_int {
     let (dd, _) = unsafe { mgr(dd) };
     let f_v = unsafe { nodes_in(f, n as i32) };
-    let inames_s = unsafe { names_in(inames, dd.read_size()) };
+    let inames_s = unsafe { names_in_used(inames, &used_indices(dd, &f_v, dd.read_size())) };
     let inames_r = strs(&inames_s);
     let onames_s = unsafe { names_in(onames, n as i32) };
     let onames_r = strs(&onames_s);
@@ -1893,7 +1893,7 @@ pub unsafe extern "C" fn Cudd_DumpDot(dd: *mut DdManagerC, n: c_int, f: *mut *mu
 pub unsafe extern "C" fn Cudd_DumpDaVinci(dd: *mut DdManagerC, n: c_int, f: *mut *mut DdNodeC, inames: *const *const c_char, onames: *const *const c_char, fp: *mut FILE) -> c_int {
     let (dd, _) = unsafe { mgr(dd) };
     let f_v = unsafe { nodes_in(f, n as i32) };
-    let inames_s = unsafe { names_in(inames, dd.read_size()) };
+    let inames_s = unsafe { names_in_used(inames, &used_indices(dd, &f_v, dd.read_size())) };
     let inames_r = strs(&inames_s);
     let onames_s = unsafe { names_in(onames, n as i32) };
     let onames_r = strs(&onames_s);
@@ -1905,7 +1905,7 @@ pub unsafe extern "C" fn Cudd_DumpDaVinci(dd: *mut DdManagerC, n: c_int, f: *mut
 pub unsafe extern "C" fn Cudd_DumpDDcal(dd: *mut DdManagerC, n: c_int, f: *mut *mut DdNodeC, inames: *const *const c_char, onames: *const *const c_char, fp: *mut FILE) -> c_int {
     let (dd, _) = unsafe { mgr(dd) };
     let f_v = unsafe { nodes_in(f, n as i32) };
-    let inames_s = unsafe { names_in(inames, dd.read_size()) };
+    let inames_s = unsafe { names_in_used(inames, &used_indices(dd, &f_v, dd.read_size())) };
     let inames_r = strs(&inames_s);
     let onames_s = unsafe { names_in(onames, n as i32) };
     let onames_r = strs(&onames_s);
@@ -1917,7 +1917,7 @@ pub unsafe extern "C" fn Cudd_DumpDDcal(dd: *mut DdManagerC, n: c_int, f: *mut *
 pub unsafe extern "C" fn Cudd_DumpFactoredForm(dd: *mut DdManagerC, n: c_int, f: *mut *mut DdNodeC, inames: *const *const c_char, onames: *const *const c_char, fp: *mut FILE) -> c_int {
     let (dd, _) = unsafe { mgr(dd) };
     let f_v = unsafe { nodes_in(f, n as i32) };
-    let inames_s = unsafe { names_in(inames, dd.read_size()) };
+    let inames_s = unsafe { names_in_used(inames, &used_indices(dd, &f_v, dd.read_size())) };
     let inames_r = strs(&inames_s);
     let onames_s = unsafe { names_in(onames, n as i32) };
     let onames_r = strs(&onames_s);
@@ -1928,7 +1928,7 @@ pub unsafe extern "C" fn Cudd_DumpFactoredForm(dd: *mut DdManagerC, n: c_int, f:
 #[no_mangle]
 pub unsafe extern "C" fn Cudd_FactoredFormString(dd: *mut DdManagerC, f: *mut DdNodeC, inames: *const *const c_char) -> *mut c_char {
     let (dd, _) = unsafe { mgr(dd) };
-    let inames_s = unsafe { names_in(inames, dd.read_size()) };
+    let inames_s = unsafe { names_in_used(inames, &used_indices(dd, &[node_in(f)], dd.read_size())) };
     let inames_r = strs(&inames_s);
     match dd.factored_form_string(node_in(f), inames_r.as_deref()) { Some(s) => malloc_str(&s), None => std::ptr::null_mut() }
 }
@@ -2687,6 +2687,13 @@ pub unsafe extern "C" fn Cudd_zddReduceHeap(table: *mut DdManagerC, heuristic: c
     dd.zdd_reduce_heap(reord(heuristic), minsize as i32) as c_int
 }
 
+/// `int Cudd_zddShuffleHeap(DdManager * table, int * permutation)` (cudd.h).
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_zddShuffleHeap(table: *mut DdManagerC, permutation: *mut c_int) -> c_int {
+    let (dd, _) = unsafe { mgr(table) };
+    dd.zdd_shuffle_heap(unsafe { arr_in(permutation, dd.read_zdd_size()) }) as c_int
+}
+
 /// `DdNode * Cudd_zddIte(DdManager * dd, DdNode * f, DdNode * g, DdNode * h)` (cudd.h).
 #[no_mangle]
 pub unsafe extern "C" fn Cudd_zddIte(dd: *mut DdManagerC, f: *mut DdNodeC, g: *mut DdNodeC, h: *mut DdNodeC) -> *mut DdNodeC {
@@ -2743,6 +2750,13 @@ pub unsafe extern "C" fn Cudd_zddChange(dd: *mut DdManagerC, P: *mut DdNodeC, va
     node_opt_out(slot_, dd.zdd_change(node_in(P), var as i32))
 }
 
+/// `void Cudd_zddSymmProfile(DdManager * table, int lower, int upper)` (cudd.h).
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_zddSymmProfile(table: *mut DdManagerC, lower: c_int, upper: c_int) {
+    let (dd, _) = unsafe { mgr(table) };
+    dd.zdd_symm_profile(lower as i32, upper as i32);
+}
+
 /// `int Cudd_zddPrintMinterm(DdManager * zdd, DdNode * node)` (cudd.h).
 #[no_mangle]
 pub unsafe extern "C" fn Cudd_zddPrintMinterm(zdd: *mut DdManagerC, node: *mut DdNodeC) -> c_int {
@@ -2776,7 +2790,7 @@ pub unsafe extern "C" fn Cudd_zddSupport(dd: *mut DdManagerC, f: *mut DdNodeC) -
 pub unsafe extern "C" fn Cudd_zddDumpDot(dd: *mut DdManagerC, n: c_int, f: *mut *mut DdNodeC, inames: *const *const c_char, onames: *const *const c_char, fp: *mut FILE) -> c_int {
     let (dd, _) = unsafe { mgr(dd) };
     let f_v = unsafe { nodes_in(f, n as i32) };
-    let inames_s = unsafe { names_in(inames, dd.read_zdd_size()) };
+    let inames_s = unsafe { names_in_used(inames, &used_indices(dd, &f_v, dd.read_zdd_size())) };
     let inames_r = strs(&inames_s);
     let onames_s = unsafe { names_in(onames, n as i32) };
     let onames_r = strs(&onames_s);

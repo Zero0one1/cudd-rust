@@ -67,6 +67,10 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | san | ASan/UBSan audit of C defects | .temp/wt/san | 20:32 | | | |
 | ergo | additive obj conveniences | .temp/wt/ergo | 20:32 | | | |
 | capi | (done) C-ABI | .temp/wt/capi | 19:52 | 20:45 | 343k | MERGED a1d8ce3 |
+| perf2 | 2nd perf pass | .temp/wt/perf2 | 21:32 | | | |
+| gaps | mutation-gap tests | .temp/wt/gaps | 21:32 | | | |
+| g3 (g3fix) | addApply NULL-on-reorder fix | .temp/wt/g3fix | 21:28 | | | |
+| g1a (g1a-flake) | NonSimCompose harness flake | .temp/wt/g1a-flake | 21:20 | | | |
 | review | old-attempt review.md (text) | .temp/wt/review (read-only) | 20:56 | | | |
 | stress | stress/robustness regimes | .temp/wt/stress | 20:57 | | | |
 | g5 (flakefix) | soft counters for g1b/g5 lockstep | .temp/wt/flakefix | 20:48 | | | |
@@ -366,8 +370,39 @@ rules, gates, hazards, conflict-avoidance).
   overread in its shim. **nanotrav 13/13 golden** (12f3d5f). Hard counters match C on all 13 circuits. It also found that the
   g7tests merge dropped the G4a design-issue bullets from PROGRESS.md and restored them. Both are queued.
   Lesson: union-merging PROGRESS.md by hand loses lines; the integrator should diff sections after each merge.
+- 22:05 **MUT done** (361k, 2.7 h): 256 viable mutants.
+  - Kill rate: 67% as configured, 70% running every suite, 80% with 5 new small tests.
+  - By layer: oracle 55%, difftest 61%, golden 20%.
+  - Reordering is only verifiable by comparing against C (oracle 46% vs difftest 88%).
+  - Weak spots: dropped reorder retries (19%), skipped cache inserts (0%), Regular→Not (22%; mostly equivalent in Rust).
+  - Cheapest gains: forced-autodyn property tests and cache-contract tests.
+  - 3 new C defects; the worst is addApply(Minus) under in-call reordering (C segfaults, the port is wrong). The g3 agent is
+    fixing it on g3fix. Ran the mut cleanup script (2.8G; also removed the agent's stray 24-byte /tmp file).
+- NOTE: the real clock was 21:30 at this tick. The event labels 21:25–22:05 above ran ahead by up to about 35 min.
+  From now on, take labels from `date -u`.
+- 21:30 (real) usage 28%: about 3%/h for the last 20 min, 4.9%/h on average, projecting about 70%. **Launched 2 agents:**
+  - PERF2 (a1d564f96f6b30fcb, wt/perf2): reordering, ZDD and dddmp benches; SwapInPlace/DagSize/permute hotspots;
+    bit-identical gate.
+  - GAPS (a10b3dda57d1bb9ca, wt/gaps): mutation-study gaps: fault injection for error paths, cache contract, the ZDD paths
+    no test runs, memory_in_use, and a re-run of the survivor list.
+  Merged so far: san + st_strhash core-fix (e6a6db0). Integrator queue: flakefix, ergo, capi2, nanotrav, mut.
+- 21:45 verif cc28f2d: L3–L5 recorded as intractable (cuddUniqueInter step out of memory at 8 GiB, 340–446 s). FFI proofs are done
+  for ddHash, the cache slots, Cudd_Prime (<2^8) and ApaCompare; Kani found that ApaIntDivision is inexact (C defect, kept).
+  g1a-flake 6b666f4: a model of the C recursion classifies each NonSimCompose call as cache-(in)dependent; the strict
+  comparison is stronger than before.
+  g3fix 5e4a7df: ADD apply operators propagate terminal-case failure (fixes the C segfault on Minus under reorder); queued.
+- 21:55 **Integrator round: merged g4b, ergo, st_strhash fix, san, capi2, nanotrav, mut, g1a-flake.** trans-v2 = 764ef97,
+  323/323 tests, 0 warnings, 0 rustdoc warnings. It checked the g4b generator restrictions against the C source and its own
+  C probes; all are justified.
+  - It audited all 64 merges for lost PROGRESS.md lines; only the 18 G4a lines were lost (restored by nanotrav).
+  - HOLD flakefix: `keys-dead` depends on GC timing, so it isn't a valid live measure; use CheckZeroRef. Sent back to g5.
+  - HOLD g3fix: the Minus negation failure without a reorder is defined in C ("not terminal, continue"); narrow the fix to
+    reordered==1. Sent back to g3.
+  The integrator's careful holds are paying off: both were subtle.
 
 ## Lessons (verification)
+- Mutation study: forcing auto-reordering inside every API call is the cheapest strong test; it killed mutants no difftest
+  reached and exposed 2 C defects. Run every suite rather than scaling up one.
 - Label every call in a probe and use a watchdog that names the running op. Classify a hang by RSS: flat means a loop,
   growing means blowup. The manager's own early probe blamed an unlabelled infinite loop on 4 innocent functions.
 - Sanitizers and differential testing barely overlap. Differential harnesses must guard against C UB, so they run clean
@@ -407,6 +442,7 @@ rules, gates, hazards, conflict-avoidance).
 | 20:30 | 24% | 3%/h; projecting about 70%. Added SAN and ERGO. |
 | 20:50 | 25% | about 3%/h recently, 5%/h on average; projecting 60–70%. Added REVIEW and STRESS. |
 | 21:10 | 27% | 6%/h; projecting about 80%. The g4b follow-ups (nanotrav, xcpp, capi) will add more. Hold. |
+| 21:30 | 28% | 3%/h recently, 4.9%/h average; projecting about 70%. Added PERF2 and GAPS. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |

@@ -1,0 +1,234 @@
+{
+ "M006": {
+  "class": "i-equivalent",
+  "note": "`ff` only feeds `index_of`, which masks the complement bit"
+ },
+ "M014": {
+  "class": "i-equivalent",
+  "note": "peak counter: `live >= peak` stores the same value"
+ },
+ "M019": {
+  "class": "i-equivalent",
+  "note": "stacked handle is only used through `idx()`"
+ },
+ "M024": {
+  "class": "i-equivalent",
+  "note": "disables an early NON_CONSTANT exit of `bddIteConstant`; recursion returns the same answer"
+ },
+ "M032": {
+  "class": "i-equivalent",
+  "note": "handle only used via `index_of`/`cudd_t` (complement bit masked)"
+ },
+ "M045": {
+  "class": "i-equivalent",
+  "note": "`ff` only used via `node()`/`index_of`/`cudd_t` (complement bit masked)"
+ },
+ "M058": {
+  "class": "i-equivalent",
+  "note": "`data` only used via `idx()`"
+ },
+ "M071": {
+  "class": "i-equivalent",
+  "note": "`gg` only used via `index_of`/`cudd_t`"
+ },
+ "M083": {
+  "class": "i-equivalent",
+  "note": "`nn` only used via `idx()`"
+ },
+ "M104": {
+  "class": "i-equivalent",
+  "note": "boolean difference of !f equals that of f"
+ },
+ "M117": {
+  "class": "i-equivalent",
+  "note": "`lr` only used via `index_of`/`cudd_t`"
+ },
+ "M143": {
+  "class": "i-equivalent",
+  "note": "`lr` only used via `index_of`/`cudd_t`"
+ },
+ "M156": {
+  "class": "i-equivalent",
+  "note": "`cr` only used via `index_of`/`cudd_t`"
+ },
+ "M018": {
+  "class": "i-equivalent (perf only)",
+  "note": "operand normalisation in `bddVarToCanonical` (cache efficiency only)"
+ },
+ "M086": {
+  "class": "i-equivalent (perf only)",
+  "note": "`f > g` swap is a cache normalisation"
+ },
+ "M112": {
+  "class": "i-equivalent (perf only)",
+  "note": "changes only when the and-abstract result is looked up in the cache"
+ },
+ "M103": {
+  "class": "i-equivalent (perf only)",
+  "note": "changes only when the NPAnd result is looked up in the cache"
+ },
+ "M070": {
+  "class": "i-equivalent (perf only)",
+  "note": "changes only when the AND result is cached"
+ },
+ "M038": {
+  "class": "i-equivalent (perf only)",
+  "note": "cache resize keeps only empty entries (cache emptied on resize)"
+ },
+ "M133": {
+  "class": "i-equivalent (perf only)",
+  "note": "skips one cache insert in a rare branch of and-abstract"
+ },
+ "M120": {
+  "class": "i-equivalent (perf only)",
+  "note": "skips the interpolate cache insert in the `topl < topu` branch; not covered by the cache-contract test"
+ },
+ "M009": {
+  "class": "ii-gap",
+  "note": "skipped ite-constant cache insert: killed by repeated_call_is_a_cache_hit"
+ },
+ "M035": {
+  "class": "ii-gap",
+  "note": "skipped ite-constant cache insert: killed by repeated_call_is_a_cache_hit"
+ },
+ "M074": {
+  "class": "ii-gap",
+  "note": "skipped ite-constant cache insert: killed by repeated_call_is_a_cache_hit"
+ },
+ "M022": {
+  "class": "ii-gap",
+  "note": "killed by repeated_call_is_a_cache_hit"
+ },
+ "M023": {
+  "class": "ii-gap",
+  "note": "bdd_leq ignores cache hits: killed by repeated_call_is_a_cache_hit"
+ },
+ "M048": {
+  "class": "ii-gap",
+  "note": "killed by repeated_call_is_a_cache_hit"
+ },
+ "M061": {
+  "class": "ii-gap",
+  "note": "killed by repeated_call_is_a_cache_hit"
+ },
+ "M062": {
+  "class": "ii-gap",
+  "note": "lookup hits ignored; caught by difftest only at scale x5 (keys/dead differ because hits also reclaim dead nodes); killed by repeated_call_is_a_cache_hit"
+ },
+ "M094": {
+  "class": "ii-gap",
+  "note": "killed by repeated_call_is_a_cache_hit"
+ },
+ "M095": {
+  "class": "ii-gap",
+  "note": "add_constrain ignores cache hits: killed by repeated_call_is_a_cache_hit"
+ },
+ "M107": {
+  "class": "ii-gap",
+  "note": "killed by repeated_call_is_a_cache_hit"
+ },
+ "M146": {
+  "class": "ii-gap",
+  "note": "killed by repeated_call_is_a_cache_hit"
+ },
+ "M021": {
+  "class": "ii-gap",
+  "note": "cache never resizes (resize only from the miss path; cache size is a soft counter): killed by cache_grows_under_hits"
+ },
+ "M017": {
+  "class": "ii-gap",
+  "note": "no retry after reordering: killed by ops_retry_after_forced_reordering"
+ },
+ "M043": {
+  "class": "ii-gap",
+  "note": "no retry after reordering: killed by ops_retry_after_forced_reordering (also by reorder_g2)"
+ },
+ "M056": {
+  "class": "ii-gap",
+  "note": "no retry after reordering: killed by ops_retry_after_forced_reordering"
+ },
+ "M069": {
+  "class": "ii-gap",
+  "note": "no retry after reordering: killed by ops_retry_after_forced_reordering (also by reorder_g2)"
+ },
+ "M089": {
+  "class": "ii-gap",
+  "note": "no retry after reordering: killed by ops_retry_after_forced_reordering"
+ },
+ "M102": {
+  "class": "ii-gap",
+  "note": "no retry after reordering: killed by ops_retry_after_forced_reordering"
+ },
+ "M115": {
+  "class": "ii-gap",
+  "note": "no retry in bddCharToVect: killed by char_to_vect_retry_after_forced_reordering"
+ },
+ "M128": {
+  "class": "ii-gap",
+  "note": "no retry in bddNPAnd: killed by ops_retry_after_forced_reordering"
+ },
+ "M141": {
+  "class": "ii-gap",
+  "note": "no retry in addPermute: killed by add_permute_retry_after_forced_reordering"
+ },
+ "M154": {
+  "class": "ii-gap",
+  "note": "no retry in addGeneralVectorCompose: killed by ops_retry_after_forced_reordering"
+ },
+ "M170": {
+  "class": "ii-gap",
+  "note": "`memused` accounting wrong; memory in use is only a soft counter in the difftest although C and Rust agree on it (proposal: make it a hard counter)"
+ },
+ "M129": {
+  "class": "i-equivalent (perf only)",
+  "note": "changes only when the and-abstract result is cached"
+ },
+ "M248": {
+  "class": "i-equivalent",
+  "note": "swapping equal operands is a no-op"
+ },
+ "M200": {
+  "class": "i-equivalent",
+  "note": "`cudd_ref` indexes by `idx()`, complement bit masked"
+ },
+ "M159": {
+  "class": "ii-gap",
+  "note": "skipped xor-exist-abstract cache insert: killed by repeated_call_is_a_cache_hit"
+ },
+ "M167": {
+  "class": "ii-gap",
+  "note": "no retry in bddXorExistAbstract: killed by ops_retry_after_forced_reordering"
+ },
+ "M224": {
+  "class": "ii-gap",
+  "note": "no retry in addMonadicApply: killed by ops_retry_after_forced_reordering"
+ },
+ "M234": {
+  "class": "ii-gap",
+  "note": "no retry in addApply: killed by ops_retry_after_forced_reordering"
+ },
+ "M201": {
+  "class": "i-equivalent",
+  "note": "weakens `debug_assert!(x < y)` to `x <= y`; never violated"
+ },
+ "M211": {
+  "class": "i-equivalent",
+  "note": "`cudd_ref` indexes by `idx()`, complement bit masked"
+ },
+ "M231": {
+  "class": "i-equivalent",
+  "note": "swapping equal operands is a no-op"
+ },
+ "M227": {
+  "class": "ii-gap",
+  "note": "skipped addApply cache insert: killed by repeated_call_is_a_cache_hit"
+ },
+ "M237": {
+  "class": "ii-gap",
+  "note": "skipped addMonadicApply cache insert: killed by repeated_call_is_a_cache_hit"
+ },
+ "M251": {
+  "class": "ii-gap",
+  "note": "`Cudd_addTimes` zero shortcut needs BOTH operands zero: with an infinite leaf the recursion yields 0*inf = NaN instead of 0; no test multiplies by an ADD with +-inf leaves (proposed: oracle_g3 case Times(0, f) with +-inf leaves)"
+ }
+}

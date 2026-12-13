@@ -25,12 +25,21 @@ fn zdd_reorder_dense() {
 fn zdd_reorder_shrinks_subtables() {
     /* zddReorderPostprocess halves sparse subtables: memory accounting,
     ** slots and results against C. */
+    /* Whether a subtable shrinks depends on the seed (with some salts none
+    ** of the first four seeds shrinks one), so more seeds are tried, all
+    ** compared with C, until slots were freed (at most 8 rounds). */
     let mut freed = 0;
-    for (k, m) in [cudd::CuddReorderingType::Sift, cudd::CuddReorderingType::SymmSift, cudd::CuddReorderingType::Linear, cudd::CuddReorderingType::None]
-        .into_iter()
-        .enumerate()
-    {
-        freed += difftest::ops_g4b::run_shrink(k as u64 + difftest::ops_g4a::salt(), m).unwrap_or_else(|e| panic!("{}", e));
+    for round in 0..8u64 {
+        for (k, m) in [cudd::CuddReorderingType::Sift, cudd::CuddReorderingType::SymmSift, cudd::CuddReorderingType::Linear, cudd::CuddReorderingType::None]
+            .into_iter()
+            .enumerate()
+        {
+            let seed = round * 4 + k as u64 + difftest::ops_g4a::salt();
+            freed += difftest::ops_g4b::run_shrink(seed, m).unwrap_or_else(|e| panic!("{}", e));
+        }
+        if freed > 0 {
+            break;
+        }
     }
     eprintln!("slots freed by zddReorderPostprocess: {}", freed);
     assert!(freed > 0);
