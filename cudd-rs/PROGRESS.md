@@ -1873,3 +1873,5 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   rule in 4 runs and equal in 7 (C varies run to run); salts 79001, 79002 x50 and fresh salt 86420
   x50: green (about 7475 cases each, 1205-1258 finish correct with CUDD_TERMINATION, 15-27 C
   segfaults). Workspace: 0 warnings, `cargo test --workspace` 71 suites / 328 tests.
+  Correction to the line above: salt 79003 x50 was run 12 times (1 + 5 + 6), case 1509 accepted
+  under the soft rule in 4 runs and equal in 8.
