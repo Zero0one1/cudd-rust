@@ -67,6 +67,10 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | san | ASan/UBSan audit of C defects | .temp/wt/san | 20:32 | | | |
 | ergo | additive obj conveniences | .temp/wt/ergo | 20:32 | | | |
 | capi | (done) C-ABI | .temp/wt/capi | 19:52 | 20:45 | 343k | MERGED a1d8ce3 |
+| perf2 | 2nd perf pass | .temp/wt/perf2 | 21:32 | | | |
+| gaps | mutation-gap tests | .temp/wt/gaps | 21:32 | | | |
+| g3 (g3fix) | addApply NULL-on-reorder fix | .temp/wt/g3fix | 21:28 | | | |
+| g1a (g1a-flake) | NonSimCompose harness flake | .temp/wt/g1a-flake | 21:20 | | | |
 | review | old-attempt review.md (text) | .temp/wt/review (read-only) | 20:56 | | | |
 | stress | stress/robustness regimes | .temp/wt/stress | 20:57 | | | |
 | g5 (flakefix) | soft counters for g1b/g5 lockstep | .temp/wt/flakefix | 20:48 | | | |
@@ -374,6 +378,14 @@ rules, gates, hazards, conflict-avoidance).
   - Cheapest gains: forced-autodyn property tests and cache-contract tests.
   - 3 new C defects; the worst is addApply(Minus) under in-call reordering (C segfaults, the port is wrong). The g3 agent is
     fixing it on g3fix. Ran the mut cleanup script (2.8G; also removed the agent's stray 24-byte /tmp file).
+- NOTE: the real clock was 21:30 at this tick. The event labels 21:25–22:05 above ran ahead by up to about 35 min.
+  From now on, take labels from `date -u`.
+- 21:30 (real) usage 28%: about 3%/h for the last 20 min, 4.9%/h on average, projecting about 70%. **Launched 2 agents:**
+  - PERF2 (a1d564f96f6b30fcb, wt/perf2): reordering, ZDD and dddmp benches; SwapInPlace/DagSize/permute hotspots;
+    bit-identical gate.
+  - GAPS (a10b3dda57d1bb9ca, wt/gaps): mutation-study gaps: fault injection for error paths, cache contract, the ZDD paths
+    no test runs, memory_in_use, and a re-run of the survivor list.
+  Merged so far: san + st_strhash core-fix (e6a6db0). Integrator queue: flakefix, ergo, capi2, nanotrav, mut.
 
 ## Lessons (verification)
 - Mutation study: forcing auto-reordering inside every API call is the cheapest strong test; it killed mutants no difftest
@@ -417,6 +429,7 @@ rules, gates, hazards, conflict-avoidance).
 | 20:30 | 24% | 3%/h; projecting about 70%. Added SAN and ERGO. |
 | 20:50 | 25% | about 3%/h recently, 5%/h on average; projecting 60–70%. Added REVIEW and STRESS. |
 | 21:10 | 27% | 6%/h; projecting about 80%. The g4b follow-ups (nanotrav, xcpp, capi) will add more. Hold. |
+| 21:30 | 28% | 3%/h recently, 4.9%/h average; projecting about 70%. Added PERF2 and GAPS. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |
