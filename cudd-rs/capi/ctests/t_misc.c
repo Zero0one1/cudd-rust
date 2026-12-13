@@ -69,6 +69,23 @@ int main(void)
         Cudd_PrintSummary(dd, f, N, 0);
         Cudd_bddPrintCover(dd, g, f);
         printf("sharing=%d\n", Cudd_SharingSize(fg, 2));
+        /* Name arrays only as long as the support needs (C reads only
+         * the names of variables that occur), as cuddObj's testBdd5 does. */
+        {
+            DdNode *s01 = Cudd_bddAnd(dd, x[0], Cudd_Not(x[1])); Cudd_Ref(s01);
+            const char *two[2] = {"p", "q"};
+            const char *out1[1] = {"S"};
+            char *str;
+            printf("--- short names\n"); fflush(stdout);
+            CHECK(Cudd_DumpDot(dd, 1, &s01, two, out1, stdout));
+            CHECK(Cudd_DumpBlif(dd, 1, &s01, two, out1, (char *) "m2", stdout, 0));
+            CHECK(Cudd_DumpFactoredForm(dd, 1, &s01, two, out1, stdout));
+            str = Cudd_FactoredFormString(dd, s01, two);
+            printf("\nstring: %s\n", str);
+            free(str);
+            Cudd_RecursiveDeref(dd, s01);
+        }
+
     }
 
     /* Decompositions. */
