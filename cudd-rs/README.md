@@ -168,7 +168,7 @@ The differential tests use fixed seeds by default. Set
 `CUDD_DIFFTEST_SALT=<n>` for new random sequences and
 `CUDD_DIFFTEST_SCALE=<n>` for longer runs (see `PROGRESS.md`, "Re-running the
 differential tests"). With a debug build, `cargo test --workspace` takes
-about 4–5 minutes, and `cargo test -p cudd` under a minute.
+about 5–6 minutes, and `cargo test -p cudd` under a minute.
 
 ## License
 

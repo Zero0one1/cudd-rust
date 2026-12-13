@@ -279,6 +279,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | V-spec | executable spec `spec/` + `spec-vs-c/` (C and Rust adapters) | done for bdd, bdd_util, add (C and Rust); zdd, approx (C only) | Branch `trans-v2-spec`. 233 spec items, AMBIGUITIES.md 122 entries. Port divergence: `Cudd_bddIsVar(!x)` returns 1 (C: 0 via UB; doc: 0), fix suggested in api.rs:194. |
 | X-cpp | cplusplus/cuddObj.hh, cuddObj.cc (+ testobj.cc, testmulti.cc) | ported (awaiting integrator) | Branch `trans-v2-xcpp`. Module `cudd::obj` (`Cudd`, `Bdd`, `Add`, `Zdd`, `CuddError`; design in `cudd/src/obj/DESIGN_OBJ.md`). api_map X-cpp rows: **410/496 ported** (353 methods matched by `#[doc(alias)]`, 57 constructors/destructors/operators/assignments as `Clone`/`Drop`/`std::ops`/`PartialEq`/`PartialOrd`), 5 not ported on purpose (empty constructors `BDD()`/`ADD()`/`ZDD()`/`ABDD()`, `DD::operator bool`), 81 pending because the C function is not on trans-v2: ZDD algebra/printing/tree/port + ZDD operators (G4a), approx/decomp/subset/dump/factored form + `operator<<` (G5), `ADD::Restrict` (`Cudd_addRestrict`). Every row whose C callees exist is ported. Tests: `cudd/tests/obj_testobj.rs` (testobj.cc; 209 of 602 filtered C-binary lines compared, 393 pending G4a/G5), `cudd/tests/obj_testmulti.rs` (equals `multi.out`), `cudd/tests/obj_refcount.rs` (12 tests). Examples `cudd/examples/{n_queens,reachability,add_arithmetic}.rs`; `cudd-rs/README.md` "Using cudd-rs" |
 | PERF | (no C files; `bench/`) | done | Branch `trans-v2-perf`. `cudd-bench` crate (C vs Rust on identical workloads, FFI to libcudd.a; `cargo build -p cudd-bench --profile perf`). Rust/C wall time geomean 1.04 -> 0.91 over 28 workloads, peak RSS about 40% below C, instructions 1.59x -> 1.31x C. Behaviour gated by bit-identical bench fingerprints (all counters) plus tests and difftest. Details: `bench/RESULTS.md` |
+| X-docs | (no C files; docs, examples, metadata) | done | Branch `trans-v2-docs` (merges trans-v2 incl. PERF). No library behaviour changed. `cargo doc --workspace --no-deps`: 0 warnings (was 14 on f437e2a, plus 3 from the PERF merge). Crate docs in `cudd/src/lib.rs` (layers, C-name -> Rust-name rules, ref counting, errors, status, deviations); `cudd/src/cudd/mod.rs` overview. Examples `cudd/examples/{n_queens,circuit_equiv,reorder_sift,add_matrix,zdd_sets,dddmp_roundtrip,c_style_api}.rs` (new or now asserting; plus the existing reachability/add_arithmetic), each < 2 s in debug. 26 doc-tests in `cudd` (was 1). `#[doc(alias)]` on the cuddLCache ports in `lcache.rs` (coverage G5-approx 80 -> 103/105). Publishing metadata in `cudd/Cargo.toml`, `LICENSE` (upstream CUDD notice; `cudd/LICENSE` is a symlink). `cargo publish --dry-run -p cudd` packages and verifies, but the name `cudd` is taken on crates.io (see Design issues). README rewritten |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -798,6 +799,10 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   sizes and the ZDD order (`ZStats::diverged_at`). Heap-layout dependent: seed 59286 (salt
   50000) diverged at step 2664 in 5 of 24 runs (integrator: GC return 12 vs 11 at step 2668).
 
+- X-docs: the crate name `cudd` is already taken on crates.io (`cudd` 0.1.4, an unrelated crate), so
+  `cargo publish` would fail. `cudd-rs`, `safe-cudd` and `cudd-safe` were free on 2026-12-13. Renaming the package
+  while keeping `[lib] name = "cudd"` would keep every `use cudd::...` path; that is the manager's call.
+
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
@@ -1038,3 +1043,9 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   table/cache/refs/util (+ handle layout `index << 4`). Rust/C wall-time geomean 1.04 -> 0.91
   (28 workloads, all results equal to C); every commit has bit-identical bench fingerprints,
   green cudd/difftest tests and 700 difftest seeds. `bench/RESULTS.md`.
+- 2026-12-13 (X-docs, branch `trans-v2-docs`, merges trans-v2 at 1fe2aee): rustdoc warnings 14 -> 0
+  (+3 from the PERF merge fixed); crate docs, README, 7 new or asserting examples (all 9 run, each < 1.5 s
+  in debug; `n_queens -- 10` needs `--release`), doc-tests 1 -> 26, lcache doc aliases, publishing
+  metadata + LICENSE. `cargo test --workspace`: 54 targets, 242 passed, 0 failed (5 min 26 s, debug).
+  `cargo publish --dry-run -p cudd`: packages 118 files (2.0 MiB, 394 KiB compressed) and verifies;
+  the crate name is taken on crates.io (Design issues). No library behaviour changed.
