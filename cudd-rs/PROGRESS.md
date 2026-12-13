@@ -193,6 +193,15 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 - 2026-12-13 corefix2 5893b33 (`bdd_is_var` returns 0 for complemented handles) MERGED. C applies
   `cuddT`/`cuddE` to an unregularised (misaligned) pointer, which is UB and gives 0 in practice; the old port
   returned 1 for `!x`. `node_accessors` 1/1 against C; merged tree: 0 warnings, 145/145 tests.
+- 2026-12-13 g6 7a4e3e3 (dddmp, re-verified after the harness fixes) MERGED. Fixes reviewed: the CNF round
+  trip compares only the last root with the stored function, while the others are still compared with C. The shim
+  forwards to `add_ite`/`bdd_exist_abstract`. DisplayBinary guard: C is not called where the Rust
+  port panics on the replicated `assert(i<4)`. Checked in the other direction too: the one file the guard skipped with salt 2718
+  aborts C with that assertion (probe `dispbin`), and C aborts would kill the test process, so
+  no abort can go unnoticed. Fresh salts 8128 and 65537 at ×10 (300 seeds each): 8101 / 8086 files
+  byte-identical, 6600 / 6357 roots, 6647 / 6581 check verdicts equal to C, 0 guard skips.
+  Branch alone: 0 warnings, 165 tests. Conflict: PROGRESS only (union). Merged tree: 0 warnings,
+  166/166 tests; all difftest suites with salt 8129 × 2 green.
 
 ## Work packages
 
