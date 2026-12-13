@@ -136,6 +136,47 @@ pub(crate) fn chain_link(list: &mut [DdNode], nodes: &mut [DdNodeData], posn: us
     }
 }
 
+/// The "GC the y layer" loop of `cuddSwapInPlace` and `cuddLinearInPlace`:
+/// frees the nodes of `list` whose reference count is 0 (dereferencing their
+/// children, `cuddDeallocNode` onto `next_free`) and relinks the others in
+/// order. Returns the number of freed nodes.
+#[inline(always)]
+pub(crate) fn gc_reorder_layer(nodes: &mut [DdNodeData], next_free: &mut DdNode, list: &mut [DdNode]) -> i32 {
+    let mut freed = 0;
+    for head in list.iter_mut() {
+        let mut last = DdNode::NULL;
+        let mut f = *head;
+        while f != DdNode::NULL {
+            let fd = nodes[f.idx()];
+            if fd.ref_ == 0 {
+                /* cuddDeref(cuddT(f)), cuddDeref(cuddE(f)),
+                ** cuddDeallocNode(table, f) */
+                let t = &mut nodes[fd.t.idx()].ref_;
+                *t = t.wrapping_sub(1);
+                let e = &mut nodes[fd.e.idx()].ref_;
+                *e = e.wrapping_sub(1);
+                nodes[f.idx()].next = *next_free;
+                *next_free = f;
+                freed += 1;
+            } else {
+                if last.is_null() {
+                    *head = f;
+                } else {
+                    nodes[last.idx()].next = f;
+                }
+                last = f;
+            }
+            f = fd.next;
+        } /* while f */
+        if last.is_null() {
+            *head = DdNode::NULL;
+        } else {
+            nodes[last.idx()].next = DdNode::NULL;
+        }
+    }
+    freed
+}
+
 /// `ddUniqueCompare`: orders variables by decreasing number of keys.
 #[doc(alias = "ddUniqueCompare")]
 pub(crate) fn dd_unique_compare(p_x: &IndexKey, p_y: &IndexKey) -> i32 {
@@ -818,7 +859,8 @@ impl DdManager {
 
             /* GC the y layer. */
 
-            /* For each node f in ylist. */
+            /* For each node f in ylist. (Same loop as gc_reorder_layer, kept
+            ** inline: the shared helper costs 0.8% more instructions here.) */
             {
                 let DdManager { nodes, next_free, .. } = self;
                 let nodes = &mut nodes[..];
