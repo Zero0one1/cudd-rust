@@ -256,6 +256,16 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   that g3/g4a have. queens:10 spot check (9 alternating runs, load ~20): Rust/C 0.85 median, 0.84
   best (RESULTS.md: 0.84). 0ab27aa is broken on its own (fixed by 285b3db); two merge
   commits lack the trailer; history left as is.
+- 2026-12-13 g1a-r 6d01e4c (`Cudd_addRestrict`, `cuddAddRestrictRecur`, CacheOp `AddRestrict`) and spec2
+  d0a97e7 (add_restrict and Rust ZDD adapters; UNPORTED empty; rust_port gate over all 272 items)
+  MERGED together, so the `rust_unported_list_is_current` gate stays green. The recursion matches C line by line.
+  Exact difftest mode clears the computed table on both sides before each Restrict (a miss builds the
+  OR of c's cofactors as a temporary, so keys/dead depend on hits, which depend on C's addresses). That
+  is acceptable: values and DagSize are always exact, and `lockstep_g1a_add_live_counters` runs without
+  clearing and compares live counts. Salt 71002 × 3: lockstep_g1a 10/10, 4495 exact + 2875
+  live Restrict calls identical to C, 0 live divergences. Merged tree: 0 warnings, 221/221 tests (31
+  ignored); rust_port 7/7 at the default seed and at SPEC_SEED=71001/120 cases. Documented Rust-only
+  gap `zdd_vars_from_bdd_vars` (G4b shuffle stub) must be removed in the g4b merge.
 
 ## Work packages
 
