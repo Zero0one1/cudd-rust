@@ -14,6 +14,7 @@ use std::io::Write;
 use super::cudd_h::*;
 use super::cudd_int::*;
 use super::port_util::{fmt_g, get_soft_data_limit, util_cpu_time};
+use crate::util::cfmt;
 
 /// Selects the hook list for `where_` (shared by the hook functions).
 fn hook_list(dd: &mut DdManager, where_: CuddHookType) -> &mut Vec<DdHfp> {
@@ -1261,34 +1262,34 @@ impl DdManager {
         p!("Number of BDD variables: {}\n", self.size);
         p!("Number of ZDD variables: {}\n", self.size_z);
         p!("Number of cache entries: {}\n", self.cache_slots);
-        p!("Number of cache look-ups: {:.0}\n", self.read_cache_look_ups());
-        p!("Number of cache hits: {:.0}\n", self.read_cache_hits());
-        p!("Number of cache insertions: {:.0}\n", self.cacheinserts);
-        p!("Number of cache collisions: {:.0}\n", self.cachecollisions);
-        p!("Number of cache deletions: {:.0}\n", self.cachedeletions);
+        p!("Number of cache look-ups: {}\n", cfmt::fmt_f(self.read_cache_look_ups(), 0));
+        p!("Number of cache hits: {}\n", cfmt::fmt_f(self.read_cache_hits(), 0));
+        p!("Number of cache insertions: {}\n", cfmt::fmt_f(self.cacheinserts, 0));
+        p!("Number of cache collisions: {}\n", cfmt::fmt_f(self.cachecollisions, 0));
+        p!("Number of cache deletions: {}\n", cfmt::fmt_f(self.cachedeletions, 0));
         if self.cudd_cache_profile(fp) == 0 {
             return 0;
         }
         p!("Soft limit for cache size: {}\n", self.read_max_cache());
         p!("Number of buckets in unique table: {}\n", self.slots);
         p!(
-            "Used buckets in unique table: {:.2}% (expected {:.2}%)\n",
-            100.0 * self.read_used_slots(),
-            100.0 * self.expected_used_slots()
+            "Used buckets in unique table: {}% (expected {}%)\n",
+            cfmt::fmt_f(100.0 * self.read_used_slots(), 2),
+            cfmt::fmt_f(100.0 * self.expected_used_slots(), 2)
         );
         p!("Number of BDD and ADD nodes: {}\n", self.keys);
         p!("Number of ZDD nodes: {}\n", self.keys_z);
         p!("Number of dead BDD and ADD nodes: {}\n", self.dead);
         p!("Number of dead ZDD nodes: {}\n", self.dead_z);
-        p!("Total number of nodes allocated: {:.0}\n", self.allocated);
-        p!("Total number of nodes reclaimed: {:.0}\n", self.reclaimed);
+        p!("Total number of nodes allocated: {}\n", cfmt::fmt_f(self.allocated, 0));
+        p!("Total number of nodes reclaimed: {}\n", cfmt::fmt_f(self.reclaimed, 0));
         p!("Garbage collections so far: {}\n", self.read_garbage_collections());
         p!(
-            "Time for garbage collection: {:.2} sec\n",
-            self.read_garbage_collection_time() as f64 / 1000.0
+            "Time for garbage collection: {} sec\n",
+            cfmt::fmt_f(self.read_garbage_collection_time() as f64 / 1000.0, 2)
         );
         p!("Reorderings so far: {}\n", self.reorderings as i32);
-        p!("Time for reordering: {:.2} sec\n", self.read_reordering_time() as f64 / 1000.0);
+        p!("Time for reordering: {} sec\n", cfmt::fmt_f(self.read_reordering_time() as f64 / 1000.0, 2));
 
         1
     }

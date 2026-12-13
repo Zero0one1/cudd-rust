@@ -79,6 +79,10 @@ pub enum Op {
     /// `Cudd_PrintDebug(dd, f, size, pr)` with `pr` in 1..=2 (scalar: the
     /// printed text; `pr >= 3` prints addresses and is not comparable).
     PrintDebug(usize, i32),
+    /// APA printing with `nvars = size + extra` (scalar: the printed text):
+    /// kind 0 `Cudd_ApaPrintMinterm`, 1 `Cudd_ApaPrintMintermExp` (precision
+    /// `extra + 3`), 2 `Cudd_ApaPrintDensity`.
+    ApaPrint(usize, u8, i32),
     /// `Cudd_RecursiveDeref` and removal from the pool.
     Deref(usize),
     /// `Cudd_IterDerefBdd` and removal from the pool.
@@ -101,7 +105,7 @@ impl Op {
             Ite(a, _, _) | IteConstant(a, _, _) | And(a, _) | Or(a, _) | Nand(a, _) | Nor(a, _)
             | Xor(a, _) | Xnor(a, _) | Intersect(a, _) | Leq(a, _) => Some(a),
             Not(a) | Support(a) | SupportSize(a) | CountMinterm(a) | CountPath(a) | PickOneCube(a) => Some(a),
-            EstimateCofactor(a, _, _) | PrintDebug(a, _) => Some(a),
+            EstimateCofactor(a, _, _) | PrintDebug(a, _) | ApaPrint(a, _, _) => Some(a),
             Deref(a) | IterDeref(a) | DelayedDeref(a) => Some(a),
         }
     }
@@ -243,6 +247,20 @@ impl CSide {
                         ffi::Cudd_PrintDebug(dd, f, n, pr);
                     });
                     return OpResult::Scalar(text);
+                }
+                Op::ApaPrint(a, kind, extra) => {
+                    let n = ffi::Cudd_ReadSize(dd) + extra;
+                    let f = self.p(a);
+                    let mut ret = 0;
+                    let text = self.capture(|dd| {
+                        let fp = ffi::Cudd_ReadStdout(dd);
+                        ret = match kind {
+                            0 => ffi::Cudd_ApaPrintMinterm(fp, dd, f, n),
+                            1 => ffi::Cudd_ApaPrintMintermExp(fp, dd, f, n, extra + 3),
+                            _ => ffi::Cudd_ApaPrintDensity(fp, dd, f, n),
+                        };
+                    });
+                    return OpResult::Scalar(format!("{} {}", ret, text));
                 }
                 Op::Deref(a) => {
                     let n = self.remove(a);
@@ -563,6 +581,17 @@ impl RSide {
                 self.dd.set_stdout(old);
                 return OpResult::Scalar(buf.text());
             }
+            Op::ApaPrint(a, kind, extra) => {
+                let f = self.p(a);
+                let n = self.dd.read_size() + extra;
+                let mut out: Vec<u8> = Vec::new();
+                let ret = match kind {
+                    0 => self.dd.apa_print_minterm(&mut out, f, n),
+                    1 => self.dd.apa_print_minterm_exp(&mut out, f, n, extra + 3),
+                    _ => self.dd.apa_print_density(&mut out, f, n),
+                };
+                return OpResult::Scalar(format!("{} {}", ret, String::from_utf8_lossy(&out)));
+            }
             Op::Deref(a) => {
                 let n = self.remove(a);
                 self.dd.recursive_deref(n);
@@ -754,10 +783,10 @@ pub fn gen_op(rng: &mut Rng, pool_len: usize, nvars: usize, max_vars: usize, poo
             }
         }
         72 => {
-            if rng.below(4) == 0 {
-                Op::PrintDebug(a, 1 + (b % 2) as i32)
-            } else {
-                Op::PickOneCube(a)
+            match rng.below(8) {
+                0 | 1 => Op::PrintDebug(a, 1 + (b % 2) as i32),
+                2 => Op::ApaPrint(a, (b % 3) as u8, (c % 4) as i32),
+                _ => Op::PickOneCube(a),
             }
         }
         73..=80 => Op::Deref(a),

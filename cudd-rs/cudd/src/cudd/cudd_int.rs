@@ -622,3 +622,14 @@ impl DdManager {
         }
     }
 }
+
+/// `st_ptrhash`/`st_ptrcmp` see a `DdNode *`; the handle's pseudo-address
+/// [`DdNode::ptr`] (`index << 4 | complement`) stands in for it, so st tables
+/// keyed by nodes hash like C up to the address values. Iteration order of
+/// such tables therefore differs from C (see PROGRESS.md, Design issues).
+impl crate::st::StKeyBits for DdNode {
+    #[inline]
+    fn st_bits(&self) -> usize {
+        self.ptr() as usize
+    }
+}

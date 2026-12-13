@@ -103,6 +103,15 @@ extern "C" {
     pub fn Cudd_E(node: *mut DdNode) -> *mut DdNode;
     pub fn Cudd_NodeReadIndex(node: *mut DdNode) -> c_uint;
     pub fn Cudd_IsConstant(node: *mut DdNode) -> c_int;
+    pub fn Cudd_ApaPrintMinterm(fp: *mut FILE, dd: *mut DdManager, node: *mut DdNode, nvars: c_int) -> c_int;
+    pub fn Cudd_ApaPrintMintermExp(
+        fp: *mut FILE,
+        dd: *mut DdManager,
+        node: *mut DdNode,
+        nvars: c_int,
+        precision: c_int,
+    ) -> c_int;
+    pub fn Cudd_ApaPrintDensity(fp: *mut FILE, dd: *mut DdManager, node: *mut DdNode, nvars: c_int) -> c_int;
     pub fn Cudd_EstimateCofactor(dd: *mut DdManager, f: *mut DdNode, i: c_int, phase: c_int) -> c_int;
     pub fn Cudd_SupportSize(dd: *mut DdManager, f: *mut DdNode) -> c_int;
     pub fn Cudd_Support(dd: *mut DdManager, f: *mut DdNode) -> *mut DdNode;
