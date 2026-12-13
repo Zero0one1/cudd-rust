@@ -449,7 +449,7 @@ extern "C" fn ldbl_count_minterm_bits(dd: *mut DdManagerC, node: *mut DdNodeC, n
 /// Rust has no `long double`; the System V x86-64 ABI returns it in x87
 /// `st(0)`. This naked function keeps the three arguments in their
 /// registers, passes a 16-byte stack buffer as the fourth, lets
-/// [`ldbl_count_minterm_bits`] fill it, and loads it with `fld tbyte`.
+/// `ldbl_count_minterm_bits` fill it, and loads it with `fld tbyte`.
 /// (At entry `rsp` is 8 mod 16; `sub rsp, 24` realigns it for the call.)
 #[cfg(target_arch = "x86_64")]
 #[unsafe(naked)]
@@ -872,7 +872,7 @@ pub unsafe extern "C" fn Cudd_RegisterOutOfMemoryCallback(unique: *mut DdManager
 }
 
 /// `DD_OOMFP Cudd_InstallOutOfMemoryHandler(DD_OOMFP newHandler)`: recorded
-/// only (see [`oom_callbacks`]).
+/// only (see `oom_callbacks`).
 #[no_mangle]
 pub unsafe extern "C" fn Cudd_InstallOutOfMemoryHandler(newHandler: DdOomfpC) -> DdOomfpC {
     static H: Mutex<usize> = Mutex::new(0);

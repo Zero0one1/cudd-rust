@@ -1,12 +1,12 @@
 //! Procedures for dynamic variable ordering of ZDDs (port of
 //! `cuddZddReord.c`).
 //!
-//! The core of all ZDD methods is [`DdManager::cudd_zdd_swap_in_place`],
+//! The core of all ZDD methods is `DdManager::cudd_zdd_swap_in_place`,
 //! which swaps two adjacent ZDD variables. The dispatch to the methods
 //! (`cuddZddTreeSifting`) lives in `zdd_group.rs`, linear sifting in
 //! `zdd_lin.rs`, symmetric sifting in `zdd_symm.rs`.
 //!
-//! Move lists follow the convention of `reorder.rs` ([`MoveList`]: a `Vec`
+//! Move lists follow the convention of `reorder.rs` (`MoveList`: a `Vec`
 //! whose last element is the C list head, each record taking a node from the
 //! free list as in C). The ZDD sifting procedures of this file return `NULL`
 //! both for "no move" and for "out of memory"; the port returns

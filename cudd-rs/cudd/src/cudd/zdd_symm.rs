@@ -3,7 +3,7 @@
 //! Symmetry groups of adjacent levels are circular lists through the `next`
 //! field of the ZDD subtables, as in C. Move lists: `None` plays C's
 //! `ZDD_MV_OOM`, `Some(list)` a (possibly `NULL`, i.e. empty) list; the
-//! last element of a [`MoveList`] is the C list head.
+//! last element of a `MoveList` is the C list head.
 
 use std::io::Write;
 

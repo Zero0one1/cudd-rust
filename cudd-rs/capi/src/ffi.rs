@@ -30,7 +30,7 @@ pub struct DdNodeC {
     _private: [u8; 0],
 }
 
-/// C `DdGen` (opaque). A `DdGen *` given to C points to a [`CGen`].
+/// C `DdGen` (opaque). A `DdGen *` given to C points to a `CGen`.
 #[repr(C)]
 pub struct DdGenC {
     _private: [u8; 0],
@@ -145,7 +145,7 @@ pub fn node_slot(p: *mut DdNodeC) -> u32 {
 /// of the shim.
 pub struct CMgr {
     pub dd: DdManager,
-    /// Slot in [`MANAGERS`] (1-based), encoded in every node pointer.
+    /// Slot in `MANAGERS` (1-based), encoded in every node pointer.
     pub slot: u32,
     /// The `FILE *` streams the manager prints to (`Cudd_ReadStdout`).
     pub out: *mut FILE,
