@@ -45,6 +45,24 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   documented skips (EpdAlloc/EpdFree, st_free_table/st_free_gen, deleteStringStream,
   util_pipefork, MMalloc/MMrealloc/MMout_of_memory). The 15 "unknown alias" warnings are
   macros and types (FIND_ENTRY, st_table, ...) that the map does not list.
+- 2026-12-13 `trans-v2-core` (e145a66) **merged**. 0 warnings, 41/41 tests, `forbid(unsafe_code)`,
+  no `unsafe`. Stubs: only the declared G2/G4 ones (tree sifting, interaction matrix,
+  align-to-ZDD/BDD shuffles, `cuddZddGetNodeIVO` `todo!`); `Cudd_eval` is the only cuddSat function.
+  Discrepancy: Deviations says the G2 stubs "return failure (0)", but `cudd_tree_sifting` and
+  `cudd_init_interact` return 1, so `Cudd_ReduceHeap` reports success without reordering.
+  Fresh difftest seeds (release, overflow checks on, 5000 steps unless noted): 7000–7299
+  (10 vars), 7300–7399 (20 vars, pool 200), 7400–7499 (12 vars, 16/16 tables), 7500–7539 ×
+  20000 steps (10 vars, 16/16, up to ~22000 GCs per seed): **540/540 identical to C**.
+  Soft-mismatch review: the soft set is only cache slots, look-ups, hits and memory in use. Results,
+  NULL-ness, truth tables, DagSize, printed text, keys/dead/slots/minDead/GC count/peak/perm and
+  DebugCheck are hard and fail the run. Final drift: hits ≤ 1.4%, look-ups ≤ 0.09%, slots and
+  memory equal. cuddUniqueInter, cuddGarbageCollect (incl. cache scrub and sorted free list) and
+  cuddBddIteRecur (+ bddVarToCanonicalSimple, checkWhetherToGiveUp) read side by side with C:
+  faithful (DD_DEBUG-only checks omitted; chains ordered by handle as documented). Independent
+  canonicity test (8 vars at random levels, 16/16 tables, forced GC every 25 steps, then-child
+  regular / reduced / ordered / no duplicate triples, `!(a|!a) == ReadLogicZero`, De Morgan,
+  xnor = !xor, ite identities): 625205 handle-equality checks pass. A seeded unique-table
+  mutation is caught.
 
 ## Work packages
 
