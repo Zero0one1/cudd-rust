@@ -73,3 +73,135 @@ fn autodyn_sweep(method: R, nseeds: usize) {
 fn autodyn_sift() {
     autodyn_sweep(R::Sift, 20);
 }
+
+#[test]
+fn random() {
+    method_sweep(R::Random, 20, false);
+}
+
+#[test]
+fn random_pivot() {
+    method_sweep(R::RandomPivot, 20, false);
+}
+
+#[test]
+fn group_sift_all_checks() {
+    use cudd::CuddAggregationType as A;
+    for (k, gc) in [A::GroupCheck7, A::GroupCheck5, A::NoCheck].into_iter().enumerate() {
+        let mut total = ReorderStats::default();
+        for seed in seeds(15) {
+            let mut cfg = ReorderConfig::new(seed + k as u64, R::GroupSift);
+            cfg.nvars = 6 + (seed % 7) as u32;
+            cfg.params.groupcheck = Some(gc);
+            cfg.params.recomb = Some([0, 10, -20][(seed % 3) as usize]);
+            cfg.params.symmviolation = Some([0, 10, 40][(seed % 3) as usize]);
+            cfg.params.arcviolation = Some([0, 10, 40][((seed / 3) % 3) as usize]);
+            let s = check(&cfg);
+            total.order_changes += s.order_changes;
+            total.reorders += s.reorders;
+        }
+        eprintln!("GroupSift {:?}: {:?}", gc, total);
+        assert!(total.order_changes > 0);
+    }
+}
+
+/// Random group trees (MakeTreeNode), fixed and free, nested.
+fn random_groups(seed: u64, nvars: u32) -> Vec<Group> {
+    let mut rng = difftest::Rng::new(seed ^ 0xabcdef);
+    let mut groups = Vec::new();
+    let mut low = 0u32;
+    while low + 1 < nvars {
+        let size = 1 + rng.below(4) as u32;
+        let size = size.min(nvars - low);
+        if size >= 2 {
+            groups.push(Group { low, size, fixed: rng.below(4) == 0 });
+            if size >= 3 && rng.below(2) == 0 {
+                groups.push(Group { low, size: 2, fixed: false });
+            }
+        }
+        low += size;
+    }
+    if rng.below(3) == 0 {
+        // A group that extends past the existing variables.
+        groups.push(Group { low: nvars, size: 3, fixed: false });
+    }
+    groups
+}
+
+fn grouped_sweep(method: R, nseeds: usize) {
+    let mut total = ReorderStats::default();
+    for seed in seeds(nseeds) {
+        let mut cfg = ReorderConfig::new(seed, method);
+        cfg.nvars = 6 + (seed % 7) as u32;
+        cfg.params.groups = random_groups(seed, cfg.nvars);
+        cfg.shuffle = seed % 2 == 0;
+        // Groups past the initial variables: create those variables first.
+        let top = cfg.params.groups.iter().map(|g| g.low + g.size).max().unwrap_or(0);
+        if top > cfg.nvars {
+            cfg.extra_vars = top - cfg.nvars;
+            cfg.extra_at_level = seed % 3 == 0;
+        }
+        let s = check(&cfg);
+        total.order_changes += s.order_changes;
+        total.reorders += s.reorders;
+        total.shuffles += s.shuffles;
+    }
+    eprintln!("grouped {:?}: {:?}", method, total);
+}
+
+#[test]
+fn grouped_sift_and_group_sift() {
+    grouped_sweep(R::Sift, 20);
+    grouped_sweep(R::GroupSift, 20);
+    grouped_sweep(R::SiftConverge, 10);
+    grouped_sweep(R::Random, 10);
+}
+
+#[test]
+fn lazy_sift() {
+    let mut total = ReorderStats::default();
+    for seed in seeds(25) {
+        let mut cfg = ReorderConfig::new(seed, R::LazySift);
+        cfg.nvars = 6 + 2 * (seed % 4) as u32;
+        let mut rng = difftest::Rng::new(seed);
+        // Pair variable 2i with 2i+1 (as present/next state variables).
+        for i in 0..(cfg.nvars as i32 / 2) {
+            let g = rng.below(4) as u8;
+            cfg.params.lazy.push(LazyAttr { index: 2 * i, pair: 2 * i + 1, group: g });
+            cfg.params.lazy.push(LazyAttr { index: 2 * i + 1, pair: 2 * i, group: rng.below(4) as u8 });
+        }
+        let s = check(&cfg);
+        total.order_changes += s.order_changes;
+        total.reorders += s.reorders;
+    }
+    eprintln!("LazySift: {:?}", total);
+}
+
+#[test]
+fn sift_parameters() {
+    let mut total = ReorderStats::default();
+    for seed in seeds(25) {
+        let mut cfg = ReorderConfig::new(seed, if seed % 2 == 0 { R::Sift } else { R::SiftConverge });
+        cfg.nvars = 6 + (seed % 7) as u32;
+        cfg.params.sift_max_var = Some(1 + (seed % 6) as i32);
+        cfg.params.sift_max_swap = Some([1, 5, 20, 1000][(seed % 4) as usize]);
+        cfg.params.max_growth = Some([1.0, 1.05, 1.2, 2.0][((seed / 4) % 4) as usize]);
+        cfg.params.reord_cycle = Some((seed % 3) as i32);
+        cfg.params.max_growth_alt = Some(1.5);
+        if seed % 5 == 0 {
+            cfg.params.bind = vec![0, 2];
+        }
+        let s = check(&cfg);
+        total.order_changes += s.order_changes;
+        total.reorders += s.reorders;
+    }
+    eprintln!("sift parameters: {:?}", total);
+}
+
+#[test]
+#[ignore]
+fn debug_groups() {
+    let seed: u64 = std::env::var("G2_SEED").unwrap().parse().unwrap();
+    let nvars = 6 + (seed % 7) as u32;
+    eprintln!("nvars {} groups {:?}", nvars, random_groups(seed, nvars));
+}

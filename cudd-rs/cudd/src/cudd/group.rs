@@ -134,12 +134,36 @@ impl DdManager {
             self.free_tree();
         } else {
             let t = self.tree.unwrap();
-            let perm = std::mem::take(&mut self.perm);
+            // Mtr_ReorderGroups(table->tree, table->perm). Groups may contain
+            // variables that do not exist yet; C then reads `perm` past the
+            // variables in use (uninitialized entries, or past the end of
+            // the array). The port uses the convention of Cudd_MakeTreeNode
+            // for such variables: their position equals their index. See
+            // PROGRESS.md, deviations.
+            let mut perm: Vec<i32> = self.perm[..self.size as usize].to_vec();
+            let max_index = self.max_tree_index(Some(t));
+            for i in self.size..=max_index {
+                perm.push(i);
+            }
             self.mtr.reorder_groups(t, &perm);
-            self.perm = perm;
         }
 
         result
+    }
+
+    /// Largest variable index named by an `index` field of the tree
+    /// (helper for the `Mtr_ReorderGroups` call; not in C).
+    fn max_tree_index(&self, treenode: Option<MtrNode>) -> i32 {
+        let mut m = -1;
+        let mut aux = treenode;
+        while let Some(a) = aux {
+            m = std::cmp::max(m, self.mtr[a].index as i32);
+            if self.mtr[a].child.is_some() {
+                m = std::cmp::max(m, self.max_tree_index(self.mtr[a].child));
+            }
+            aux = self.mtr[a].younger;
+        }
+        m
     }
 
     /// Port of `ddTreeSiftingAux`: visits the group tree and reorders each
@@ -323,6 +347,15 @@ impl DdManager {
                 ** should take place.
                 */
                 while let Some(a) = auxnode {
+                    if self.mtr[a].low as i32 >= self.size {
+                        // C reads `perm[auxnode->low]` past the variables
+                        // in use: an uninitialized entry of the array
+                        // (indeterminate value). Such a subgroup cannot
+                        // straddle the `size` line, so it is skipped. See
+                        // PROGRESS.md, deviations.
+                        auxnode = self.mtr[a].younger;
+                        continue;
+                    }
                     let this_lower = self.perm[self.mtr[a].low as usize];
                     let this_upper = this_lower + self.mtr[a].size as i32 - 1;
                     if this_upper >= self.size && this_lower < self.size {

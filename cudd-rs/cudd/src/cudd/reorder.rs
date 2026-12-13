@@ -1299,8 +1299,7 @@ impl DdManager {
         let tsize = self.mtr[t].size;
         let mut i = low;
         while i < low.wrapping_add(tsize) {
-            let index = self.invperm[i as usize];
-            let level = perm[index as usize];
+            let (index, level) = self.tree_level_entry(i, perm);
             if level < min_level {
                 min_level = level;
                 min_index = index;
@@ -1336,6 +1335,21 @@ impl DdManager {
         1
     }
 
+    /// `index = table->invperm[i]; level = perm[index];` for the tree
+    /// checks of `Cudd_ShuffleHeap`. A group may extend past the variables
+    /// in use; C then reads uninitialized entries (or past the end) of
+    /// `invperm` and of the local `perm`. The port uses the convention of
+    /// `Cudd_MakeTreeNode` for such levels: position equals index. See
+    /// PROGRESS.md, deviations.
+    fn tree_level_entry(&self, i: u32, perm: &[i32]) -> (i32, i32) {
+        if (i as i32) < self.size {
+            let index = self.invperm[i as usize];
+            (index, perm[index as usize])
+        } else {
+            (i as i32, i as i32)
+        }
+    }
+
     /// Port of `ddCheckPermuation`: checks the BDD variable group tree before
     /// a shuffle. Returns 1 if successful; 0 otherwise.
     fn dd_check_permuation(&self, treenode: Option<MtrNode>, perm: &[i32], invperm: &[i32]) -> i32 {
@@ -1348,8 +1362,7 @@ impl DdManager {
         let tsize = self.mtr[t].size;
         let mut i = low;
         while i < low.wrapping_add(tsize) {
-            let index = self.invperm[i as usize];
-            let level = perm[index as usize];
+            let (index, level) = self.tree_level_entry(i, perm);
             if level < min_level {
                 min_level = level;
             }

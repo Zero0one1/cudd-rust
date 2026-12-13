@@ -154,6 +154,13 @@ pub struct ReorderConfig {
     /// Also apply a random `Cudd_ShuffleHeap` after each reordering.
     pub shuffle: bool,
     pub pool_max: usize,
+    /// Variables created with `Cudd_bddNewVar` (or, if `extra_at_level`,
+    /// `Cudd_bddNewVarAtLevel`) after the parameters and groups are set:
+    /// groups may name variables that do not exist yet. (Reordering while a
+    /// group extends past the existing variables is C undefined behaviour,
+    /// see PROGRESS.md, so the variables are created first.)
+    pub extra_vars: u32,
+    pub extra_at_level: bool,
 }
 
 impl ReorderConfig {
@@ -167,6 +174,8 @@ impl ReorderConfig {
             params: ReorderParams::default(),
             shuffle: false,
             pool_max: 24,
+            extra_vars: 0,
+            extra_at_level: false,
         }
     }
 }
@@ -402,7 +411,13 @@ pub fn run_reorder(cfg: &ReorderConfig) -> Result<ReorderStats, String> {
     apply_params_c(&c, &cfg.params);
     apply_params_r(&mut r, &cfg.params);
     let mut stats = ReorderStats::default();
-    let nv = cfg.nvars as usize;
+    for k in 0..cfg.extra_vars {
+        let op = if cfg.extra_at_level { crate::Op::NewVarAtLevel(rng.below(64) + k as usize) } else { crate::Op::NewVar };
+        let co = c.apply(&op);
+        let ro = r.apply(&op);
+        compare_op(&c, &mut r, co, ro, cfg.seed).map_err(|e| format!("seed {} extra var: {}", cfg.seed, e))?;
+    }
+    let nv = (cfg.nvars + cfg.extra_vars) as usize;
 
     // Every variable is in the pool once, so that projection functions have
     // external references in some runs and not in others.
