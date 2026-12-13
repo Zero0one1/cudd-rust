@@ -2,7 +2,7 @@
 //! Seeds are shifted by `CUDD_DIFFTEST_SALT`, lengths scaled by
 //! `CUDD_DIFFTEST_SCALE`.
 
-use difftest::ops_g4a::{run_lockstep, run_oneshot, salt, scale, ZConfig};
+use difftest::ops_g4a::{run_lockstep, run_oneshot, run_tree_trials, salt, scale, ZConfig};
 
 #[test]
 fn zdd_lockstep_seeds() {
@@ -27,4 +27,11 @@ fn zdd_oneshot_trials() {
     let st = run_oneshot(7 + salt(), 400 * scale()).unwrap_or_else(|m| panic!("{}", m));
     eprintln!("{:?}", st);
     assert!(st.non_constant > 0, "no DD_NON_CONSTANT case exercised");
+}
+
+#[test]
+fn zdd_group_tree_trials() {
+    let st = run_tree_trials(11 + salt(), 600 * scale()).unwrap_or_else(|m| panic!("{}", m));
+    eprintln!("{:?}", st);
+    assert!(st.with_mult_groups > 0 && st.with_bdd_tree > 0);
 }

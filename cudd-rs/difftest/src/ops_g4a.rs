@@ -116,6 +116,10 @@ extern "C" {
     fn Cudd_zddNextPath(gen: *mut CGen, path: *mut *mut c_int) -> c_int;
     fn Cudd_zddCoverPathToString(zdd: *mut CMgr, path: *mut c_int, str_: *mut c_char) -> *mut c_char;
     fn Cudd_zddSupport(dd: *mut CMgr, f: *mut CNode) -> *mut CNode;
+    fn Cudd_ReadZddTree(dd: *mut CMgr) -> *mut ffi::MtrNode;
+    fn Cudd_SetZddTree(dd: *mut CMgr, tree: *mut ffi::MtrNode);
+    fn Cudd_FreeZddTree(dd: *mut CMgr);
+    fn Cudd_ReadInvPerm(dd: *mut CMgr, i: c_int) -> c_int;
     fn Cudd_zddDumpDot(
         dd: *mut CMgr,
         n: c_int,
@@ -1247,6 +1251,195 @@ pub fn run_oneshot(seed: u64, trials: usize) -> Result<OneShotStats, ZMismatch> 
             return Err(fail(format!("{:?}: Rust DebugCheck failed", kind)));
         }
         st.trials += 1;
+    }
+    Ok(st)
+}
+
+
+/* ---------------------------------------------------------------------- */
+/* ZDD variable group trees (Cudd_zddVarsFromBddVars, addMultiplicityGroups,
+ * Cudd_SetZddTree / Cudd_ReadZddTree / Cudd_FreeZddTree).                  */
+/* ---------------------------------------------------------------------- */
+
+/// Field view of a C `MtrNode` (`mtrInt.h`, 64-bit layout).
+#[repr(C)]
+struct CMtrView {
+    flags: u32,
+    low: u32,
+    size: u32,
+    index: u32,
+    parent: *mut CMtrView,
+    child: *mut CMtrView,
+    elder: *mut CMtrView,
+    younger: *mut CMtrView,
+}
+
+/// Preorder (flags, low, size, index, depth) of a C tree with its younger
+/// siblings.
+fn c_tree(root: *mut ffi::MtrNode) -> Vec<(u32, u32, u32, u32, u32)> {
+    fn walk(n: *mut CMtrView, depth: u32, out: &mut Vec<(u32, u32, u32, u32, u32)>) {
+        let mut a = n;
+        while !a.is_null() {
+            // SAFETY: `a` is a live node of a tree owned by a live manager.
+            let r = unsafe { &*a };
+            out.push((r.flags, r.low, r.size, r.index, depth));
+            walk(r.child, depth + 1, out);
+            a = r.younger;
+        }
+    }
+    let mut out = Vec::new();
+    walk(root as *mut CMtrView, 0, &mut out);
+    out
+}
+
+/// Same as [`c_tree`] for a Rust tree.
+fn r_tree(a: &cudd::mtr::MtrArena, root: Option<cudd::mtr::MtrNode>) -> Vec<(u32, u32, u32, u32, u32)> {
+    fn walk(
+        a: &cudd::mtr::MtrArena,
+        n: Option<cudd::mtr::MtrNode>,
+        depth: u32,
+        out: &mut Vec<(u32, u32, u32, u32, u32)>,
+    ) {
+        let mut x = n;
+        while let Some(m) = x {
+            let r = &a[m];
+            out.push((r.flags, r.low, r.size, r.index, depth));
+            walk(a, r.child, depth + 1, out);
+            x = r.younger;
+        }
+    }
+    let mut out = Vec::new();
+    walk(a, root, 0, &mut out);
+    out
+}
+
+/// Counters of [`run_tree_trials`].
+#[derive(Debug, Default)]
+pub struct TreeStats {
+    pub trials: usize,
+    /// Trials with a BDD group tree (copied and expanded into treeZ).
+    pub with_bdd_tree: usize,
+    /// Trials with multiplicity > 1 (addMultiplicityGroups ran).
+    pub with_mult_groups: usize,
+    /// Total treeZ nodes compared.
+    pub tree_nodes: usize,
+}
+
+/// Fresh C and Rust managers per trial: `nb` BDD variables at random levels,
+/// optionally a random BDD group tree (built as `Cudd_MakeTreeNode` does:
+/// root `Mtr_InitGroupTree(0, nb)` with `index = invperm[0]`, groups by
+/// level with `index = invperm[level]`), then `Cudd_zddVarsFromBddVars(dd,
+/// mult)` with `mult` in 1..=3. The resulting `treeZ` (flags, low, size,
+/// index, shape) and ZDD order must match; then `Cudd_SetZddTree` with a
+/// fresh tree (fixVarTree) and `Cudd_FreeZddTree` are compared too.
+pub fn run_tree_trials(seed: u64, trials: usize) -> Result<TreeStats, String> {
+    let mut rng = Rng::new(seed ^ 0x7ee5_9a0d);
+    let mut st = TreeStats::default();
+    for t in 0..trials {
+        let nb = 1 + rng.below(8);
+        let shuffle = rng.below(2) == 0;
+        let levels: Vec<i32> = (0..nb).map(|k| if shuffle { rng.below(k + 1) as i32 } else { k as i32 }).collect();
+        let mult = 1 + rng.below(3) as i32;
+        let with_tree = rng.below(3) != 0;
+        let ngroups = rng.below(5);
+        let groups: Vec<(u32, u32, u32)> = (0..ngroups)
+            .map(|_| {
+                let l = rng.below(nb);
+                let sz = 1 + rng.below(nb - l);
+                let fl = if rng.below(2) == 0 { cudd::mtr::MTR_DEFAULT } else { cudd::mtr::MTR_FIXED };
+                (l as u32, sz as u32, fl)
+            })
+            .collect();
+        let ctx = |what: String| format!("tree seed {} trial {} (nb {} mult {} levels {:?} tree {} groups {:?}): {}", seed, t, nb, mult, levels, with_tree, groups, what);
+
+        // C side.
+        let (c_res, c_tz, c_pz, c_set, c_freed);
+        // SAFETY: plain C API calls on a manager owned by this block.
+        unsafe {
+            let dd = ffi::Cudd_Init(0, 0, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0);
+            for &l in &levels {
+                assert!(!ffi::Cudd_bddNewVarAtLevel(dd, l).is_null());
+            }
+            let mut c_groups = Vec::new();
+            if with_tree {
+                let root = ffi::Mtr_InitGroupTree(0, nb as c_int);
+                ffi::Cudd_SetTree(dd, root);
+                let r = &mut *(root as *mut CMtrView);
+                r.low = 0;
+                r.index = Cudd_ReadInvPerm(dd, 0) as u32;
+                for &(l, sz, fl) in &groups {
+                    let g = ffi::Mtr_MakeGroup(root, l, sz, fl);
+                    if !g.is_null() {
+                        (*(g as *mut CMtrView)).index = Cudd_ReadInvPerm(dd, l as c_int) as u32;
+                    }
+                    c_groups.push(!g.is_null());
+                }
+            }
+            c_res = (Cudd_zddVarsFromBddVars(dd, mult), c_groups);
+            c_tz = c_tree(Cudd_ReadZddTree(dd));
+            let sz = Cudd_ReadZddSize(dd);
+            c_pz = (0..sz).map(|i| Cudd_ReadPermZdd(dd, i)).collect::<Vec<_>>();
+            let nt = ffi::Mtr_InitGroupTree(0, sz);
+            if sz > 1 {
+                ffi::Mtr_MakeGroup(nt, 1, (sz - 1) as u32, cudd::mtr::MTR_FIXED);
+            }
+            Cudd_SetZddTree(dd, nt);
+            c_set = c_tree(Cudd_ReadZddTree(dd));
+            Cudd_FreeZddTree(dd);
+            c_freed = Cudd_ReadZddTree(dd).is_null();
+            ffi::Cudd_Quit(dd);
+        }
+
+        // Rust side.
+        let mut dd = DdManager::init(0, 0, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).expect("init");
+        for &l in &levels {
+            dd.bdd_new_var_at_level(l).expect("new var");
+        }
+        let mut r_groups = Vec::new();
+        if with_tree {
+            let root = dd.mtr_mut().init_group_tree(0, nb as i32);
+            dd.set_tree(Some(root));
+            let ip0 = dd.read_inv_perm(0) as u32;
+            dd.mtr_mut()[root].low = 0;
+            dd.mtr_mut()[root].index = ip0;
+            for &(l, sz, fl) in &groups {
+                let g = dd.mtr_mut().make_group(root, l, sz, fl);
+                if let Some(g) = g {
+                    let ip = dd.read_inv_perm(l as i32) as u32;
+                    dd.mtr_mut()[g].index = ip;
+                }
+                r_groups.push(g.is_some());
+            }
+        }
+        let r_res = (dd.zdd_vars_from_bdd_vars(mult), r_groups);
+        let r_tz = r_tree(dd.mtr(), dd.read_zdd_tree());
+        let sz = dd.read_zdd_size();
+        let r_pz = (0..sz).map(|i| dd.read_perm_zdd(i)).collect::<Vec<_>>();
+        let nt = dd.mtr_mut().init_group_tree(0, sz);
+        if sz > 1 {
+            dd.mtr_mut().make_group(nt, 1, (sz - 1) as u32, cudd::mtr::MTR_FIXED);
+        }
+        dd.set_zdd_tree(Some(nt));
+        let r_set = r_tree(dd.mtr(), dd.read_zdd_tree());
+        dd.free_zdd_tree();
+        let r_freed = dd.read_zdd_tree().is_none();
+
+        if c_res != r_res {
+            return Err(ctx(format!("result/groups C {:?} Rust {:?}", c_res, r_res)));
+        }
+        if c_pz != r_pz {
+            return Err(ctx(format!("permZ C {:?} Rust {:?}", c_pz, r_pz)));
+        }
+        if c_tz != r_tz {
+            return Err(ctx(format!("treeZ C {:?}\nRust {:?}", c_tz, r_tz)));
+        }
+        if c_set != r_set || c_freed != r_freed {
+            return Err(ctx(format!("SetZddTree C {:?} {} Rust {:?} {}", c_set, c_freed, r_set, r_freed)));
+        }
+        st.trials += 1;
+        st.with_bdd_tree += with_tree as usize;
+        st.with_mult_groups += (mult > 1) as usize;
+        st.tree_nodes += c_tz.len();
     }
     Ok(st)
 }
