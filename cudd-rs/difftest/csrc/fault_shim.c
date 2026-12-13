@@ -36,3 +36,11 @@ fault_truncate_free_list(DdManager *dd, size_t keep)
     }
     return k;
 }
+
+/* sizeof(DdCache): the computed table's share of Cudd_ReadMemoryInUse is
+** (Cudd_ReadCacheSlots + 1) * sizeof(DdCache). */
+size_t
+fault_sizeof_ddcache(void)
+{
+    return sizeof(DdCache);
+}
