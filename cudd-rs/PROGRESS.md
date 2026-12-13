@@ -178,6 +178,18 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   Deviations. The GetCofactors2 dead-count fix is reproduced in C
   (`.temp/scratch-g4a/c/dividef.c`: C DebugCheck "wrong number of dead nodes in ZDD" after
   Divide and DivideF). Recorded.
+- 2026-12-13 g5 bdaacda (approx/subset/decomp/split/export/levelq) MERGED. Branch alone: 0 warnings,
+  tests green. Fresh salts 9501 and 9502 at scale 3: lockstep_g5 3/3 each. Address filter: three faults seeded
+  into the Rust dot exporter (scratch copy): then/else swap on every third node, a mask one hex digit
+  too narrow (ID collisions), nodes printed in the neighbouring rank block. All are caught as "filtered dump
+  differs" at the default scale. The filter only renames (bijective first-appearance renaming;
+  for dot, canonical DFS naming plus sorting only inside node-line runs bounded by the rank lines);
+  unreached tokens keep their raw address. "Mask choice invisible" holds only for a wider mask,
+  which cannot change structure. Mutation claim reproduced exactly: SP hardlimit inversion is not
+  caught at scale 1 and is caught at scale 6 (seed 21 step 1581). With fresh salts at scale 3 it is caught
+  in 1 of 2 (salt 9501: DagSize C 405 Rust 393), so hardlimit=1 coverage is thin (worth more
+  small-threshold calls). Conflict: PROGRESS only (union, no duplicates). Merged tree: 0
+  warnings, 144/144 tests; all difftest suites with salt 9503 × 2 green.
 
 ## Work packages
 
