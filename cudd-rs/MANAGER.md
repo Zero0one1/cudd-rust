@@ -399,6 +399,9 @@ rules, gates, hazards, conflict-avoidance).
   - HOLD g3fix: the Minus negation failure without a reorder is defined in C ("not terminal, continue"); narrow the fix to
     reordered==1. Sent back to g3.
   The integrator's careful holds are paying off: both were subtle.
+- 21:55 (real) Disk: 123G free (−15G in 35 min). Ran manager-clean-finished-targets-2.py on 7 finished worktrees: 138G free.
+  Asked the integrator to queue a cleanup of its 23G area. Usage 30% (6%/h recently; projecting about 75–80%).
+  Six agents are active (verif, stress, perf2, gaps, g5-flakefix, g3fix); hold the agent count.
 
 ## Lessons (verification)
 - Mutation study: forcing auto-reordering inside every API call is the cheapest strong test; it killed mutants no difftest
@@ -443,6 +446,7 @@ rules, gates, hazards, conflict-avoidance).
 | 20:50 | 25% | about 3%/h recently, 5%/h on average; projecting 60–70%. Added REVIEW and STRESS. |
 | 21:10 | 27% | 6%/h; projecting about 80%. The g4b follow-ups (nanotrav, xcpp, capi) will add more. Hold. |
 | 21:30 | 28% | 3%/h recently, 4.9%/h average; projecting about 70%. Added PERF2 and GAPS. |
+| 21:50 | 30% | 6%/h; projecting about 79%. 6 agents active. Plan a final synthesis agent around 01:00 if still under. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |
