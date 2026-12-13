@@ -334,6 +334,11 @@ rules, gates, hazards, conflict-avoidance).
   - REVIEW (a0985085b6840ce40): the old-attempt review.md, which the user paused at 16:xx "to translate first". The
     translation core is done and spare budget exists, so it runs now at low priority. The reply is text; the manager saves it.
   - STRESS (a0c691755ea705269, wt/stress): memory limits, autodyn inside ops, timeouts, large n, hooks, threads.
+- 21:00 **G4b done** (4ee7311, 330k tokens, 2.7 h): ZDD reordering 52/52, G4-zdd 140/140, so **every CUDD package is now
+  ported**. 0 failures in 258k reorder ops (6M ZDD comparisons); 5 of 5 injected mutants caught. It found 7 more C
+  misbehaviours (group-tree corruption, hangs in subgroup methods, illegal ZDDs under autodyn in zddIthVar, ...); the
+  generator avoids them. Queued to the integrator with priority. After the merge: nanotrav 13/13, xcpp (testobj in order,
+  SymmProfile/MakeZddTreeNode), capi (drop 3 stubs).
 
 ## Lessons (verification)
 - A C-ABI layer turns every existing C client into a differential harness. It found a silent stub (ZDD reorder no-op) that
