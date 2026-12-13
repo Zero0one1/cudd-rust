@@ -366,8 +366,18 @@ rules, gates, hazards, conflict-avoidance).
   overread in its shim. **nanotrav 13/13 golden** (12f3d5f). Hard counters match C on all 13 circuits. It also found that the
   g7tests merge dropped the G4a design-issue bullets from PROGRESS.md and restored them. Both are queued.
   Lesson: union-merging PROGRESS.md by hand loses lines; the integrator should diff sections after each merge.
+- 22:05 **MUT done** (361k, 2.7 h): 256 viable mutants.
+  - Kill rate: 67% as configured, 70% running every suite, 80% with 5 new small tests.
+  - By layer: oracle 55%, difftest 61%, golden 20%.
+  - Reordering is only verifiable by comparing against C (oracle 46% vs difftest 88%).
+  - Weak spots: dropped reorder retries (19%), skipped cache inserts (0%), Regular→Not (22%; mostly equivalent in Rust).
+  - Cheapest gains: forced-autodyn property tests and cache-contract tests.
+  - 3 new C defects; the worst is addApply(Minus) under in-call reordering (C segfaults, the port is wrong). The g3 agent is
+    fixing it on g3fix. Ran the mut cleanup script (2.8G; also removed the agent's stray 24-byte /tmp file).
 
 ## Lessons (verification)
+- Mutation study: forcing auto-reordering inside every API call is the cheapest strong test; it killed mutants no difftest
+  reached and exposed 2 C defects. Run every suite rather than scaling up one.
 - Label every call in a probe and use a watchdog that names the running op. Classify a hang by RSS: flat means a loop,
   growing means blowup. The manager's own early probe blamed an unlabelled infinite loop on 4 innocent functions.
 - Sanitizers and differential testing barely overlap. Differential harnesses must guard against C UB, so they run clean
