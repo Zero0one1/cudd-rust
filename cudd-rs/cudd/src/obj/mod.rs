@@ -102,6 +102,11 @@ pub enum CuddError {
     Unexpected,
     /// `ZDD::print` failed: "print failed".
     PrintFailed,
+    /// The operands belong to different managers (C++ `DD::checkSameManager`,
+    /// which calls the error handler; the default one throws): "Operands come
+    /// from different manager." Methods that cannot return a `Result`
+    /// (operators, `bool`/`f64` results) panic with this message instead.
+    DifferentManager,
 }
 
 impl fmt::Display for CuddError {
@@ -116,6 +121,7 @@ impl fmt::Display for CuddError {
             CuddError::InternalError => write!(f, "Internal error."),
             CuddError::Unexpected => write!(f, "Unexpected error."),
             CuddError::PrintFailed => write!(f, "print failed"),
+            CuddError::DifferentManager => write!(f, "Operands come from different manager."),
         }
     }
 }
@@ -274,15 +280,77 @@ impl Cudd {
         Rc::ptr_eq(&self.p, &other.p)
     }
 
-    /// Port of `DD::checkSameManager`: calls the error handler and panics if the
-    /// managers differ.
+    /// Port of `DD::checkSameManager`: if the managers differ, calls the error
+    /// handler and returns `Err(CuddError::DifferentManager)` (C++ throws).
     #[doc(alias = "DD::checkSameManager")]
-    pub(crate) fn check_same(&self, other: &Cudd) {
-        if !self.same(other) {
-            let msg = "Operands come from different manager.";
-            (self.p.error_handler.get())(msg);
-            panic!("{}", msg);
+    pub(crate) fn check_same(&self, other: &Cudd) -> Result<()> {
+        if self.same(other) {
+            Ok(())
+        } else {
+            let e = CuddError::DifferentManager;
+            (self.p.error_handler.get())(&e.to_string());
+            Err(e)
         }
+    }
+
+    /// [`Cudd::check_same`] for methods that cannot return a `Result`: panics
+    /// with the C++ message.
+    pub(crate) fn assert_same(&self, other: &Cudd) {
+        if let Err(e) = self.check_same(other) {
+            panic!("{}", e);
+        }
+    }
+
+    /// Reports an argument that C would use out of bounds (or with undefined
+    /// behaviour): calls the error handler with the C++ message for
+    /// `CUDD_INVALID_ARG` and returns `CuddError::InvalidArg`. Not in C++,
+    /// which passes such arguments on to C.
+    pub(crate) fn invalid_arg(&self) -> CuddError {
+        (self.p.error_handler.get())("Invalid argument.");
+        CuddError::InvalidArg
+    }
+
+    /// `Err(invalid_arg())` unless `ok`.
+    pub(crate) fn require(&self, ok: bool) -> Result<()> {
+        if ok {
+            Ok(())
+        } else {
+            Err(self.invalid_arg())
+        }
+    }
+
+    /// `Err(InvalidArg)` unless `0 <= i < Cudd_ReadSize` (C indexes `perm`,
+    /// `vars` or asserts with `i`).
+    pub(crate) fn check_var_index(&self, i: i32) -> Result<()> {
+        let size = self.with(|dd| dd.read_size());
+        self.require(0 <= i && i < size)
+    }
+
+    /// `Err(InvalidArg)` unless `p` is a substitution array (`Cudd_bddPermute`,
+    /// `Cudd_addPermute`): at least one entry per variable, each entry the
+    /// index of an existing variable. C reads `p[i]` for every variable and
+    /// `vars[p[i]]` without checks.
+    pub(crate) fn check_substitution(&self, p: &[i32]) -> Result<()> {
+        let size = self.with(|dd| dd.read_size());
+        self.require(p.len() >= size as usize && p[..size as usize].iter().all(|&v| 0 <= v && v < size))
+    }
+
+    /// `Err(InvalidArg)` unless the first `n` entries of `p` are a permutation
+    /// of `0..n` (`Cudd_ShuffleHeap`, `Cudd_zddShuffleHeap`: C reads `p[i]` for
+    /// `i < n`, writes `perm[p[i]]` and reads uninitialized entries after a
+    /// duplicate).
+    pub(crate) fn check_permutation(&self, p: &[i32], n: i32) -> Result<()> {
+        let n = n.max(0) as usize;
+        let mut seen = vec![false; n];
+        let ok = p.len() >= n
+            && p[..n].iter().all(|&v| {
+                let fresh = 0 <= v && (v as usize) < n && !seen[v as usize];
+                if fresh {
+                    seen[v as usize] = true;
+                }
+                fresh
+            });
+        self.require(ok)
     }
 
     pub(crate) fn verbose(&self) -> bool {

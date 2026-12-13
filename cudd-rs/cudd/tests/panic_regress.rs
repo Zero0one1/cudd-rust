@@ -1,0 +1,160 @@
+//! Regression tests of the V-panic work package: misuse of the public API
+//! that panicked (or aborted) in the port, where C returns a result or an
+//! error, and the argument checks of the `cudd::obj` layer.
+//!
+//! The expected C results come from probes against the C library (noted at
+//! each test).
+
+use std::cell::RefCell;
+
+use cudd::obj::{Bdd, Cudd, CuddError};
+use cudd::DdManager;
+
+fn new_dd(nvars: i32) -> DdManager {
+    DdManager::init(nvars as u32, 0, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).unwrap()
+}
+
+// C (`Cudd_bddSwapVariables`, `Cudd_addSwapVariables`, `Cudd_SetVarMap` +
+// `Cudd_bddVarMap` with n = -1 and n = 0): the loops over `n` do not run and
+// the results are `f` itself (probe: c/negn.c).
+#[test]
+fn negative_n_swaps_nothing_like_c() {
+    let mut dd = new_dd(4);
+    let x: Vec<_> = (0..2).map(|i| dd.bdd_ith_var(i).unwrap()).collect();
+    let y: Vec<_> = (2..4).map(|i| dd.bdd_ith_var(i).unwrap()).collect();
+    let f = dd.bdd_and(x[0], x[1].not()).unwrap();
+    dd.ref_(f);
+    for n in [-1, 0, i32::MIN] {
+        assert_eq!(dd.bdd_swap_variables(f, &x, &y, n), Some(f));
+        assert_eq!(dd.set_var_map(&x, &y, n), 1);
+        assert_eq!(dd.bdd_var_map(f), Some(f));
+    }
+    let fa = dd.bdd_to_add(f).unwrap();
+    dd.ref_(fa);
+    let ax: Vec<_> = (0..2).map(|i| dd.add_ith_var(i).unwrap()).collect();
+    for &v in &ax {
+        dd.ref_(v);
+    }
+    let ay: Vec<_> = (2..4).map(|i| dd.add_ith_var(i).unwrap()).collect();
+    for &v in &ay {
+        dd.ref_(v);
+    }
+    for n in [-1, 0, i32::MIN] {
+        assert_eq!(dd.add_swap_variables(fa, &ax, &ay, n), Some(fa));
+    }
+    // Valid inputs are unchanged: a real swap.
+    dd.set_var_map(&x, &y, 2);
+    let g = dd.bdd_var_map(f).unwrap();
+    dd.ref_(g);
+    assert_eq!(dd.bdd_swap_variables(f, &x, &y, 2), Some(g));
+    assert_ne!(g, f);
+    for v in ax.into_iter().chain(ay) {
+        dd.recursive_deref(v);
+    }
+    dd.recursive_deref(fa);
+    dd.recursive_deref(g);
+    dd.recursive_deref(f);
+    assert_eq!(dd.check_zero_ref(), 0);
+}
+
+thread_local! {
+    static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+fn log_handler(m: &str) {
+    LOG.with(|l| l.borrow_mut().push(m.to_string()));
+}
+
+fn logged() -> Vec<String> {
+    LOG.with(|l| l.borrow().clone())
+}
+
+/// A manager whose error handler records the messages (per test thread).
+fn mgr_with_log() -> Cudd {
+    let mgr = Cudd::new();
+    mgr.set_stderr(Box::new(std::io::sink()));
+    mgr.set_handler(log_handler);
+    mgr
+}
+
+#[test]
+fn different_managers_are_errors() {
+    let m1 = mgr_with_log();
+    let m2 = Cudd::new();
+    let x = m1.bdd_var(0).unwrap();
+    let y = m2.bdd_var(0).unwrap();
+    assert_eq!(x.and(&y), Err(CuddError::DifferentManager));
+    assert_eq!(x.ite(&y, &x), Err(CuddError::DifferentManager));
+    assert_eq!(x.swap_variables(&[x.clone()], &[y.clone()]), Err(CuddError::DifferentManager));
+    assert_eq!(m1.xeqy(&[x.clone()], &[y.clone()]), Err(CuddError::DifferentManager));
+    assert_eq!(CuddError::DifferentManager.to_string(), "Operands come from different manager.");
+    assert_eq!(logged()[0], "Operands come from different manager.");
+    // The operators and the bool-returning methods still panic.
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| x.leq(&y)));
+    assert!(r.is_err());
+}
+
+#[test]
+fn invalid_arguments_are_errors() {
+    let mgr = mgr_with_log();
+    let v: Vec<Bdd> = (0..4).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let f = &v[0] & !&v[1];
+    let inv = Err(CuddError::InvalidArg);
+    // Substitution arrays: short, or an entry that is not a variable.
+    assert_eq!(f.permute(&[1, 0]).map(|_| ()), inv);
+    assert_eq!(f.permute(&[1, 0, 2, 4]).map(|_| ()), inv);
+    assert_eq!(f.permute(&[1, 0, 2, -1]).map(|_| ()), inv);
+    assert_eq!(f.vector_compose(&v[..2]).map(|_| ()), inv);
+    assert_eq!(f.swap_variables(&v[..2], &v[2..3]).map(|_| ()), inv);
+    // Variable indices.
+    assert_eq!(f.decreasing(4).map(|_| ()), inv);
+    assert_eq!(f.decreasing(-1).map(|_| ()), inv);
+    assert_eq!(mgr.bdd_new_var_at_level(-1).map(|_| ()), inv);
+    // Permutations of the wrong length or with duplicates.
+    assert_eq!(mgr.shuffle_heap(&[0, 1, 2]), inv);
+    assert_eq!(mgr.shuffle_heap(&[0, 1, 1, 3]), inv);
+    assert_eq!(mgr.shuffle_heap(&[0, 1, 2, 4]), inv);
+    // Vectors of variables.
+    assert_eq!(mgr.xgty(&[], &[], &[]).map(|_| ()), inv);
+    assert_eq!(mgr.xeqy(&v[..2], &v[2..3]).map(|_| ()), inv);
+    assert_eq!(mgr.inequality(i32::MIN, &v[..2], &v[2..]).map(|_| ()), inv);
+    assert_eq!(mgr.bdd_compute_cube(&v, Some(&[1, 0])).map(|_| ()), inv);
+    // Counts.
+    assert_eq!(f.count_minterm(i32::MIN).map(|_| ()), inv);
+    assert_eq!(f.apa_count_minterm(-1), None);
+    assert_eq!(mgr.add_residue(3, 0, 0, 0).map(|_| ()), inv);
+    assert_eq!(mgr.add_residue(3, 2, 0, -1).map(|_| ()), inv);
+    let z = mgr.zdd_var(0).unwrap();
+    assert_eq!(z.subset1(-1).map(|_| ()), inv);
+    assert_eq!(z.change(i32::MAX).map(|_| ()), inv);
+    assert!(logged().iter().all(|m| m == "Invalid argument."));
+    // Valid arguments still work.
+    let p = f.permute(&[1, 0, 2, 3]).unwrap();
+    assert_eq!(p, &v[1] & !&v[0]);
+    mgr.shuffle_heap(&[3, 2, 1, 0]).unwrap();
+    assert_eq!(mgr.read_perm(0), 3);
+    assert_eq!(f.count_minterm(4).unwrap(), 4.0);
+    // C's sanity check of addResidue (n < 1 && m < 2) is kept: C returns
+    // NULL without an error code, which C++ reports as unexpected.
+    assert_eq!(mgr.add_residue(0, 1, 0, 0).map(|_| ()), Err(CuddError::Unexpected));
+}
+
+// `Cudd::Hamming` passes ADD projection functions to `Cudd_addHamming`,
+// which treats them as BDDs: C crashes (probe: c/ham.c). The port maps them
+// to the BDD variables, the C result for BDD variables.
+#[test]
+fn hamming_takes_add_variables() {
+    let mgr = mgr_with_log();
+    let x: Vec<_> = (0..2).map(|i| mgr.add_var(i).unwrap()).collect();
+    let y: Vec<_> = (2..4).map(|i| mgr.add_var(i).unwrap()).collect();
+    let h = mgr.hamming(&x, &y).unwrap();
+    let mut want = mgr.add_zero();
+    for i in 0..2 {
+        let d = mgr.bdd_var(i).unwrap().xor(&mgr.bdd_var(i + 2).unwrap()).unwrap();
+        want = want.plus(&d.to_add().unwrap()).unwrap();
+    }
+    assert_eq!(h, want);
+    // Not a projection function.
+    let two = x[0].plus(&x[0]).unwrap();
+    assert_eq!(mgr.hamming(&[two], &y[..1]).map(|_| ()), Err(CuddError::InvalidArg));
+}

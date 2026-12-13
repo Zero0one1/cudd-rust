@@ -25,9 +25,15 @@ impl_dd!(
 
 impl Zdd {
     fn op2(&self, g: &Zdd, f: impl FnOnce(&mut DdManager, DdNode, DdNode) -> Option<DdNode>) -> Result<Zdd> {
-        self.mgr.check_same(&g.mgr);
+        self.mgr.check_same(&g.mgr)?;
         let r = self.mgr.with(|dd| f(dd, self.node, g.node));
         self.mk(r)
+    }
+
+    /// `Err(InvalidArg)` for a variable C would index with (a negative `var`
+    /// indexes `permZ[var]`; a huge one overflows the table resize).
+    fn check_zdd_var(&self, var: i32) -> Result<()> {
+        self.mgr.require((0..i32::MAX - 64).contains(&var))
     }
 
     fn op_var(&self, f: impl FnOnce(&mut DdManager, DdNode) -> Option<DdNode>) -> Result<Zdd> {
@@ -60,7 +66,7 @@ impl Zdd {
     /// # Ok::<(), cudd::obj::CuddError>(())
     /// ```
     pub fn leq(&self, other: &Zdd) -> bool {
-        self.mgr.check_same(&other.mgr);
+        self.mgr.assert_same(&other.mgr);
         self.mgr.with(|dd| {
             let r = dd.zdd_diff_const(self.node, other.node);
             if r != DD_NON_CONSTANT {
@@ -111,6 +117,7 @@ impl Zdd {
     /// variables.
     #[doc(alias = "ZDD::CountMinterm")]
     pub fn count_minterm(&self, path: i32) -> Result<f64> {
+        self.mgr.require(path != i32::MIN)?;
         let r = self.mgr.with(|dd| dd.zdd_count_minterm(self.node, path));
         self.mgr.check_int(r != CUDD_OUT_OF_MEM as f64)?;
         Ok(r)
@@ -164,8 +171,8 @@ impl Zdd {
     /// Port of `ZDD::Ite`.
     #[doc(alias = "ZDD::Ite")]
     pub fn ite(&self, g: &Zdd, h: &Zdd) -> Result<Zdd> {
-        self.mgr.check_same(&g.mgr);
-        self.mgr.check_same(&h.mgr);
+        self.mgr.check_same(&g.mgr)?;
+        self.mgr.check_same(&h.mgr)?;
         let r = self.mgr.with(|dd| dd.zdd_ite(self.node, g.node, h.node));
         self.mk(r)
     }
@@ -198,7 +205,7 @@ impl Zdd {
     /// is undefined behaviour; Rust returns `Option`.
     #[doc(alias = "ZDD::DiffConst")]
     pub fn diff_const(&self, q: &Zdd) -> Option<Zdd> {
-        self.mgr.check_same(&q.mgr);
+        self.mgr.assert_same(&q.mgr);
         let r = self.mgr.with(|dd| dd.zdd_diff_const(self.node, q.node));
         (r != DD_NON_CONSTANT).then(|| Zdd::wrap(&self.mgr, r))
     }
@@ -207,18 +214,21 @@ impl Zdd {
     /// removed.
     #[doc(alias = "ZDD::Subset1")]
     pub fn subset1(&self, var: i32) -> Result<Zdd> {
+        self.check_zdd_var(var)?;
         self.op_var(|dd, p| dd.zdd_subset1(p, var))
     }
 
     /// Port of `ZDD::Subset0`: the sets that do not contain `var`.
     #[doc(alias = "ZDD::Subset0")]
     pub fn subset0(&self, var: i32) -> Result<Zdd> {
+        self.check_zdd_var(var)?;
         self.op_var(|dd, p| dd.zdd_subset0(p, var))
     }
 
     /// Port of `ZDD::Change`: toggles `var` in every set.
     #[doc(alias = "ZDD::Change")]
     pub fn change(&self, var: i32) -> Result<Zdd> {
+        self.check_zdd_var(var)?;
         self.op_var(|dd, p| dd.zdd_change(p, var))
     }
 

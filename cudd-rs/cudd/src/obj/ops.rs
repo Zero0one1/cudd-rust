@@ -313,7 +313,7 @@ macro_rules! partial_ord {
             }
             #[doc = concat!("Port of `", $cxx, "::operator<`: `self != other && self <= other`.")]
             fn lt(&self, other: &$t) -> bool {
-                self.mgr.check_same(&other.mgr);
+                self.mgr.assert_same(&other.mgr);
                 self.node != other.node && self.leq(other)
             }
             #[doc = concat!("Port of `", $cxx, "::operator<=`.")]
@@ -322,7 +322,7 @@ macro_rules! partial_ord {
             }
             #[doc = concat!("Port of `", $cxx, "::operator>`.")]
             fn gt(&self, other: &$t) -> bool {
-                self.mgr.check_same(&other.mgr);
+                self.mgr.assert_same(&other.mgr);
                 self.node != other.node && other.leq(self)
             }
             #[doc = concat!("Port of `", $cxx, "::operator>=`.")]
