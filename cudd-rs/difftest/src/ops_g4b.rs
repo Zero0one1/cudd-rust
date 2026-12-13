@@ -741,7 +741,14 @@ fn zdd_tree_aligned(dd: &DdManager) -> bool {
         return true;
     }
     let m = n / size;
-    r_tree(dd.mtr(), dd.read_zdd_tree()).iter().all(|&(_, _, gsize, index, depth)| depth == 0 || (index % m == 0 && gsize == m))
+    /* The group's variables (from index/size and the current order) must be
+    ** exactly the block of its index: a user group of M levels made over
+    ** variables of different blocks has the right shape but is split. */
+    let rows = r_tree(dd.mtr(), dd.read_zdd_tree());
+    let members = group_members(dd).1;
+    rows.iter().filter(|row| row.4 > 0).zip(members.iter()).all(|(&(_, _, gsize, index, _), mem)| {
+        index % m == 0 && gsize == m && mem.iter().copied().eq(index as i32..(index + m) as i32)
+    })
 }
 
 /// Precondition of `Cudd_zddPortFromBdd` (cuddZddPort.c: "the variable
@@ -758,6 +765,8 @@ fn port_order_ok(dd: &DdManager) -> bool {
 /// build `cuddZddGetNode(pv, .., cuddZddGetNode(nv, ..))`, so every pair
 /// (2i, 2i+1) must sit on levels (2k, 2k+1) with 2i on top.  Otherwise C
 /// creates nodes with illegal children (confirmed with DebugCheck).
+/// `Cudd_zddIsop` too: cuddZddGetNodeIVO builds its nodes with
+/// cuddZddProduct (DebugCheck failure seen in C and Rust).
 fn cover_order_ok(dd: &DdManager) -> bool {
     let n = dd.read_zdd_size();
     n % 2 == 0
@@ -815,7 +824,7 @@ pub fn run_reorder(cfg: &G4bConfig) -> Result<G4bStats, String> {
                 ** Cudd_zddPortFromBdd), so these wait for auto-dyn off. */
                 || (matches!(
                     op,
-                    ZOp::PortFromBdd(_) | ZOp::Product(..) | ZOp::WeakDiv(..) | ZOp::WeakDivF(..) | ZOp::Complement(_) | ZOp::MakeBdd(_)
+                    ZOp::PortFromBdd(_) | ZOp::Product(..) | ZOp::WeakDiv(..) | ZOp::WeakDivF(..) | ZOp::Complement(_) | ZOp::MakeBdd(_) | ZOp::Isop(..)
                 ) && autodyn.is_some())
                 || (matches!(op, ZOp::PortFromBdd(_)) && !port_order_ok(&r.dd))
                 /* Cudd_zddIthVar computes `lower = univ[permZ[i]+1]` and the
@@ -826,7 +835,7 @@ pub fn run_reorder(cfg: &G4bConfig) -> Result<G4bStats, String> {
                 || (matches!(op, ZOp::IthVar(_)) && autodyn.is_some())
                 || (matches!(
                     op,
-                    ZOp::Product(..) | ZOp::WeakDiv(..) | ZOp::WeakDivF(..) | ZOp::Complement(_) | ZOp::MakeBdd(_) | ZOp::PrintCover(_)
+                    ZOp::Product(..) | ZOp::WeakDiv(..) | ZOp::WeakDivF(..) | ZOp::Complement(_) | ZOp::MakeBdd(_) | ZOp::PrintCover(_) | ZOp::Isop(..)
                 ) && !cover_order_ok(&r.dd))
             {
                 op = gen_zop(&mut rng, r.zpool.len(), r.bpool.len(), mult);
