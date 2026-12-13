@@ -190,6 +190,9 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   in 1 of 2 (salt 9501: DagSize C 405 Rust 393), so hardlimit=1 coverage is thin (worth more
   small-threshold calls). Conflict: PROGRESS only (union, no duplicates). Merged tree: 0
   warnings, 144/144 tests; all difftest suites with salt 9503 × 2 green.
+- 2026-12-13 corefix2 5893b33 (`bdd_is_var` returns 0 for complemented handles) MERGED. C applies
+  `cuddT`/`cuddE` to an unregularised (misaligned) pointer, which is UB and gives 0 in practice; the old port
+  returned 1 for `!x`. `node_accessors` 1/1 against C; merged tree: 0 warnings, 145/145 tests.
 
 ## Work packages
 
