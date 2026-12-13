@@ -1,17 +1,225 @@
 //! Port of class `ZDD`.
-//!
-//! The ZDD algebra (`Cudd_zddUnion`, `Cudd_zddIntersect`, ...) belongs to work
-//! package G4a and is not merged yet; the operators and methods that need it are
-//! listed as pending in `DESIGN_OBJ.md`.
 
-use super::{Cudd, DdHandle, Result};
-use crate::cudd::cudd_int::DdNode;
+use super::{Bdd, Cudd, CuddError, DdHandle, Result};
+use crate::cudd::cudd_h::CUDD_OUT_OF_MEM;
+use crate::cudd::cudd_int::{DdManager, DdNode, DD_NON_CONSTANT};
 
 /// Port of class `ZDD`: a zero-suppressed decision diagram that owns one
 /// reference to its node (`Cudd_RecursiveDerefZdd` on drop).
+///
+/// Set operators: `*` and `&` (intersection), `+` and `|` (union), `-`
+/// (difference), plus the assigning forms. `f <= g` is set inclusion.
 pub struct Zdd {
     pub(crate) mgr: Cudd,
     pub(crate) node: DdNode,
 }
 
-impl_dd!(Zdd, "Zdd", true);
+impl_dd!(
+    Zdd,
+    "Zdd",
+    true,
+    #[doc(alias = "ZDD::~ZDD")],
+    #[doc(alias = "ZDD::operator=")],
+    #[doc(alias = "ZDD::operator==", alias = "ZDD::operator!=")]
+);
+
+impl Zdd {
+    fn op2(&self, g: &Zdd, f: impl FnOnce(&mut DdManager, DdNode, DdNode) -> Option<DdNode>) -> Result<Zdd> {
+        self.mgr.check_same(&g.mgr);
+        let r = self.mgr.with(|dd| f(dd, self.node, g.node));
+        self.mk(r)
+    }
+
+    fn op_var(&self, f: impl FnOnce(&mut DdManager, DdNode) -> Option<DdNode>) -> Result<Zdd> {
+        let r = self.mgr.with(|dd| f(dd, self.node));
+        self.mk(r)
+    }
+
+    /// Set inclusion, the test behind `ZDD::operator<=`:
+    /// `Cudd_zddDiffConst(f, g) == Cudd_ReadZero`.
+    pub(crate) fn leq(&self, other: &Zdd) -> bool {
+        self.mgr.check_same(&other.mgr);
+        self.mgr.with(|dd| dd.zdd_diff_const(self.node, other.node) == dd.read_zero())
+    }
+
+    /// Port of `ZDD::print` (`Cudd_zddPrintDebug`): prints the number of nodes
+    /// and minterms and, depending on `verbosity`, the minterms and nodes, on
+    /// the manager's stdout. On failure C++ calls the error handler with
+    /// `"print failed"`; so does this method, which then returns
+    /// `Err(CuddError::PrintFailed)`.
+    #[doc(alias = "ZDD::print")]
+    pub fn print(&self, nvars: i32, verbosity: i32) -> Result<()> {
+        let r = self.mgr.with(|dd| {
+            let _ = dd.read_stdout().flush();
+            let r = dd.zdd_print_debug(self.node, nvars, verbosity);
+            let _ = dd.read_stdout().flush();
+            r
+        });
+        if r == 0 {
+            self.mgr.call_error_handler("print failed");
+            return Err(CuddError::PrintFailed);
+        }
+        Ok(())
+    }
+
+    /// Port of `ZDD::Count`: the number of minterms (paths to one) of the ZDD.
+    #[doc(alias = "ZDD::Count")]
+    pub fn count(&self) -> Result<i32> {
+        let r = self.mgr.with(|dd| dd.zdd_count(self.node));
+        self.mgr.check_int(r != CUDD_OUT_OF_MEM)?;
+        Ok(r)
+    }
+
+    /// Port of `ZDD::CountDouble`: [`Zdd::count`] as a double.
+    #[doc(alias = "ZDD::CountDouble")]
+    pub fn count_double(&self) -> Result<f64> {
+        let r = self.mgr.with(|dd| dd.zdd_count_double(self.node));
+        self.mgr.check_int(r != CUDD_OUT_OF_MEM as f64)?;
+        Ok(r)
+    }
+
+    /// Port of `ZDD::CountMinterm`: the number of minterms over `path`
+    /// variables.
+    #[doc(alias = "ZDD::CountMinterm")]
+    pub fn count_minterm(&self, path: i32) -> Result<f64> {
+        let r = self.mgr.with(|dd| dd.zdd_count_minterm(self.node, path));
+        self.mgr.check_int(r != CUDD_OUT_OF_MEM as f64)?;
+        Ok(r)
+    }
+
+    /// Port of `ZDD::Product`: the product of two covers.
+    #[doc(alias = "ZDD::Product")]
+    pub fn product(&self, g: &Zdd) -> Result<Zdd> {
+        self.op2(g, |dd, f, g| dd.zdd_product(f, g))
+    }
+
+    /// Port of `ZDD::UnateProduct`: the product of two unate covers.
+    #[doc(alias = "ZDD::UnateProduct")]
+    pub fn unate_product(&self, g: &Zdd) -> Result<Zdd> {
+        self.op2(g, |dd, f, g| dd.zdd_unate_product(f, g))
+    }
+
+    /// Port of `ZDD::WeakDiv`: weak division of covers.
+    #[doc(alias = "ZDD::WeakDiv")]
+    pub fn weak_div(&self, g: &Zdd) -> Result<Zdd> {
+        self.op2(g, |dd, f, g| dd.zdd_weak_div(f, g))
+    }
+
+    /// Port of `ZDD::Divide`: division of unate covers.
+    #[doc(alias = "ZDD::Divide")]
+    pub fn divide(&self, g: &Zdd) -> Result<Zdd> {
+        self.op2(g, |dd, f, g| dd.zdd_divide(f, g))
+    }
+
+    /// Port of `ZDD::WeakDivF`: modified weak division of covers.
+    #[doc(alias = "ZDD::WeakDivF")]
+    pub fn weak_div_f(&self, g: &Zdd) -> Result<Zdd> {
+        self.op2(g, |dd, f, g| dd.zdd_weak_div_f(f, g))
+    }
+
+    /// Port of `ZDD::DivideF`: modified division of unate covers.
+    #[doc(alias = "ZDD::DivideF")]
+    pub fn divide_f(&self, g: &Zdd) -> Result<Zdd> {
+        self.op2(g, |dd, f, g| dd.zdd_divide_f(f, g))
+    }
+
+    /// Port of `ZDD::PortToBdd`: the BDD of the function whose minterms are
+    /// the sets of this ZDD.
+    #[doc(alias = "ZDD::PortToBdd")]
+    pub fn port_to_bdd(&self) -> Result<Bdd> {
+        let r = self.mgr.with(|dd| dd.zdd_port_to_bdd(self.node));
+        let n = self.mgr.check(r)?;
+        Ok(Bdd::wrap(&self.mgr, n))
+    }
+
+    /// Port of `ZDD::Ite`.
+    #[doc(alias = "ZDD::Ite")]
+    pub fn ite(&self, g: &Zdd, h: &Zdd) -> Result<Zdd> {
+        self.mgr.check_same(&g.mgr);
+        self.mgr.check_same(&h.mgr);
+        let r = self.mgr.with(|dd| dd.zdd_ite(self.node, g.node, h.node));
+        self.mk(r)
+    }
+
+    /// Port of `ZDD::Union`.
+    #[doc(alias = "ZDD::Union")]
+    pub fn union(&self, q: &Zdd) -> Result<Zdd> {
+        self.op2(q, |dd, p, q| dd.zdd_union(p, q))
+    }
+
+    /// Port of `ZDD::Intersect`.
+    #[doc(alias = "ZDD::Intersect")]
+    pub fn intersect(&self, q: &Zdd) -> Result<Zdd> {
+        self.op2(q, |dd, p, q| dd.zdd_intersect(p, q))
+    }
+
+    /// Port of `ZDD::Diff`: the sets of `self` that are not in `q`.
+    #[doc(alias = "ZDD::Diff")]
+    pub fn diff(&self, q: &Zdd) -> Result<Zdd> {
+        self.op2(q, |dd, p, q| dd.zdd_diff(p, q))
+    }
+
+    /// Port of `ZDD::DiffConst` (`Cudd_zddDiffConst`), the inclusion test:
+    /// `Some(empty)` if `self` is contained in `q`. Otherwise the result is a
+    /// non-empty ZDD (C returns `self` when `q` is empty, or a difference it
+    /// finds in the cache it shares with `Cudd_zddDiff`) or `None` for C's
+    /// `DD_NON_CONSTANT`.
+    ///
+    /// C++ wraps `DD_NON_CONSTANT` in a `ZDD` and calls `Cudd_Ref` on it, which
+    /// is undefined behaviour; Rust returns `Option`.
+    #[doc(alias = "ZDD::DiffConst")]
+    pub fn diff_const(&self, q: &Zdd) -> Option<Zdd> {
+        self.mgr.check_same(&q.mgr);
+        let r = self.mgr.with(|dd| dd.zdd_diff_const(self.node, q.node));
+        (r != DD_NON_CONSTANT).then(|| Zdd::wrap(&self.mgr, r))
+    }
+
+    /// Port of `ZDD::Subset1`: the sets that contain `var`, with `var`
+    /// removed.
+    #[doc(alias = "ZDD::Subset1")]
+    pub fn subset1(&self, var: i32) -> Result<Zdd> {
+        self.op_var(|dd, p| dd.zdd_subset1(p, var))
+    }
+
+    /// Port of `ZDD::Subset0`: the sets that do not contain `var`.
+    #[doc(alias = "ZDD::Subset0")]
+    pub fn subset0(&self, var: i32) -> Result<Zdd> {
+        self.op_var(|dd, p| dd.zdd_subset0(p, var))
+    }
+
+    /// Port of `ZDD::Change`: toggles `var` in every set.
+    #[doc(alias = "ZDD::Change")]
+    pub fn change(&self, var: i32) -> Result<Zdd> {
+        self.op_var(|dd, p| dd.zdd_change(p, var))
+    }
+
+    /// Port of `ZDD::PrintMinterm` (`Cudd_zddPrintMinterm`), on the manager's
+    /// stdout.
+    #[doc(alias = "ZDD::PrintMinterm")]
+    pub fn print_minterm(&self) -> Result<()> {
+        let r = self.mgr.with(|dd| {
+            let _ = dd.read_stdout().flush();
+            dd.zdd_print_minterm(self.node)
+        });
+        self.mgr.check_int(r == 1)
+    }
+
+    /// Port of `ZDD::PrintCover` (`Cudd_zddPrintCover`), on the manager's
+    /// stdout.
+    #[doc(alias = "ZDD::PrintCover")]
+    pub fn print_cover(&self) -> Result<()> {
+        let r = self.mgr.with(|dd| {
+            let _ = dd.read_stdout().flush();
+            dd.zdd_print_cover(self.node)
+        });
+        self.mgr.check_int(r == 1)
+    }
+
+    /// Port of `ZDD::Support`: the support of the ZDD as a BDD cube.
+    #[doc(alias = "ZDD::Support")]
+    pub fn support(&self) -> Result<Bdd> {
+        let r = self.mgr.with(|dd| dd.zdd_support(self.node));
+        let n = self.mgr.check(r)?;
+        Ok(Bdd::wrap(&self.mgr, n))
+    }
+}

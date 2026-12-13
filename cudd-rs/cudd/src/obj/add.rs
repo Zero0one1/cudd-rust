@@ -21,7 +21,14 @@ pub struct Add {
     pub(crate) node: DdNode,
 }
 
-impl_dd!(Add, "Add", false);
+impl_dd!(
+    Add,
+    "Add",
+    false,
+    #[doc(alias = "ABDD::~ABDD")],
+    #[doc(alias = "ADD::operator=")],
+    #[doc(alias = "ABDD::operator==", alias = "ABDD::operator!=")]
+);
 impl_abdd!(Add);
 
 impl Abdd for Add {

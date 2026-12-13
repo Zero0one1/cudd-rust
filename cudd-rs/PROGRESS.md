@@ -328,6 +328,7 @@ names (addresses), DOT equal up to addresses and line order (st order, see Desig
 (before the merge): `-P` (only the heap-profile address differs), `-k`, `-n 6/7`, `-x 64 -S 16 -v 2`, `-p 0/1`,
 `-p 3` (equal after replacing `0x...` IDs), Harwell input `-H` (single and `-m` multi-matrix,
 `-p 1/2/3`); testextra verbosity 0, 1, 3, " 4", and the usage errors `x`, `1a` (exit 255 both).
+| X-cpp (update, xcpp2) | cuddObj.cc wrappers of G4a/G5 C functions | ported (awaiting integrator); supersedes the X-cpp row above | Branch `trans-v2-xcpp2` (from xcpp, merges trans-v2 350e7ae incl. G4a, G5). `coverage.py --wp X-cpp`: **445/496**. Of the 51 rows it misses, 41 are ported but unmatchable (their api_map names contain spaces, e.g. `Cudd::SharingSize(DD *, int)`, `DD::checkReturnValue(int, int)`, and rustdoc rejects whitespace in aliases), 6 are not ported on purpose (`DD()`, `ABDD()`, `BDD()`, `ADD()`, `ZDD()`, `DD::operator bool`), and 4 are pending: `Cudd::zddShuffleHeap`, `zddSymmProfile`, `MakeZddTreeNode` (G4b) and `ADD::Restrict` (`Cudd_addRestrict`). So 486/496 are ported. testobj: all 602 filtered lines of the C++ binary output are compared (426 in the main sequence, 2 of them emulated "empty DD."; the 176 lines after `zddVarsFromBddVars(2)` in testZdd2 need `Cudd_zddShuffleHeap` (G4b) and are compared by a second test in a manager without ZDD variables). testmulti equals `multi.out`. RefCell fixes (verifier notes): clones during `manager()` are deferred, termination-callback panics are caught and resumed after cleanup (no leaked refs), re-entrant use panics with a clear message, Rc cycles documented. Tests: `obj_refcount` 20, `obj_testobj` 2, `obj_testmulti` 1 |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -792,6 +793,24 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
 - testcudd: `-g` values outside 0..9 (C stores any int in the enum) are rejected with the usage
   message; `-p 3` node IDs are arena indices (C: address / sizeof(DdNode)); the C program's
   `fopen("/dev/null")` for `pr == 0` is `std::io::sink()`.
+### X-cpp (update, xcpp2)
+
+- `ZDD::DiffConst` returns `Option<Zdd>` (C++ wraps `DD_NON_CONSTANT`); `Some(empty)` means
+  inclusion.
+- Two-way decompositions: C returns a single piece for a trivial decomposition and C++ then
+  throws "Unexpected error."; Rust returns the piece with one (conjunctive) or zero
+  (disjunctive).
+- `Cudd_SplitSet` leaks references in C (libcudd: 53 of 2000 random calls with `m = 1`, final
+  `Cudd_CheckZeroRef` 63; reproduced by the port). `split_set` is tested for its contract only.
+- `Cudd_SubsetShortPaths` (and `SubsetCompress`/`SupersetCompress`) give up with
+  `CUDD_INTERNAL_ERROR` ("All computations are bogus") for thresholds below the shortest path
+  length, as in C.
+- The termination callback is wrapped by `cudd::obj`: a panic in it is caught, the operation is
+  told to terminate, and the panic is resumed after the operation has returned. Callbacks and
+  output writers cannot call `cudd::obj` (it panics with "the manager is already in use").
+  A callback or writer that owns a `Cudd`/DD of its manager forms an `Rc` cycle; the manager is
+  freed only after `unregister_termination_callback` (documented; not fixable without changing
+  the API).
 
 ## Design issues
 
@@ -1114,3 +1133,14 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   79 chars, and the file paths under this worktree's `target/tmp` are too long. It passes with
   `CARGO_TARGET_DIR=/utils/trans_proj/.temp/t7` (7/7): this depends on where the checkout lives
   and is not a library failure (G6 test design; suggest a shorter temp dir).
+- 2026-12-13 (X-cpp update, branch `trans-v2-xcpp2`, merges trans-v2 350e7ae): G4a/G5 wrappers in `cudd::obj`
+  (ZDD algebra, operators and ordering, approx, decomp, subset, ISOP, ports, dumps, factored form, `Display for Bdd`).
+  `coverage.py --wp X-cpp` 445/496 (486/496 ported; 41 unmatchable names with spaces, 6 not ported on purpose,
+  4 pending G4b/`Cudd_addRestrict`). testobj: 602/602 filtered lines compared (426 in sequence incl. 2 emulated,
+  176 testZdd2 lines via a fresh manager, since `zddVarsFromBddVars` with existing ZDD variables needs
+  `Cudd_zddShuffleHeap`, G4b). RefCell fixes: deferred clone refs, termination-callback panic caught and resumed
+  (the verifier's re-entrancy reproducer now leaves CheckZeroRef 0; without the wrapper 2 tests fail with leaked refs).
+  obj_refcount 20 tests (new: ZDD sequences 10 seeds x 200 steps vs set-family tables, G5 contracts 5 x 40
+  functions, split_set, zdd_isop, callback/clone tests); salts 911/31337/4242 at scale 10 green.
+  Workspace gate: `cargo build --workspace --all-targets` 0 warnings; `cargo test --workspace` 225 passed,
+  0 failed, 31 ignored (documented C deviations in spec/test crates and `debug_groups`).

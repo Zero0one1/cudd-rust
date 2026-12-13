@@ -128,6 +128,12 @@ pub trait DdHandle: sealed::Sealed {
     fn node(&self) -> DdNode;
     /// The manager that owns the DD.
     fn cudd(&self) -> &Cudd;
+    /// Whether this is a [`Zdd`] (selects `Cudd_zddDumpDot` in
+    /// [`Cudd::dump_dot`]).
+    #[doc(hidden)]
+    fn is_zdd() -> bool
+    where
+        Self: Sized;
 }
 
 /// Common view of [`Bdd`] and [`Add`] (C++ class `ABDD`), for the generic manager
@@ -141,6 +147,12 @@ pub trait Abdd: DdHandle + Sized {
 
 /// Port of class `Capsule`: the state shared by a [`Cudd`] handle, its clones and
 /// every DD built in it.
+///
+/// The C++ reference count (`Capsule::ref`, maintained by `Cudd::Cudd(const
+/// Cudd &)`, `Cudd::~Cudd` and `Cudd::operator=`) is the `Rc` count; when it
+/// drops to zero the capsule is dropped, and with it the manager (`Cudd_Quit`),
+/// which is what `Capsule::~Capsule` does.
+#[doc(alias = "Capsule::~Capsule", alias = "Cudd::~Cudd")]
 pub(crate) struct Capsule {
     manager: RefCell<DdManager>,
     error_handler: Cell<Pfc>,
@@ -148,8 +160,42 @@ pub(crate) struct Capsule {
     termination_handler: Cell<Pfc>,
     varnames: RefCell<Vec<String>>,
     verbose: Cell<bool>,
-    /// Derefs of DDs dropped while the manager was borrowed: `(node, is_zdd)`.
-    pending: RefCell<Vec<(DdNode, bool)>>,
+    /// Reference-count changes requested while the manager was borrowed (DDs
+    /// cloned or dropped during a `Cudd::manager()` borrow), applied in order at
+    /// the next access.
+    pending: RefCell<Vec<(DdNode, Pending)>>,
+    /// The panic of a termination callback, caught so that the interrupted
+    /// operation can clean up, and resumed when the operation has returned.
+    callback_panic: CallbackPanic,
+}
+
+/// A deferred reference-count change (see `Capsule::pending`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pending {
+    /// `Cudd_Ref` (a DD cloned during a borrow).
+    Ref,
+    /// `Cudd_RecursiveDeref` (a BDD/ADD dropped during a borrow).
+    Deref,
+    /// `Cudd_RecursiveDerefZdd` (a ZDD dropped during a borrow).
+    DerefZdd,
+}
+
+/// Slot shared between a `Capsule` and the wrapper of its termination callback.
+/// It does not point back to the capsule, so it creates no `Rc` cycle.
+pub(crate) type CallbackPanic = Rc<RefCell<Option<Box<dyn std::any::Any + Send>>>>;
+
+const BUSY: &str = "cudd::obj: the manager is already in use. A method of cudd::obj was called \
+while Cudd::manager() is borrowed, or from inside a manager callback (termination callback, \
+hook, output stream); neither is allowed";
+
+fn apply_pending(dd: &mut DdManager, pending: Vec<(DdNode, Pending)>) {
+    for (n, op) in pending {
+        match op {
+            Pending::Ref => dd.ref_(n),
+            Pending::Deref => dd.recursive_deref(n),
+            Pending::DerefZdd => dd.recursive_deref_zdd(n),
+        }
+    }
 }
 
 /// Port of class `Cudd`: a shared handle to a CUDD manager.
@@ -168,17 +214,37 @@ impl Cudd {
 
     /// Runs `f` on the manager. Derefs queued by DDs dropped during an earlier
     /// borrow are done first.
+    ///
+    /// Panics if the manager is already borrowed: a method of this module was
+    /// called during a [`Cudd::manager`] borrow or from inside a callback that
+    /// the manager is running. If the termination callback panicked during `f`,
+    /// the panic is resumed here, after `f` (which the callback's wrapper made
+    /// terminate) has cleaned up.
     pub(crate) fn with<R>(&self, f: impl FnOnce(&mut DdManager) -> R) -> R {
-        let mut dd = self.p.manager.borrow_mut();
-        let pending = std::mem::take(&mut *self.p.pending.borrow_mut());
-        for (n, zdd) in pending {
-            if zdd {
-                dd.recursive_deref_zdd(n);
-            } else {
-                dd.recursive_deref(n);
-            }
+        self.resume_callback_panic(); // left over from a `manager()` borrow
+        let r = {
+            let Ok(mut dd) = self.p.manager.try_borrow_mut() else {
+                panic!("{}", BUSY);
+            };
+            let pending = std::mem::take(&mut *self.p.pending.borrow_mut());
+            apply_pending(&mut dd, pending);
+            f(&mut dd)
+        };
+        self.resume_callback_panic();
+        r
+    }
+
+    /// Resumes the panic of a termination callback (see [`Cudd::with`]).
+    pub(crate) fn resume_callback_panic(&self) {
+        let payload = self.p.callback_panic.borrow_mut().take();
+        if let Some(payload) = payload {
+            self.with(|dd| {
+                if dd.read_error_code() == CuddErrorType::Termination {
+                    dd.clear_error_code();
+                }
+            });
+            std::panic::resume_unwind(payload);
         }
-        f(&mut dd)
     }
 
     /// Runs `f` on the manager and its stdout stream, which is taken out of the
@@ -228,6 +294,20 @@ impl Cudd {
         });
     }
 
+    /// The copy constructor: references `n`, which the DD being copied already
+    /// references. During a [`Cudd::manager`] borrow the `Cudd_Ref` is queued, as
+    /// drops are: the node cannot be freed meanwhile, because the original's
+    /// reference is released (if at all) by a deref queued after this one.
+    pub(crate) fn ref_copy(&self, n: DdNode, what: &str) {
+        match self.p.manager.try_borrow_mut() {
+            Ok(dd) => {
+                drop(dd);
+                self.ref_node(n, what);
+            }
+            Err(_) => self.p.pending.borrow_mut().push((n, Pending::Ref)),
+        }
+    }
+
     /// The destructors `ABDD::~ABDD` and `ZDD::~ZDD`.
     pub(crate) fn deref_node(&self, n: DdNode, zdd: bool) {
         match self.p.manager.try_borrow_mut() {
@@ -242,7 +322,7 @@ impl Cudd {
                     self.trace(&mut dd, what, n);
                 }
             }
-            Err(_) => self.p.pending.borrow_mut().push((n, zdd)),
+            Err(_) => self.p.pending.borrow_mut().push((n, if zdd { Pending::DerefZdd } else { Pending::Deref })),
         }
     }
 
@@ -323,21 +403,23 @@ impl Cudd {
     /// Borrows the manager for direct use of the C-style API (port of
     /// `Cudd::getManager`).
     ///
-    /// Do not call methods of this module while the borrow is alive: they borrow
-    /// the manager too, and `RefCell` panics on a second mutable borrow. Dropping
-    /// DDs during the borrow is fine (their derefs are queued).
+    /// While the borrow is alive, cloning and dropping DDs is fine: their
+    /// `Cudd_Ref`/`Cudd_RecursiveDeref` calls are queued and run, in order, at the
+    /// next access to the manager. (So `check_zero_ref` and the reference counts
+    /// read through this borrow do not yet include them.) Every other method of
+    /// this module panics during the borrow, because it needs the manager too.
+    ///
+    /// # Panics
+    ///
+    /// If the manager is already borrowed.
     #[doc(alias = "Cudd::getManager")]
     pub fn manager(&self) -> RefMut<'_, DdManager> {
-        let dd = self.p.manager.borrow_mut();
-        let mut pending = self.p.pending.borrow_mut();
-        let mut dd = dd;
-        for (n, zdd) in pending.drain(..) {
-            if zdd {
-                dd.recursive_deref_zdd(n);
-            } else {
-                dd.recursive_deref(n);
-            }
-        }
+        self.resume_callback_panic();
+        let Ok(mut dd) = self.p.manager.try_borrow_mut() else {
+            panic!("{}", BUSY);
+        };
+        let pending = std::mem::take(&mut *self.p.pending.borrow_mut());
+        apply_pending(&mut dd, pending);
         dd
     }
 }
