@@ -20,11 +20,24 @@
 //!
 //! # Unsafe
 //! `unsafe` is confined to this crate (the `cudd` crate is
-//! `#![forbid(unsafe_code)]`). All C pointer dereferences are in the
-//! `unsafe fn`s of [`ffi`] (manager pointer, arrays, strings,
-//! out-parameters, `fwrite`, `malloc`); exported functions are
-//! `unsafe extern "C"` and call them in explicit `unsafe {}` blocks
-//! (`unsafe_op_in_unsafe_fn` is denied).
+//! `#![forbid(unsafe_code)]`); `unsafe_op_in_unsafe_fn` is denied, so every
+//! unsafe operation sits in an explicit `unsafe {}` block. Inventory:
+//! * [`ffi`]: the libc declarations (`stdout`, `stderr`, `fwrite`, `fflush`,
+//!   `malloc`, `realloc`, `free`, `fgetc`, `ungetc`) and 14 `unsafe fn`
+//!   helpers that hold the C pointer dereferences: the manager pointer
+//!   (`mgr`, `cmgr`, `mgr_of_node`, `mgr_free`), arrays (`nodes_in`,
+//!   `arr_in`, `arr_out`, ...), strings (`cstr`, `names_in`) and
+//!   out-parameters (`put`, `get`). `DdNode *` values are never dereferenced.
+//! * `generated.rs`: 373 exported `unsafe extern "C"` functions; their
+//!   `unsafe {}` blocks only call the [`ffi`] helpers.
+//! * `manual.rs`: the hand-written exports; besides [`ffi`] calls it has
+//!   `Box::into_raw`/`from_raw` for `DdGen *` and `DdTlcInfo *`, 4
+//!   `transmute`s from a stored `usize` back to the C function pointer it
+//!   came from (hooks, timeout and out-of-memory callbacks), and one naked
+//!   x86-64 function (`Cudd_LdblCountMinterm`, returns an x87 `long double`).
+//! * C hooks and the timeout handler are called with the manager pointer while
+//!   the Rust caller holds `&mut DdManager`; a C callback that calls back into
+//!   this library re-borrows the manager, as C code does with its pointer.
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod ffi;
