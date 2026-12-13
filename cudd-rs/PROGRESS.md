@@ -127,6 +127,33 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   ClearAll, and both treat each cache independently. Defect: rows 560-561 of `api/api_map.csv` name
   nonexistent `cudd_local_cache_add_to_list`/`_remove_from_list` and assign them to G5-approx
   (they are core and inlined).
+- 2026-12-13 g6 0cae451 (dddmp) audited, NOT merged: two harness defects found with fresh salts at
+  `CUDD_DIFFTEST_SCALE=10` (salt 31337 green: 8070 files byte-identical, 6613 roots, 385 CNF / 76 BDD
+  skips). (1) Salt 4242, seed 4491: "CNF round trip: root 0 is not the stored one". C and Rust
+  agree (compare_roots passed); the check ignores the documented C range-overlap bug
+  (`toLine = rootids[i+1]`): for c18.cnf (roots x7, x6) C's own load returns x6∧x7 for root 0
+  (probe `.temp/integrator/probe/cnfroot.c`). Fix: compare only the last root (with that, salt 4242
+  is green: 8016 files, 6460 roots). (2) Salt 2718, seed 2803: the C library aborts
+  (`DddmpReadInt: Assertion i<4`, dddmpBinary.c:226) in `Dddmp_cuddBddDisplayBinary` on a binary
+  file that C wrote itself (byte-identical to Rust's); the harness calls it unguarded and the
+  whole test process dies. It needs a skip like the other C-crash cases. The skips are justified
+  (sampled from C): constant-root CNF segfaults (invalid read), all-constant CNF exits with "out of memory
+  allocating 18446744073709551612 bytes", `.nsuppvars` mismatch gives 4 uninitialised/invalid reads
+  in `Dddmp_cuddHeaderLoadCnf` (valgrind), BDD text files with `.varinfo` 2/3 and no aux/names:
+  8/10 segfault, 2/10 "Error Reading Nodes in Text Mode". The 15 `src_c/dddmp/exp/*.bdd` are
+  byte-identical to upstream. Branch alone: 0 warnings, 62 tests green.
+- 2026-12-13 g2 8359933 (BDD reordering) MERGED. Branch alone: 0 warnings, 64 tests. Fresh salts
+  9301 and 9302 at `CUDD_DIFFTEST_SCALE=10` (release, overflow checks + debug assertions): 17/17
+  reorder_g2 tests each (41520 reorderings, 34587 order changes, 861k function checks) identical
+  to C (`debug_groups` is a manual `#[ignore]` helper). Harness restrictions: removing
+  "exact runs keep all vars referenced" (scratch copy) makes C segfault in `updateEntry`
+  (cuddExact.c:245, gdb backtrace), so that restriction hides a C crash only. The `Mtr_MakeGroup` filter and
+  group-level adjustment are commented with the C UB they avoid and only constrain the generated
+  inputs (same filtered sequence on both sides). Conflicts: PROGRESS (union; G2 row from g2) and
+  difftest lib.rs mod list (union). Merged tree (real reordering now replaces the core stubs for
+  every package): 0 warnings, 132/132 tests; all difftest suites with salt 95 × 3 green; core
+  difftest seeds 7800-7899 (10 vars) and 7900-7949 (16 vars, 16/16 slots) × 5000 and
+  difftest_g3 8900-8959 × 5000: all identical to C.
 
 ## Work packages
 
