@@ -21,6 +21,7 @@ pub mod ffi;
 pub mod ops_g1a;
 /// G5 operations (approximation, subsetting, decomposition, splitting, export).
 pub mod ops_g5;
+pub mod ops_g3; // G3-add differential tests
 
 use std::fmt;
 use std::os::raw::{c_int, c_uint};
