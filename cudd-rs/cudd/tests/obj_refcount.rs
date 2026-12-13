@@ -1,0 +1,464 @@
+//! Property tests of the RAII layer (`cudd::obj`): random operation sequences on
+//! pools of `Bdd`s and `Add`s, checked against truth tables, with reference
+//! counts checked afterwards. After every wrapper is dropped,
+//! `Cudd_CheckZeroRef` must be 0, and `Cudd_DebugCheck`/`Cudd_CheckKeys` must be
+//! clean (return 0 and print nothing).
+//!
+//! Seeds: `CUDD_DIFFTEST_SALT` (added to every seed, default 0) and
+//! `CUDD_DIFFTEST_SCALE` (multiplies the number of steps, default 1).
+
+use std::cell::RefCell;
+use std::io::Write;
+use std::rc::Rc;
+
+use cudd::obj::{Add, Bdd, Cudd, CuddError};
+
+fn env_u64(name: &str, default: u64) -> u64 {
+    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+}
+
+/// xorshift64*: a small deterministic generator for the test.
+struct Rng(u64);
+
+impl Rng {
+    fn new(seed: u64) -> Rng {
+        Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+
+#[derive(Clone, Default)]
+struct Shared(Rc<RefCell<Vec<u8>>>);
+
+impl Write for Shared {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// `Cudd_CheckZeroRef == 0`, `Cudd_DebugCheck == 0`, `Cudd_CheckKeys == 0`, and
+/// neither printed anything on the error stream.
+fn assert_clean(mgr: &Cudd) {
+    let err = Shared::default();
+    let old_err = mgr.set_stderr(Box::new(err.clone()));
+    let old_out = mgr.set_stdout(Box::new(std::io::sink()));
+    let (zero_ref, dbg, keys) = {
+        let mut dd = mgr.manager();
+        (dd.check_zero_ref(), dd.debug_check(), dd.check_keys())
+    };
+    mgr.set_stderr(old_err);
+    mgr.set_stdout(old_out);
+    let msgs = String::from_utf8(err.0.borrow().clone()).unwrap();
+    assert_eq!(zero_ref, 0, "Cudd_CheckZeroRef: nodes with non-zero reference counts remain");
+    assert_eq!(dbg, 0, "Cudd_DebugCheck failed: {}", msgs);
+    assert_eq!(keys, 0, "Cudd_CheckKeys failed: {}", msgs);
+    assert!(msgs.is_empty(), "invariant checks printed: {}", msgs);
+}
+
+const NV: usize = 6; // variables; truth tables are u64 (2^6 assignments)
+
+/// Truth table of variable `i`: bit `a` is bit `i` of `a`.
+fn var_tt(i: usize) -> u64 {
+    (0..64).filter(|a| (a >> i) & 1 == 1).fold(0u64, |t, a| t | (1 << a))
+}
+
+fn tt(f: &Bdd) -> u64 {
+    let mut t = 0u64;
+    let mut inputs = vec![0i32; f.manager().read_size() as usize];
+    for a in 0..64usize {
+        for (i, x) in inputs.iter_mut().enumerate().take(NV) {
+            *x = ((a >> i) & 1) as i32;
+        }
+        if f.eval(&inputs).is_one() {
+            t |= 1 << a;
+        }
+    }
+    t
+}
+
+/// Cofactor of the truth table `t` with variable `v` set to `b`, as a function of
+/// all variables.
+fn cof(t: u64, v: usize, b: bool) -> u64 {
+    (0..64usize).fold(0u64, |r, a| {
+        let src = if b { a | (1 << v) } else { a & !(1 << v) };
+        if (t >> src) & 1 == 1 {
+            r | (1 << a)
+        } else {
+            r
+        }
+    })
+}
+
+fn exists(t: u64, vars: &[usize]) -> u64 {
+    vars.iter().fold(t, |t, &v| cof(t, v, false) | cof(t, v, true))
+}
+
+fn forall(t: u64, vars: &[usize]) -> u64 {
+    vars.iter().fold(t, |t, &v| cof(t, v, false) & cof(t, v, true))
+}
+
+fn run_bdd_sequence(seed: u64, steps: usize) {
+    let mgr = Cudd::new();
+    let mut rng = Rng::new(seed);
+    let vars: Vec<Bdd> = (0..NV as i32).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let mut pool: Vec<(Bdd, u64)> = vars.iter().enumerate().map(|(i, v)| (v.clone(), var_tt(i))).collect();
+    pool.push((mgr.bdd_one(), u64::MAX));
+    pool.push((mgr.bdd_zero(), 0));
+
+    for _ in 0..steps {
+        let i = rng.below(pool.len());
+        let j = rng.below(pool.len());
+        let k = rng.below(pool.len());
+        let (f, tf) = (pool[i].0.clone(), pool[i].1);
+        let (g, tg) = (pool[j].0.clone(), pool[j].1);
+        let (h, th) = (pool[k].0.clone(), pool[k].1);
+        let nq = 1 + rng.below(3);
+        let qv: Vec<usize> = (0..nq).map(|_| rng.below(NV)).collect();
+        let cube = mgr.compute_cube(&qv.iter().map(|&v| vars[v].clone()).collect::<Vec<_>>()).unwrap();
+        let (r, tr): (Bdd, u64) = match rng.below(20) {
+            0 => (&f & &g, tf & tg),
+            1 => (&f | &g, tf | tg),
+            2 => (&f ^ &g, tf ^ tg),
+            3 => (!&f, !tf),
+            4 => (&f - &g, tf & !tg),
+            5 => (f.ite(&g, &h).unwrap(), (tf & tg) | (!tf & th)),
+            6 => (f.exist_abstract(&cube).unwrap(), exists(tf, &qv)),
+            7 => (f.univ_abstract(&cube).unwrap(), forall(tf, &qv)),
+            8 => (f.and_abstract(&g, &cube).unwrap(), exists(tf & tg, &qv)),
+            9 => (f.xor_exist_abstract(&g, &cube).unwrap(), exists(tf ^ tg, &qv)),
+            10 => {
+                let v = rng.below(NV);
+                (f.compose(&g, v as i32).unwrap(), (tg & cof(tf, v, true)) | (!tg & cof(tf, v, false)))
+            }
+            11 => (f.xnor(&g).unwrap(), !(tf ^ tg)),
+            12 => (f.nand(&g).unwrap(), !(tf & tg)),
+            13 => (f.nor(&g).unwrap(), !(tf | tg)),
+            14 => {
+                // Compound assignment: the old value is dropped after the new one is built.
+                let mut r = f.clone();
+                r &= &g;
+                r |= h.clone();
+                (r, (tf & tg) | th)
+            }
+            15 => {
+                // Positive cube cofactor: f with the cube variables set to 1.
+                let t = qv.iter().fold(tf, |t, &v| cof(t, v, true));
+                (f.cofactor(&cube).unwrap(), t)
+            }
+            16 => {
+                // constrain(f, c) agrees with f on c (when c != 0).
+                let c = if tg == 0 { mgr.bdd_one() } else { g.clone() };
+                let tc = if tg == 0 { u64::MAX } else { tg };
+                let r = f.constrain(&c).unwrap();
+                assert_eq!(tt(&r) & tc, tf & tc, "constrain");
+                let r2 = f.restrict(&c).unwrap();
+                assert_eq!(tt(&r2) & tc, tf & tc, "restrict");
+                (r, tt(&f.constrain(&c).unwrap()))
+            }
+            17 => {
+                let v = rng.below(NV);
+                (f.boolean_diff(v as i32).unwrap(), cof(tf, v, true) ^ cof(tf, v, false))
+            }
+            18 => {
+                let x = [vars[0].clone(), vars[1].clone(), vars[2].clone()];
+                let y = [vars[3].clone(), vars[4].clone(), vars[5].clone()];
+                let r = f.swap_variables(&x, &y).unwrap();
+                let swapped = (0..64usize).fold(0u64, |acc, a| {
+                    let b = ((a & 7) << 3) | (a >> 3);
+                    if (tf >> b) & 1 == 1 {
+                        acc | (1 << a)
+                    } else {
+                        acc
+                    }
+                });
+                (r, swapped)
+            }
+            _ => {
+                // Drop a random pool entry (except the variables) and reuse f.
+                if pool.len() > NV + 2 {
+                    let d = NV + 2 + rng.below(pool.len() - NV - 2);
+                    pool.swap_remove(d);
+                }
+                (f.clone(), tf)
+            }
+        };
+        assert_eq!(tt(&r), tr, "seed {} : truth table mismatch", seed);
+        // Ordering and equality agree with the truth tables.
+        assert_eq!(r <= g, tr & !tg == 0);
+        assert_eq!(r == g, tr == tg, "canonicity");
+        assert_eq!(r.leq(&g), r <= g);
+        if pool.len() < 40 {
+            pool.push((r, tr));
+        } else {
+            let d = rng.below(pool.len());
+            pool[d] = (r, tr);
+        }
+    }
+    drop(pool);
+    drop(vars);
+    assert_clean(&mgr);
+}
+
+#[test]
+fn bdd_random_sequences_balance_refcounts() {
+    let salt = env_u64("CUDD_DIFFTEST_SALT", 0);
+    let scale = env_u64("CUDD_DIFFTEST_SCALE", 1) as usize;
+    for seed in 0..20u64 {
+        run_bdd_sequence(seed + salt, 300 * scale);
+    }
+}
+
+/// Value of an ADD on assignment `a` (bit `i` = variable `i`).
+fn add_val(f: &Add, a: usize) -> f64 {
+    let mut inputs = vec![0i32; f.manager().read_size() as usize];
+    for (i, x) in inputs.iter_mut().enumerate().take(NV) {
+        *x = ((a >> i) & 1) as i32;
+    }
+    let leaf = f.eval(&inputs);
+    let v = leaf.manager().manager().v(leaf.node());
+    v
+}
+
+fn add_table(f: &Add) -> Vec<f64> {
+    (0..64).map(|a| add_val(f, a)).collect()
+}
+
+fn run_add_sequence(seed: u64, steps: usize) {
+    let mgr = Cudd::new();
+    let mut rng = Rng::new(seed ^ 0xADD);
+    let vars: Vec<Add> = (0..NV as i32).map(|i| mgr.add_var(i).unwrap()).collect();
+    let mut pool: Vec<(Add, Vec<f64>)> = Vec::new();
+    for (i, v) in vars.iter().enumerate() {
+        pool.push((v.clone(), (0..64).map(|a| ((a >> i) & 1) as f64).collect()));
+    }
+    for c in [0.0, 1.0, 2.5, -3.0] {
+        pool.push((mgr.constant(c).unwrap(), vec![c; 64]));
+    }
+    for _ in 0..steps {
+        let i = rng.below(pool.len());
+        let j = rng.below(pool.len());
+        let (f, tf) = (pool[i].0.clone(), pool[i].1.clone());
+        let (g, tg) = (pool[j].0.clone(), pool[j].1.clone());
+        let zip = |op: fn(f64, f64) -> f64| tf.iter().zip(&tg).map(|(&a, &b)| op(a, b)).collect::<Vec<_>>();
+        let (r, tr): (Add, Vec<f64>) = match rng.below(9) {
+            0 => (&f + &g, zip(|a, b| a + b)),
+            1 => (&f * &g, zip(|a, b| a * b)),
+            2 => (&f - &g, zip(|a, b| a - b)),
+            3 => (-&f, tf.iter().map(|a| -a).collect()),
+            4 => (f.maximum(&g).unwrap(), zip(f64::max)),
+            5 => (f.minimum(&g).unwrap(), zip(f64::min)),
+            6 => {
+                let c = &vars[rng.below(NV)];
+                let tc: Vec<f64> = add_table(c);
+                (c.ite(&f, &g).unwrap(), (0..64).map(|a| if tc[a] != 0.0 { tf[a] } else { tg[a] }).collect())
+            }
+            7 => {
+                let mut r = f.clone();
+                r += &g;
+                r *= g.clone();
+                (r, zip(|a, b| (a + b) * b))
+            }
+            _ => {
+                if pool.len() > NV + 4 {
+                    let d = NV + 4 + rng.below(pool.len() - NV - 4);
+                    pool.swap_remove(d);
+                }
+                (f.clone(), tf.clone())
+            }
+        };
+        assert_eq!(add_table(&r), tr, "seed {}: ADD values mismatch", seed);
+        // Keep the leaves small, so that the oracle never meets inf or NaN
+        // (CUDD's terminal cases, e.g. 0 * inf = 0, differ from IEEE there).
+        if tr.iter().any(|v| v.abs() > 1e6) {
+            continue;
+        }
+        if pool.len() < 30 {
+            pool.push((r, tr));
+        } else {
+            let d = rng.below(pool.len());
+            pool[d] = (r, tr);
+        }
+    }
+    drop(pool);
+    drop(vars);
+    assert_clean(&mgr);
+}
+
+#[test]
+fn add_random_sequences_balance_refcounts() {
+    let salt = env_u64("CUDD_DIFFTEST_SALT", 0);
+    let scale = env_u64("CUDD_DIFFTEST_SCALE", 1) as usize;
+    for seed in 0..10u64 {
+        run_add_sequence(seed + salt, 150 * scale);
+    }
+}
+
+#[test]
+fn clone_and_drop_adjust_the_reference_count() {
+    let mgr = Cudd::new();
+    let x = mgr.bdd_var(0).unwrap();
+    let y = mgr.bdd_var(1).unwrap();
+    let f = &x & &y;
+    let refs = |b: &Bdd| mgr.manager().node_ref_count(b.node());
+    assert_eq!(refs(&f), 1);
+    let g = f.clone();
+    assert_eq!(refs(&f), 2);
+    drop(g);
+    assert_eq!(refs(&f), 1);
+    let mut h = f.clone();
+    h &= &x; // same function: the result is f's node; the old h is dropped after
+    assert_eq!(h, f);
+    assert_eq!(refs(&f), 2);
+    drop(h);
+    drop(f);
+    drop((x, y));
+    assert_clean(&mgr);
+}
+
+#[test]
+fn drop_while_manager_is_borrowed_is_deferred() {
+    let mgr = Cudd::new();
+    let x = mgr.bdd_var(0).unwrap();
+    let y = mgr.bdd_var(1).unwrap();
+    let f = &x | &y;
+    {
+        let dd = mgr.manager();
+        drop(f); // cannot deref now: queued
+        assert!(dd.read_keys() > 0);
+    }
+    drop((x, y));
+    // The next access runs the queued deref.
+    assert_eq!(mgr.read_size(), 2);
+    assert_clean(&mgr);
+}
+
+#[test]
+fn dds_keep_the_manager_alive() {
+    let f = {
+        let mgr = Cudd::new();
+        let x = mgr.bdd_var(0).unwrap();
+        let y = mgr.bdd_var(1).unwrap();
+        &x ^ &y
+    }; // the last Cudd handle is gone; f still owns the manager
+    let g = !&f;
+    assert_eq!(f.count_minterm(2).unwrap(), 2.0);
+    assert!(f != g);
+    let mgr = f.manager().clone();
+    drop((f, g));
+    assert_clean(&mgr);
+}
+
+#[test]
+fn c_api_interop() {
+    let mgr = Cudd::new();
+    let x = mgr.bdd_var(0).unwrap();
+    let y = mgr.bdd_var(1).unwrap();
+    let raw = { mgr.manager().bdd_and(x.node(), y.node()) };
+    let f = Bdd::from_raw(&mgr, raw).unwrap();
+    assert_eq!(f, &x & &y);
+    let g = Bdd::from_node(&mgr, x.node());
+    assert_eq!(g, x);
+    drop((f, g, x, y));
+    assert_clean(&mgr);
+}
+
+#[test]
+#[should_panic(expected = "Operands come from different manager.")]
+fn mixing_managers_panics() {
+    let m1 = Cudd::new();
+    let m2 = Cudd::new();
+    let x = m1.bdd_var(0).unwrap();
+    let y = m2.bdd_var(0).unwrap();
+    let _ = &x & &y;
+}
+
+#[test]
+fn equality_across_managers_is_false() {
+    let m1 = Cudd::new();
+    let m2 = Cudd::new();
+    assert!(m1.bdd_one() != m2.bdd_one());
+}
+
+#[test]
+fn transfer_round_trip() {
+    let m1 = Cudd::new();
+    let m2 = Cudd::new();
+    let v: Vec<Bdd> = (0..4).map(|i| m1.bdd_var(i).unwrap()).collect();
+    let f = (&v[0] & &v[1]) | (!&v[2] & &v[3]);
+    let g = f.transfer(&m2).unwrap();
+    assert_eq!(g.count_minterm(4).unwrap(), f.count_minterm(4).unwrap());
+    assert_eq!(g.transfer(&m1).unwrap(), f);
+    drop((f, g, v));
+    assert_clean(&m1);
+    assert_clean(&m2);
+}
+
+#[test]
+fn errors_are_results() {
+    let mgr = Cudd::new();
+    mgr.set_stderr(Box::new(std::io::sink()));
+    let v: Vec<Bdd> = (0..4).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    // Cofactor with a non-cube: CUDD_INVALID_ARG.
+    let not_a_cube = &v[0] | &v[1];
+    assert_eq!(v[2].cofactor(&not_a_cube), Err(CuddError::InvalidArg));
+    mgr.clear_error_code();
+    // PickOneMinterm of zero.
+    assert_eq!(mgr.bdd_zero().pick_one_minterm(&v), Err(CuddError::InvalidArg));
+    mgr.clear_error_code();
+    // MakePrime of a non-cube.
+    assert_eq!(not_a_cube.make_prime(&v[0]), Err(CuddError::InvalidArg));
+    drop((not_a_cube, v));
+    assert_clean(&mgr);
+}
+
+#[test]
+fn node_limit_gives_too_many_nodes() {
+    let mgr = Cudd::new();
+    // The construction of testobj.cc (testErrorHandling).
+    let v: Vec<Bdd> = (0..60).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let mut f = mgr.bdd_one();
+    let mut g = mgr.bdd_one();
+    for i in (0..30).step_by(4) {
+        f &= &v[i] | &v[i + 30];
+        g &= &v[i + 1] | &v[i + 31];
+    }
+    assert_eq!(f.and_limit(&g, 1), Err(CuddError::TooManyNodes));
+    mgr.clear_error_code();
+    assert!(f.and_limit(&g, 0).is_ok());
+    drop((f, g, v));
+    assert_clean(&mgr);
+}
+
+/// Handler calls follow C++: the error handler gets the C++ message, the
+/// TOO_MANY_NODES case of DD methods calls no handler.
+#[test]
+fn handlers_receive_the_cpp_messages() {
+    thread_local! {
+        static SEEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+    fn record(msg: &str) {
+        SEEN.with(|s| s.borrow_mut().push(msg.to_string()));
+    }
+    let mgr = Cudd::new();
+    mgr.set_stderr(Box::new(std::io::sink()));
+    mgr.set_handler(record);
+    let v: Vec<Bdd> = (0..2).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let _ = mgr.bdd_zero().pick_one_minterm(&v);
+    mgr.clear_error_code();
+    let f = &v[0] | &v[1];
+    let _ = f.and_limit(&!&v[0], 1);
+    mgr.clear_error_code();
+    SEEN.with(|s| assert_eq!(*s.borrow(), vec!["Invalid argument.".to_string()]));
+}

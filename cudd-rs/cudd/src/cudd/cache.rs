@@ -62,6 +62,118 @@ pub(crate) enum CacheOp {
     ZddPortFromBdd,
     /// `Cudd_zddPortToBdd`.
     ZddPortToBdd,
+    /// `Cudd_bddExistAbstract` (used by `cuddBddExistAbstractRecur`).
+    BddExistAbstract,
+    /// `Cudd_bddVarIsDependent`.
+    BddVarIsDependent,
+    /// `cuddBddBooleanDiffRecur`.
+    BddBooleanDiffRecur,
+    /// `Cudd_Cofactor` (used by `cuddCofactorRecur`).
+    Cofactor,
+    /// `Cudd_bddVarMap` (one operand, used by `cuddBddVarMapRecur`).
+    BddVarMap,
+    /// `Cudd_bddConstrain` (used by `cuddBddConstrainRecur`).
+    BddConstrain,
+    /// `Cudd_bddRestrict` (used by `cuddBddRestrictRecur`).
+    BddRestrict,
+    /// `Cudd_bddNPAnd` (used by `cuddBddNPAndRecur`).
+    BddNPAnd,
+    /// `Cudd_addConstrain` (used by `cuddAddConstrainRecur`).
+    AddConstrain,
+    /// `cuddBddCharToVect`.
+    BddCharToVect,
+    /// `Cudd_bddSqueeze` (used by `cuddBddSqueeze`).
+    BddSqueeze,
+    /// `Cudd_bddInterpolate` (used by `cuddBddInterpolate`).
+    BddInterpolate,
+    /* G3-add: ADD operators (cuddAddApply.c; C uses their addresses). */
+    /// `Cudd_addPlus`.
+    AddPlus,
+    /// `Cudd_addTimes`.
+    AddTimes,
+    /// `Cudd_addThreshold`.
+    AddThreshold,
+    /// `Cudd_addSetNZ`.
+    AddSetNZ,
+    /// `Cudd_addDivide`.
+    AddDivide,
+    /// `Cudd_addMinus`.
+    AddMinus,
+    /// `Cudd_addMinimum`.
+    AddMinimum,
+    /// `Cudd_addMaximum`.
+    AddMaximum,
+    /// `Cudd_addOneZeroMaximum`.
+    AddOneZeroMaximum,
+    /// `Cudd_addDiff`.
+    AddDiff,
+    /// `Cudd_addAgreement`.
+    AddAgreement,
+    /// `Cudd_addOr`.
+    AddOr,
+    /// `Cudd_addNand`.
+    AddNand,
+    /// `Cudd_addNor`.
+    AddNor,
+    /// `Cudd_addXor`.
+    AddXor,
+    /// `Cudd_addXnor`.
+    AddXnor,
+    /// `Cudd_addLog` (monadic).
+    AddLog,
+    /* G3-add: other ADD functions cached by function address. */
+    /// `Cudd_addExistAbstract` (cuddAddAbs.c).
+    AddExistAbstract,
+    /// `Cudd_addUnivAbstract` (cuddAddAbs.c).
+    AddUnivAbstract,
+    /// `Cudd_addOrAbstract` (cuddAddAbs.c).
+    AddOrAbstract,
+    /// `Cudd_addFindMax` (cuddAddFind.c).
+    AddFindMax,
+    /// `Cudd_addFindMin` (cuddAddFind.c).
+    AddFindMin,
+    /// `addDoIthBit` (static, cuddAddFind.c).
+    AddDoIthBit,
+    /// `Cudd_addScalarInverse` (cuddAddInv.c).
+    AddScalarInverse,
+    /// `Cudd_addEvalConst` (cuddAddIte.c).
+    AddEvalConst,
+    /// `Cudd_addCmpl` (cuddAddIte.c).
+    AddCmpl,
+    /// `Cudd_addLeq` (cuddAddIte.c).
+    AddLeq,
+    /// `Cudd_addNegate` (cuddAddNeg.c).
+    AddNegate,
+    /// `Cudd_addRoundOff` (cuddAddNeg.c).
+    AddRoundOff,
+    /// `addMMRecur` (static, cuddMatMult.c).
+    AddMMRecur,
+    /// `Cudd_addBddPattern` (cuddBridge.c).
+    AddBddPattern,
+    /// `addBddDoThreshold` (static, cuddBridge.c).
+    AddBddDoThreshold,
+    /// `addBddDoStrictThreshold` (static, cuddBridge.c).
+    AddBddDoStrictThreshold,
+    /// `addBddDoIthBit` (static, cuddBridge.c).
+    AddBddDoIthBit,
+    /// `ddBddToAddRecur` (static, cuddBridge.c).
+    DdBddToAddRecur,
+    /// `Cudd_Decreasing` (G1-bdd, cuddSat.c).
+    Decreasing,
+    /// `Cudd_EqualSupNorm` (G1-bdd, cuddSat.c).
+    EqualSupNorm,
+    /// `Cudd_bddLiteralSetIntersection` (G1-bdd, cuddLiteral.c).
+    BddLiteralSetIntersection,
+    /// `Cudd_FindEssential` (G1-bdd, cuddEssent.c).
+    FindEssential,
+    /// `Cudd_bddClippingAnd` (G1-bdd, cuddClip.c; over-approximation).
+    BddClippingAnd,
+    /// `cuddBddClippingAnd` (G1-bdd, cuddClip.c; under-approximation).
+    CuddBddClippingAnd,
+    /// `Cudd_CProjection` (G1-bdd, cuddPriority.c).
+    CProjection,
+    /// `Cudd_bddClosestCube` (G1-bdd, cuddPriority.c).
+    BddClosestCube,
 }
 
 impl CacheOp {

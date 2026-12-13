@@ -272,6 +272,10 @@ pub enum ZRes {
     /// ISOP: BDD and ZDD.
     Pair(Option<((Vec<bool>, i32), (Fam, i32))>),
     Scalar(String),
+    /// Return value of `cuddGarbageCollect` (number of dead nodes freed):
+    /// a dead-node count, compared like `keys`/`dead` (see
+    /// [`ZStats::diverged_at`]).
+    Freed(i32),
     Unit,
 }
 
@@ -302,11 +306,12 @@ pub struct ZCounters {
     pub perm_z: Vec<i32>,
 }
 
-/// True when C's `Cudd_zddIthVar(i)` misbehaves: it tests the index
-/// (`i < sizeZ - 1`) where the level matters, reading past the end of `univ`
-/// or building the wrong function (fixed in the port, see core-fix).
+/// True when C's `Cudd_zddIthVar(i)` has undefined behaviour: it tests the
+/// index (`i < sizeZ - 1`) and reads `univ[permZ[i] + 1]`, past the end of
+/// `univ` when `i`'s level is the last one. (The defined but wrong case,
+/// index `sizeZ - 1` at a higher level, is compared: the port keeps it.)
 fn ithvar_c_bug(i: usize, level: usize, sz: usize) -> bool {
-    (i + 1 < sz) != (level + 1 < sz)
+    i + 1 < sz && level + 1 >= sz
 }
 
 /// Renames hexadecimal tokens (`0x...`) by order of first appearance.
@@ -541,7 +546,7 @@ impl ZCSide {
             let sz = Cudd_ReadZddSize(dd) as usize;
             match *op {
                 ZOp::IthVar(i) if ithvar_c_bug(i % sz, Cudd_ReadPermZdd(dd, (i % sz) as c_int) as usize, sz) => {
-                    ZRes::Scalar("zddIthVar C bug case skipped".to_string())
+                    ZRes::Scalar("zddIthVar C UB case skipped".to_string())
                 }
                 ZOp::PrintMinterm(a) | ZOp::PrintCover(a) | ZOp::PrintDebug(a, _) | ZOp::Paths(a)
                     if Cudd_zddCountDouble(dd, self.z(a)) > PRINT_MAX_PATHS =>
@@ -663,7 +668,7 @@ impl ZCSide {
                     ffi::Cudd_RecursiveDeref(dd, n);
                     ZRes::Unit
                 }
-                ZOp::GarbageCollect => ZRes::Scalar(ffi::cuddGarbageCollect(dd, 1).to_string()),
+                ZOp::GarbageCollect => ZRes::Freed(ffi::cuddGarbageCollect(dd, 1)),
             }
         }
     }
@@ -848,7 +853,7 @@ impl ZRSide {
         let sz = self.dd.read_zdd_size() as usize;
         match *op {
             ZOp::IthVar(i) if ithvar_c_bug(i % sz, self.dd.read_perm_zdd((i % sz) as i32) as usize, sz) => {
-                ZRes::Scalar("zddIthVar C bug case skipped".to_string())
+                ZRes::Scalar("zddIthVar C UB case skipped".to_string())
             }
             ZOp::PrintMinterm(a) | ZOp::PrintCover(a) | ZOp::PrintDebug(a, _) | ZOp::Paths(a)
                 if self.dd.zdd_count_double(self.z(a)) > PRINT_MAX_PATHS =>
@@ -1059,7 +1064,7 @@ impl ZRSide {
                 self.dd.recursive_deref(n);
                 ZRes::Unit
             }
-            ZOp::GarbageCollect => ZRes::Scalar(self.dd.garbage_collect().to_string()),
+            ZOp::GarbageCollect => ZRes::Freed(self.dd.garbage_collect()),
         }
     }
 
@@ -1136,8 +1141,9 @@ pub struct ZStats {
     /// Rust's pseudo-addresses (and vary with the process heap layout), so a
     /// result may be a cache hit on one side and recomputed on the other.
     /// A recomputation after a GC re-creates intermediate nodes that die
-    /// again, so the dead counts (and then GC timing, `slots`, `minDead`)
-    /// may differ. From that step on the run still compares every result,
+    /// again, so the dead counts (and then GC timing, `slots`, `minDead`,
+    /// and the number of nodes a `cuddGarbageCollect` call frees) may
+    /// differ. From that step on the run still compares every result,
     /// DAG size, printed text, live node counts (BDD and ZDD), variable
     /// counts and the ZDD order, and both sides must pass `Cudd_DebugCheck`.
     pub diverged_at: Option<usize>,
@@ -1257,7 +1263,18 @@ pub fn run_lockstep(cfg: &ZConfig) -> Result<ZStats, ZMismatch> {
         let co = c.apply(&op);
         let ro = r.apply(&op);
         if co != ro {
-            return Err(fail(step, Some(op), format!("results differ:\n  C    {:?}\n  Rust {:?}", co, ro)));
+            /* A GC's freed-node count depends on the dead counts, so after an
+             * address-dependent cache divergence it may differ (soft). */
+            let freed = matches!((&co, &ro), (ZRes::Freed(_), ZRes::Freed(_)));
+            if freed && st.diverged_at.is_none() && c_cache_stats(&c) != r_cache_stats(&r) {
+                let (cd, rd) = (c.debug_check(), r.debug_check());
+                if cd == 0 && rd == 0 {
+                    st.diverged_at = Some(step);
+                }
+            }
+            if !(freed && st.diverged_at.is_some()) {
+                return Err(fail(step, Some(op), format!("results differ:\n  C    {:?}\n  Rust {:?}", co, ro)));
+            }
         }
         match ro {
             ZRes::Zdd(_) => st.zdd_results += 1,
@@ -1267,6 +1284,7 @@ pub fn run_lockstep(cfg: &ZConfig) -> Result<ZStats, ZMismatch> {
                 st.bdd_results += 1
             }
             ZRes::Scalar(_) => st.scalars += 1,
+            ZRes::Freed(_) => st.scalars += 1,
             ZRes::Unit => {}
         }
         if trace {

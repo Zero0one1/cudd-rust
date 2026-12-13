@@ -1,0 +1,10 @@
+[package]
+name = "spec"
+description = "Executable, implementation-independent specification of CUDD's BDD/ADD/ZDD operations"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# Deliberately no dependencies: the spec must not depend on any CUDD implementation.
+[dependencies]

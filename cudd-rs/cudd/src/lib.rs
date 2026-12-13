@@ -11,7 +11,10 @@ pub mod st;
 pub mod util;
 
 pub mod cudd;
+pub mod dddmp;
+pub mod obj; // X-cpp: RAII layer (port of cplusplus/cuddObj)
 
 pub use crate::cudd::cudd_h::*;
 pub use crate::cudd::cudd_int::{DdManager, DdNode, CUDD_CONST_INDEX, CUDD_MAXINDEX, DD_NON_CONSTANT};
 pub use crate::cudd::util::DdGen;
+pub use crate::cudd::add_apply::{DdAop, DdMaop}; // G3-add

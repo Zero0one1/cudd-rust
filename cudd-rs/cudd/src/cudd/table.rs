@@ -321,6 +321,7 @@ impl DdManager {
             termination_callback: None,
             out_of_mem_callback: super::util::cudd_out_of_mem,
             timeout_handler: None,
+            timeout_handler_gen: 0,
             memused,
             maxmem: 0,
             maxmemhard: !0usize,
