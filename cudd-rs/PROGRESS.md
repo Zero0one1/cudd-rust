@@ -1022,6 +1022,12 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
 
 ## Design issues
 
+- PERF2 fix in G2's `cudd/src/cudd/window.rs` (`5b9fde0`): `cuddWindowReorder` ran the `#ifdef DD_DEBUG`
+  re-check (`ddWindow3`/`ddWindow4` after `ddWindowConv3`/`ddWindowConv4`, plus the "Convergence failed!"
+  print) unconditionally and returned its result; the reference C build has no `DD_DEBUG`. Same final order
+  and sizes, but extra swaps grew the unique table (11-bit multiplier: C 9472 slots, port 10240). Regression
+  test `difftest/tests/window_conv_mult.rs` (windows 2/3/4 and convergent variants on 9..11-bit multipliers,
+  C vs Rust keys/dead/slots/minDead/order); `reorder_g2`'s random sweeps are too small to show it.
 - X-capi core-fix (`2c2dc6d`): `DdNode::from_raw(u32)`, the public inverse of `raw()`, in the new
   file `cudd/src/cudd/raw_handle.rs` (so it merges cleanly with the perf layout). The C layer needs it
   to turn a `DdNode *` back into a handle. Safe: an invalid value is just an invalid handle.
@@ -1476,3 +1482,12 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   x100000 steps + 197 oneshots, reorder_g2/g1a/g1b/g5/g4a, conformance s1+s2, support-difftest salts
   1/3). Reproduce: `verif-san/build-c-san.sh && verif-san/run-san.sh build && verif-san/run-all.sh &&
   python3 -I verif-san/dedup-san.py .temp/scratch-san/logs2`.
+- 2026-12-13 (PERF2, branch `trans-v2-perf2`): 24 new bench workloads (reordering methods, autodyn, ZDD
+  ISOP/cover algebra/set ops/ZDD reordering, dddmp store/load); they found the G2 window-conv bug above
+  (fixed, `5b9fde0`). 6 optimisation commits (inline deref fast paths, cuddSwapInPlace/cuddLinearInPlace/
+  cuddZddSwapInPlace loops, 24-byte DdHashItem, cuddUniqueInterZdd cold paths): Rust instructions -23%
+  on exact/anneal/genetic, -11% on ZDD workloads; pass-2 wall -3.7% (direct A/B), Rust/C geomean over 52
+  workloads 0.96 -> 0.93, all results equal to C. Every commit: bit-identical fingerprint of 52 workloads,
+  cudd + difftest tests, difftests at default salt and salt 90417 (difftest 300+200 seeds, g3 200, g4a/g4b).
+  Final: workspace 0 warnings (release + debug), `cargo test --workspace --release` 313 passed / 0 failed.
+  `bench/RESULTS.md` "Pass 2".
