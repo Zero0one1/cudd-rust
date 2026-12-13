@@ -75,3 +75,4 @@ pub mod bdd_corr;
 pub mod solve;
 pub mod priority;
 pub mod util_g1;
+pub mod raw_handle; // X-capi core-fix: DdNode::from_raw
