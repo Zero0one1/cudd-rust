@@ -24,6 +24,7 @@ pub const EPD_MAX_DEC: i32 = 308;
 pub const EPD_EXP_INF: i32 = 0x7ff;
 
 /// Extended precision double (`struct EpDoubleStruct`).
+#[doc(alias = "EpDoubleStruct")]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EpDouble {
     /// The mantissa (C `type.value`).

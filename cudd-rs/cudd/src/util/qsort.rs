@@ -70,6 +70,8 @@ where
 }
 
 /// Port of `qst`: quicksort of `v[base..max]` (element indices).
+///
+/// C origin: static `qst` (same name).
 fn qst<T, F>(v: &mut [T], mut base: isize, mut max: isize, compar: &mut F)
 where
     F: FnMut(&T, &T) -> i32,

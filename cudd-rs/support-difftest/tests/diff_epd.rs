@@ -115,11 +115,11 @@ fn gen_epd(rng: &mut Rng) -> EpDouble {
 
 #[test]
 fn epd_random_operations_match_c() {
-    let mut rng = Rng::new(2024);
+    let mut rng = Rng::seeded(2024);
     let mut pool: Vec<EpDouble> = (0..64).map(|_| gen_epd(&mut rng)).collect();
     let mut counts = [0usize; 24];
     let mut skipped = [0usize; 24];
-    let n_ops = 400_000;
+    let n_ops = scaled(400_000);
     for step in 0..n_ops {
         let ia = rng.below(pool.len() as u64) as usize;
         let ib = rng.below(pool.len() as u64) as usize;
@@ -313,7 +313,7 @@ fn epd_random_operations_match_c() {
 /// range, and of `EpdPow2` results far beyond the double range.
 #[test]
 fn epd_strings_match_c() {
-    let mut rng = Rng::new(7);
+    let mut rng = Rng::seeded(7);
     let mut n = 0;
     for k in -1100..1100 {
         let e = EpDouble::from_f64(2.0_f64.powi(k));
@@ -329,7 +329,7 @@ fn epd_strings_match_c() {
         assert_eq!(epd_get_string(&e), c_epd_get_string(&c), "pow2 {}", k);
         n += 1;
     }
-    for _ in 0..200_000 {
+    for _ in 0..scaled(200_000) {
         let v = gen_double(&mut rng);
         if foreign_nan(v) {
             continue;
@@ -348,11 +348,11 @@ fn epd_strings_match_c() {
 /// limits (mantissa width and `EPD_MAX_BIN`).
 #[test]
 fn epd_add_subtract_alignment_match_c() {
-    let mut rng = Rng::new(31337);
+    let mut rng = Rng::seeded(31337);
     let mut n = 0;
     let diffs: Vec<i32> = (-70..=70).chain(1015..=1030).chain(-1030..=-1015).collect();
     for &d in &diffs {
-        for _ in 0..40 {
+        for _ in 0..scaled(40) {
             let mut a = EpDouble::from_f64(gen_double(&mut rng));
             let mut b = EpDouble::from_f64(gen_double(&mut rng));
             if !ok_norm(&a) || !ok_norm(&b) || epd_is_nan_or_inf(&a) != 0 || epd_is_nan_or_inf(&b) != 0 {

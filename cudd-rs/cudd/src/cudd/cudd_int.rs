@@ -17,7 +17,6 @@
 use std::io::Write;
 
 use super::cudd_h::*;
-use crate::mtr::{MtrArena, MtrNode};
 
 /*---------------------------------------------------------------------------*/
 /* Constant declarations                                                     */
@@ -391,12 +390,14 @@ pub struct DdManager {
     pub(crate) realign_z: i32,
     pub(crate) next_dyn: u32,
     pub(crate) count_dead: u32,
-    /// Variable group tree (BDD), `tree`. Lives in `mtr`.
-    pub(crate) tree: Option<MtrNode>,
-    /// Variable group tree (ZDD), `treeZ`. Lives in `mtr`.
-    pub(crate) tree_z: Option<MtrNode>,
-    /// Arena holding the nodes of `tree` and `tree_z` (C mallocs them).
-    pub(crate) mtr: MtrArena,
+    /// Arena owning every variable group tree node of this manager
+    /// (`tree`, `tree_z`, and trees built by the application before
+    /// `set_tree`). Replaces C's individually malloc'ed `MtrNode`s.
+    pub(crate) mtr: crate::mtr::MtrArena,
+    /// `tree`: variable group tree for BDDs (`None` = C `NULL`).
+    pub(crate) tree: Option<crate::mtr::MtrNode>,
+    /// `treeZ`: variable group tree for ZDDs.
+    pub(crate) tree_z: Option<crate::mtr::MtrNode>,
     pub(crate) groupcheck: CuddAggregationType,
     pub(crate) recomb: i32,
     pub(crate) symmviolation: i32,
@@ -629,5 +630,16 @@ impl DdManager {
                 self.timeout_handler = Some(h);
             }
         }
+    }
+}
+
+/// `st_ptrhash`/`st_ptrcmp` see a `DdNode *`; the handle's pseudo-address
+/// [`DdNode::ptr`] (`index << 4 | complement`) stands in for it, so st tables
+/// keyed by nodes hash like C up to the address values. Iteration order of
+/// such tables therefore differs from C (see PROGRESS.md, Design issues).
+impl crate::st::StKeyBits for DdNode {
+    #[inline]
+    fn st_bits(&self) -> usize {
+        self.ptr() as usize
     }
 }

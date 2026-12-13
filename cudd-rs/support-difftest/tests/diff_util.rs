@@ -6,7 +6,7 @@ use std::ffi::CStr;
 use std::os::raw::{c_int, c_void};
 
 use cudd::util::{cfmt, util_print_time, util_qsort, CStringStream};
-use support_difftest::{c_format_prec, Rng};
+use support_difftest::{c_format_prec, scaled, Rng};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,9 +22,9 @@ unsafe extern "C" fn item_cmp(a: *const c_void, b: *const c_void) -> c_int {
 
 #[test]
 fn util_qsort_order_matches_c() {
-    let mut rng = Rng::new(123);
+    let mut rng = Rng::seeded(123);
     let mut cases = 0;
-    for _ in 0..20_000 {
+    for _ in 0..scaled(20_000) {
         let n = match rng.below(4) {
             0 => rng.below(8) as usize,
             1 => rng.below(40) as usize,
@@ -74,8 +74,8 @@ fn gen_double(rng: &mut Rng) -> f64 {
 
 #[test]
 fn printf_float_conversions_match_c() {
-    let mut rng = Rng::new(321);
-    let n = 200_000;
+    let mut rng = Rng::seeded(321);
+    let n = scaled(200_000);
     for _ in 0..n {
         let v = gen_double(&mut rng);
         let p = rng.range(0, 17) as i32;
@@ -96,8 +96,8 @@ fn printf_float_conversions_match_c() {
 
 #[test]
 fn print_time_matches_c() {
-    let mut rng = Rng::new(5);
-    for _ in 0..20_000 {
+    let mut rng = Rng::seeded(5);
+    for _ in 0..scaled(20_000) {
         let t = match rng.below(3) {
             0 => rng.below(100_000),
             1 => rng.next_u64() >> 20,

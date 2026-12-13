@@ -252,6 +252,15 @@ fn grouped_order_and_reorder() {
     assert_eq!(mtr.dissolve_group(root), None);
     let mut bad = "0 4 X".as_bytes();
     assert_eq!(mtr.read_groups(&mut bad, 12), None);
+    // Flag strings longer than 32 characters are rejected, as in the C
+    // source (the -O2 build of libcudd.a may accept some of them: buffer
+    // overflow in `fscanf("%s")`, see PROGRESS.md).
+    let long_ok = format!("0 4 {}", "F".repeat(32));
+    let r = mtr.read_groups(&mut long_ok.as_bytes(), 12);
+    assert!(r.is_some());
+    mtr.free_tree(r);
+    let long_bad = format!("0 4 {}", "F".repeat(33));
+    assert_eq!(mtr.read_groups(&mut long_bad.as_bytes(), 12), None);
     let mut short = "0 4".as_bytes();
     assert_eq!(mtr.read_groups(&mut short, 12), None);
     mtr.free_tree(Some(root));

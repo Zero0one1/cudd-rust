@@ -32,12 +32,14 @@ pub const DD_APA_BASE: DdApaDoubleDigit = 1 << DD_APA_BITS;
 pub const DD_APA_MASK: DdApaDoubleDigit = DD_APA_BASE - 1;
 
 /// Least significant digit of a double digit (`DD_LSDIGIT`).
+#[doc(alias = "DD_LSDIGIT")]
 #[inline]
 fn dd_lsdigit(x: DdApaDoubleDigit) -> DdApaDoubleDigit {
     x & DD_APA_MASK
 }
 
 /// Most significant digit of a double digit (`DD_MSDIGIT`).
+#[doc(alias = "DD_MSDIGIT")]
 #[inline]
 fn dd_msdigit(x: DdApaDoubleDigit) -> DdApaDoubleDigit {
     x >> DD_APA_BITS
@@ -364,8 +366,12 @@ pub fn apa_string_decimal(digits: i32, number: &[DdApaDigit]) -> String {
 /// to nearest with ties to even otherwise). Returns 1 if successful, 0
 /// otherwise.
 ///
-/// For `precision <= 0` C may read `decimal[-1]`; here that digit counts as
-/// even.
+/// Deviation: for `precision <= 0` C reads `decimal[last]` and
+/// `decimal[last - 1]` with `last = first + precision`, which can be before
+/// the start of the array (undefined behaviour). Here digits outside the
+/// array read as 0 (the in-range digits before `first` are 0 as well), so the
+/// function never panics: it prints only the exponent (`e+NN`) and returns
+/// 1, as C does whenever its out-of-bounds reads happen to be 0.
 #[doc(alias = "Cudd_ApaPrintExponential")]
 pub fn apa_print_exponential(fp: &mut dyn Write, digits: i32, number: &[DdApaDigit], precision: i32) -> i32 {
     // We add an extra digit to have room for rounding up.
@@ -382,7 +388,15 @@ pub fn apa_print_exponential(fp: &mut dyn Write, digits: i32, number: &[DdApaDig
             first = i;
         }
     }
-    let mut last = (first + precision).min(decimal_digits);
+    let mut last = first.saturating_add(precision).min(decimal_digits);
+    // Digit `i`, or 0 outside the array (C reads out of bounds there).
+    let dig = |decimal: &[u8], i: i32| -> u8 {
+        if i >= 0 && (i as usize) < decimal.len() {
+            decimal[i as usize]
+        } else {
+            0
+        }
+    };
 
     // See if we can print as integer.
     if decimal_digits - first <= precision {
@@ -397,13 +411,13 @@ pub fn apa_print_exponential(fp: &mut dyn Write, digits: i32, number: &[DdApaDig
     // If we get here we need to print an exponent. Take care of rounding.
     let carry: u8 = if last == decimal_digits {
         0
-    } else if decimal[last as usize] < 5 {
+    } else if dig(&decimal, last) < 5 {
         0
-    } else if decimal[last as usize] == 5 {
-        let non_zero = decimal[(last + 1) as usize..].iter().any(|&d| d > 0);
+    } else if dig(&decimal, last) == 5 {
+        let non_zero = ((last + 1)..decimal_digits).any(|i| dig(&decimal, i) > 0);
         if non_zero {
             1
-        } else if last >= 1 && decimal[(last - 1) as usize] & 1 != 0 {
+        } else if dig(&decimal, last - 1) & 1 != 0 {
             // odd
             1
         } else {
@@ -415,7 +429,7 @@ pub fn apa_print_exponential(fp: &mut dyn Write, digits: i32, number: &[DdApaDig
 
     // Add carry.
     let mut i = last - 1;
-    while i >= 0 {
+    while i >= 0 && (i as usize) < decimal.len() {
         let tmp = decimal[i as usize] + carry;
         if tmp < 10 {
             decimal[i as usize] = tmp;
@@ -556,7 +570,9 @@ pub fn apa_print_density<M: ApaDdView + ?Sized>(fp: &mut dyn Write, dd: &M, node
 /// `|f| = (|f0| + |f1|) / 2` and `|f'| = mmax - |f|`. `node` is regular.
 /// Results are cached only for nodes with reference count greater than 1,
 /// as in C. (C hands out shared or fresh arrays and frees the fresh ones
-/// based on reference counts; here every call returns its own copy.)
+/// based on reference counts; here every call returns its own copy, so the
+/// `cuddApaStCountfree` callback that freed the table entries is `drop`.)
+#[doc(alias = "cuddApaCountMintermAux", alias = "cuddApaStCountfree")]
 fn cudd_apa_count_minterm_aux<M: ApaDdView + ?Sized>(
     manager: &M,
     node: M::Node,
@@ -605,6 +621,18 @@ mod tests {
         let mut v = Vec::new();
         assert_eq!(f(&mut v), 1);
         String::from_utf8(v).unwrap()
+    }
+
+    #[test]
+    fn exponential_with_out_of_range_precision_does_not_panic() {
+        let mut an = new_apa_number(3);
+        apa_set_to_literal(3, &mut an, 1283805);
+        for p in [0, -1, -5, -20, -1000, i32::MIN] {
+            assert_eq!(s(|f| apa_print_exponential(f, 3, &an, p)), "e+06", "precision {}", p);
+        }
+        assert_eq!(s(|f| apa_print_exponential(f, 3, &an, i32::MAX)), "1283805");
+        let zero = new_apa_number(2);
+        assert_eq!(s(|f| apa_print_exponential(f, 2, &zero, -3)), "e+00");
     }
 
     #[test]
