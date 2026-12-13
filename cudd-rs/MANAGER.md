@@ -235,6 +235,19 @@ rules, gates, hazards, conflict-avoidance).
   corefix2 done (bdd_is_var plus an accessor difftest on complemented handles). Both are queued for the integrator.
 - 19:08 g6 harness fixed (68k tokens): CNF last-root check, C DisplayBinary abort guarded, shim calls the real functions;
   testdddmp 22/22 files byte-identical now that real reordering is in. Ready for re-verify and merge.
+- 18:55 VERIFIER-2 (62k tokens): **xcpp READY**. About 3M BDD and 0.75M ADD fresh-salt steps clean; testmulti matches the C++ binary; panic-safe.
+  Non-blocking issues for the xcpp follow-up: (1) a termination callback calling obj methods panics with RefCell already borrowed
+  and leaks 87 refs; (2) callbacks capturing a Cudd/DD make an Rc cycle; (3) clone while `manager()` is borrowed panics (needs docs);
+  (4) coverage.py shows 323/496 (it can't match overloads/operators) vs the claimed 410. Follow-up after the G4a merge: enable the
+  G5/G4a wrappers and the pending testobj lines, and fix or document 1–3.
+- 19:00 **nanotrav end-to-end (interim): all 13 golden configurations match the C binary** except the ZDD parts of C17
+  and s641 (G4a not merged yet) and one address artefact in s27c's `-depend` BLIF dump. That covers C880 (dfs
+  order + autodyn sifting), s27 (annealing), mult32a (sifting), closest (genetic), adj49 (cogroup), ham01 (linear) and
+  s382 (bellman shortest paths): the whole stack against real circuits. Waiting for G4a, then the ZDD stand-ins get swapped
+  (zddSymmProfile is G4b).
+- 19:05 The integrator (219k tokens) **merged corefix2, g6 (re-verified, 8.1k byte-identical files per salt), spec, xcpp**; trans-v2 is
+  e24f76a with 203/203 tests. After corefix2 the spec shows NO Rust-only failures. Only g4a is held (fix in progress). Resumed the
+  g1a agent for addRestrict (branch g1a-r) and the spec agent to wire the approx/minimize/split_set Rust adapters (branch spec2).
 - Decision: where C is well defined but wrong, KEEP C's behaviour (document it as a "C defect kept"); deviate only
   where C has UB or crashes.
 
