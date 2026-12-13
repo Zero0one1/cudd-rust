@@ -354,6 +354,10 @@ pub struct DdManager {
     pub(crate) isolated: u32,
     pub(crate) original_size: u32,
     pub(crate) linear_size: i32,
+    /// Interacting variable matrix (`interact`, a bit vector of `ptruint`).
+    pub(crate) interact: Vec<u64>,
+    /// Linear transform matrix (`linear`).
+    pub(crate) linear: Vec<u64>,
     /* Memory Management */
     /// Start index (in `nodes`) of each chunk of `DD_MEM_CHUNK` nodes, in
     /// allocation order (C keeps the newest chunk at the head of its list).

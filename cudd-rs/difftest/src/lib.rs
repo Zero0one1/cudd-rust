@@ -21,6 +21,7 @@ pub mod ffi;
 pub mod ops_g1a;
 pub mod ops_g3; // G3-add differential tests
 pub mod ops_g1b;
+pub mod ops_g2;
 
 use std::fmt;
 use std::os::raw::{c_int, c_uint};
