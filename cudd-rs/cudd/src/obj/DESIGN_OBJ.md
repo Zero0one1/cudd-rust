@@ -217,6 +217,18 @@ What the dddmp methods do that a user of the C functions must do by hand:
   few loads C frees the constant). The internal `dddmp_cudd_dd_array_load_counting`
   counts these entries; the obj load references the constant one that many times after a
   successful load, under a guard reference taken before the load.
+- **ADD load and projection nodes.** The ADD loader builds each node as
+  `Cudd_addIte(var, T, E)` between `Cudd_Ref`/`Cudd_RecursiveDeref` of
+  `var = Cudd_addIthVar(..)` and then `cuddRef`s the result. When the result is the
+  projection node itself (`T = 1`, `E = 0`) and nothing else references it, the deref
+  kills it and `cuddRef` revives it without fixing the dead counts: `Cudd_DebugCheck`
+  fails and the next garbage collection aborts (C bug, reproduced with libcudd; kept in
+  `cudd::dddmp`; PROGRESS.md's "exp/1.add ... difference=1" is this). The obj ADD loads
+  reference the projection nodes of all existing variables and of the file's target
+  variables (`Ids`, `ComposeIds`) for the duration of the load. Not covered: with
+  `Names`/`AuxIds`, a file variable that matches nothing falls back to its support
+  position, and if that index is beyond the manager's variables the C bug can still
+  occur.
 - **Store and the constant table.** The stores (BDD and ADD) set the `next` field of the
   stored constants to `NULL` when relinking ("StQ bug fix" in C), which cuts the
   collision lists of the constant table: later lookups of the cut-off constants create

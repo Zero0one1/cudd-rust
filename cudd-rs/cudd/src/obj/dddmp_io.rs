@@ -10,6 +10,9 @@
 //! * a binary load leaves the constant one with one reference less per
 //!   terminal entry of the file (a C bug, kept in `cudd::dddmp`); the
 //!   references are given back here;
+//! * an ADD load can revive a projection node without fixing the dead counts
+//!   (a C bug, kept in `cudd::dddmp`: the next garbage collection aborts);
+//!   the projection nodes of the target variables are held during the load;
 //! * a store relinks the stored constants with their `next` field set to
 //!   `NULL` (a C bug, kept in `cudd::dddmp`), which cuts the collision lists
 //!   of the constant table: later lookups of the cut-off constants create
@@ -359,7 +362,24 @@ impl Cudd {
 
     /// Loads all roots; each returned node carries one reference owned by the caller.
     fn load_raw(&self, add: bool, mut file: DddmpFile, opts: &LoadOptions) -> DResult<Vec<DdNode>> {
-        self.check_load(add, &file, opts)?;
+        let hdr = self.check_load(add, &file, opts)?;
+        // ADD loads: the variables whose projection nodes are held during the load.
+        let held_vars: Vec<i32> = if add {
+            let size = self.with(|dd| dd.read_size());
+            let ids = hdr.var_ids.as_deref().unwrap_or(&[]);
+            let mut v: Vec<i32> = (0..size).collect();
+            match &opts.var_match {
+                VarMatch::Ids => v.extend_from_slice(ids),
+                VarMatch::ComposeIds(c) => v.extend(ids.iter().map(|&i| c[i as usize])),
+                // Levels of this manager, names and auxids map to existing variables.
+                VarMatch::PermIds | VarMatch::Names(_) | VarMatch::AuxIds(_) => {}
+            }
+            v.sort_unstable();
+            v.dedup();
+            v
+        } else {
+            Vec::new()
+        };
         let (mode, names, aux, compose): (DddmpVarMatchType, Option<Vec<Option<String>>>, _, _) = match &opts.var_match
         {
             VarMatch::Ids => (DddmpVarMatchType::MatchIds, None, None, None),
@@ -372,6 +392,20 @@ impl Cudd {
         };
         let dd_type = if add { DddmpDecompType::Add } else { DddmpDecompType::Bdd };
         let (n, roots) = self.with(|dd| {
+            // ADD loads build each node as `Cudd_addIte(var, T, E)` between a
+            // `Cudd_Ref`/`Cudd_RecursiveDeref` of `var = Cudd_addIthVar(..)`,
+            // then `cuddRef` the result. When the result is the projection node
+            // itself (`T = 1`, `E = 0`) and nothing else references it, the deref
+            // kills it and `cuddRef` revives it without fixing the dead counts:
+            // the next garbage collection aborts (C bug, kept in cudd::dddmp).
+            // Holding the projection nodes during the load avoids it.
+            let mut held = Vec::with_capacity(held_vars.len());
+            for &v in &held_vars {
+                if let Some(p) = dd.add_ith_var(v) {
+                    dd.ref_(p);
+                    held.push(p);
+                }
+            }
             // Guard: the final deref loop of a binary load releases the constant
             // one once per terminal entry, which was never referenced.
             let one = dd.read_one();
@@ -397,6 +431,9 @@ impl Cudd {
                 }
             }
             dd.recursive_deref(one);
+            for p in held {
+                dd.recursive_deref(p);
+            }
             r
         });
         let what = if add { "Dddmp_cuddAddArrayLoad" } else { "Dddmp_cuddBddArrayLoad" };

@@ -786,3 +786,41 @@ fn zdd_leq_after_diff_survives_garbage_collection() {
         assert_clean(&mgr);
     }
 }
+
+/// An ADD file holding a projection node `(v, 1, 0)`: the C loader kills and
+/// revives that node without fixing the dead counts when nothing else
+/// references it (in C the next garbage collection aborts; checked with
+/// libcudd). The obj loads hold the projection nodes during the load.
+#[test]
+fn add_load_of_a_projection_node_keeps_dead_counts() {
+    let file = b".ver DDDMP-2.0\n.add\n.mode A\n.varinfo 0\n.nnodes 3\n.nvars 5\n.nsuppvars 1\n.ids 4\n.permids 4\n.nroots 1\n.rootids 3\n.nodes\n1 T 1 0 0\n2 T 0 0 0\n3 4 0 1 2\n.end\n";
+    for vm in [VarMatch::Ids, VarMatch::ComposeIds(vec![0, 1, 2, 3, 2])] {
+        let target = if vm == VarMatch::Ids { 4 } else { 2 };
+        let mgr = Cudd::new();
+        let f = mgr.add_load_from(&mut &file[..], &LoadOptions { var_match: vm.clone() }).unwrap();
+        assert!(f == mgr.add_var(target).unwrap(), "{:?}", vm);
+        let (dbg, keys, msgs) = checks(&mgr);
+        assert_eq!((dbg, keys), (0, 0), "{:?}: {}", vm, msgs);
+        drop(f);
+        assert_clean(&mgr); // garbage-collects
+    }
+    // The C-style loader, for comparison: DebugCheck reports the wrong dead count.
+    let c = Cudd::new();
+    let (n, roots) = cudd::dddmp::cudd_add_array_load(
+        &mut c.manager(),
+        DDDMP_ROOT_MATCHLIST,
+        None,
+        DDDMP_VAR_MATCHIDS,
+        None,
+        None,
+        None,
+        DDDMP_MODE_DEFAULT,
+        None,
+        Some(&mut DddmpFile::from_bytes(file.to_vec())),
+    );
+    assert_eq!(n, 1);
+    let (dbg, _, msgs) = checks(&c);
+    assert_ne!(dbg, 0);
+    assert!(msgs.contains("wrong number of dead"), "{}", msgs);
+    let _ = roots; // not released: a garbage collection would panic (C aborts)
+}
