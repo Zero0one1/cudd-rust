@@ -18,6 +18,7 @@
 
 pub mod ffi;
 pub mod ops_g2;
+pub mod ops_g4a;
 
 use std::fmt;
 use std::os::raw::{c_int, c_uint};

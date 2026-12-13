@@ -25,15 +25,61 @@ pub(crate) enum CacheOp {
     BddIntersect,
     /// `Cudd_bddLeq`.
     BddLeq,
+    /* G4a (ZDD algebra). */
+    /// `cuddZddUnion`.
+    CuddZddUnion,
+    /// `cuddZddIntersect`.
+    CuddZddIntersect,
+    /// `cuddZddDiff` (shared with `Cudd_zddDiffConst`).
+    CuddZddDiff,
+    /// `cuddZddChangeAux`.
+    CuddZddChangeAux,
+    /// `zdd_subset1_aux`.
+    ZddSubset1Aux,
+    /// `zdd_subset0_aux`.
+    ZddSubset0Aux,
+    /// `cuddZddProduct`.
+    CuddZddProduct,
+    /// `cuddZddUnateProduct`.
+    CuddZddUnateProduct,
+    /// `cuddZddWeakDiv`.
+    CuddZddWeakDiv,
+    /// `cuddZddWeakDivF`.
+    CuddZddWeakDivF,
+    /// `cuddZddDivide`.
+    CuddZddDivide,
+    /// `cuddZddDivideF`.
+    CuddZddDivideF,
+    /// `cuddZddComplement`.
+    CuddZddComplement,
+    /// `cuddBddIsop`.
+    CuddBddIsop,
+    /// `cuddZddIsop`.
+    CuddZddIsop,
+    /// `cuddMakeBddFromZddCover`.
+    CuddMakeBddFromZddCover,
+    /// `Cudd_zddPortFromBdd`.
+    ZddPortFromBdd,
+    /// `Cudd_zddPortToBdd`.
+    ZddPortToBdd,
 }
 
 impl CacheOp {
     /// Value stored in the `h` field of the cache entry (the C function
     /// pointer). It is a multiple of 16, like a function address, and is never
     /// confused with a three-operand entry because those have bit 1 of `f` set.
+    ///
+    /// The tags are spaced `1 << 20` apart. The hash adds `h` to the
+    /// pseudo-pointer `f` (`index << 4`); with tags only 16 apart, the keys
+    /// `(f, op)` and `(f - 16, op + 1)` always hashed to the same slot,
+    /// whatever the cache size. That made the Rust cache miss where C hits
+    /// (C's function addresses are far from node addresses), and after a GC
+    /// a recomputation re-creates intermediate nodes, so even `keys`/`dead`
+    /// drifted from C in long ZDD runs. With this spacing such aliasing needs
+    /// arena indices 65536 apart.
     #[inline(always)]
     pub(crate) fn h(self) -> u64 {
-        (self as u64) << 4
+        (self as u64) << 20
     }
 }
 
@@ -250,6 +296,11 @@ impl DdManager {
     }
 
     /// Port of `cuddCacheLookup2Zdd`.
+    ///
+    /// Deviation: an entry holding `DD_NON_CONSTANT` (stored by
+    /// `Cudd_zddDiffConst`) is returned without the reclaim test. C evaluates
+    /// `Cudd_Regular(DD_NON_CONSTANT)->ref`, a NULL dereference that crashes
+    /// (verified against the C library); here it would reclaim the sentinel.
     #[doc(alias = "cuddCacheLookup2Zdd")]
     #[inline]
     pub(crate) fn cudd_cache_lookup2_zdd(&mut self, op: CacheOp, f: DdNode, g: DdNode) -> Option<DdNode> {
@@ -258,7 +309,7 @@ impl DdManager {
         if !en.data.is_null() && en.f == f.ptr() && en.g == g.ptr() && en.h == op.h() {
             let data = en.data.regular();
             self.cache_hits += 1.0;
-            if self.nodes[data.idx()].ref_ == 0 {
+            if !data.is_null() && self.nodes[data.idx()].ref_ == 0 {
                 self.cudd_reclaim_zdd(data);
             }
             return Some(en.data);
