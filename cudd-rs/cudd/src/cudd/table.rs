@@ -82,6 +82,7 @@ impl DdManager {
     ///
     /// Returns a new node if successful; `None` if memory is full (or a limit
     /// has been exceeded).
+    #[doc(alias = "cuddAllocNode")]
     pub(crate) fn cudd_alloc_node(&mut self) -> Option<DdNode> {
         if self.next_free.is_null() {
             /* free list is empty */
@@ -138,6 +139,7 @@ impl DdManager {
     }
 
     /// Port of `cuddInitTable`: creates and initializes the unique table.
+    #[doc(alias = "cuddInitTable")]
     pub(crate) fn cudd_init_table(
         num_vars: u32,
         num_vars_z: u32,
@@ -293,6 +295,9 @@ impl DdManager {
             realign_z: 0, /* initially disabled */
             next_dyn: DD_FIRST_REORDER,
             count_dead: !0u32,
+            mtr: crate::mtr::MtrArena::new(),
+            tree: None,
+            tree_z: None,
             groupcheck: CuddAggregationType::GroupCheck7,
             recomb: DD_DEFAULT_RECOMB,
             symmviolation: 0,
@@ -300,6 +305,7 @@ impl DdManager {
             population_size: 0,
             number_xovers: 0,
             randomize_order: 0,
+            local_caches: Vec::new(),
             hooks: None,
             pre_gc_hook: Vec::new(),
             post_gc_hook: Vec::new(),
@@ -338,6 +344,7 @@ impl DdManager {
     ///
     /// If `clear_cache` is 0, the cache is not cleared. Returns the total
     /// number of deleted nodes.
+    #[doc(alias = "cuddGarbageCollect")]
     pub(crate) fn cudd_garbage_collect(&mut self, clear_cache: i32) -> i32 {
         if self.time_limit_expired() {
             self.error_code = CuddErrorType::TimeoutExpired;
@@ -524,6 +531,7 @@ impl DdManager {
 
     /// Port of `cuddZddGetNode`: wrapper for `cuddUniqueInterZdd` that applies
     /// the ZDD reduction rule.
+    #[doc(alias = "cuddZddGetNode")]
     pub(crate) fn cudd_zdd_get_node(&mut self, id: i32, t: DdNode, e: DdNode) -> Option<DdNode> {
         if t == self.dd_zero() {
             return Some(e);
@@ -593,6 +601,7 @@ impl DdManager {
     /// created internal node comes back with a reference count 0. Returns
     /// `None` if memory is exhausted, if a termination request was detected,
     /// if a timeout expired, or if reordering took place.
+    #[doc(alias = "cuddUniqueInter")]
     pub(crate) fn cudd_unique_inter(&mut self, index: i32, t: DdNode, e: DdNode) -> Option<DdNode> {
         if 0x1ffffi64 & (self.cache_misses as i64) == 0 {
             if self.termination_requested() {
@@ -711,6 +720,7 @@ impl DdManager {
 
     /// Port of `cuddUniqueInterIVO`: wrapper for `cuddUniqueInter` that is
     /// independent of variable ordering.
+    #[doc(alias = "cuddUniqueInterIVO")]
     pub(crate) fn cudd_unique_inter_ivo(&mut self, index: i32, t: DdNode, e: DdNode) -> Option<DdNode> {
         let one = self.dd_one();
         let v = self.cudd_unique_inter(index, one, one.not())?;
@@ -720,6 +730,7 @@ impl DdManager {
 
     /// Port of `cuddUniqueInterZdd`: checks the unique table for the existence
     /// of an internal ZDD node; if it does not exist, it creates a new one.
+    #[doc(alias = "cuddUniqueInterZdd")]
     pub(crate) fn cudd_unique_inter_zdd(&mut self, index: i32, t: DdNode, e: DdNode) -> Option<DdNode> {
         if 0x1ffffi64 & (self.cache_misses as i64) == 0 {
             if self.termination_requested() {
@@ -810,6 +821,7 @@ impl DdManager {
 
     /// Port of `cuddUniqueConst`: checks the unique table for the existence of
     /// a constant node; if it does not exist, it creates a new one.
+    #[doc(alias = "cuddUniqueConst")]
     pub(crate) fn cudd_unique_const(&mut self, value: f64) -> Option<DdNode> {
         let mut value = value;
         if self.constants.keys > self.constants.max_keys {
@@ -877,6 +889,7 @@ impl DdManager {
 
     /// Port of `cuddRehash`: doubles the size of a unique subtable and
     /// rehashes its contents.
+    #[doc(alias = "cuddRehash")]
     pub(crate) fn cudd_rehash(&mut self, i: i32) {
         if self.gc_frac == DD_GC_FRAC_HI && self.slots > self.loose_up_to {
             self.gc_frac = DD_GC_FRAC_LO;
@@ -990,6 +1003,7 @@ impl DdManager {
     }
 
     /// Port of `cuddShrinkSubtable`: halves the size of a subtable.
+    #[doc(alias = "cuddShrinkSubtable")]
     pub(crate) fn cudd_shrink_subtable(&mut self, i: i32) {
         let iu = i as usize;
         let oldnodelist = std::mem::take(&mut self.subtables[iu].nodelist);
@@ -1077,6 +1091,7 @@ impl DdManager {
 
     /// Port of `cuddInsertSubtables`: inserts `n` new subtables in a unique
     /// table at `level`. Returns 1 if successful; 0 otherwise.
+    #[doc(alias = "cuddInsertSubtables")]
     pub(crate) fn cudd_insert_subtables(&mut self, n: i32, level: i32) -> i32 {
         let num_slots = self.init_slots;
         let oldsize = self.size;
@@ -1228,8 +1243,13 @@ impl DdManager {
                 }
             }
         }
-        // TODO(mtr): if (unique->tree != NULL) { tree->size += n; tree->index =
-        // invperm[0]; ddPatchTree(unique, tree); }
+        if let Some(tree) = self.tree {
+            let index0 = self.invperm[0] as u32;
+            let t = &mut self.mtr[tree];
+            t.size = t.size.wrapping_add(n as u32);
+            t.index = index0;
+            self.dd_patch_tree(Some(tree));
+        }
         self.auto_dyn = reorder_save;
 
         1
@@ -1237,6 +1257,7 @@ impl DdManager {
 
     /// Port of `cuddDestroySubtables`: destroys the `n` most recently created
     /// subtables in a unique table. Returns 1 if successful; 0 otherwise.
+    #[doc(alias = "cuddDestroySubtables")]
     pub(crate) fn cudd_destroy_subtables(&mut self, n: i32) -> i32 {
         /* Sanity check and set up. */
         if n <= 0 {
@@ -1351,6 +1372,7 @@ impl DdManager {
     /// Port of `cuddResizeTableZdd`: increases the number of ZDD subtables in
     /// a unique table so that it meets or exceeds `index`. Returns true if
     /// successful.
+    #[doc(alias = "cuddResizeTableZdd")]
     pub(crate) fn cudd_resize_table_zdd(&mut self, index: i32) -> bool {
         let num_slots = self.init_slots;
         let oldsize = self.size_z;
@@ -1427,6 +1449,7 @@ impl DdManager {
 
     /// Port of `cuddSlowTableGrowth`: adjusts parameters of a table to slow
     /// down its growth.
+    #[doc(alias = "cuddSlowTableGrowth")]
     pub(crate) fn cudd_slow_table_growth(&mut self) {
         self.max_cache_hard = self.cache_slots.wrapping_sub(1);
         self.cache_slack = -((self.cache_slots + 1) as i32);
@@ -1443,6 +1466,7 @@ impl DdManager {
     /*-----------------------------------------------------------------------*/
 
     /// Port of `ddRehashZdd`: rehashes a ZDD unique subtable.
+    #[doc(alias = "ddRehashZdd")]
     fn dd_rehash_zdd(&mut self, i: i32) {
         if self.slots > self.loose_up_to {
             self.min_dead = (DD_GC_FRAC_LO * self.slots as f64) as u32;
@@ -1501,6 +1525,7 @@ impl DdManager {
     /// The parameter `amount` determines how much spare space is allocated to
     /// prevent too frequent resizing. If `index` is negative, the table is
     /// resized, but no new variables are created. Returns true if successful.
+    #[doc(alias = "ddResizeTable")]
     pub(crate) fn dd_resize_table(&mut self, index: i32, amount: i32) -> bool {
         let num_slots = self.init_slots;
         let oldsize = self.size;
@@ -1564,8 +1589,11 @@ impl DdManager {
             let zero = one.not();
 
             self.size = index + 1;
-            // TODO(mtr): if (unique->tree != NULL) unique->tree->size =
-            // ddMax(unique->tree->size, unique->size);
+            if let Some(tree) = self.tree {
+                let size = self.size as u32;
+                let t = &mut self.mtr[tree];
+                t.size = t.size.max(size);
+            }
             self.slots = self
                 .slots
                 .wrapping_add(((index + 1 - oldsize) as u32).wrapping_mul(num_slots));
@@ -1608,6 +1636,7 @@ impl DdManager {
 
     /// Port of `cuddFindParent`: searches the subtables above node for a
     /// parent. Returns true as soon as one parent is found.
+    #[doc(alias = "cuddFindParent")]
     fn cudd_find_parent(&self, node: DdNode) -> bool {
         let mut i = self.cudd_i(self.index_of(node)) - 1;
         while i >= 0 {
@@ -1631,6 +1660,7 @@ impl DdManager {
 
     /// Port of `ddFixLimits`: adjusts the values of table limits; may resize
     /// the computed table.
+    #[doc(alias = "ddFixLimits")]
     pub(crate) fn dd_fix_limits(&mut self) {
         self.min_dead = (self.gc_frac * self.slots as f64) as u32;
         self.cache_slack = std::cmp::min(
@@ -1643,11 +1673,26 @@ impl DdManager {
         }
     }
 
-    // TODO(mtr): ddPatchTree (needs MtrNode).
+    /// Port of `ddPatchTree`: fixes a variable tree after the insertion of
+    /// new subtables (the `low` fields below the insertion point are
+    /// inconsistent).
+    #[doc(alias = "ddPatchTree")]
+    fn dd_patch_tree(&mut self, treenode: Option<crate::mtr::MtrNode>) {
+        let mut auxnode = treenode;
+        while let Some(a) = auxnode {
+            let index = self.mtr[a].index;
+            self.mtr[a].low = self.perm[index as usize] as u32;
+            if let Some(child) = self.mtr[a].child {
+                self.dd_patch_tree(Some(child));
+            }
+            auxnode = self.mtr[a].younger;
+        }
+    }
 
     /// Port of `ddReportRefMess`: reports a problem in garbage collection.
     ///
     /// C calls `abort()`; the Rust port panics after printing the message.
+    #[doc(alias = "ddReportRefMess")]
     fn dd_report_ref_mess(&mut self, i: i32, caller: &str) {
         if i == CUDD_CONST_INDEX as i32 {
             let _ = writeln!(self.err, "{}: problem in constants", caller);
