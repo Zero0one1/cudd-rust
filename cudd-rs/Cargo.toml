@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["cudd", "difftest", "support-difftest"]
+members = ["cudd", "difftest", "support-difftest", "bench"]
 # "nanotrav" is added once it exists.
 
 [workspace.package]
@@ -10,3 +10,10 @@ version = "0.1.0"
 
 [profile.release]
 debug = 1
+
+# Benchmarks (cudd-bench): release + fat LTO + one codegen unit.
+# cargo build -p cudd-bench --profile perf
+[profile.perf]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
