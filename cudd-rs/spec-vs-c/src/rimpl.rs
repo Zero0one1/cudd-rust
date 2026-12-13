@@ -81,7 +81,7 @@ impl DdImpl for RustImpl {
     type Zdd = DdNode;
     const NAME: &'static str = "Rust port (cudd crate)";
     const HAS_ZDD: bool = false;
-    const UNPORTED: &'static [&'static str] = &["add_restrict"];
+    const UNPORTED: &'static [&'static str] = &[];
 
     fn new(nvars: usize, nzvars: usize) -> Self {
         let mut dd = DdManager::init(nvars as u32, nzvars as u32, cudd::CUDD_UNIQUE_SLOTS, 1 << 12, 0)

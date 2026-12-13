@@ -78,5 +78,5 @@ fn rust_vs_c_approx() {
 #[test]
 fn rust_unported_list_is_current() {
     use spec_vs_c::DdImpl;
-    assert_eq!(<RustImpl as DdImpl>::UNPORTED, &["add_restrict"]);
+    assert!(<RustImpl as DdImpl>::UNPORTED.is_empty(), "{:?}", <RustImpl as DdImpl>::UNPORTED);
 }
