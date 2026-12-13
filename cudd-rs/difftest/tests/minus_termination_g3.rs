@@ -18,8 +18,12 @@
 //! multiple of 2048 during the armed call is cache-dependent in C and is
 //! only checked for NULL-or-correct values and invariants (counted and
 //! printed). Every other case compares with C: NULL status, values over
-//! all assignments, DagSize, error code, number of callback calls and the
-//! hard counters.
+//! all assignments, DagSize, error code, number of callback calls and
+//! `Cudd_DebugCheck` strictly, and the hard counters under the shared
+//! soft-counter rule (`check_counters_soft_states`, the captured-state form
+//! of `check_counters_soft`): they may differ only if the cache statistics
+//! differ, `Cudd_CheckZeroRef`, size and order are equal and DebugCheck is
+//! clean on both sides.
 //!
 //! `CUDD_DIFFTEST_SALT` / `CUDD_DIFFTEST_SCALE` change and multiply the
 //! cases.
@@ -30,7 +34,7 @@ use std::rc::Rc;
 
 use cudd::{CuddErrorType, DdAop, DdNode};
 use difftest::ffi;
-use difftest::{CSide, RSide, Rng};
+use difftest::{check_counters_soft_states, CSide, Counters, RSide, Rng, SoftRuleState};
 
 type CMgr = *mut ffi::DdManager;
 type CNode = *mut ffi::DdNode;
@@ -280,11 +284,55 @@ fn values_hash(v: &[f64]) -> u64 {
 }
 
 /// Outcome of one side, as a comparable line.
-fn summary(o: &CaseOut, correct: bool, debug_check: i32, counters: &difftest::Counters) -> String {
+/// The strictly compared part of a side's outcome, as a line.
+fn summary(o: &CaseOut, correct: bool, debug_check: i32) -> String {
     format!(
-        "{} {} {} {} {} {:016x} {} {} {:?}",
-        o.null as u8, o.dag, o.error, o.calls, o.soft as u8, values_hash(&o.values), correct as u8, debug_check, counters
+        "{} {} {} {} {} {:016x} {} {}",
+        o.null as u8, o.dag, o.error, o.calls, o.soft as u8, values_hash(&o.values), correct as u8, debug_check
     )
+}
+
+/// Serializes the state read by the shared soft-counter rule.
+fn state_to_text(st: &SoftRuleState) -> String {
+    let k = &st.counters;
+    let perm: Vec<String> = k.perm.iter().map(|p| p.to_string()).collect();
+    format!(
+        "{} {} {} {} {} {} {} {} {} {} {} {} {}",
+        k.size,
+        k.keys,
+        k.dead,
+        k.slots,
+        k.min_dead,
+        k.garbage_collections,
+        k.peak_node_count,
+        if perm.is_empty() { "-".to_string() } else { perm.join(",") },
+        st.cache_stats.0,
+        st.cache_stats.1,
+        st.cache_stats.2,
+        st.debug_check,
+        st.check_zero_ref
+    )
+}
+
+fn state_from_text(t: &str) -> SoftRuleState {
+    let f: Vec<&str> = t.split(' ').collect();
+    assert_eq!(f.len(), 13, "bad state line {:?}", t);
+    let perm = if f[7] == "-" { Vec::new() } else { f[7].split(',').map(|x| x.parse().unwrap()).collect() };
+    SoftRuleState {
+        counters: Counters {
+            size: f[0].parse().unwrap(),
+            keys: f[1].parse().unwrap(),
+            dead: f[2].parse().unwrap(),
+            slots: f[3].parse().unwrap(),
+            min_dead: f[4].parse().unwrap(),
+            garbage_collections: f[5].parse().unwrap(),
+            peak_node_count: f[6].parse().unwrap(),
+            perm,
+        },
+        cache_stats: (f[8].parse().unwrap(), f[9].parse().unwrap(), f[10].parse().unwrap()),
+        debug_check: f[11].parse().unwrap(),
+        check_zero_ref: f[12].parse().unwrap(),
+    }
 }
 
 const TEST_NAME: &str = "minus_negation_terminated_without_reordering_matches_c";
@@ -302,7 +350,14 @@ fn child(salt: u64, total: u64, start: u64) {
         let mut c = CSide::with_sizes(N as u32, k.slots, 256);
         let co = run_c(&mut c, &k.garbage, &k.tf, &k.tg);
         let correct = co.null || co.values == expected(&k);
-        let line = summary(&co, correct, c.debug_check(), &c.counters());
+        /* Same order as check_counters_soft: counters, cache statistics,
+        ** DebugCheck, CheckZeroRef. */
+        let counters = c.counters();
+        let cache_stats = c.soft_counters().cache_stats();
+        let debug_check = c.debug_check();
+        let check_zero_ref = c.check_zero_ref();
+        let st = SoftRuleState { counters, cache_stats, debug_check, check_zero_ref };
+        let line = format!("{}|{}", summary(&co, correct, debug_check), state_to_text(&st));
         writeln!(out, "C {} {}", case, line).unwrap();
         out.flush().unwrap();
     }
@@ -347,14 +402,18 @@ fn minus_negation_terminated_without_reordering_matches_c() {
     }
 
     let (mut compared, mut soft, mut continued, mut null_results, mut fired) = (0, 0, 0, 0, 0);
-    let (mut crash_keys_off, mut both_keys_off) = (0, 0);
+    let (mut crash_keys_off, mut both_keys_off, mut cache_diverged) = (0, 0, 0);
     let termination = CuddErrorType::Termination as i32;
     for case in 0..total {
         let k = gen_case(salt, case);
         let mut r = RSide::with_sizes(N as u32, k.slots, 256);
         let ro = run_r(&mut r, &k.garbage, &k.tf, &k.tg);
         let correct = ro.null || ro.values == expected(&k);
+        let counters = r.counters();
+        let cache_stats = r.soft_counters().cache_stats();
         let dc = r.debug_check();
+        let check_zero_ref = r.check_zero_ref();
+        let r_state = SoftRuleState { counters, cache_stats, debug_check: dc, check_zero_ref };
         let tag = format!("case {} (slots {}, F {})", case, k.slots, if case % 2 == 0 { "zero" } else { "random" });
         assert!(correct, "Rust returned wrong values, {}", tag);
         let Some(c_line) = &c_lines[case as usize] else {
@@ -377,6 +436,8 @@ fn minus_negation_terminated_without_reordering_matches_c() {
         if dc != 0 {
             both_keys_off += 1;
         }
+        let (c_line, c_state) = c_line.split_once('|').unwrap();
+        let c_state = state_from_text(c_state);
         let c_soft = c_line.split(' ').nth(4) == Some("1");
         let c_correct = c_line.split(' ').nth(6) == Some("1");
         assert!(c_correct, "C returned wrong values, {}", tag);
@@ -384,8 +445,25 @@ fn minus_negation_terminated_without_reordering_matches_c() {
             soft += 1;
             continue;
         }
-        let r_line = summary(&ro, correct, dc, &r.counters());
-        assert_eq!(c_line, &r_line, "C vs Rust (null dag error calls soft values correct debugcheck counters), {}", tag);
+        /* Strict: NULL status, DagSize, error code, callback calls, values,
+        ** DebugCheck. */
+        let r_line = summary(&ro, correct, dc);
+        assert_eq!(c_line, r_line, "C vs Rust (null dag error calls soft values correct debugcheck), {}", tag);
+        /* Hard counters under the shared soft-counter rule: C's computed
+        ** table hashes heap addresses, so a recomputation on one side can
+        ** change keys/dead/slots while every result is the same. */
+        match check_counters_soft_states(&c_state, &r_state) {
+            Ok(false) => {}
+            Ok(true) => {
+                cache_diverged += 1;
+                eprintln!(
+                    "soft-counter rule applied, {}: cache C {:?} Rust {:?}, slots C {} Rust {}, CheckZeroRef {}",
+                    tag, c_state.cache_stats, r_state.cache_stats, c_state.counters.slots, r_state.counters.slots,
+                    r_state.check_zero_ref
+                );
+            }
+            Err(e) => panic!("{}, {}", e, tag),
+        }
         compared += 1;
         if ro.calls > 0 {
             fired += 1;
@@ -402,8 +480,9 @@ fn minus_negation_terminated_without_reordering_matches_c() {
         "minus_termination_g3: {} cases compared with C ({} reached the callback, {} finished correct with \
          CUDD_TERMINATION set, {} NULL); {} cases where C segfaults (Rust returns NULL; {} of them with \
          cuddUniqueConst's key count off by one); {} compared cases where C and Rust both report that key \
-         count in DebugCheck; {} cache-dependent cases checked for correctness only",
-        compared, fired, continued, null_results, c_crashed.len(), crash_keys_off, both_keys_off, soft
+         count in DebugCheck; {} compared cases with counters accepted under the soft-counter rule (cache \
+         statistics differ); {} cases whose miss count reaches a give-up check point, checked for correctness only",
+        compared, fired, continued, null_results, c_crashed.len(), crash_keys_off, both_keys_off, cache_diverged, soft
     );
     assert!(continued > 0, "no case exercised the terminated-negation path");
 }

@@ -1863,3 +1863,13 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   results). Gates: 0 warnings, `cargo test --workspace` 70 suites / 325 tests; fresh salt
   271828 x5: lockstep_g3 30 seeds / 95,017 node results, readers_g3 1500 inputs; `difftest_g3`
   seeds 9400-9599 x 2000: 200/200 agree with C, 253,756 node results, no divergence.
+- 2026-12-13 (G3 fix, test hold): `minus_termination_g3` compared the hard counters strictly and
+  failed at salt 79003 x50 case 1509 whenever C's address-hashed cache got fewer hits (C 39-41,
+  Rust 45; slots C 672 vs Rust 688; callback never reached). It now applies the shared
+  soft-counter rule: new `difftest::check_counters_soft_states` = `check_counters_soft` on
+  captured states (counters, cache stats, DebugCheck, CheckZeroRef, read in that order; C runs in
+  child processes). Results, error codes, callback calls and DebugCheck stay strict. Merged
+  trans-v2 (cd1cbae). Salt 79003 x50 run 11 times: green every time, case 1509 accepted under the
+  rule in 4 runs and equal in 7 (C varies run to run); salts 79001, 79002 x50 and fresh salt 86420
+  x50: green (about 7475 cases each, 1205-1258 finish correct with CUDD_TERMINATION, 15-27 C
+  segfaults). Workspace: 0 warnings, `cargo test --workspace` 71 suites / 328 tests.
