@@ -77,7 +77,7 @@ rules, gates, hazards, conflict-avoidance).
 ## Lessons (process)
 
 - From the 2025 attempt: the agent's self-reports and self-reviews ("A+, no critical issues", 100%
-  tests passing) hid a broken core invariant and hanging functions. Never accept a package
+  tests passing) hid a broken core invariant, wrong results and an infinite loop (see ../review.md). Never accept a package
   on its own report. Gates are re-run by a separate agent with fresh seeds.
 - A manager doing hands-on work (probing, reading C) stops responding. Delegate it.
 
@@ -138,7 +138,7 @@ rules, gates, hazards, conflict-avoidance).
 
 - 17:20 **g1a done** (329k tokens, 20 min). 54/73 ported, 3 replaced by HashMap, 16 blocked (11 on G3,
   2 on G3 + cuddLiteral, 3 on G5). Oracle: all 65,536 pairs of 3-var functions × 3 orders, plus 13.6k hang
-  regressions on the 2025-failing ops (all instant). Difftest: about 760k steps, identical to C. An injected
+  regressions on the ops the manager wrongly thought hung in 2025 (all instant; see the 21:30 correction). Difftest: about 760k steps, identical to C. An injected
   mutation was caught at seed 1, step 69. Merge order: core → g1a (g1b already merged g1a). Reviewed and ran
   g1a's stray-file cleanup script. **Follow-up WP "G1a-add"**: the ADD compose/permute family after G3 merges.
 
@@ -351,8 +351,17 @@ rules, gates, hazards, conflict-avoidance).
   one the sanitizers flag under our harnesses was already known. Two are new: Inequality UB shifts, and st_strhash
   INT_MIN → negative bin heap overflow. 9 known defects show up only in unguarded probes, because the differential harnesses
   skip UB inputs on purpose. The manager saved verif-san/REPORT.md (7b33b9e). Queued after ergo, plus a st bin-index no-panic fix.
+- 21:30 **REVIEW done** (246k); saved as `../review.md`. Main points:
+  - Measured with a truth-table oracle: cofactor is wrong 88% of the time, compose 86%, count_minterm 90%, exist 40%, and
+    get_one_assignment loops forever on 40% of inputs. There is no real GC or reordering, and ZDDs use the BDD reduction rule.
+  - Its tests never check the key ops. Its proptests ignore the seed. A failing De Morgan check was weakened to XOR-equivalence.
+  - **Correction of the manager's 16:xx finding:** constrain, restrict, and_abstract and xor_exist_abstract do NOT hang. The
+    probe only labelled some calls, and the unlabelled get_one_assignment loop was blamed on the last labelled op. Fixed in
+    DESIGN.md, the lessons and memory.
 
 ## Lessons (verification)
+- Label every call in a probe and use a watchdog that names the running op. Classify a hang by RSS: flat means a loop,
+  growing means blowup. The manager's own early probe blamed an unlabelled infinite loop on 4 innocent functions.
 - Sanitizers and differential testing barely overlap. Differential harnesses must guard against C UB, so they run clean
   over exactly the paths ASan would flag; sanitizers can't judge answers. Use both, and run probes without the guards.
 - A C-ABI layer turns every existing C client into a differential harness. It found a silent stub (ZDD reorder no-op) that
