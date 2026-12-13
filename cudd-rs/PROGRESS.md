@@ -54,7 +54,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | P0-test | oracle helpers, `assert_invariants`, `difftest` crate + FFI + random-op generator | ported (awaiting integrator) | `cudd/tests/common`, `cudd/tests/oracle_bdd_ite.rs`, `difftest/` (lib + `difftest` binary + `tests/lockstep.rs`; ops incl. EstimateCofactor, APA printing, group trees). testcudd.c left to G7 (needs ADD/ZDD/export functions) |
 | P0-support | st/, mtr/, epd/, util/ (cpu time, strings), cuddApa | verified (see notes) | Branch `trans-v2-support`. Ported: st.c (all functions), mtrBasic.c + mtrGroup.c (all), epd.c (all but EpdAlloc/EpdFree), util/ (see "P0-support API"), cuddApa.c (all). Gates: zero warnings, `cargo test --workspace` green (~6 s), no `unsafe` in `cudd`; ported testst.c (5/5 ok) and testmtr.c (matches `mtr/test.out` under the `test_mtr.test` filter); `support-difftest` vs libcudd.a all green with committed seeds and with salts 1/2/3/77 at scale 10 (numbers in Log; re-run instructions under "Re-running the differential tests"). Not verifiable against C: `util_cpu_time`/`util_cpu_ctime`/`util_print_cpu_stats`/`getSoftDataLimit` read `/proc` (format checked, values are machine state). `Cudd_ApaCountMinterm`/`PrintMinterm`/`PrintMintermExp`/`PrintDensity` are verified through `ApaDdView` over the C DAG; the `DdManager` impl of `ApaDdView` is pending (P0-core). |
 | G1-bdd | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (rest) | todo | |
-| G2-reorder | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddLevelQ, cuddInteract | todo | |
+| G2-reorder | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddLevelQ, cuddInteract | ported (awaiting integrator) | Branch `trans-v2-g2`. coverage.py: G2-reorder 133/142; the 9 missing rows are cuddLevelQ.c (moved to G5 by the manager). Modules `reorder`, `interact`, `group`, `window`, `symmetry`, `linear`, `anneal`, `genetic`, `exact` (all 21 `CUDD_REORDER_*` methods, `Cudd_ShuffleHeap`, auto-dyn, `cuddBddAlignToZdd`, `Cudd_MakeTreeNode`, `Cudd_SymmProfile`, `Cudd_PrintLinear`/`ReadLinear`). Core stubs `Cudd_ReduceHeap`/`cuddTreeSifting`/`cuddInitInteract` replaced; `cuddZddTreeSifting` stays G4's. Gates: `difftest/tests/reorder_g2.rs` (every method vs C: same return, perm, keys, slots, minDead, GC count, peak nodes, ReadNodeCount, truth tables, DagSize, DebugCheck, printouts; auto-dyn per step), `cudd/tests/oracle_g2.rs` (truth tables + CheckKeys/DebugCheck after every reorder, exact = brute-force optimum over all 720 orders, groups contiguous). Deviations and harness restrictions (all C UB) under Deviations/G2-reorder |
 | G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | todo | |
 | G4-zdd | cuddZddCount, cuddZddFuncs, cuddZddGroup, cuddZddIsop, cuddZddLin, cuddZddMisc, cuddZddPort, cuddZddReord, cuddZddSetop, cuddZddSymm, cuddZddUtil | todo | |
 | G5-approx | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddLCache, cuddExport, cuddRead | todo | |
@@ -195,6 +195,73 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   `/proc` instead of calling `times`/`getrusage`/`getrlimit` (no libc in safe Rust); CLK_TCK is
   taken as 100 (Linux USER_HZ). Without `/proc`, CPU time falls back to a monotonic clock.
 
+### G2-reorder
+
+All behavioural deviations are places where C has undefined behaviour; everything else
+(including the order of `Cudd_Random` calls, `util_qsort` tie orders, free-list use by move
+records, and `memused`/peak accounting) is reproduced and checked against C.
+
+- Move lists: `Move` records live in a `Vec` (`MoveList`, last element = C list head) but each
+  record still takes a node from the free list (`cuddDynamicAllocNode`) and returns it
+  (`cuddDeallocMove`) in C order, so `peak_node_count`/`memused`/chunk allocation match C.
+  `None` plays `CUDD_OUT_OF_MEM`/`MV_OOM`, `Some(empty)` plays `NULL`.
+- Allocation-failure exits (`cuddSwapOutOfMem`, `cuddLinearOutOfMem`, `MMalloc` NULL paths)
+  are kept but unreachable (Rust aborts on OOM). `DD_STATS`/`DD_DEBUG`/`DD_VERBOSE`-only code
+  (counters, printouts, `cuddSymmCheck`-style assertions) is not ported; DD_DEBUG checks
+  became `debug_assert!` where cheap.
+- Groups past the existing variables (`Cudd_MakeTreeNode` allows `low + size > size`): C reads
+  `perm`/`invperm` past the variables in use (uninitialised entries or past the array) in
+  `ddFindNodeHiLo`, `Mtr_ReorderGroups(table->tree, table->perm)` (cuddTreeSifting),
+  `ddCheckPermuation`/`ddUpdateMtrTree` (Cudd_ShuffleHeap). Rust uses `Cudd_MakeTreeNode`'s own
+  convention (position == index) for those levels and skips subgroups with `low >= size` in
+  `ddFindNodeHiLo`. The difftest creates the group variables before reordering, so C never
+  reads uninitialised memory there.
+- `cuddInsertSubtables` (core, faithful) does `tree->size += n` even when the root already
+  extends past `size`; a later `Cudd_ShuffleHeap` then makes C's `ddCheckPermuation` read
+  uninitialised `invperm` entries (segfault observed). The G2 difftest defines groups after
+  `Cudd_bddNewVarAtLevel` insertions, and moves a group whose level range
+  `perm[low] .. perm[low]+size` would pass the last level so that it ends there (fresh-seed
+  runs showed C printing uninitialised `invperm` values in `Cudd_PrintGroupedOrder` otherwise).
+- `ddWindowConv2` with `high - low < 1` recurses forever in C; Rust returns `ddWindow2`'s
+  answer (0).
+- cuddGenetic: `roulette` computes the first spin from `wheel[numvars-1]` (C quirk, kept); with
+  a user population smaller than the number of variables this reads past the array (UB, the
+  difftest saw a different order); Rust then uses `wheel[popsize-1]` and the difftest keeps
+  `population >= nvars`. The computed table is an `StTable<Vec<i32>, i32>` keyed by a copy of
+  the row (C keys by pointer into `storedd`, hashing/comparing contents; rows are never modified
+  while they are keys, so lookups agree). `array_hash` wraps on overflow (signed overflow in C).
+- cuddExact: the "skip unused variables" test reads level `j+lower-1`, i.e. `subtables[-1]`
+  when `lower == 0` and `j == 0` (valgrind: invalid read at cuddExact.c:241 in every exact run);
+  Rust treats that level as used. Flipping this convention changed no difftest result. Because
+  the test looks at the wrong level, unused variables inside the range can produce more subsets
+  than `getMaxBinomial(size - unused)`: C writes past its subset matrix (`updateEntry`, segfault
+  observed); Rust grows the matrix. The same mis-skip can drop a needed subset, so C's exact
+  reordering is not always optimal with unused variables (seed 3 of `exact_with_unused_variables`:
+  23 vs sifting's 22); Rust reproduces this (40 golden results from C, identical). The difftest
+  references every projection function in Exact runs so that no variable is unused.
+- Harness only: core's `gen_op` `Op::Tree(0)` calls `Mtr_MakeGroup` on the installed tree,
+  which leaves the group `index` unset; after a reordering `bddFixTree` places such groups from
+  a meaningless index (C asserted in `Mtr_PrintGroupedOrder`, and with seed 30000090 C's
+  `Cudd_ReduceHeap` never returned; located with progress prints, the Rust call was not reached).
+  G2 runs filter `Op::Tree(0)` and `Op::Tree(2)` (FreeTree) on both sides.
+- Linear sifting changes the represented functions by an affine bijection of the inputs (as in
+  C); the difftest checks C/Rust equality of results, the linear matrix (`Cudd_ReadLinear`,
+  `Cudd_PrintLinear`) and invariance of minterm counts instead of unchanged truth tables.
+
+### G2-reorder: API for G4 (ZDD reordering) and later packages
+
+`pub(crate)` in `cudd::reorder`: `Move`, `MoveList`, `IndexKey`, `dd_unique_compare`,
+`CUDD_SWAP_MOVE`/`CUDD_LINEAR_TRANSFORM_MOVE`/`CUDD_INVERSE_TRANSFORM_MOVE`,
+`DdManager::{cudd_dynamic_alloc_node, cudd_new_move, cudd_free_moves, cudd_next_high,
+cudd_next_low, cudd_swap_in_place, cudd_sifting, cudd_swapping, cudd_bdd_align_to_zdd,
+dd_reorder_preprocess, dd_reorder_postprocess, dd_shuffle, dd_sift_up, reordering_time_exceeded}`,
+and the unique-table link helpers `Link`, `link_get`, `link_set`, `find_link` (the C
+`DdNodePtr *previousP` idiom). `Cudd_ReduceHeap` calls `cuddZddAlignToBdd` (core stub) when
+`realign` is set and `cuddBddAlignToZdd` is ported; `cuddZddTreeSifting`/`zddShuffle` in
+`zdd_reord.rs` remain G4's. `cudd::interact`: `cudd_set_interact`, `cudd_test_interact`,
+`cudd_init_interact` (manager field `interact: Vec<u64>`); `cudd::linear`: `linear: Vec<u64>`
+persists across reorderings as in C.
+
 ## Design issues
 
 - DESIGN §3 says hooks are closures. `Cudd_RemoveHook`/`Cudd_IsInHook` need hook identity, so
@@ -208,6 +275,13 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   cuddSubsetHB.c, cuddDecomp.c) cannot reproduce C's order; they will be deterministic but
   different. Where golden outputs are affected, compare modulo order (C's own tests already filter
   addresses).
+- G2 core changes: core-fix b88483b added `interact: Vec<u64>` and `linear: Vec<u64>` to
+  `DdManager` (C `ptruint *`; empty `Vec` plays `NULL`) and, before core had them, the tree
+  fields/API; on merging trans-v2-core the tree parts were replaced by core's identical design
+  (`mtr: MtrArena`, `tree`, `tree_z`, Read/Set/FreeTree, `fixVarTree`, `ddPatchTree`), as was
+  core-fix ca2f928 (`Cudd_PrintGroupedOrder` tree branch). No other core layout change.
+- Reordering functions that edit unique-table chains use `Link`/`link_get`/`link_set` (a slot of
+  a subtable's `nodelist` or the `next` field of a node) in place of C's `DdNodePtr *`.
 
 ## Re-running the differential tests
 
@@ -265,3 +339,24 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   tables, printed text and hard counters equal to C. The first run found a generator bug
   (tree root built with low 0, C UB in `Mtr_PrintGroupedOrder`), fixed in the generator.
   `cargo test --workspace`: 41 tests green, zero warnings.
+- 2026-12-13 (G2-reorder, branch `trans-v2-g2`): all of cuddReorder, cuddInteract, cuddGroup,
+  cuddWindow, cuddSymmetry, cuddLinear, cuddAnneal, cuddGenetic, cuddExact ported (coverage
+  133/142, missing = cuddLevelQ, owned by G5; no G2 code uses the level queue). Gates: zero
+  warnings, `cargo test --workspace` green; `difftest/tests/reorder_g2.rs` (17 tests, ~15 s debug)
+  compares every `CUDD_REORDER_*` method, `Cudd_ShuffleHeap` and auto-dyn with C after every call
+  (return, perm, keys, slots, minDead, GC count, peak nodes, ReadNodeCount, all pool truth
+  tables/minterm counts, DagSize, DebugCheck, PrintGroupedOrder/SymmProfile/PrintLinear text;
+  auto-dyn: counters, reorderings and nextDyn every step). Committed seeds: 1938 reorderings,
+  616 shuffles, 167 auto-dyn reorderings in 45000 steps. Fresh seeds, release: salts 1/2/3/77 at
+  scale 4 (8304 reorderings, 2552 shuffles, ~170000 function checks, 7872 printouts, ~570
+  auto-dyn reorderings in 153600 steps per salt) and salts 4-8 at scale 10 (total 103800
+  reorderings, 86438 order changes, 31900 shuffles, 2148548 function checks, 98400 printouts,
+  6799 auto-dyn reorderings in 1920000 steps): all equal to C. Salts 1 and 2 first found the
+  harness group/insertion UB (fixed, see Deviations). valgrind over the whole G2 difftest: the
+  only C memory error is cuddExact.c:241 (`subtables[-1]`). `cudd/tests/oracle_g2.rs`: 18 methods
+  x 4 seeds x 3 rounds with truth tables, canonicity, CheckKeys/DebugCheck; exact = optimum of all
+  720 orders on 10 random-truth-table instances (beats symmetric sifting on 6); groups contiguous
+  for 8 methods; linear sifting preserves minterm counts; exact with unused variables equals 40 C
+  golden results. Mutation checks detected: `sort_by` instead of `util_qsort` in cuddSifting,
+  EXC_PROB 0.45 in annealing, `wheel[popsize-1]` in genetic roulette, `<=` in exact's updateUB,
+  exact replaced by symmetric sifting.
