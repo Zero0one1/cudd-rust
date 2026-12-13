@@ -424,6 +424,80 @@ pub trait Pending {
         unimplemented_feature("Cudd_bddVarConjDecomp");
         None
     }
+    /// `Cudd_BddToAdd` (G3, cuddBridge.c).
+    fn bdd_to_add(&mut self, _b: DdNode) -> Option<DdNode> {
+        unimplemented_feature("Cudd_BddToAdd");
+        None
+    }
+    /// `Cudd_addIte` (G3, cuddAddIte.c).
+    fn add_ite(&mut self, _f: DdNode, _g: DdNode, _h: DdNode) -> Option<DdNode> {
+        unimplemented_feature("Cudd_addIte");
+        None
+    }
+    /// `Cudd_addXeqy` (G1, cuddPriority.c); `N` is the slice length.
+    fn add_xeqy(&mut self, _x: &[DdNode], _y: &[DdNode]) -> Option<DdNode> {
+        unimplemented_feature("Cudd_addXeqy");
+        None
+    }
+    /// `Cudd_addTriangle` (G3, cuddAddMatMult.c); `nz` is the slice length.
+    fn add_triangle(&mut self, _f: DdNode, _g: DdNode, _z: &[DdNode]) -> Option<DdNode> {
+        unimplemented_feature("Cudd_addTriangle");
+        None
+    }
+    /// `Cudd_addOuterSum` (G3, cuddAddMatMult.c).
+    fn add_outer_sum(&mut self, _m: DdNode, _r: DdNode, _c: DdNode) -> Option<DdNode> {
+        unimplemented_feature("Cudd_addOuterSum");
+        None
+    }
+    /// `Cudd_addSwapVariables` (G1, cuddCompose.c); `n` is the slice length.
+    fn add_swap_variables(&mut self, _f: DdNode, _x: &[DdNode], _y: &[DdNode]) -> Option<DdNode> {
+        unimplemented_feature("Cudd_addSwapVariables");
+        None
+    }
+    /// `Cudd_addApply` (G3, cuddAddApply.c).
+    fn add_apply(&mut self, _op: DdAop, _f: DdNode, _g: DdNode) -> Option<DdNode> {
+        unimplemented_feature("Cudd_addApply");
+        None
+    }
+    /// `Cudd_addMinimum` (G3, cuddAddApply.c), an `addApply` operator.
+    fn add_minimum(&mut self, _f: &mut DdNode, _g: &mut DdNode) -> Option<DdNode> {
+        unimplemented_feature("Cudd_addMinimum");
+        None
+    }
+    /// `Cudd_addDiff` (G3, cuddAddApply.c), an `addApply` operator.
+    fn add_diff(&mut self, _f: &mut DdNode, _g: &mut DdNode) -> Option<DdNode> {
+        unimplemented_feature("Cudd_addDiff");
+        None
+    }
+    /// `Cudd_Xeqy` (G1, cuddPriority.c); `N` is the slice length.
+    fn xeqy(&mut self, _x: &[DdNode], _y: &[DdNode]) -> Option<DdNode> {
+        unimplemented_feature("Cudd_Xeqy");
+        None
+    }
+    /// `Cudd_Dxygtdxz` (G1, cuddPriority.c); `N` is the slice length.
+    fn dxygtdxz(&mut self, _x: &[DdNode], _y: &[DdNode], _z: &[DdNode]) -> Option<DdNode> {
+        unimplemented_feature("Cudd_Dxygtdxz");
+        None
+    }
+    /// `Cudd_Dxygtdyz` (G1, cuddPriority.c); `N` is the slice length.
+    fn dxygtdyz(&mut self, _x: &[DdNode], _y: &[DdNode], _z: &[DdNode]) -> Option<DdNode> {
+        unimplemented_feature("Cudd_Dxygtdyz");
+        None
+    }
+    /// `Cudd_bddAdjPermuteX` (G1, cuddPriority.c); `n` is the slice length.
+    fn bdd_adj_permute_x(&mut self, _b: DdNode, _x: &[DdNode]) -> Option<DdNode> {
+        unimplemented_feature("Cudd_bddAdjPermuteX");
+        None
+    }
+    /// `Cudd_addFindMin` (G3, cuddAddFind.c).
+    fn add_find_min(&mut self, _f: DdNode) -> Option<DdNode> {
+        unimplemented_feature("Cudd_addFindMin");
+        None
+    }
 }
+
+/// C's `DD_AOP`, `DdNode *(*)(DdManager *, DdNode **, DdNode **)`: the
+/// operator argument of `Cudd_addApply` (shape expected from G3).
+pub type DdAop = fn(&mut DdManager, &mut DdNode, &mut DdNode) -> Option<DdNode>;
 
 impl Pending for DdManager {}
