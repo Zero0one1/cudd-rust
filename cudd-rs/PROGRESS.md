@@ -202,6 +202,17 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   byte-identical, 6600 / 6357 roots, 6647 / 6581 check verdicts equal to C, 0 guard skips.
   Branch alone: 0 warnings, 165 tests. Conflict: PROGRESS only (union). Merged tree: 0 warnings,
   166/166 tests; all difftest suites with salt 8129 × 2 green.
+- 2026-12-13 spec cc30c4d (test-only crates `spec`, `spec-vs-c`) MERGED after corefix2. Only the two
+  crates, the workspace member list and the tracked Cargo.lock (two new packages) change. There are no
+  build artefacts or symlinks in the branch, and the spec worktree is clean (the stray `cudd-rs/cudd` symlink and the
+  untracked Cargo.lock were moved to scratch). Workspace builds with 0 warnings. `cargo test --release -p
+  spec-vs-c`: green. `-- --ignored --no-fail-fast`: the 29 strict tests fail as documented; the
+  30th ignored entry is `zdd_crash_child`, a child-process helper that passes trivially. `rust_port`
+  on the merged tree: Rust failing sets equal C's (bdd 7/7, add 9/9), bdd_util 7 vs 8 (C-only
+  `cof_minterm`, a C out-of-bounds read fixed in the port), so there are NO Rust-only failures (`bdd_is_var` is gone with corefix2).
+  Follow-up for the spec agent: `bdd_minimize` and `split_set` are reported "not ported" but have been on
+  trans-v2 since the g5 merge, so they should be wired into the Rust DdImpl (`zdd_dag_size` waits for g4a,
+  `add_restrict` is still unported). Merged tree: 0 warnings, 188/188 tests (31 ignored).
 
 ## Work packages
 
