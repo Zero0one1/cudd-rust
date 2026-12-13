@@ -1,11 +1,9 @@
 //! Local caches and local hash tables (partial port of `cuddLCache.c`).
 //!
-//! Ported: the local hash table (`DdHashTable` and all `cuddHashTable*`
-//! functions), which the core needs for `Cudd_CountMinterm`.
-//!
-//! TODO(G5): the local caches (`DdLocalCache`, `cuddLocalCacheInit`, ...).
-//! `cuddLocalCacheClearDead` and `cuddLocalCacheClearAll` exist as no-ops
-//! because no local cache can exist yet.
+//! Ported: all of the file compiled in the reference build: local caches
+//! (`DdLocalCache`, owned by the manager and addressed by handle) and local
+//! hash tables (`DdHashTable`). `cuddLocalCacheProfile` exists only with
+//! `DD_CACHE_PROFILE` and is not ported.
 
 use super::cudd_int::*;
 
@@ -425,16 +423,223 @@ impl DdHashTable {
     }
 }
 
+/// `sizeof(DdLocalCache)` in the C reference build (memory accounting).
+const SIZEOF_DDLOCALCACHE: usize = 72;
+
+/// Handle of a local cache (`DdLocalCache *`), returned by
+/// [`DdManager::cudd_local_cache_init`]. The cache itself is owned by the
+/// manager (C keeps every local cache on the manager's `localCaches` list so
+/// that garbage collection can clear dead entries).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DdLocalCache(usize);
+
+/// Local cache data (`struct DdLocalCache`). Item `i` has key
+/// `keys[i*keysize..(i+1)*keysize]` and value `values[i]` (`NULL` = empty).
+#[derive(Debug)]
+pub(crate) struct DdLocalCacheData {
+    values: Vec<DdNode>,
+    keys: Vec<DdNode>,
+    /// size of an item in bytes in C (`(keysize + 1) * sizeof(DdNode *)`)
+    itemsize: u32,
+    keysize: u32,
+    slots: u32,
+    shift: i32,
+    look_ups: f64,
+    min_hit: f64,
+    hits: f64,
+    maxslots: u32,
+}
+
+impl DdLocalCacheData {
+    /// Sets every item to the C all-zero state (`memset(item, 0, ...)`).
+    fn clear(&mut self) {
+        self.values.iter_mut().for_each(|v| *v = DdNode::NULL);
+        self.keys.iter_mut().for_each(|k| *k = DdNode::NULL);
+    }
+}
+
 impl DdManager {
+    fn local_cache(&mut self, cache: DdLocalCache) -> &mut DdLocalCacheData {
+        self.local_caches[cache.0].as_mut().expect("local cache already shut down")
+    }
+
+    /// Port of `cuddLocalCacheInit`: initializes a computed table (local
+    /// cache) with `key_size` operands. Returns the cache handle.
+    pub(crate) fn cudd_local_cache_init(
+        &mut self,
+        key_size: u32,
+        cache_size: u32,
+        max_cache_size: u32,
+    ) -> Option<DdLocalCache> {
+        let itemsize = (key_size + 1) * SIZEOF_PTR as u32;
+        let log_size = super::cache::cudd_compute_floor_log2(std::cmp::max(cache_size, self.slots / 2));
+        let cache_size = 1u32 << log_size;
+        let min_hit = self.min_hit;
+        let data = DdLocalCacheData {
+            values: vec![DdNode::NULL; cache_size as usize],
+            keys: vec![DdNode::NULL; cache_size as usize * key_size as usize],
+            itemsize,
+            keysize: key_size,
+            slots: cache_size,
+            shift: (SIZEOF_INT * 8) as i32 - log_size,
+            maxslots: std::cmp::min(max_cache_size, self.slots),
+            min_hit,
+            /* Initialize to avoid division by 0 and immediate resizing. */
+            look_ups: (cache_size as f64 * min_hit + 1.0) as i32 as f64,
+            hits: 0.0,
+        };
+        self.memused += cache_size as usize * itemsize as usize + SIZEOF_DDLOCALCACHE;
+
+        /* Add to manager's list of local caches for GC. */
+        let id = match self.local_caches.iter().position(|c| c.is_none()) {
+            Some(i) => {
+                self.local_caches[i] = Some(data);
+                i
+            }
+            None => {
+                self.local_caches.push(Some(data));
+                self.local_caches.len() - 1
+            }
+        };
+        Some(DdLocalCache(id))
+    }
+
+    /// Port of `cuddLocalCacheQuit`: shuts down a local cache.
+    pub(crate) fn cudd_local_cache_quit(&mut self, cache: DdLocalCache) {
+        let data = self.local_caches[cache.0].take().expect("local cache already shut down");
+        self.memused -= data.slots as usize * data.itemsize as usize + SIZEOF_DDLOCALCACHE;
+    }
+
+    /// Port of `cuddLocalCacheInsert`: inserts a result in a local cache.
+    pub(crate) fn cudd_local_cache_insert(&mut self, cache: DdLocalCache, key: &[DdNode], value: DdNode) {
+        let c = self.local_cache(cache);
+        let ks = c.keysize as usize;
+        let posn = dd_lc_hash(&key[..ks], c.shift) as usize;
+        c.keys[posn * ks..(posn + 1) * ks].copy_from_slice(&key[..ks]);
+        c.values[posn] = value;
+    }
+
+    /// Port of `cuddLocalCacheLookup`: looks up in a local cache. Returns
+    /// the result if found; `None` otherwise.
+    pub(crate) fn cudd_local_cache_lookup(&mut self, cache: DdLocalCache, key: &[DdNode]) -> Option<DdNode> {
+        let c = self.local_cache(cache);
+        c.look_ups += 1.0;
+        let ks = c.keysize as usize;
+        let posn = dd_lc_hash(&key[..ks], c.shift) as usize;
+        let value = c.values[posn];
+        if !value.is_null() && c.keys[posn * ks..(posn + 1) * ks] == key[..ks] {
+            c.hits += 1.0;
+            let v = value.regular();
+            if self.nodes[v.idx()].ref_ == 0 {
+                self.cudd_reclaim(v);
+            }
+            return Some(value);
+        }
+
+        /* Cache miss: decide whether to resize */
+        if c.slots < c.maxslots && c.hits > c.look_ups * c.min_hit {
+            self.cudd_local_cache_resize(cache);
+        }
+
+        None
+    }
+
     /// Port of `cuddLocalCacheClearDead`: clears the dead entries of the
-    /// local caches of a manager.
-    ///
-    /// TODO(G5): no-op until local caches are ported (none can exist yet).
-    pub(crate) fn cudd_local_cache_clear_dead(&mut self) {}
+    /// local caches of a manager. Used during garbage collection.
+    pub(crate) fn cudd_local_cache_clear_dead(&mut self) {
+        let nodes = &self.nodes;
+        for c in self.local_caches.iter_mut().flatten() {
+            let ks = c.keysize as usize;
+            for i in 0..c.slots as usize {
+                let v = c.values[i];
+                if !v.is_null() {
+                    if nodes[v.idx()].ref_ == 0 {
+                        c.values[i] = DdNode::NULL;
+                    } else if c.keys[i * ks..(i + 1) * ks].iter().any(|k| nodes[k.idx()].ref_ == 0) {
+                        c.values[i] = DdNode::NULL;
+                    }
+                }
+            }
+        }
+    }
 
     /// Port of `cuddLocalCacheClearAll`: clears the local caches of a
-    /// manager.
-    ///
-    /// TODO(G5): no-op until local caches are ported (none can exist yet).
-    pub(crate) fn cudd_local_cache_clear_all(&mut self) {}
+    /// manager. Used before reordering.
+    pub(crate) fn cudd_local_cache_clear_all(&mut self) {
+        for c in self.local_caches.iter_mut().flatten() {
+            c.clear();
+        }
+    }
+
+    /// Port of `cuddLocalCacheResize`: resizes a local cache (doubling it).
+    fn cudd_local_cache_resize(&mut self, cache: DdLocalCache) {
+        let c = self.local_caches[cache.0].as_mut().expect("local cache already shut down");
+        let oldslots = c.slots;
+        let slots = oldslots << 1;
+        c.slots = slots;
+        let ks = c.keysize as usize;
+
+        let old_values = std::mem::replace(&mut c.values, vec![DdNode::NULL; slots as usize]);
+        let old_keys = std::mem::replace(&mut c.keys, vec![DdNode::NULL; slots as usize * ks]);
+        c.shift -= 1;
+        let shift = c.shift;
+        let grow = (slots - oldslots) as usize * c.itemsize as usize;
+
+        /* Copy from old cache to new one. */
+        for (i, &v) in old_values.iter().enumerate() {
+            if !v.is_null() {
+                let key = &old_keys[i * ks..(i + 1) * ks];
+                let posn = dd_lc_hash(key, shift) as usize;
+                c.keys[posn * ks..(posn + 1) * ks].copy_from_slice(key);
+                c.values[posn] = v;
+            }
+        }
+
+        /* Reinitialize measurements so as to avoid division by 0 and
+        ** immediate resizing.
+        */
+        c.look_ups = (slots as f64 * c.min_hit + 1.0) as i32 as f64;
+        c.hits = 0.0;
+        self.memused += grow;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_cache_and_hash_table() {
+        let mut dd = DdManager::init(4, 0, 256, 262144, 0).unwrap();
+        let mem0 = dd.read_memory_in_use();
+        let x: Vec<DdNode> = (0..4).map(|i| dd.bdd_ith_var(i).unwrap()).collect();
+        let c = dd.cudd_local_cache_init(2, 16, 1024).unwrap();
+        // slots = max(16, 1024/2) rounded down to a power of 2 = 512.
+        assert_eq!(dd.read_memory_in_use(), mem0 + 512 * 24 + 72);
+        let f = dd.bdd_and(x[0], x[1]).unwrap();
+        dd.ref_(f);
+        dd.cudd_local_cache_insert(c, &[x[0], x[1]], f);
+        assert_eq!(dd.cudd_local_cache_lookup(c, &[x[0], x[1]]), Some(f));
+        assert_eq!(dd.cudd_local_cache_lookup(c, &[x[1], x[0]]), None);
+        // A dead value is dropped by garbage collection.
+        dd.recursive_deref(f);
+        dd.garbage_collect();
+        assert_eq!(dd.cudd_local_cache_lookup(c, &[x[0], x[1]]), None);
+        dd.cudd_local_cache_quit(c);
+        assert_eq!(dd.read_memory_in_use(), mem0);
+
+        let mut h = DdHashTable::cudd_hash_table_init(&mut dd, 2, 2).unwrap();
+        let one = dd.read_one();
+        for i in 0..4 {
+            for j in 0..4 {
+                assert_eq!(h.cudd_hash_table_insert2(&mut dd, x[i], x[j], one, 2), 1);
+            }
+        }
+        // Resized several times; two-key items are rehashed correctly.
+        assert_eq!(h.cudd_hash_table_lookup2(&mut dd, x[3], x[2]), Some(one));
+        assert_eq!(h.cudd_hash_table_lookup2(&mut dd, x[3], x[2]), Some(one));
+        assert_eq!(h.cudd_hash_table_lookup2(&mut dd, x[3], x[2]), None);
+        h.cudd_hash_table_quit(&mut dd);
+        assert_eq!(dd.debug_check(), 0);
+    }
 }

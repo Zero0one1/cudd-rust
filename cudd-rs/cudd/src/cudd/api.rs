@@ -983,6 +983,12 @@ impl DdManager {
         self.node(node).index
     }
 
+    /// Rust-only accessor for `Cudd_Regular(node)->ref`, which C applications
+    /// (e.g. `testcudd.c`) read directly from the node structure.
+    pub fn node_ref_count(&self, node: DdNode) -> u32 {
+        self.node(node).ref_
+    }
+
     /// Port of `Cudd_ReadPerm`: returns the current position of the i-th
     /// variable in the order (-1 for an out-of-range index).
     #[doc(alias = "Cudd_ReadPerm")]

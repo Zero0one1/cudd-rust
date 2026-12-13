@@ -147,7 +147,12 @@ Recursive procedures call `self.check_whether_to_give_up()` where C has
 - `cudd_hash_table_insert{,1,2,3}(dd, keys.., value, count)`,
   `cudd_hash_table_lookup{,1,2,3}(dd, keys..)` and
   `cudd_hash_table_generic_insert/lookup` (the value is a `usize`).
-- Local caches (`DdLocalCache`) are being ported next, in P0-core.
+- Local caches live inside the manager, so that garbage collection can clear them.
+  `cudd_local_cache_init(keysize, cache_size, max_cache_size) -> Option<DdLocalCache>`
+  returns a `Copy` handle. Then use `cudd_local_cache_insert(cache, &keys, value)`,
+  `cudd_local_cache_lookup(cache, &keys) -> Option<DdNode>` and
+  `cudd_local_cache_quit(cache)`. Every handle must be quit, like in C, so that the
+  `memused` accounting stays right.
 
 ## Visited flags
 

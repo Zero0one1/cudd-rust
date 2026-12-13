@@ -123,10 +123,6 @@ pub trait Pending {
         unimplemented_feature("Cudd_CofMinterm");
         None
     }
-    /// `Cudd_EstimateCofactor` (G1, cuddUtil.c).
-    fn estimate_cofactor(&mut self, _f: DdNode, _i: i32, _phase: i32) -> i32 {
-        unimplemented_fatal("Cudd_EstimateCofactor")
-    }
     /// `Cudd_PrintSummary` (G1, cuddUtil.c).
     fn print_summary(&mut self, _f: DdNode, _n: i32, _mode: i32) -> i32 {
         unimplemented_feature("Cudd_PrintSummary");
