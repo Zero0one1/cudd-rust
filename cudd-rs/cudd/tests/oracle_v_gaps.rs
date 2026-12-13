@@ -586,7 +586,8 @@ fn assert_second_call_hits(dd: &mut DdManager, name: &str, op: &dyn Fn(&mut DdMa
 /// cache resize (perf-only survivors of the mutation study: M018, M038,
 /// M086, M103, M112, M129). C behaves the same way: these are the
 /// conditions under which `cuddCacheLookup*` sees the key `cuddCacheInsert*`
-/// stored.
+/// stored. (`bddVarToCanonical` is used by `Cudd_bddIteConstant`; the ITE
+/// recursion uses `bddVarToCanonicalSimple`.)
 #[test]
 fn cache_normalisation_contract() {
     let mut dd = DdManager::init(N as u32, 0, cudd::CUDD_UNIQUE_SLOTS, 64, 0).unwrap();
@@ -652,6 +653,15 @@ fn cache_normalisation_contract() {
     assert_eq!(r1, r2);
     assert!(dl >= 1.0 && dl == dh, "ite(h, 1, f): {} lookups, {} hits", dl, dh);
     dd.recursive_deref(r1);
+    // Cudd_bddIteConstant normalises with the full bddVarToCanonical
+    // (ITE(F, 1, H) = ITE(H, 1, F) with the higher variable first, M018).
+    let r1 = dd.bdd_ite_constant(f, one, h);
+    let (l0, h0) = (dd.read_cache_look_ups(), dd.read_cache_hits());
+    let r2 = dd.bdd_ite_constant(h, one, f);
+    let (dl, dh) = (dd.read_cache_look_ups() - l0, dd.read_cache_hits() - h0);
+    assert_eq!(r1, r2);
+    assert_eq!(r1, cudd::DD_NON_CONSTANT);
+    assert!(dl >= 1.0 && dl == dh, "ite_constant(h, 1, f): {} lookups, {} hits", dl, dh);
 
     // (4) A cache resize keeps the cached results (cuddCacheResize, M038):
     // cache X, make the cache grow with a hit-heavy workload whose misses
