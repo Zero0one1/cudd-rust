@@ -105,6 +105,58 @@ extern "C" {
     fn Cudd_SplitSet(dd: *mut CDdManager, s: *mut CDdNode, xVars: *mut *mut CDdNode, n: c_int, m: c_double)
         -> *mut CDdNode;
     fn Cudd_SupportIndices(dd: *mut CDdManager, f: *mut CDdNode, indices: *mut *mut c_int) -> c_int;
+    fn Cudd_DumpBlif(
+        dd: *mut CDdManager,
+        n: c_int,
+        f: *mut *mut CDdNode,
+        inames: *const *const c_char,
+        onames: *const *const c_char,
+        mname: *mut c_char,
+        fp: *mut FILE,
+        mv: c_int,
+    ) -> c_int;
+    fn Cudd_DumpBlifBody(
+        dd: *mut CDdManager,
+        n: c_int,
+        f: *mut *mut CDdNode,
+        inames: *const *const c_char,
+        onames: *const *const c_char,
+        fp: *mut FILE,
+        mv: c_int,
+    ) -> c_int;
+    fn Cudd_DumpDot(
+        dd: *mut CDdManager,
+        n: c_int,
+        f: *mut *mut CDdNode,
+        inames: *const *const c_char,
+        onames: *const *const c_char,
+        fp: *mut FILE,
+    ) -> c_int;
+    fn Cudd_DumpDaVinci(
+        dd: *mut CDdManager,
+        n: c_int,
+        f: *mut *mut CDdNode,
+        inames: *const *const c_char,
+        onames: *const *const c_char,
+        fp: *mut FILE,
+    ) -> c_int;
+    fn Cudd_DumpDDcal(
+        dd: *mut CDdManager,
+        n: c_int,
+        f: *mut *mut CDdNode,
+        inames: *const *const c_char,
+        onames: *const *const c_char,
+        fp: *mut FILE,
+    ) -> c_int;
+    fn Cudd_DumpFactoredForm(
+        dd: *mut CDdManager,
+        n: c_int,
+        f: *mut *mut CDdNode,
+        inames: *const *const c_char,
+        onames: *const *const c_char,
+        fp: *mut FILE,
+    ) -> c_int;
+    fn Cudd_FactoredFormString(dd: *mut CDdManager, f: *mut CDdNode, inames: *const *const c_char) -> *mut c_char;
     fn Cudd_Deref(n: *mut CDdNode);
     fn Cudd_ReadStderr(dd: *mut CDdManager) -> *mut FILE;
     fn Cudd_SetStderr(dd: *mut CDdManager, fp: *mut FILE);
@@ -155,6 +207,41 @@ pub enum G5Op {
     Decomp(usize, u8),
     /// `Cudd_SplitSet(f, xVars, n, m)`; xVars and m derived from the seed.
     SplitSet(usize, u64),
+    /// One of the export functions (kind indexes [`DUMP_NAMES`]) on up to
+    /// three pool functions; names, `mv` and `n` from the seed.
+    Dump(u8, usize, usize, u64),
+}
+
+/// Names of the export functions, indexed by `G5Op::Dump` kind.
+pub const DUMP_NAMES: [&str; 7] =
+    ["DumpBlif", "DumpBlifBody", "DumpDot", "DumpDaVinci", "DumpDDcal", "DumpFactoredForm", "FactoredFormString"];
+
+/// Arguments of an export operation, derived from its seed.
+pub struct DumpArgs {
+    /// Indices (into the pool) and complement flags of the dumped functions.
+    pub f: Vec<(usize, bool)>,
+    /// The `n` argument (0 only for `Cudd_DumpFactoredForm`).
+    pub n: i32,
+    pub inames: Option<Vec<String>>,
+    pub onames: Option<Vec<String>>,
+    pub mname: Option<String>,
+    pub mv: i32,
+}
+
+/// Derives the arguments of `G5Op::Dump(kind, a, b, s)`.
+pub fn dump_args(kind: u8, a: usize, b: usize, s: u64, size: usize) -> DumpArgs {
+    let count = 1 + ((s >> 3) % 3) as usize;
+    let others = [a, b, (s >> 32) as usize];
+    let f = (0..count).map(|k| (others[k], (s >> (10 + k)) & 1 == 1)).collect();
+    let n = if kind == 5 && (s >> 5) % 4 == 0 { 0 } else { count as i32 };
+    DumpArgs {
+        f,
+        n,
+        inames: if s & 1 == 1 { Some((0..size).map(|i| format!("x{}", i)).collect()) } else { None },
+        onames: if s & 2 == 2 { Some((0..3).map(|i| format!("out{}", i)).collect()) } else { None },
+        mname: if (s >> 12) & 1 == 1 { Some("m".to_string()) } else { None },
+        mv: ((s >> 2) & 1) as i32,
+    }
 }
 
 /// Names of the decomposition functions, indexed by `G5Op::Decomp` kind.
@@ -188,7 +275,8 @@ impl G5Op {
             | G5Op::SubsetCompress(a, _)
             | G5Op::SupersetCompress(a, _)
             | G5Op::Decomp(a, _)
-            | G5Op::SplitSet(a, _) => a,
+            | G5Op::SplitSet(a, _)
+            | G5Op::Dump(_, a, _, _) => a,
             G5Op::RandomFn(_) => 0,
         }
     }
@@ -198,13 +286,16 @@ impl G5Op {
         if let G5Op::Decomp(_, k) = self {
             return DECOMP_NAMES[*k as usize].to_string();
         }
+        if let G5Op::Dump(k, _, _, _) = self {
+            return DUMP_NAMES[*k as usize].to_string();
+        }
         let n = format!("{:?}", self);
         n.split('(').next().unwrap().to_string()
     }
 }
 
 /// Number of distinct G5 operations (for the coverage test).
-pub const G5_OP_COUNT: usize = 24;
+pub const G5_OP_COUNT: usize = 31;
 
 /// Generates a G5 operation. `big` is the pool position of a large
 /// function; three quarters of the time it is the first operand.
@@ -216,6 +307,9 @@ pub fn gen_g5(rng: &mut Rng, big: usize) -> G5Op {
         0 => return G5Op::Mix(a, b, rng.below(1 << 16), rng.below(1 << 16)),
         1 => return G5Op::RandomFn(s),
         _ => {}
+    }
+    if rng.below(5) == 0 {
+        return G5Op::Dump(rng.below(7) as u8, a, b, s);
     }
     match rng.below(16) {
         10 => return G5Op::Minimize(a, b),
@@ -326,6 +420,220 @@ pub enum G5Result<N> {
     Nodes(Option<Vec<N>>, String),
     /// A scalar or printed text.
     Scalar(String),
+    /// Exported text: the return value, error code and the text after the
+    /// address filter (which must be equal), and the text with addresses
+    /// renamed by first appearance but lines in printing order (which
+    /// differs where C's order depends on addresses).
+    Dump(String, String),
+}
+
+/// `%#lx`-style address token (`0` or `0x` + lower-case hex digits).
+fn is_hex_id(t: &str) -> bool {
+    t == "0" || (t.len() > 2 && t.starts_with("0x") && t[2..].bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
+}
+
+/// Renames address tokens to `@k` by order of first appearance.
+#[derive(Default)]
+struct Renamer {
+    map: std::collections::HashMap<String, usize>,
+}
+
+impl Renamer {
+    fn name(&mut self, t: &str) -> String {
+        let k = self.map.len();
+        format!("@{}", *self.map.entry(t.to_string()).or_insert(k))
+    }
+}
+
+/// Address filter for `Cudd_DumpBlif(Body)`: `.names` lines have the form
+/// `.names A` (constant), `.names A out` (output buffer) or
+/// `.names var T E F` (multiplexer); A, T, E, F are hex addresses.
+pub fn norm_blif(text: &str) -> String {
+    let mut r = Renamer::default();
+    let mut out = String::new();
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches('\n');
+        if let Some(rest) = body.strip_prefix(".names ") {
+            let toks: Vec<&str> = rest.split(' ').collect();
+            let ids: &[usize] = match toks.len() {
+                1 | 2 => &[0],
+                4 => &[1, 2, 3],
+                _ => &[],
+            };
+            let toks: Vec<String> =
+                toks.iter().enumerate().map(|(k, t)| if ids.contains(&k) { r.name(t) } else { t.to_string() }).collect();
+            out.push_str(".names ");
+            out.push_str(&toks.join(" "));
+            out.push_str(&line[body.len()..]);
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+/// Replaces quoted address tokens (`"0x1f"`) by `f(token)`, except label
+/// values; `prefix_ok` decides from the text before the quote whether the
+/// token is in an address position.
+fn rename_quoted(text: &str, prefix_ok: impl Fn(&str) -> bool, mut f: impl FnMut(&str) -> String) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(p) = rest.find('"') {
+        let (before, after) = rest.split_at(p);
+        out.push_str(before);
+        let after = &after[1..];
+        match after.find('"') {
+            Some(q) => {
+                let tok = &after[..q];
+                if is_hex_id(tok) && prefix_ok(&out) {
+                    out.push('"');
+                    out.push_str(&f(tok));
+                    out.push('"');
+                } else {
+                    out.push('"');
+                    out.push_str(tok);
+                    out.push('"');
+                }
+                rest = &after[q + 1..];
+            }
+            None => {
+                out.push('"');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Address filter for `Cudd_DumpDaVinci`: addresses are the quoted first
+/// arguments of `l(...)` and `r(...)`.
+pub fn norm_davinci(text: &str) -> String {
+    let mut r = Renamer::default();
+    rename_quoted(text, |b| b.ends_with("l(") || b.ends_with("r("), |t| r.name(t))
+}
+
+/// Address filter for `Cudd_DumpDDcal`: addresses are the tokens `n<hex>`.
+pub fn norm_ddcal(text: &str) -> String {
+    let mut r = Renamer::default();
+    let mut out = String::new();
+    for (k, tok) in text.split(' ').enumerate() {
+        if k > 0 {
+            out.push(' ');
+        }
+        // A token may end with ' and/or a newline (and the next line start).
+        let mut pieces = tok.split('\n').peekable();
+        let mut first = true;
+        while let Some(p) = pieces.next() {
+            if !first {
+                out.push('\n');
+            }
+            first = false;
+            let core = p.trim_end_matches('\'');
+            match core.strip_prefix('n') {
+                Some(h) if is_hex_id(h) => {
+                    out.push_str(&r.name(h));
+                    out.push_str(&p[core.len()..]);
+                }
+                _ => out.push_str(p),
+            }
+        }
+    }
+    out
+}
+
+/// Parses a dot edge line `"A" -> "B"<rest>` into (A, B, rest).
+fn dot_edge(line: &str) -> Option<(&str, &str, &str)> {
+    let l = line.strip_prefix('"')?;
+    let q = l.find('"')?;
+    let a = &l[..q];
+    let l = l[q + 1..].strip_prefix(" -> \"")?;
+    let q = l.find('"')?;
+    Some((a, &l[..q], &l[q + 1..]))
+}
+
+/// Address filter for `Cudd_DumpDot`. Node addresses are renamed
+/// canonically by a depth-first traversal (then before else) of the edges
+/// in the text, starting from the output edges in order; then the lines of
+/// every run of consecutive lines naming nodes are sorted. C prints the
+/// nodes of a level (rank lines, edge lines) in unique-table bucket order,
+/// which depends on the addresses; the result compares the node and edge
+/// structure independently of that order.
+pub fn norm_dot(text: &str) -> String {
+    let mut children: std::collections::HashMap<&str, (Option<&str>, Option<&str>)> = Default::default();
+    let mut roots: Vec<&str> = Vec::new();
+    for line in text.lines() {
+        if let Some((a, b, rest)) = dot_edge(line) {
+            if !is_hex_id(b) {
+                continue;
+            }
+            if !is_hex_id(a) {
+                roots.push(b);
+            } else if rest == ";" {
+                children.entry(a).or_default().0 = Some(b);
+            } else {
+                children.entry(a).or_default().1 = Some(b);
+            }
+        }
+    }
+    let mut canon: std::collections::HashMap<String, usize> = Default::default();
+    let mut stack: Vec<&str> = roots.iter().rev().copied().collect();
+    while let Some(v) = stack.pop() {
+        if canon.contains_key(v) {
+            continue;
+        }
+        let k = canon.len();
+        canon.insert(v.to_string(), k);
+        if let Some(&(t, e)) = children.get(v) {
+            if let Some(e) = e {
+                stack.push(e);
+            }
+            if let Some(t) = t {
+                stack.push(t);
+            }
+        }
+    }
+    let renamed = rename_quoted(
+        text,
+        |b| !b.ends_with("label = "),
+        |t| match canon.get(t) {
+            Some(k) => format!("#{}", k),
+            None => format!("#unreached:{}", t),
+        },
+    );
+    let mut out: Vec<String> = Vec::new();
+    let mut run: Vec<&str> = Vec::new();
+    for line in renamed.lines() {
+        if line.contains("\"#") {
+            run.push(line);
+        } else {
+            run.sort_unstable();
+            out.extend(run.drain(..).map(str::to_string));
+            out.push(line.to_string());
+        }
+    }
+    run.sort_unstable();
+    out.extend(run.drain(..).map(str::to_string));
+    let mut s = out.join("\n");
+    if renamed.ends_with('\n') {
+        s.push('\n');
+    }
+    s
+}
+
+/// Applies the address filters of export function `kind`: returns the
+/// strict (compared) text and the order text (first-appearance renaming).
+pub fn norm_dump(kind: u8, text: &str) -> (String, String) {
+    match kind {
+        0 | 1 => (norm_blif(text), norm_blif(text)),
+        2 => {
+            let mut r = Renamer::default();
+            (norm_dot(text), rename_quoted(text, |b| !b.ends_with("label = "), |t| r.name(t)))
+        }
+        3 => (norm_davinci(text), norm_davinci(text)),
+        4 => (norm_ddcal(text), norm_ddcal(text)),
+        _ => (text.to_string(), text.to_string()),
+    }
 }
 
 /// `Cudd_Not` on a C handle.
@@ -456,6 +764,50 @@ impl CSide {
                 self.pool.push(node);
                 Some(G5Result::Node(Some(node), text))
             }
+            G5Op::Dump(kind, a, b, s) => {
+                let args = dump_args(kind, a, b, s, size);
+                let mut f: Vec<*mut CDdNode> =
+                    args.f.iter().map(|&(k, c)| if c { c_not(self.g5(k)) } else { self.g5(k) }).collect();
+                let cstrs = |v: &Option<Vec<String>>| {
+                    v.as_ref().map(|v| v.iter().map(|x| std::ffi::CString::new(x.as_str()).unwrap()).collect::<Vec<_>>())
+                };
+                let inames = cstrs(&args.inames);
+                let onames = cstrs(&args.onames);
+                let iptr: Option<Vec<*const c_char>> = inames.as_ref().map(|v| v.iter().map(|c| c.as_ptr()).collect());
+                let optr: Option<Vec<*const c_char>> = onames.as_ref().map(|v| v.iter().map(|c| c.as_ptr()).collect());
+                let ip = iptr.as_ref().map_or(std::ptr::null(), |v| v.as_ptr());
+                let op_ = optr.as_ref().map_or(std::ptr::null(), |v| v.as_ptr());
+                let mut mname = args.mname.as_ref().map(|m| std::ffi::CString::new(m.as_str()).unwrap().into_bytes_with_nul());
+                let mp = mname.as_mut().map_or(std::ptr::null_mut(), |m| m.as_mut_ptr() as *mut c_char);
+                let dd = self.dd;
+                let m = MemFile::new();
+                let fp = m.fp;
+                // SAFETY: arrays and names outlive the calls; fp is open.
+                let ret: String = unsafe {
+                    match kind {
+                        0 => Cudd_DumpBlif(dd, args.n, f.as_mut_ptr(), ip, op_, mp, fp, args.mv).to_string(),
+                        1 => Cudd_DumpBlifBody(dd, args.n, f.as_mut_ptr(), ip, op_, fp, args.mv).to_string(),
+                        2 => Cudd_DumpDot(dd, args.n, f.as_mut_ptr(), ip, op_, fp).to_string(),
+                        3 => Cudd_DumpDaVinci(dd, args.n, f.as_mut_ptr(), ip, op_, fp).to_string(),
+                        4 => Cudd_DumpDDcal(dd, args.n, f.as_mut_ptr(), ip, op_, fp).to_string(),
+                        5 => Cudd_DumpFactoredForm(dd, args.n, f.as_mut_ptr(), ip, op_, fp).to_string(),
+                        _ => {
+                            let p = Cudd_FactoredFormString(dd, f[0], ip);
+                            if p.is_null() {
+                                "NULL".to_string()
+                            } else {
+                                let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+                                free(p as *mut c_void);
+                                format!("{:?}", s)
+                            }
+                        }
+                    }
+                };
+                let text = m.finish();
+                let (strict, order) = norm_dump(kind, &text);
+                let head = format!("ret {} err {}\n", ret, err_code_c(self.dd));
+                Some(G5Result::Dump(head.clone() + &strict, head + &order))
+            }
             _ => None,
         }
     }
@@ -545,7 +897,7 @@ impl CSide {
                         let p = params(size, dag, s);
                         Cudd_SupersetCompress(dd, c.g5(a), p.num_vars_sp, p.threshold)
                     }
-                    G5Op::Decomp(..) | G5Op::SplitSet(..) => unreachable!(),
+                    G5Op::Decomp(..) | G5Op::SplitSet(..) | G5Op::Dump(..) => unreachable!(),
                     G5Op::Mix(a, b, x, y) => {
                         let t = crate::ffi::Cudd_bddXor(dd, c.g5(b), c.g5(x));
                         crate::ffi::Cudd_Ref(t);
@@ -618,6 +970,32 @@ impl RSide {
                         G5Result::Node(Some(nd), text)
                     }
                 })
+            }
+            G5Op::Dump(kind, a, b, s) => {
+                let args = dump_args(kind, a, b, s, size);
+                let n = self.pool.len();
+                let f: Vec<DdNode> = args.f.iter().map(|&(k, c)| if c { self.pool[k % n].not() } else { self.pool[k % n] }).collect();
+                let inames: Option<Vec<&str>> = args.inames.as_ref().map(|v| v.iter().map(String::as_str).collect());
+                let onames: Option<Vec<&str>> = args.onames.as_ref().map(|v| v.iter().map(String::as_str).collect());
+                let (ip, op_) = (inames.as_deref(), onames.as_deref());
+                let mut buf: Vec<u8> = Vec::new();
+                let dd = &mut self.dd;
+                let ret: String = match kind {
+                    0 => dd.dump_blif(args.n, &f, ip, op_, args.mname.as_deref(), &mut buf, args.mv).to_string(),
+                    1 => dd.dump_blif_body(args.n, &f, ip, op_, &mut buf, args.mv).to_string(),
+                    2 => dd.dump_dot(args.n, &f, ip, op_, &mut buf).to_string(),
+                    3 => dd.dump_da_vinci(args.n, &f, ip, op_, &mut buf).to_string(),
+                    4 => dd.dump_ddcal(args.n, &f, ip, op_, &mut buf).to_string(),
+                    5 => dd.dump_factored_form(args.n, &f, ip, op_, &mut buf).to_string(),
+                    _ => match dd.factored_form_string(f[0], ip) {
+                        None => "NULL".to_string(),
+                        Some(s) => format!("{:?}", s),
+                    },
+                };
+                let text = String::from_utf8_lossy(&buf).into_owned();
+                let (strict, order) = norm_dump(kind, &text);
+                let head = format!("ret {} err {}\n", ret, err_code_r(&mut self.dd));
+                Some(G5Result::Dump(head.clone() + &strict, head + &order))
             }
             _ => None,
         }
@@ -722,7 +1100,7 @@ impl RSide {
                     let f = r.pool[a % r.pool.len()];
                     dd.superset_compress(f, p.num_vars_sp, p.threshold)
                 }
-                G5Op::Decomp(..) | G5Op::SplitSet(..) => unreachable!(),
+                G5Op::Decomp(..) | G5Op::SplitSet(..) | G5Op::Dump(..) => unreachable!(),
                 G5Op::Mix(a, b, x, y) => {
                     let n = r.pool.len();
                     let t = dd.bdd_xor(r.pool[b % n], r.pool[x % n]).unwrap();
@@ -877,6 +1255,16 @@ pub fn run_g5(cfg: &RunConfig, g5_percent: usize) -> Result<(RunStats, G5Stats),
                         }
                         for &rn in &rv {
                             r.dd.recursive_deref(rn);
+                        }
+                    }
+                    (G5Result::Dump(cs, co), G5Result::Dump(rs, ro)) => {
+                        if cs != rs {
+                            return Err(what(format!("filtered dump differs:\nC:\n{}\nRust:\n{}", cs, rs)));
+                        }
+                        g5.bump(&op, 3, 1);
+                        if co != ro {
+                            // Line order differs (dot: unique-table order).
+                            g5.bump(&op, 6, 1);
                         }
                     }
                     (G5Result::Scalar(cs), G5Result::Scalar(rs)) => {
