@@ -31,6 +31,14 @@ pub mod sat;
 pub mod table;
 pub mod util;
 pub mod zdd_reord;
+pub mod api_zdd;
+pub mod zdd_count;
+pub mod zdd_funcs;
+pub mod zdd_isop;
+pub mod zdd_misc;
+pub mod zdd_port;
+pub mod zdd_setop;
+pub mod zdd_util;
 // G1a: cuddBddAbs.c, cuddAndAbs.c, cuddCof.c, cuddCompose.c, cuddGenCof.c
 pub mod and_abs;
 pub mod bdd_abs;
