@@ -293,6 +293,8 @@ rules, gates, hazards, conflict-avoidance).
   xcpp2 done (efdbabb): obj layer has the G4a/G5 wrappers, testobj compares all 602 lines (176 in a fresh manager because of
   the G4b gap; a third detection of the same gap), callback panics no longer leak, and clone-while-borrowed is deferred.
   X-cpp 486/496 by hand. New C defect: Cudd_SplitSet leaks refs (53 of 2000 calls in libcudd). Queued after g7tests.
+- 20:10 **g1a-r + spec2 merged** (8051edd, 6c896d6). trans-v2 now runs all 272 spec items for Rust. Asked mut for a checkpoint
+  (87 min without a commit). g4b, verif, capi and docs merged trans-v2 after perf.
 
 ## Lessons (verification)
 - Placeholders for unported cases must fail loudly (panic "not ported" or a dedicated error), not return a plausible
@@ -323,6 +325,7 @@ rules, gates, hazards, conflict-avoidance).
 | 19:10 | 19% | 7 active. About 6.5%/h, projecting about 90%. On target. spec2 done; g4a fixing; verif quiet for 64 min (CBMC). |
 | 19:30 | 20% | 3%/h over the last 20 min (fewer agents); 5.6%/h average projects about 79%. ZDD follow-ups will raise it; re-check 20:10. |
 | 19:50 | 21% | about 3%/h for the last 40 min; projecting about 72%. Added CAPI and DOCS agents. |
+| 20:10 | 23% | 6%/h with CAPI and DOCS running; projecting about 82%. Fine; re-check 20:30. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |
