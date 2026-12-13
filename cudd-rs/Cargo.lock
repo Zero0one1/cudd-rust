@@ -38,6 +38,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nanotrav"
+version = "0.1.0"
+dependencies = [
+ "cudd",
+]
+
+[[package]]
 name = "spec"
 version = "0.1.0"
 

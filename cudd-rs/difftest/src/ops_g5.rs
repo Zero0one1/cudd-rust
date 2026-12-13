@@ -1353,18 +1353,14 @@ pub fn run_g5(cfg: &RunConfig, g5_percent: usize) -> Result<(RunStats, G5Stats),
                         compare_node(&c, &mut r, cn, rn, &rows).map_err(what)?;
                     }
                     (OpResult::Scalar(cs), OpResult::Scalar(rs)) => {
-                        if cs != rs {
+                        if cs != rs && !crate::soft_gc_result(&c, &mut r, &op, step, &mut stats.diverged_at) {
                             return Err(what(format!("result C {} Rust {}", cs, rs)));
                         }
                     }
                     (co, ro) => return Err(what(format!("result kinds differ: {:?} / {:?}", co, ro))),
                 }
             }
-            let cc = c.counters();
-            let rc = r.counters();
-            if cc != rc {
-                return Err(fail(step, format!("counters differ:\n  C    {:?}\n  Rust {:?}", cc, rc)));
-            }
+            crate::check_counters_soft(&c, &mut r, step, &mut stats.diverged_at).map_err(|m| fail(step, m))?;
             let cs = c.soft_counters();
             let rs = r.soft_counters();
             if cs != rs {

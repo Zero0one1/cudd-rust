@@ -42,6 +42,7 @@ LEN = {
     'Cudd_bddCorrelationWeights': {'prob': 'SIZE'},
     'Cudd_MinHammingDist': {'minterm': 'SIZE'},
     'Cudd_ShuffleHeap': {'permutation': 'SIZE'},
+    'Cudd_zddShuffleHeap': {'permutation': 'SIZEZ'},
     'Cudd_Eval': {'inputs': 'SIZE'},
     'Cudd_CubeArrayToBdd': {'array': 'SIZE'},
     'Cudd_BddToCubeArray': {'array': 'SIZE'},
@@ -54,15 +55,16 @@ LEN = {
     'Cudd_addHamming': {'xVars': 'nVars', 'yVars': 'nVars'},
     'Cudd_SplitSet': {'xVars': 'n'},
     'Cudd_bddPickOneMinterm': {'vars': 'n'},
-    # dump functions: input names cover all BDD (ZDD) variables
-    'Cudd_DumpBlif': {'f': 'n', 'inames': 'SIZE', 'onames': 'n'},
-    'Cudd_DumpBlifBody': {'f': 'n', 'inames': 'SIZE', 'onames': 'n'},
-    'Cudd_DumpDot': {'f': 'n', 'inames': 'SIZE', 'onames': 'n'},
-    'Cudd_DumpDaVinci': {'f': 'n', 'inames': 'SIZE', 'onames': 'n'},
-    'Cudd_DumpDDcal': {'f': 'n', 'inames': 'SIZE', 'onames': 'n'},
-    'Cudd_DumpFactoredForm': {'f': 'n', 'inames': 'SIZE', 'onames': 'n'},
-    'Cudd_zddDumpDot': {'f': 'n', 'inames': 'SIZEZ', 'onames': 'n'},
-    'Cudd_FactoredFormString': {'inames': 'SIZE'},
+    # dump functions: C reads only the input names of the variables of the
+    # reachable nodes, USED:<roots>:<n> (see ffi::used_indices)
+    'Cudd_DumpBlif': {'f': 'n', 'inames': 'USED:f_v:SIZE', 'onames': 'n'},
+    'Cudd_DumpBlifBody': {'f': 'n', 'inames': 'USED:f_v:SIZE', 'onames': 'n'},
+    'Cudd_DumpDot': {'f': 'n', 'inames': 'USED:f_v:SIZE', 'onames': 'n'},
+    'Cudd_DumpDaVinci': {'f': 'n', 'inames': 'USED:f_v:SIZE', 'onames': 'n'},
+    'Cudd_DumpDDcal': {'f': 'n', 'inames': 'USED:f_v:SIZE', 'onames': 'n'},
+    'Cudd_DumpFactoredForm': {'f': 'n', 'inames': 'USED:f_v:SIZE', 'onames': 'n'},
+    'Cudd_zddDumpDot': {'f': 'n', 'inames': 'USED:f_v:SIZEZ', 'onames': 'n'},
+    'Cudd_FactoredFormString': {'inames': 'USED:[node_in(f)]:SIZE'},
 }
 
 # Hand-written in manual.rs (out-parameters, callbacks, generators, ...).
@@ -284,6 +286,13 @@ def conv_param(cname, ct, cn, rt, cparams, pre, post):
         return 'unsafe { arr_out(%s, %s) }' % (cn, len_expr(cname, cn, cparams))
     if ct == 'double *' and rt == '&[f64]':
         return 'unsafe { arr_in(%s, %s) }' % (cn, len_expr(cname, cn, cparams))
+    if ct == 'const char *const *' and rt == 'Option<&[&str]>' and \
+            LEN.get(cname, {}).get(cn, '').startswith('USED:'):
+        _u, roots, size = LEN[cname][cn].split(':')
+        n = 'dd.read_size()' if size == 'SIZE' else 'dd.read_zdd_size()'
+        pre.append('let %s_s = unsafe { names_in_used(%s, &used_indices(dd, &%s, %s)) };' % (cn, cn, roots, n))
+        pre.append('let %s_r = strs(&%s_s);' % (cn, cn))
+        return '%s_r.as_deref()' % cn
     if ct == 'const char *const *' and rt == 'Option<&[&str]>':
         pre.append('let %s_s = unsafe { names_in(%s, %s) };' % (cn, cn, len_expr(cname, cn, cparams)))
         pre.append('let %s_r = strs(&%s_s);' % (cn, cn))

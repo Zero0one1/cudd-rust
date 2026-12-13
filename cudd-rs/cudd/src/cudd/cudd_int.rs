@@ -27,7 +27,13 @@ use super::cudd_h::*;
 
 pub(crate) const DD_MAXREF: u32 = u32::MAX;
 pub(crate) const DD_DEFAULT_RESIZE: i32 = 10;
+#[cfg(not(kani))]
 pub(crate) const DD_MEM_CHUNK: usize = 1022;
+/// VERIF-1 hook: under `cargo kani` only, node chunks are tiny, so that the
+/// model checker does not have to unroll 1022-iteration allocation and GC
+/// loops. Normal builds use the C value above. See `verif/REPORT.md`.
+#[cfg(kani)]
+pub(crate) const DD_MEM_CHUNK: usize = 16;
 
 pub(crate) const DD_ONE_VAL: f64 = 1.0;
 pub(crate) const DD_ZERO_VAL: f64 = 0.0;

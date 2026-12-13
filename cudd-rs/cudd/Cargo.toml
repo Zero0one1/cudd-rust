@@ -24,3 +24,6 @@ fault-injection = []
 
 [dev-dependencies]
 cudd = { path = ".", features = ["fault-injection"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] } # VERIF-1
