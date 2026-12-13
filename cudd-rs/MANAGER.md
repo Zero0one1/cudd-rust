@@ -315,8 +315,17 @@ rules, gates, hazards, conflict-avoidance).
     C-defect tally (research data point: differential testing vs sanitizers).
   - ERGO (aa3f81ab27a9f1a1e, wt/ergo): additive obj conveniences (dddmp for obj, from_referenced, DdManager::new, rust-version).
     It avoids README/lib.rs until docs merges.
+- 20:40 **CAPI done** (334k): all 468 cudd.h functions are exported from a cdylib/staticlib (373 generated, 91 manual, 4 stubs).
+  The same C program linked against libcudd or the port gives identical output for t_bdd/t_add/t_zdd/t_misc/t_reorder
+  (all 20 methods), upstream testextra and C++ testmulti, and testobj up to the G4b gap. It found 3 bugs in its own shim
+  layer plus a **silent ZDD reorder no-op** (cuddZddTreeSifting stub returns 1). Sent to g4b. The unsafe code is confined
+  to the capi crate (ffi.rs helpers, 4 transmutes, 1 naked fn for long double).
+  testcudd and nanotrav are blocked because they use cuddInt.h internals. Follow-up running: merge trans-v2 and wire addRestrict.
 
 ## Lessons (verification)
+- A C-ABI layer turns every existing C client into a differential harness. It found a silent stub (ZDD reorder no-op) that
+  the Rust-side tests had not flagged, and it re-detected the zddShuffleHeap gap. That gap has now been detected 4 ways:
+  nanotrav golden, spec, testobj, capi.
 - Placeholders for unported cases must fail loudly (panic "not ported" or a dedicated error), not return a plausible
   error code. nanotrav found a `TODO(G4b)` path only because C17's golden output diverged at the ISOP test.
 - Downstream stand-ins can shadow real library methods (a `&mut self` stand-in beats a `&self` method on `&mut DdManager`),
