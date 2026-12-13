@@ -245,6 +245,9 @@ impl CSide {
 
     /// Applies a G1a operation; node results are referenced and pushed.
     pub fn apply_g1a(&mut self, op: &G1aOp) -> G1aResult<*mut CDdNode> {
+        if crate::stress::cfg::skip_named(crate::stress::cfg::variant_name(&format!("{:?}", op))) {
+            return G1aResult::Scalar("skipped (stress config)".to_string());
+        }
         let dd = self.dd;
         // SAFETY: all pointers come from this manager and are referenced;
         // arrays passed to C have the sizes C expects.
@@ -458,6 +461,9 @@ impl RSide {
 
     /// Applies a G1a operation; node results are referenced and pushed.
     pub fn apply_g1a(&mut self, op: &G1aOp) -> G1aResult<DdNode> {
+        if crate::stress::cfg::skip_named(crate::stress::cfg::variant_name(&format!("{:?}", op))) {
+            return G1aResult::Scalar("skipped (stress config)".to_string());
+        }
         let size = self.dd.read_size() as usize;
         let node = match *op {
             G1aOp::Exist(a, b) => {

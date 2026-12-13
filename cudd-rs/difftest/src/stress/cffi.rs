@@ -81,6 +81,8 @@ extern "C" {
     pub fn Cudd_addPlus(dd: *mut DdManager, f: *mut *mut DdNode, g: *mut *mut DdNode) -> *mut DdNode;
     pub fn Cudd_addTimes(dd: *mut DdManager, f: *mut *mut DdNode, g: *mut *mut DdNode) -> *mut DdNode;
     pub fn Cudd_addMaximum(dd: *mut DdManager, f: *mut *mut DdNode, g: *mut *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_addMinus(dd: *mut DdManager, f: *mut *mut DdNode, g: *mut *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_addPermute(dd: *mut DdManager, f: *mut DdNode, permut: *mut c_int) -> *mut DdNode;
     pub fn Cudd_addExistAbstract(dd: *mut DdManager, f: *mut DdNode, cube: *mut DdNode) -> *mut DdNode;
     pub fn Cudd_addBddStrictThreshold(dd: *mut DdManager, f: *mut DdNode, value: c_double) -> *mut DdNode;
     pub fn Cudd_ReadZero(dd: *mut DdManager) -> *mut DdNode;

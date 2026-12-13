@@ -17,6 +17,11 @@ fn print_report(rep: &Report) {
         for k in i.saturating_sub(3)..(i + 2).min(rep.log_c.len()) {
             println!("  log {}: C {:?}\n          R {:?}", k, rep.log_c.get(k), rep.log_r.get(k));
         }
+    } else if rep.log_c.len() != rep.log_r.len() {
+        let n = rep.log_c.len().min(rep.log_r.len());
+        for k in n.saturating_sub(2)..n + 3 {
+            println!("  log {}: C {:?}\n          R {:?}", k, rep.log_c.get(k), rep.log_r.get(k));
+        }
     }
     println!("finals C {:?}\nfinals R {:?}", rep.finals_c, rep.finals_r);
 }

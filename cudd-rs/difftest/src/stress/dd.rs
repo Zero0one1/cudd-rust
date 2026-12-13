@@ -19,6 +19,7 @@ pub enum AddOp {
     Plus,
     Times,
     Max,
+    Minus,
 }
 
 /// Manager counters read after each workload step. All of them are
@@ -76,6 +77,9 @@ pub trait Dd: Sized {
     fn dag(&mut self, f: Self::N) -> i32;
     fn minterm(&mut self, f: Self::N, n: i32) -> f64;
     fn eval(&mut self, f: Self::N, inputs: &[i32]) -> bool;
+    /// Value of an ADD at a variable assignment.
+    fn add_value(&mut self, f: Self::N, inputs: &[i32]) -> f64;
+    fn add_permute(&mut self, f: Self::N, perm: &[i32]) -> Option<Self::N>;
 
     fn err(&mut self) -> i32;
     fn clear_err(&mut self);
@@ -147,6 +151,7 @@ fn aop_c(op: AddOp) -> cffi::DdAop {
         AddOp::Plus => cffi::Cudd_addPlus,
         AddOp::Times => cffi::Cudd_addTimes,
         AddOp::Max => cffi::Cudd_addMaximum,
+        AddOp::Minus => cffi::Cudd_addMinus,
     }
 }
 
@@ -293,6 +298,14 @@ impl Dd for CDd {
     fn eval(&mut self, f: CN, inputs: &[i32]) -> bool {
         let mut v = inputs.to_vec();
         unsafe { ffi::Cudd_Eval(self.dd, f, v.as_mut_ptr()) == ffi::Cudd_ReadOne(self.dd) }
+    }
+    fn add_value(&mut self, f: CN, inputs: &[i32]) -> f64 {
+        let mut v = inputs.to_vec();
+        unsafe { ffi::Cudd_V(ffi::Cudd_Eval(self.dd, f, v.as_mut_ptr())) }
+    }
+    fn add_permute(&mut self, f: CN, perm: &[i32]) -> Option<CN> {
+        let mut p = perm.to_vec();
+        cres!(cffi::Cudd_addPermute(self.dd, f, p.as_mut_ptr()))
     }
 
     fn err(&mut self) -> i32 {
@@ -492,6 +505,7 @@ fn aop_r(op: AddOp) -> DdAop {
         AddOp::Plus => DdAop::Plus,
         AddOp::Times => DdAop::Times,
         AddOp::Max => DdAop::Maximum,
+        AddOp::Minus => DdAop::Minus,
     }
 }
 
@@ -612,6 +626,13 @@ impl Dd for RDd {
     }
     fn eval(&mut self, f: DdNode, inputs: &[i32]) -> bool {
         self.dd.eval(f, inputs) == self.dd.read_one()
+    }
+    fn add_value(&mut self, f: DdNode, inputs: &[i32]) -> f64 {
+        let c = self.dd.eval(f, inputs);
+        self.dd.v(c)
+    }
+    fn add_permute(&mut self, f: DdNode, perm: &[i32]) -> Option<DdNode> {
+        rres!(self, self.dd.add_permute(f, perm))
     }
 
     fn err(&mut self) -> i32 {

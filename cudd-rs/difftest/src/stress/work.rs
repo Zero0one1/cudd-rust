@@ -235,6 +235,7 @@ impl<D: Dd> Vm<D> {
                 AddOp::Plus => "addplus",
                 AddOp::Times => "addtimes",
                 AddOp::Max => "addmax",
+                AddOp::Minus => "addminus",
             },
             r,
         )

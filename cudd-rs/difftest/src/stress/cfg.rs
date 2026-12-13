@@ -115,9 +115,26 @@ pub fn skip_named(name: &str) -> bool {
     STATE.with(|s| s.borrow().cfg.as_ref().is_some_and(|c| c.skip_ops.iter().any(|n| n == name)))
 }
 
+/// True if an operation must be skipped, given its `Debug` form: a
+/// `skip_ops` entry equal to the variant name, or one containing `(` that
+/// is a prefix of the `Debug` form (`"Apply(Minus"`).
+pub fn skip_debug(debug: &str) -> bool {
+    let v = variant_name(debug);
+    STATE.with(|s| {
+        s.borrow()
+            .cfg
+            .as_ref()
+            .is_some_and(|c| c.skip_ops.iter().any(|n| n == v || (n.contains('(') && debug.starts_with(n.as_str()))))
+    })
+}
+
 /// Variant name of an operation's `Debug` form (`"And"` for `And(1, 2)`).
 pub fn variant_name(debug: &str) -> &str {
     debug.split(['(', ' ', '{']).next().unwrap_or(debug)
+}
+
+fn cache_log() -> bool {
+    std::env::var_os("STRESS_CACHE_LOG").is_some()
 }
 
 /* ---- C ---------------------------------------------------------------- */
@@ -130,6 +147,13 @@ fn c_log(dd: *mut ffi::DdManager, kind: &str, s: *const c_char, data: Option<usi
     let line = match data {
         Some(d) => format!("{} {} {} k{} d{} n{}", kind, s, d, keys, dead, size),
         None => format!("{} {} k{} d{} n{}", kind, s, keys, dead, size),
+    };
+    // Triage aid: STRESS_CACHE_LOG=1 appends computed-table hits/lookups.
+    // SAFETY: read-only accessors.
+    let line = if cache_log() {
+        unsafe { format!("{} h{}/{}", line, ffi::Cudd_ReadCacheHits(dd), ffi::Cudd_ReadCacheLookUps(dd)) }
+    } else {
+        line
     };
     STATE.with(|st| st.borrow_mut().rep.log_c.push(line));
 }
@@ -243,6 +267,7 @@ fn r_log(dd: &DdManager, kind: &str, s: &str, data: Option<usize>) {
         Some(d) => format!("{} {} {} k{} d{} n{}", kind, s, d, keys, dead, size),
         None => format!("{} {} k{} d{} n{}", kind, s, keys, dead, size),
     };
+    let line = if cache_log() { format!("{} h{}/{}", line, dd.read_cache_hits(), dd.read_cache_look_ups()) } else { line };
     STATE.with(|st| st.borrow_mut().rep.log_r.push(line));
 }
 
