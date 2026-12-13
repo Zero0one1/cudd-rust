@@ -157,6 +157,14 @@ extern "C" {
         fp: *mut FILE,
     ) -> c_int;
     fn Cudd_FactoredFormString(dd: *mut CDdManager, f: *mut CDdNode, inames: *const *const c_char) -> *mut c_char;
+    fn Cudd_BddToAdd(dd: *mut CDdManager, b: *mut CDdNode) -> *mut CDdNode;
+    fn Cudd_addApply(
+        dd: *mut CDdManager,
+        op: unsafe extern "C" fn(*mut CDdManager, *mut *mut CDdNode, *mut *mut CDdNode) -> *mut CDdNode,
+        f: *mut CDdNode,
+        g: *mut CDdNode,
+    ) -> *mut CDdNode;
+    fn Cudd_addPlus(dd: *mut CDdManager, f: *mut *mut CDdNode, g: *mut *mut CDdNode) -> *mut CDdNode;
     fn Cudd_Deref(n: *mut CDdNode);
     fn Cudd_ReadStderr(dd: *mut CDdManager) -> *mut FILE;
     fn Cudd_SetStderr(dd: *mut CDdManager, fp: *mut FILE);
@@ -226,6 +234,13 @@ pub struct DumpArgs {
     pub onames: Option<Vec<String>>,
     pub mname: Option<String>,
     pub mv: i32,
+    /// Dump ADDs (`Cudd_BddToAdd` of the functions) instead of BDDs.
+    pub add: bool,
+    /// With `add`: double the ADDs (`Cudd_addApply(Plus, a, a)`), so the
+    /// leaves are 0 and 2 (blif and DDcal then fail, as documented). Not
+    /// for the factored forms, whose C code would read the children of a
+    /// constant.
+    pub add2: bool,
 }
 
 /// Derives the arguments of `G5Op::Dump(kind, a, b, s)`.
@@ -241,6 +256,8 @@ pub fn dump_args(kind: u8, a: usize, b: usize, s: u64, size: usize) -> DumpArgs 
         onames: if s & 2 == 2 { Some((0..3).map(|i| format!("out{}", i)).collect()) } else { None },
         mname: if (s >> 12) & 1 == 1 { Some("m".to_string()) } else { None },
         mv: ((s >> 2) & 1) as i32,
+        add: (s >> 13) & 3 == 3,
+        add2: (s >> 13) & 3 == 3 && (s >> 15) & 1 == 1 && kind <= 4,
     }
 }
 
@@ -768,6 +785,22 @@ impl CSide {
                 let args = dump_args(kind, a, b, s, size);
                 let mut f: Vec<*mut CDdNode> =
                     args.f.iter().map(|&(k, c)| if c { c_not(self.g5(k)) } else { self.g5(k) }).collect();
+                if args.add {
+                    for x in f.iter_mut() {
+                        // SAFETY: plain C calls; results referenced and released below.
+                        unsafe {
+                            let a = Cudd_BddToAdd(self.dd, *x);
+                            crate::ffi::Cudd_Ref(a);
+                            *x = a;
+                            if args.add2 {
+                                let a2 = Cudd_addApply(self.dd, Cudd_addPlus, a, a);
+                                crate::ffi::Cudd_Ref(a2);
+                                crate::ffi::Cudd_RecursiveDeref(self.dd, a);
+                                *x = a2;
+                            }
+                        }
+                    }
+                }
                 let cstrs = |v: &Option<Vec<String>>| {
                     v.as_ref().map(|v| v.iter().map(|x| std::ffi::CString::new(x.as_str()).unwrap()).collect::<Vec<_>>())
                 };
@@ -804,6 +837,12 @@ impl CSide {
                     }
                 };
                 let text = m.finish();
+                if args.add {
+                    for &x in &f {
+                        // SAFETY: referenced above.
+                        unsafe { crate::ffi::Cudd_RecursiveDeref(self.dd, x) };
+                    }
+                }
                 let (strict, order) = norm_dump(kind, &text);
                 let head = format!("ret {} err {}\n", ret, err_code_c(self.dd));
                 Some(G5Result::Dump(head.clone() + &strict, head + &order))
@@ -974,7 +1013,21 @@ impl RSide {
             G5Op::Dump(kind, a, b, s) => {
                 let args = dump_args(kind, a, b, s, size);
                 let n = self.pool.len();
-                let f: Vec<DdNode> = args.f.iter().map(|&(k, c)| if c { self.pool[k % n].not() } else { self.pool[k % n] }).collect();
+                let mut f: Vec<DdNode> =
+                    args.f.iter().map(|&(k, c)| if c { self.pool[k % n].not() } else { self.pool[k % n] }).collect();
+                if args.add {
+                    for x in f.iter_mut() {
+                        let a = self.dd.bdd_to_add(*x).unwrap();
+                        self.dd.ref_(a);
+                        *x = a;
+                        if args.add2 {
+                            let a2 = self.dd.add_apply(cudd::DdAop::Plus, a, a).unwrap();
+                            self.dd.ref_(a2);
+                            self.dd.recursive_deref(a);
+                            *x = a2;
+                        }
+                    }
+                }
                 let inames: Option<Vec<&str>> = args.inames.as_ref().map(|v| v.iter().map(String::as_str).collect());
                 let onames: Option<Vec<&str>> = args.onames.as_ref().map(|v| v.iter().map(String::as_str).collect());
                 let (ip, op_) = (inames.as_deref(), onames.as_deref());
@@ -993,6 +1046,11 @@ impl RSide {
                     },
                 };
                 let text = String::from_utf8_lossy(&buf).into_owned();
+                if args.add {
+                    for &x in &f {
+                        self.dd.recursive_deref(x);
+                    }
+                }
                 let (strict, order) = norm_dump(kind, &text);
                 let head = format!("ret {} err {}\n", ret, err_code_r(&mut self.dd));
                 Some(G5Result::Dump(head.clone() + &strict, head + &order))
@@ -1262,6 +1320,11 @@ pub fn run_g5(cfg: &RunConfig, g5_percent: usize) -> Result<(RunStats, G5Stats),
                             return Err(what(format!("filtered dump differs:\nC:\n{}\nRust:\n{}", cs, rs)));
                         }
                         g5.bump(&op, 3, 1);
+                        if cs.starts_with("ret 0 ") {
+                            // The export function failed (e.g. blif / DDcal of
+                            // an ADD with leaves other than 0 and 1).
+                            g5.bump(&op, 2, 1);
+                        }
                         if co != ro {
                             // Line order differs (dot: unique-table order).
                             g5.bump(&op, 6, 1);
