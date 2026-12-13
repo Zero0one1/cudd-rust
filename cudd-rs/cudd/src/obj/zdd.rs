@@ -36,6 +36,16 @@ impl Zdd {
         self.mgr.require((0..i32::MAX - 64).contains(&var))
     }
 
+    /// `Err(InvalidArg)` unless the ZDD variable order is the identity.
+    /// `cuddZddGetCofactors3` (used by `Cudd_zddProduct`, `Cudd_zddWeakDiv`,
+    /// `Cudd_zddWeakDivF`) looks up `permZ` of a level as if it were an
+    /// index: after `Cudd_zddShuffleHeap` or a ZDD reordering C computes
+    /// wrong cofactors and corrupts the unique table (and crashes).
+    fn check_cover_order(&self) -> Result<()> {
+        let ok = self.mgr.with(|dd| (0..dd.read_zdd_size()).all(|i| dd.read_perm_zdd(i) == i));
+        self.mgr.require(ok)
+    }
+
     fn op_var(&self, f: impl FnOnce(&mut DdManager, DdNode) -> Option<DdNode>) -> Result<Zdd> {
         let r = self.mgr.with(|dd| f(dd, self.node));
         self.mk(r)
@@ -124,8 +134,13 @@ impl Zdd {
     }
 
     /// Port of `ZDD::Product`: the product of two covers.
+    ///
+    /// `Err(InvalidArg)` after the ZDD variables were reordered (a C defect in
+    /// `cuddZddGetCofactors3`); the same for `weak_div` and `weak_div_f`.
     #[doc(alias = "ZDD::Product")]
     pub fn product(&self, g: &Zdd) -> Result<Zdd> {
+        self.mgr.check_same(&g.mgr)?;
+        self.check_cover_order()?;
         self.op2(g, |dd, f, g| dd.zdd_product(f, g))
     }
 
@@ -138,6 +153,8 @@ impl Zdd {
     /// Port of `ZDD::WeakDiv`: weak division of covers.
     #[doc(alias = "ZDD::WeakDiv")]
     pub fn weak_div(&self, g: &Zdd) -> Result<Zdd> {
+        self.mgr.check_same(&g.mgr)?;
+        self.check_cover_order()?;
         self.op2(g, |dd, f, g| dd.zdd_weak_div(f, g))
     }
 
@@ -150,6 +167,8 @@ impl Zdd {
     /// Port of `ZDD::WeakDivF`: modified weak division of covers.
     #[doc(alias = "ZDD::WeakDivF")]
     pub fn weak_div_f(&self, g: &Zdd) -> Result<Zdd> {
+        self.mgr.check_same(&g.mgr)?;
+        self.check_cover_order()?;
         self.op2(g, |dd, f, g| dd.zdd_weak_div_f(f, g))
     }
 

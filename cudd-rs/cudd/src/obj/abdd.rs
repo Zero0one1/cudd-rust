@@ -151,7 +151,7 @@ macro_rules! impl_abdd {
             /// depending on `verbosity`, the minterms, on the manager's stdout.
             #[doc(alias = "ABDD::print")]
             pub fn print(&self, nvars: i32, verbosity: i32) -> Result<()> {
-                self.mgr.require(nvars != i32::MIN)?;
+                self.mgr.require(nvars >= i32::MIN + 1021)?;
                 let r = self.mgr.with(|dd| {
                     let _ = dd.read_stdout().flush();
                     let r = dd.print_debug(Some(self.node), nvars, verbosity);
@@ -245,8 +245,8 @@ macro_rules! impl_abdd {
             /// emulated x87 `long double`.
             #[doc(alias = "ABDD::LdblCountMinterm")]
             pub fn ldbl_count_minterm(&self, nvars: i32) -> Result<LongDouble> {
-                // C computes `nvars + DBL_MIN_EXP` (signed overflow).
-                self.mgr.require(nvars != i32::MIN)?;
+                // C computes `nvars + LDBL_MIN_EXP` (signed overflow).
+                self.mgr.require(nvars >= i32::MIN + 16381)?;
                 let r = self.mgr.with(|dd| dd.ldbl_count_minterm(self.node, nvars));
                 self.mgr.check_int(r != LongDouble::OUT_OF_MEM)?;
                 Ok(r)
@@ -340,7 +340,7 @@ macro_rules! impl_abdd {
             #[doc(alias = "ABDD::CountMinterm")]
             pub fn count_minterm(&self, nvars: i32) -> Result<f64> {
                 // C computes `nvars + DBL_MIN_EXP` (signed overflow).
-                self.mgr.require(nvars != i32::MIN)?;
+                self.mgr.require(nvars >= i32::MIN + 1021)?;
                 let r = self.mgr.with(|dd| dd.count_minterm(self.node, nvars));
                 self.mgr.check_int(r != CUDD_OUT_OF_MEM as f64)?;
                 Ok(r)
@@ -402,7 +402,7 @@ macro_rules! impl_abdd {
             #[doc(alias = "ABDD::Density")]
             pub fn density(&self, nvars: i32) -> Result<f64> {
                 // C computes `nvars + DBL_MIN_EXP` (signed overflow).
-                self.mgr.require(nvars != i32::MIN)?;
+                self.mgr.require(nvars >= i32::MIN + 1021)?;
                 let r = self.mgr.with(|dd| dd.density(self.node, nvars));
                 self.mgr.check_int(r != CUDD_OUT_OF_MEM as f64)?;
                 Ok(r)

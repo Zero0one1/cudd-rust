@@ -1369,7 +1369,8 @@ impl Cudd {
     #[doc(alias = "Cudd::Walsh")]
     pub fn walsh(&self, x: &[Add], y: &[Add]) -> Result<Add> {
         let (xs, ys) = (raw(self, x)?, raw(self, y)?);
-        self.require(ys.len() >= xs.len())?;
+        let vars = self.with(|dd| xs.iter().chain(&ys).all(|&n| super::is_add_var(dd, n)));
+        self.require(ys.len() >= xs.len() && vars)?;
         let r = self.with(|dd| dd.add_walsh(&xs, &ys, xs.len() as i32));
         self.mk_add(r)
     }
@@ -1378,8 +1379,9 @@ impl Cudd {
     #[doc(alias = "Cudd::addResidue")]
     pub fn add_residue(&self, n: i32, m: i32, options: i32, top: i32) -> Result<Add> {
         if !(n < 1 && m < 2) {
-            // C divides by `m` and indexes the variables `top..top + n`.
-            self.require(m >= 1 && top >= 0 && (top as i64) + (n.max(0) as i64) < CUDD_MAXINDEX as i64 - 1)?;
+            // C divides by `m`, indexes the variables `top..top + n`, and
+            // for n < 0 returns an entry of an uninitialized array.
+            self.require(n >= 0 && m >= 1 && top >= 0 && (top as i64) + (n as i64) < CUDD_MAXINDEX as i64 - 1)?;
         }
         let r = self.with(|dd| dd.add_residue(n, m, options, top));
         self.mk_add(r)
@@ -1408,7 +1410,8 @@ impl Cudd {
     /// (C++ passes `x` twice; this passes `x` and `y`.)
     pub fn add_xeqy(&self, x: &[Add], y: &[Add]) -> Result<Add> {
         let (xs, ys) = (raw(self, x)?, raw(self, y)?);
-        self.require(!xs.is_empty() && ys.len() >= xs.len())?;
+        let vars = self.with(|dd| xs.iter().chain(&ys).all(|&n| super::is_add_var(dd, n)));
+        self.require(!xs.is_empty() && ys.len() >= xs.len() && vars)?;
         let r = self.with(|dd| dd.add_xeqy(xs.len() as i32, &xs, &ys));
         self.mk_add(r)
     }
@@ -1471,8 +1474,7 @@ impl Cudd {
         let bdd_vars = |dd: &mut DdManager, v: &[DdNode]| -> Option<Vec<DdNode>> {
             v.iter()
                 .map(|&n| {
-                    let proj = dd.is_constant(n) == 0 && dd.t(n) == dd.read_one() && dd.e(n) == dd.read_zero();
-                    if proj {
+                    if super::is_add_var(dd, n) {
                         dd.bdd_ith_var(dd.node_read_index(n) as i32)
                     } else {
                         None

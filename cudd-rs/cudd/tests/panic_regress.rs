@@ -158,3 +158,111 @@ fn hamming_takes_add_variables() {
     let two = x[0].plus(&x[0]).unwrap();
     assert_eq!(mgr.hamming(&[two], &y[..1]).map(|_| ()), Err(CuddError::InvalidArg));
 }
+
+// C: Cudd_LdblCountMinterm(x0, INT_MAX) computes powl(2, INT_MAX +
+// LDBL_MIN_EXP) = HUGE_VALL and returns CUDD_OUT_OF_MEM (-1); 16000
+// variables give 2^15999. The port's long double emulation overflowed an
+// exponent computation (a panic).
+#[test]
+fn ldbl_count_minterm_with_huge_nvars_is_out_of_mem_like_c() {
+    let mut dd = new_dd(6);
+    let x0 = dd.bdd_ith_var(0).unwrap();
+    let one = dd.read_one();
+    assert_eq!(dd.ldbl_count_minterm(x0, i32::MAX), cudd::cudd::util_g1::LongDouble::OUT_OF_MEM);
+    assert_eq!(dd.ldbl_count_minterm(one, i32::MAX - 20000), cudd::cudd::util_g1::LongDouble::OUT_OF_MEM);
+    let big = dd.ldbl_count_minterm(x0, 16000);
+    assert_eq!(big, cudd::cudd::util_g1::LongDouble::pow2(15999));
+}
+
+// A clone during a `manager()` borrow queues its Cudd_Ref; a later drop
+// outside the borrow must run the queued operations first. Otherwise the
+// queued Cudd_Ref revives a dead node without fixing the dead counts, and
+// Cudd_DebugCheck fails.
+#[test]
+fn queued_ref_runs_before_a_later_drop() {
+    let m = Cudd::new();
+    m.set_stderr(Box::new(std::io::sink()));
+    let f = m.bdd_var(0).unwrap() & m.bdd_var(1).unwrap();
+    {
+        let _dd = m.manager();
+        let g = f.clone();
+        drop(g);
+    }
+    drop(f);
+    let mut dd = m.manager();
+    assert_eq!(dd.debug_check(), 0);
+    assert_eq!(dd.check_zero_ref(), 0);
+}
+
+// Arguments on which C recurses without end, reads out of bounds or crashes
+// (C probes noted): the object layer returns InvalidArg.
+#[test]
+fn more_invalid_arguments_are_errors() {
+    let mgr = mgr_with_log();
+    let inv = Err(CuddError::InvalidArg);
+    let v: Vec<Bdd> = (0..4).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let a: Vec<_> = (0..4).map(|i| mgr.add_var(i).unwrap()).collect();
+    let f = &v[0] & &v[1];
+    // Cudd_SplitSet: repeated variables, or more minterms than f has
+    // (C: segmentation fault).
+    assert_eq!(f.split_set(&[v[0].clone(), v[0].clone(), v[1].clone()], 1.0).map(|_| ()), inv);
+    assert_eq!(v[1].split_set(&v[..2], 3.0).map(|_| ()), inv);
+    assert!(v[1].split_set(&v[..2], 2.0).is_ok());
+    // Short paths and compression: numVars below the support size (C
+    // writes past pathLengthArray).
+    let g = &v[0] & &v[1] & &v[2];
+    assert_eq!(g.subset_short_paths(1, 4, false).map(|_| ()), inv);
+    assert_eq!(g.superset_compress(2, 4).map(|_| ()), inv);
+    assert!(g.subset_short_paths(0, 4, false).is_ok());
+    assert!(g.subset_compress(3, 4).is_ok());
+    // ADD ite with a condition that is not a 0-1 ADD, Xeqy and Walsh of
+    // ADDs that are not variables (C recurses without end).
+    let two = a[0].plus(&a[0]).unwrap();
+    assert_eq!(two.ite(&a[1], &a[2]).map(|_| ()), inv);
+    assert!(a[0].ite(&a[1], &a[2]).is_ok());
+    assert_eq!(mgr.add_xeqy(&[two.clone()], &a[1..2]).map(|_| ()), inv);
+    assert_eq!(mgr.walsh(&a[..1], &[two.clone()]).map(|_| ()), inv);
+    // Cudd_addResidue with n < 0 returns an uninitialized entry (C crashes).
+    assert_eq!(mgr.add_residue(-1, 2, 0, 0).map(|_| ()), inv);
+    assert!(mgr.add_residue(0, 3, 0, 0).is_ok());
+    // Cudd_bddAndAbstract does not check the cube: a complemented cube.
+    assert_eq!(f.and_abstract(&v[2], &mgr.bdd_zero()).map(|_| ()), inv);
+    assert_eq!(f.and_abstract(&v[2], &!&v[1]).map(|_| ()), inv);
+    assert!(f.and_abstract(&v[2], &v[1]).is_ok());
+    // Constants where C reads x[i]->index.
+    let one = mgr.bdd_one();
+    assert_eq!(f.swap_variables(&[one.clone()], &v[..1]).map(|_| ()), inv);
+    assert_eq!(f.pick_one_minterm(&[v[0].clone(), one]).map(|_| ()), inv);
+    assert_eq!(a[0].swap_variables(&[mgr.add_one()], &a[..1]).map(|_| ()), inv);
+    // Cudd_zddProduct after a ZDD reordering (cuddZddGetCofactors3 reads
+    // permZ of a level; C crashes).
+    let z: Vec<_> = (0..4).map(|i| mgr.zdd_var(i).unwrap()).collect();
+    assert!(z[0].product(&z[1]).is_ok());
+    mgr.zdd_shuffle_heap(&[1, 0, 2, 3]).unwrap();
+    assert_eq!(z[0].product(&z[1]).map(|_| ()), inv);
+    assert_eq!(z[0].weak_div(&z[1]).map(|_| ()), inv);
+    // Count bounds: C computes nvars + DBL_MIN_EXP (or LDBL_MIN_EXP).
+    assert_eq!(f.count_minterm(i32::MIN + 5).map(|_| ()), inv);
+    assert_eq!(f.ldbl_count_minterm(i32::MIN + 2000).map(|_| ()), inv);
+    assert!(f.count_minterm(i32::MIN + 1021).is_ok());
+}
+
+// Methods that cannot return a Result panic with "Invalid argument: ...".
+#[test]
+fn non_result_methods_panic_with_a_message() {
+    let mgr = mgr_with_log();
+    let v: Vec<Bdd> = (0..3).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let msg = |r: std::thread::Result<()>| -> String {
+        let e = r.unwrap_err();
+        e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default()
+    };
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    let m = msg(catch_unwind(AssertUnwindSafe(|| drop(v[0].eval(&[1])))));
+    assert!(m.starts_with("Invalid argument:"), "{m}");
+    let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].var_is_dependent(&mgr.bdd_one()); })));
+    assert!(m.starts_with("Invalid argument:"), "{m}");
+    let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].var_are_symmetric(-1, 0); })));
+    assert!(m.starts_with("Invalid argument:"), "{m}");
+    let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].min_hamming_dist(&[0], 2); })));
+    assert!(m.starts_with("Invalid argument:"), "{m}");
+}

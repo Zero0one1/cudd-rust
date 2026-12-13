@@ -205,6 +205,32 @@ const BUSY: &str = "cudd::obj: the manager is already in use. A method of cudd::
 while Cudd::manager() is borrowed, or from inside a manager callback (termination callback, \
 hook, output stream); neither is allowed";
 
+/// Whether every leaf of the ADD `n` is 0 or 1. The C functions that take a
+/// 0-1 ADD as a condition (`Cudd_addIte`, `Cudd_addIteConstant`,
+/// `Cudd_addEvalConst`) recurse without end on another constant.
+pub(crate) fn is_01_add(dd: &DdManager, n: DdNode) -> bool {
+    let (one, zero) = (dd.read_one(), dd.read_zero());
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = vec![n];
+    while let Some(m) = stack.pop() {
+        if dd.is_constant(m) != 0 {
+            if m != one && m != zero {
+                return false;
+            }
+        } else if seen.insert(m) {
+            stack.push(dd.t(m));
+            stack.push(dd.e(m));
+        }
+    }
+    true
+}
+
+/// Whether `n` is an ADD projection function (`Cudd_addIthVar`): the
+/// variables of `Cudd_addXeqy`, `Cudd_addWalsh` and `Cudd_addHamming`.
+pub(crate) fn is_add_var(dd: &DdManager, n: DdNode) -> bool {
+    dd.is_constant(n) == 0 && dd.t(n) == dd.read_one() && dd.e(n) == dd.read_zero()
+}
+
 fn apply_pending(dd: &mut DdManager, pending: Vec<(DdNode, Pending)>) {
     for (n, op) in pending {
         match op {

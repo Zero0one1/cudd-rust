@@ -62,6 +62,14 @@ impl Add {
         Ok(Bdd::wrap(&self.mgr, n))
     }
 
+    /// `Err(InvalidArg)` unless every entry is a non-constant, regular
+    /// node: C reads `v[i]->index` (a tagged pointer if complemented,
+    /// `CUDD_CONST_INDEX` for a constant, which then indexes `perm`).
+    fn check_index_vec(&self, v: &[Add]) -> Result<()> {
+        let ok = self.mgr.with(|dd| v.iter().all(|x| !x.node.is_complement() && dd.is_constant(x.node) == 0));
+        self.mgr.require(ok)
+    }
+
     fn check_vec(&self, v: &[Add]) -> Result<()> {
         for b in v {
             self.mgr.check_same(&b.mgr)?;
@@ -242,6 +250,8 @@ impl Add {
     pub fn ite(&self, g: &Add, h: &Add) -> Result<Add> {
         self.mgr.check_same(&g.mgr)?;
         self.mgr.check_same(&h.mgr)?;
+        let ok = self.mgr.with(|dd| super::is_01_add(dd, self.node));
+        self.mgr.require(ok)?;
         let r = self.mgr.with(|dd| dd.add_ite(self.node, g.node, h.node));
         self.mk(r)
     }
@@ -253,6 +263,8 @@ impl Add {
     pub fn ite_constant(&self, g: &Add, h: &Add) -> Option<Add> {
         self.mgr.assert_same(&g.mgr);
         self.mgr.assert_same(&h.mgr);
+        let ok = self.mgr.with(|dd| super::is_01_add(dd, self.node));
+        assert!(ok, "Invalid argument: ite_constant needs a 0-1 ADD condition");
         let r = self.mgr.with(|dd| dd.add_ite_constant(self.node, g.node, h.node));
         if r == DD_NON_CONSTANT {
             None
@@ -266,6 +278,8 @@ impl Add {
     #[doc(alias = "ADD::EvalConst")]
     pub fn eval_const(&self, g: &Add) -> Option<Add> {
         self.mgr.assert_same(&g.mgr);
+        let ok = self.mgr.with(|dd| super::is_01_add(dd, self.node));
+        assert!(ok, "Invalid argument: eval_const needs a 0-1 ADD");
         let r = self.mgr.with(|dd| dd.add_eval_const(self.node, g.node));
         if r == DD_NON_CONSTANT {
             None
@@ -358,6 +372,8 @@ impl Add {
     pub fn swap_variables(&self, x: &[Add], y: &[Add]) -> Result<Add> {
         self.check_vec(x)?;
         self.check_vec(y)?;
+        self.check_index_vec(x)?;
+        self.check_index_vec(y)?;
         self.mgr.require(y.len() >= x.len())?;
         let (xs, ys) = (nodes(x), nodes(y));
         self.op1(|dd, f| dd.add_swap_variables(f, &xs, &ys, xs.len() as i32))
@@ -430,6 +446,7 @@ impl Add {
     /// Port of `ADD::Eval`: the leaf reached by the assignment `inputs`.
     #[doc(alias = "ADD::Eval")]
     pub fn eval(&self, inputs: &[i32]) -> Add {
+        assert!(inputs.len() >= self.mgr.read_size().max(0) as usize, "Invalid argument: eval needs one input per variable");
         let r = self.mgr.with(|dd| dd.eval(self.node, inputs));
         Add::wrap(&self.mgr, r)
     }
