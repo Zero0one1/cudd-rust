@@ -358,6 +358,10 @@ rules, gates, hazards, conflict-avoidance).
   - **Correction of the manager's 16:xx finding:** constrain, restrict, and_abstract and xor_exist_abstract do NOT hang. The
     probe only labelled some calls, and the unlabelled get_one_assignment loop was blamed on the last labelled op. Fixed in
     DESIGN.md, the lessons and memory.
+- 21:45 **G4b merged** (daad4fe; the integrator also wired testobj in order and the obj ZDD-reorder wrappers, 3d20847).
+  Every package is now on trans-v2. Resumed nanotrav (target 13/13) and capi (capi2: drop the 3 stubs).
+  SAN late finding: lockstep_g1a_add_non_sim_interacting fails at salt 1 (cache-dependent C NonSimCompose), so the g1a
+  agent is on wt/g1a-flake. Stopped the leftover duplicate SAN campaign with a reviewed script (manager-stop-san-leftovers.py).
 
 ## Lessons (verification)
 - Label every call in a probe and use a watchdog that names the running op. Classify a hang by RSS: flat means a loop,
