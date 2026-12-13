@@ -73,13 +73,16 @@ impl DdManager {
     ///
     /// Dropping the manager has the same effect; this method exists for
     /// 1:1 correspondence with the C API.
+    /// `cuddFreeTable` corresponds to the `Drop` impl.
     #[doc(alias = "Cudd_Quit")]
+    #[doc(alias = "cuddFreeTable")]
     pub fn quit(self) {
         drop(self);
     }
 
     /// Port of `cuddZddInitUniv`: initializes the ZDD universe. Returns 1 if
     /// successful; 0 otherwise.
+    #[doc(alias = "cuddZddInitUniv")]
     pub(crate) fn cudd_zdd_init_univ(&mut self) -> i32 {
         let mut univ = vec![DdNode::NULL; self.size_z as usize];
 
@@ -107,6 +110,7 @@ impl DdManager {
     }
 
     /// Port of `cuddZddFreeUniv`: frees the ZDD universe.
+    #[doc(alias = "cuddZddFreeUniv")]
     pub(crate) fn cudd_zdd_free_univ(&mut self) {
         if let Some(univ) = self.univ.take() {
             if !univ.is_empty() {

@@ -41,11 +41,20 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | Agent | Work package | Worktree / branch | Started | Ended | Tokens | Result |
 |-------|--------------|-------------------|---------|-------|--------|--------|
 | core | P0-core + P0-test | .temp/wt/core · trans-v2-core | 16:20 | | | |
-| support | P0-support | .temp/wt/support · trans-v2-support | 16:20 | 16:48 | 347k | done, claims verified by its own difftests |
+| support | P0-support | .temp/wt/support · trans-v2-support | 16:20 | 17:05 | 374k | MERGED after a fix round |
 | apimap | API inventory | .temp/wt/apimap · trans-v2-apimap | 16:30 | 16:52 | 225k | done |
 | spec | Executable spec + C conformance | .temp/wt/spec · trans-v2-spec | 16:30 | | | |
 | integrator | verify + merge (reused) | .temp/integrator | 16:51 | | | |
 | nanotrav | G7 nanotrav port | .temp/wt/nanotrav · trans-v2-nanotrav | 16:58 | | | |
+| g1a | BDD abs/AndAbs/Cof/Compose/GenCof | .temp/wt/g1a | 17:03 | | | |
+| g1b | Sat/Essent/Priority/Clip/Literal/Sign/Solve/Corr/Util-rest | .temp/wt/g1b | 17:03 | | | |
+| g2 | reordering (sift first) | .temp/wt/g2 | 17:03 | | | |
+| g3 | ADD + bridge + Harwell + cuddRead | .temp/wt/g3 | 17:03 | | | |
+| g4a | ZDD algebra | .temp/wt/g4a | 17:03 | | | |
+| g6 | dddmp | .temp/wt/g6 | 17:03 | | | |
+
+The phase-B agents branch from trans-v2-core and follow `.temp/briefs/COMMON.md` (the shared brief:
+rules, gates, hazards, conflict-avoidance).
 
 ## Lessons (process)
 
@@ -86,6 +95,19 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
   source. The support agent was resumed to skip such inputs in the test, record the deviation, make
   seeds overridable (env salt and scale), and fix minor issues. The apimap agent was resumed to fix
   coverage.py undercounting (102/139).
+
+- 16:58 The core agent committed a compilable core (9.4k lines, 0 `todo!`, CORE_API.md). **Phase B
+  launched**: g1a, g1b, g2, g3, g4a, g6 (6 agents) on worktrees from trans-v2-core. The apimap
+  coverage.py fix is done (support coverage 129/139); its merge is queued for the integrator.
+  (Note: the 17:05 timestamp above was a mis-estimate; the actual time was about 16:55.)
+
+- 17:05 The support agent fixed all four findings (27k tokens). Integrator asked to re-verify with new salts,
+  merge support and the apimap fix, then push.
+
+- 17:10 **P0-support MERGED** into trans-v2 (02a90a8) after re-verification with new salts 4711 and 987654321
+  at scale 10, all green. The apimap fix was merged too (support coverage 130/139; the 9 missing items are
+  documented skips). trans-v2 builds with 0 warnings and passes 29/29 tests. Pushed at 273930d.
+  The integrator costs about 110–135k tokens per merge.
 
 ## Lessons (verification)
 

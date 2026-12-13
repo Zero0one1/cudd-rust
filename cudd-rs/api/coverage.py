@@ -4,8 +4,12 @@
 Run with:  python3 -I cudd-rs/api/coverage.py [options]
 
 A row of api_map.csv counts as covered when some .rs file under the source roots carries
-`#[doc(alias = "<c_name>")]` (or `#[doc(alias("<c_name>", ...))]`).  Same-named statics in
-different C files are told apart by the Rust file name (cuddExact.c -> exact.rs, DESIGN.md §2).
+`#[doc(alias = "<c_name>")]` (also `#[doc(alias = "a", alias = "b")]` and
+`#[doc(alias("a", "b"))]`), or when it defines a `fn` whose name is the C name itself, its
+snake_case, or the DESIGN §4 rust_name (rustdoc rejects an alias equal to the item name).
+A name match only counts in the module DESIGN prescribes: `st/`, `mtr/`, `epd/`, `util/`,
+`dddmp/` for module-qualified rust_names, else the per-C-file module (cuddApa.c -> apa.rs).
+Same-named statics in different C files are told apart the same way (cuddExact.c -> exact.rs).
 Coverage by alias only shows that a port exists; it says nothing about the §5 gates.
 
 Options:
@@ -27,8 +31,38 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CRATE_ROOT = os.path.normpath(os.path.join(HERE, ".."))
 WP_ORDER = ["P0-core", "P0-support", "G1-bdd", "G2-reorder", "G3-add", "G4-zdd", "G5-approx",
             "G6-dddmp", "X-cpp", "G7-apps"]
-ALIAS_RE = re.compile(r'#\[\s*doc\s*\(\s*alias\s*(?:=\s*"([^"]+)"|\(([^)]*)\))\s*\)\s*\]')
+DOC_RE = re.compile(r'#\[\s*doc\s*\((.*?)\)\s*\]', re.S)
+ALIAS_ITEM_RE = re.compile(r'\balias\s*(?:=\s*"([^"]+)"|\(([^)]*)\))')
 STR_RE = re.compile(r'"([^"]+)"')
+FN_RE = re.compile(r'\bfn\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)')
+
+
+def snake(s):
+    s = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", s)
+    s = re.sub(r"([a-z])([A-Z])", r"\1_\2", s)
+    s = re.sub(r"([0-9])([A-Z])", r"\1_\2", s)
+    return s.lower()
+
+
+def norm(name):
+    return name.rstrip("_")     # `ref_`, `gen_` (keyword escapes) match `ref`, `gen`
+
+
+def name_candidates(r):
+    last = r["rust_name"].split("::")[-1]
+    return {norm(x) for x in (r["c_name"], snake(r["c_name"]), last) if x}
+
+
+def in_expected_module(r, path):
+    """Is this Rust file where DESIGN puts the port of row r?"""
+    parts = path.replace(os.sep, "/").split("/")
+    rn = r["rust_name"]
+    if "::" in rn and not rn.startswith("cpp::"):
+        return rn.split("::")[0] in parts[:-1] or parts[-1] == rn.split("::")[0] + ".rs"
+    stem = parts[-1][:-3]
+    if stem == "mod" and len(parts) > 1:
+        stem = parts[-2]
+    return stem == rust_stem(r["c_file"])
 
 
 def rust_stem(c_file):
@@ -45,20 +79,24 @@ def rust_stem(c_file):
 
 def scan(roots):
     found = collections.defaultdict(list)   # alias -> [rust file]
+    fns = collections.defaultdict(list)     # normalised fn name -> [rust file]
     for root in roots:
-        for dp, dns, fns in os.walk(root):
+        for dp, dns, files in os.walk(root):
             dns[:] = [d for d in dns if d not in ("target", ".git")]
-            for fn in fns:
+            for fn in files:
                 if not fn.endswith(".rs"):
                     continue
                 path = os.path.join(dp, fn)
                 with open(path, encoding="utf-8", errors="replace") as fh:
                     text = fh.read()
-                for m in ALIAS_RE.finditer(text):
-                    names = [m.group(1)] if m.group(1) else STR_RE.findall(m.group(2))
-                    for n in names:
-                        found[n].append(path)
-    return found
+                for d in DOC_RE.finditer(text):
+                    for m in ALIAS_ITEM_RE.finditer(d.group(1)):
+                        names = [m.group(1)] if m.group(1) else STR_RE.findall(m.group(2))
+                        for n in names:
+                            found[n].append(path)
+                for m in FN_RE.finditer(text):
+                    fns[norm(m.group(1))].append(path)
+    return found, fns
 
 
 def main():
@@ -79,7 +117,7 @@ def main():
     for r in rows:
         byname[r["c_name"]].append(r)
 
-    found = scan(roots)
+    found, fns = scan(roots)
     covered = set()
     unknown = []
     for alias, files in found.items():
@@ -95,6 +133,14 @@ def main():
             hit = [r for r in cands if rust_stem(r["c_file"]) == stem]
             for r in hit or cands[:1]:
                 covered.add(id(r))
+
+    by_fn = 0
+    for r in rows:
+        if id(r) in covered:
+            continue
+        if any(in_expected_module(r, p) for n in name_candidates(r) for p in fns.get(n, ())):
+            covered.add(id(r))
+            by_fn += 1
 
     sel = [r for r in rows if r["kind"] in kinds and (wps is None or r["wp"] in wps)]
     print(f"{'WP':<12} {'covered':>8} {'total':>6} {'%':>6} {'LoC cov':>8} {'LoC tot':>8}")

@@ -271,6 +271,7 @@ impl DdManager {
     /*-----------------------------------------------------------------------*/
 
     /// Port of `cuddReclaim`: brings children of a dead node back.
+    #[doc(alias = "cuddReclaim")]
     pub(crate) fn cudd_reclaim(&mut self, n: DdNode) {
         let mut sp: usize = 1;
         let initial_dead = self.dead as f64;
@@ -309,6 +310,7 @@ impl DdManager {
     }
 
     /// Port of `cuddReclaimZdd`: brings children of a dead ZDD node back.
+    #[doc(alias = "cuddReclaimZdd")]
     pub(crate) fn cudd_reclaim_zdd(&mut self, n: DdNode) {
         let mut sp: usize = 1;
         let mut nn = n;
@@ -338,6 +340,7 @@ impl DdManager {
     }
 
     /// Port of `cuddShrinkDeathRow`: shrinks the death row by a factor of four.
+    #[doc(alias = "cuddShrinkDeathRow")]
     pub(crate) fn cudd_shrink_death_row(&mut self) {
         if self.death_row_depth > 3 {
             for i in (self.death_row_depth / 4) as usize..self.death_row_depth as usize {
@@ -358,6 +361,7 @@ impl DdManager {
     }
 
     /// Port of `cuddClearDeathRow`: clears the death row.
+    #[doc(alias = "cuddClearDeathRow")]
     pub(crate) fn cudd_clear_death_row(&mut self) {
         for i in 0..self.death_row_depth as usize {
             let d = self.death_row[i];
@@ -372,6 +376,7 @@ impl DdManager {
 
     /// Port of `cuddIsInDeathRow`: returns the position of `f` in the death
     /// row, or -1.
+    #[doc(alias = "cuddIsInDeathRow")]
     pub(crate) fn cudd_is_in_death_row(&self, f: DdNode) -> i32 {
         for i in 0..self.death_row_depth as usize {
             if f == self.death_row[i] {
@@ -383,6 +388,7 @@ impl DdManager {
 
     /// Port of `cuddTimesInDeathRow`: counts how many times `f` occurs in the
     /// death row.
+    #[doc(alias = "cuddTimesInDeathRow")]
     pub(crate) fn cudd_times_in_death_row(&self, f: DdNode) -> i32 {
         let mut count = 0;
         for i in 0..self.death_row_depth as usize {
