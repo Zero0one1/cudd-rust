@@ -1,13 +1,12 @@
 //! Generalized cofactors for BDDs and ADDs (port of `cuddGenCof.c`).
 //!
-//! Not ported yet: `Cudd_addRestrict` and `cuddAddRestrictRecur` (they need
-//! `Cudd_bddLiteralSetIntersection` from cuddLiteral.c and
-//! `cuddAddApplyRecur(Cudd_addOr)` from G3). `Cudd_bddMinimize`,
+//! `Cudd_bddMinimize`,
 //! `Cudd_SubsetCompress` and `Cudd_SupersetCompress` were ported by G5
 //! (they need the approximation package).
 
 use std::collections::HashMap;
 
+use super::add_apply::DdAop;
 use super::cache::CacheOp;
 use super::cudd_h::*;
 use super::cudd_int::*;
@@ -167,6 +166,67 @@ impl DdManager {
         }
         self.timeout_handler_check();
         res
+    }
+
+    /// Port of `Cudd_addRestrict`: ADD restrict according to Coudert and
+    /// Madre's algorithm (ICCAD90). `c` must be a 0-1 ADD. If the result is
+    /// not smaller than the input ADD, or if the computation fails, the
+    /// input ADD is returned (as in C; a failure leaves the error code set).
+    #[doc(alias = "Cudd_addRestrict")]
+    pub fn add_restrict(&mut self, f: DdNode, c: DdNode) -> Option<DdNode> {
+        /* Check if supports intersect. */
+        let supp_f = self.support(f)?;
+        self.cudd_ref(supp_f);
+        let supp_c = match self.support(c) {
+            Some(s) => s,
+            None => {
+                self.recursive_deref(supp_f);
+                return None;
+            }
+        };
+        self.cudd_ref(supp_c);
+        let common_support = match self.bdd_literal_set_intersection(supp_f, supp_c) {
+            Some(s) => s,
+            None => {
+                self.recursive_deref(supp_f);
+                self.recursive_deref(supp_c);
+                return None;
+            }
+        };
+        self.cudd_ref(common_support);
+        self.recursive_deref(supp_f);
+        self.recursive_deref(supp_c);
+        let intersection = common_support != self.dd_one();
+        self.recursive_deref(common_support);
+
+        if intersection {
+            let mut res;
+            loop {
+                self.reordered = 0;
+                res = self.cudd_add_restrict_recur(f, c);
+                if self.reordered != 1 {
+                    break;
+                }
+            }
+            let res = match res {
+                Some(r) => r,
+                None => {
+                    self.timeout_handler_check();
+                    return Some(f);
+                }
+            };
+            let size_f = self.dag_size(f);
+            let size_res = self.dag_size(res);
+            if size_f <= size_res {
+                self.cudd_ref(res);
+                self.recursive_deref(res);
+                Some(f)
+            } else {
+                Some(res)
+            }
+        } else {
+            Some(f)
+        }
     }
 
     /// Port of `Cudd_bddConstrainDecomp`: BDD conjunctive decomposition as
@@ -845,6 +905,117 @@ impl DdManager {
         self.cudd_deref(e);
 
         self.cudd_cache_insert2(CacheOp::AddConstrain, f, c, r);
+        Some(r)
+    }
+
+    /// Port of `cuddAddRestrictRecur`: performs the recursive step of
+    /// `Cudd_addRestrict`.
+    #[doc(alias = "cuddAddRestrictRecur")]
+    pub(crate) fn cudd_add_restrict_recur(&mut self, f: DdNode, c: DdNode) -> Option<DdNode> {
+        let one = self.dd_one();
+        let zero = self.dd_zero();
+
+        /* Trivial cases */
+        if c == one {
+            return Some(f);
+        }
+        if c == zero {
+            return Some(zero);
+        }
+        if self.is_constant_int(f) {
+            return Some(f);
+        }
+        if f == c {
+            return Some(one);
+        }
+
+        /* Now f and c are non-constant. */
+
+        /* Check the cache. */
+        if let Some(r) = self.cudd_cache_lookup2(CacheOp::AddRestrict, f, c) {
+            return Some(r);
+        }
+
+        if self.check_whether_to_give_up() {
+            return None;
+        }
+
+        let topf = self.perm[self.index_of(f) as usize];
+        let topc = self.perm[self.index_of(c) as usize];
+
+        if topc < topf {
+            /* abstract top variable from c */
+            /* Find cofactors of c. */
+            let s1 = self.cudd_t(c);
+            let s2 = self.cudd_e(c);
+            /* Take the OR by applying DeMorgan. */
+            let d = self.cudd_add_apply_recur(DdAop::Or, s1, s2)?;
+            self.cudd_ref(d);
+            let r = match self.cudd_add_restrict_recur(f, d) {
+                Some(r) => r,
+                None => {
+                    self.recursive_deref(d);
+                    return None;
+                }
+            };
+            self.cudd_ref(r);
+            self.recursive_deref(d);
+            self.cudd_cache_insert2(CacheOp::AddRestrict, f, c, r);
+            self.cudd_deref(r);
+            return Some(r);
+        }
+
+        /* Recursive step. Here topf <= topc. */
+        let index = self.index_of(f);
+        let fv = self.cudd_t(f);
+        let fnv = self.cudd_e(f);
+        let (cv, cnv) = if topc == topf { (self.cudd_t(c), self.cudd_e(c)) } else { (c, c) };
+
+        let t;
+        if !self.is_constant_int(cv) {
+            t = self.cudd_add_restrict_recur(fv, cv)?;
+        } else if cv == one {
+            t = fv;
+        } else {
+            /* Cv == zero: return(Fnv @ Cnv) */
+            if cnv == one {
+                return Some(fnv);
+            }
+            return self.cudd_add_restrict_recur(fnv, cnv);
+        }
+        self.cudd_ref(t);
+
+        let e;
+        if !self.is_constant_int(cnv) {
+            e = match self.cudd_add_restrict_recur(fnv, cnv) {
+                Some(e) => e,
+                None => {
+                    self.recursive_deref(t);
+                    return None;
+                }
+            };
+        } else if cnv == one {
+            e = fnv;
+        } else {
+            /* Cnv == zero: return (Fv @ Cv) previously computed */
+            self.cudd_deref(t);
+            return Some(t);
+        }
+        self.cudd_ref(e);
+
+        let r = if t == e { Some(t) } else { self.cudd_unique_inter(index as i32, t, e) };
+        let r = match r {
+            Some(r) => r,
+            None => {
+                self.recursive_deref(e);
+                self.recursive_deref(t);
+                return None;
+            }
+        };
+        self.cudd_deref(t);
+        self.cudd_deref(e);
+
+        self.cudd_cache_insert2(CacheOp::AddRestrict, f, c, r);
         Some(r)
     }
 
