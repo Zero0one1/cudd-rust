@@ -110,6 +110,23 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   with 2^18 and 2^20 caches), and a heap overflow at cuddCompose.c:1547
   (`vect1[index] = NULL`, index ≥ lastsub; valgrind: 2 invalid writes). Merged tree: 0
   warnings, 98/98 tests, lockstep, g1a, g1b and g3 with salt 63 × 2: green.
+- 2026-12-13 g1a da016f5 (ADD part of cuddCompose.c) MERGED. Branch alone: 0 warnings, all tests
+  green. Fresh salts 91 and 92 at scale 3 (release, overflow checks + debug assertions): all 9
+  lockstep_g1a tests green; per salt 90k ADD steps (≈36k G1a ADD calls, ≈7.8k NonSim) and
+  ≈1.4k interacting NonSim calls on fresh 2^20-cache managers, identical to C. The
+  `cuddAddNonSimComposeRecur` projection fallback (index ≥ lastsub) cannot be compared with C (UB
+  there; the difftest filters those inputs). A seeded fault (projection built as ¬x) is caught by
+  `oracle_g1a_add::add_non_sim_compose_oracle`. The two NonSim exclusions match my g1b findings
+  (cache-key defect; heap overflow). Conflict only in PROGRESS (both rows kept; their hunk's
+  duplicate core log entry dropped). Merged tree: 0 warnings, 109/109 tests; lockstep g1a/g1b/g3
+  with salt 93: green.
+- Core check (for G5): `cuddLocalCacheAddToList` / `cuddLocalCacheRemoveFromList` ARE ported,
+  inlined in `lcache.rs` (`cudd_local_cache_init` stores the cache in a free slot of
+  `local_caches` or pushes it; `cudd_local_cache_quit` `take()`s the slot). The list order differs
+  from C (C's list is LIFO), which is harmless: the only C readers of `localCaches` are ClearDead and
+  ClearAll, and both treat each cache independently. Defect: rows 560-561 of `api/api_map.csv` name
+  nonexistent `cudd_local_cache_add_to_list`/`_remove_from_list` and assign them to G5-approx
+  (they are core and inlined).
 
 ## Work packages
 
