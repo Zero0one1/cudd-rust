@@ -90,6 +90,26 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   conflicts (`CacheOp`, mod lists, PROGRESS) resolved as the union of both sides, identical to
   the g1a author's own resolution in 869f27a. Merged tree: 0 warnings, 73/73 tests,
   difftest_g3 8900–8999, core difftest 7700–7739 and lockstep_g1a/g3 salt 43 × 3: green.
+- 2026-12-13 `trans-v2-g1b` (9fd65f5) **merged**; it also brings g1a's a23e94c (ADD compose
+  family). At 9fd65f5: 0 warnings, 98/98 tests, no `unsafe`; core-fix commits aac423f/1110be0
+  only change visibility; `difftest/csrc/g1b_shim.c` (a 10-line `long double` byte copy) is built
+  only by `difftest/build.rs`, and the `cudd` crate has no build script. No duplicate
+  `estimate_cofactor`/`cudd_estimate_cofactor`/`cudd_unique_lookup` at 9fd65f5 or after the merge.
+  lockstep_g1b with fresh salts 61 and 862 at scale 5: ~210k G1b ops per salt (≈185k node results,
+  ≈125k scalar results) identical to C; skipped ≈5.3k per salt: TwoLiteralClauses (~2k) and
+  CofMinterm-on-constant (~1.3k) are C UB, reproduced with valgrind (invalid reads in
+  computeClauses cuddEssent.c:794 / in Cudd_CofMinterm; 0 errors on 300 compared-class calls);
+  LiteralSetIntersection/MaximallyExpand (~1k each) are precondition skips (largest cube = 0).
+  a23e94c had no tests, so the integrator wrote a scratch lockstep test (6 salts × 90 seeds,
+  ~51k calls per function, values + DagSize + hard counters): addCompose, addPermute,
+  addSwapVariables, addVectorCompose and addGeneralVectorCompose match C exactly (keys/dead
+  divergences only after cache statistics had diverged, live counts equal). addNonSimCompose:
+  37 value differences, 35 of which vanish when both caches are flushed and recomputed.
+  These are C defects, both reproduced in C: a cache key shared between branches makes results
+  cache-dependent (documented example f = x1, x1 := x0, x0 := x2 returns the constant 1 instead of x2,
+  with 2^18 and 2^20 caches), and a heap overflow at cuddCompose.c:1547
+  (`vect1[index] = NULL`, index ≥ lastsub; valgrind: 2 invalid writes). Merged tree: 0
+  warnings, 98/98 tests, lockstep, g1a, g1b and g3 with salt 63 × 2: green.
 
 ## Work packages
 
