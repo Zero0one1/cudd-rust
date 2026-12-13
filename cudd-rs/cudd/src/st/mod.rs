@@ -127,6 +127,7 @@ pub fn st_strhash<K: AsRef<[u8]> + ?Sized>(string: &K, modulus: i32) -> i32 {
     (if val < 0 { val.wrapping_neg() } else { val }) % modulus
 }
 
+#[doc(alias = "strcmp")]
 /// `strcmp` on the C-string view of two keys (sign of the first differing
 /// `unsigned char`), for tables created as `st_init_table(strcmp, st_strhash)`.
 pub fn st_strcmp<K: AsRef<[u8]> + ?Sized>(a: &K, b: &K) -> i32 {
@@ -147,6 +148,7 @@ pub fn st_strcmp<K: AsRef<[u8]> + ?Sized>(a: &K, b: &K) -> i32 {
 const NIL: u32 = u32::MAX;
 
 /// Symbol table entry (`st_table_entry`).
+#[doc(alias = "st_table_entry")]
 #[derive(Clone)]
 struct StTableEntry<K, V> {
     key: K,
@@ -155,6 +157,7 @@ struct StTableEntry<K, V> {
 }
 
 /// Symbol table (`st_table`).
+#[doc(alias = "st_table")]
 pub struct StTable<K, V> {
     compare: StCompareFn<K>,
     hash: StHashFn<K>,
@@ -178,6 +181,7 @@ impl<K, V> std::fmt::Debug for StTable<K, V> {
 }
 
 /// Symbol table generator (`st_generator`).
+#[doc(alias = "st_generator")]
 pub struct StGenerator<'a, K, V> {
     table: &'a StTable<K, V>,
     entry: u32,
@@ -323,7 +327,9 @@ impl<K, V> StTable<K, V> {
         }
     }
 
-    /// `do_hash`
+    /// Computes the hash of one entry.
+    ///
+    /// C origin: macro `do_hash` (same name).
     #[inline]
     fn do_hash(&self, key: &K) -> usize {
         (self.hash)(key, self.num_bins) as usize
@@ -331,6 +337,7 @@ impl<K, V> StTable<K, V> {
 
     /// `FIND_ENTRY`: returns the entry with `key` (or `NIL`) and its
     /// predecessor in the chain *before* the optional move-to-front.
+    #[doc(alias = "FIND_ENTRY", alias = "PTR_NOT_EQUAL", alias = "EQUAL")]
     fn find_entry(&self, hash_val: usize, key: &K) -> (u32, Option<u32>) {
         let mut prev = None;
         let mut ptr = self.bins[hash_val].get();
@@ -349,6 +356,7 @@ impl<K, V> StTable<K, V> {
 
     /// Allocates a new entry pushed at the head of bin `hash_val` (the body
     /// of `ADD_DIRECT` after the density check).
+    #[doc(alias = "ADD_DIRECT")]
     fn push_entry(&mut self, hash_val: usize, key: K, record: V) -> u32 {
         let e = StTableEntry {
             key,
@@ -582,6 +590,8 @@ impl<K, V> StTable<K, V> {
     /// `rehash`: grows the bin array by `grow_factor` (made odd) and
     /// reinserts every entry at the head of its new chain, visiting the old
     /// bins in order.
+    ///
+    /// C origin: static `rehash` (same name).
     fn rehash(&mut self) -> i32 {
         let old_bins = std::mem::take(&mut self.bins);
         let old_num_bins = self.num_bins;

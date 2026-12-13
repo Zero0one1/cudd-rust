@@ -63,6 +63,7 @@ impl std::fmt::Debug for MtrNode {
 }
 
 /// Multiway tree node (`struct MtrNode_`).
+#[doc(alias = "MtrNode_")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MtrNodeData {
     /// Flags (`MTR_TERMINAL`, `MTR_SOFT`, `MTR_FIXED`, `MTR_NEWNODE`).
@@ -85,18 +86,21 @@ pub struct MtrNodeData {
 
 impl MtrNodeData {
     /// `MTR_SET(node, flag)`
+    #[doc(alias = "MTR_SET")]
     #[inline]
     pub fn set(&mut self, flag: MtrHalfWord) {
         self.flags |= flag;
     }
 
     /// `MTR_RESET(node, flag)`
+    #[doc(alias = "MTR_RESET")]
     #[inline]
     pub fn reset(&mut self, flag: MtrHalfWord) {
         self.flags &= !flag;
     }
 
     /// `MTR_TEST(node, flag)` (non-zero iff any bit of `flag` is set).
+    #[doc(alias = "MTR_TEST")]
     #[inline]
     pub fn test(&self, flag: MtrHalfWord) -> bool {
         self.flags & flag != 0

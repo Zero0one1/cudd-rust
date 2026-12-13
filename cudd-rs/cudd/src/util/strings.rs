@@ -65,6 +65,8 @@ pub fn util_file_search(file: &str, path: Option<&str>, mode: &str) -> Option<St
 
 /// Checks user permissions for a file (non-`UNIX` branch: try to `fopen` it
 /// with `mode`, with `"x"` treated as `"r"`).
+///
+/// C origin: static `check_file` (same name).
 fn check_file(filename: &str, mode: &str) -> bool {
     let mode = if mode == "x" { "r" } else { mode };
     match mode {

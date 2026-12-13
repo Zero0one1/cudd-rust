@@ -172,7 +172,7 @@ fn random_flags(rng: &mut Rng, allow_terminal: bool) -> u32 {
 }
 
 fn run_groups(seed: u64, ops: usize) -> usize {
-    let mut rng = Rng::new(seed);
+    let mut rng = Rng::seeded(seed);
     let n = rng.range(1, 40) as u32;
     let allow_terminal = rng.chance(1, 4);
     let mut a = MtrArena::new();
@@ -355,11 +355,13 @@ fn c_find_group_would_crash(root: *mut CMtrNode, low: u32, size: u32) -> bool {
 #[test]
 fn mtr_group_sequences_match_c() {
     let mut checks = 0;
-    for seed in 0..300u64 {
+    for seed in 0..scaled(300) as u64 {
         checks += run_groups(seed * 104729 + 1, 150);
     }
     eprintln!(
-        "mtr difftest: 300 trees x 150 ops, {} tree comparisons, {} FindGroup requests skipped on the C side",
+        "mtr difftest (salt {}): {} trees x 150 ops, {} tree comparisons, {} FindGroup requests skipped on the C side",
+        salt(),
+        scaled(300),
         checks,
         SKIPPED_FIND.with(|s| s.get())
     );
@@ -369,8 +371,8 @@ fn mtr_group_sequences_match_c() {
 /// MakeFirstChild, MakeLastChild, MakeNextSibling, CopyTree, FreeTree.
 #[test]
 fn mtr_basic_constructors_match_c() {
-    for seed in 0..200u64 {
-        let mut rng = Rng::new(seed);
+    for seed in 0..scaled(200) as u64 {
+        let mut rng = Rng::seeded(seed);
         let mut a = MtrArena::new();
         let rroot = a.init_tree();
         let croot = unsafe { Mtr_InitTree() };
@@ -439,9 +441,10 @@ fn mtr_basic_constructors_match_c() {
 /// `Mtr_ReadGroups` on random (often malformed) group files.
 #[test]
 fn mtr_read_groups_match_c() {
-    let mut rng = Rng::new(4242);
+    let mut rng = Rng::seeded(4242);
     let mut accepted = 0;
-    for case in 0..3000 {
+    let mut skipped_long = 0;
+    for case in 0..scaled(3000) {
         let nleaves = rng.range(1, 30) as c_int;
         let mut text = String::new();
         for _ in 0..rng.below(8) {
@@ -460,6 +463,15 @@ fn mtr_read_groups_match_c() {
         }
         if rng.chance(1, 4) {
             text.push_str(&"F".repeat(rng.range(30, 34) as usize));
+        }
+        // Undefined behaviour in C: `fscanf("%s")` writes tokens longer
+        // than 32 characters past `char attrib[33]`, and gcc -O2 then drops
+        // the `strlen(attrib) > 32` check, so the compiled library accepts
+        // some over-long flag strings that the C source rejects. The Rust
+        // port follows the source; such inputs are not compared.
+        if text.split_ascii_whitespace().any(|t| t.len() > 32) {
+            skipped_long += 1;
+            continue;
         }
         let mut bytes = text.clone().into_bytes();
         let c = unsafe {
@@ -481,6 +493,11 @@ fn mtr_read_groups_match_c() {
             unsafe { Mtr_FreeTree(c) };
         }
     }
-    eprintln!("mtr ReadGroups difftest: 3000 inputs, {} accepted", accepted);
+    eprintln!(
+        "mtr ReadGroups difftest: {} inputs, {} accepted, {} skipped (token longer than 32)",
+        scaled(3000),
+        accepted,
+        skipped_long
+    );
     assert!(accepted > 300);
 }

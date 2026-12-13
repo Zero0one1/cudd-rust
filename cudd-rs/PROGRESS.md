@@ -12,7 +12,7 @@ gates that apply pass). Never mark `verified` with failing or skipped checks.
 |----|---------|--------|---------------|
 | P0-core | cuddInt.h, cudd.h types, cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI (manager/vars/ref/read/set), cuddBddIte, cuddUtil (core subset) | todo | |
 | P0-test | oracle helpers, `assert_invariants`, `difftest` crate + FFI + random-op generator | todo | with P0-core |
-| P0-support | st/, mtr/, epd/, util/ (cpu time, strings), cuddApa | verified (see notes) | Branch `trans-v2-support`. Ported: st.c (all functions), mtrBasic.c + mtrGroup.c (all), epd.c (all but EpdAlloc/EpdFree), util/ (see "P0-support API"), cuddApa.c (all). Gates: zero warnings, `cargo test --workspace` green (~6 s), no `unsafe` in `cudd`; ported testst.c (5/5 ok) and testmtr.c (matches `mtr/test.out` under the `test_mtr.test` filter); `support-difftest` vs libcudd.a all green (numbers in Log). Not verifiable against C: `util_cpu_time`/`util_cpu_ctime`/`util_print_cpu_stats`/`getSoftDataLimit` read `/proc` (format checked, values are machine state). `Cudd_ApaCountMinterm`/`PrintMinterm`/`PrintMintermExp`/`PrintDensity` are verified through `ApaDdView` over the C DAG; the `DdManager` impl of `ApaDdView` is pending (P0-core). |
+| P0-support | st/, mtr/, epd/, util/ (cpu time, strings), cuddApa | verified (see notes) | Branch `trans-v2-support`. Ported: st.c (all functions), mtrBasic.c + mtrGroup.c (all), epd.c (all but EpdAlloc/EpdFree), util/ (see "P0-support API"), cuddApa.c (all). Gates: zero warnings, `cargo test --workspace` green (~6 s), no `unsafe` in `cudd`; ported testst.c (5/5 ok) and testmtr.c (matches `mtr/test.out` under the `test_mtr.test` filter); `support-difftest` vs libcudd.a all green with committed seeds and with salts 1/2/3/77 at scale 10 (numbers in Log; re-run instructions under "Re-running the differential tests"). Not verifiable against C: `util_cpu_time`/`util_cpu_ctime`/`util_print_cpu_stats`/`getSoftDataLimit` read `/proc` (format checked, values are machine state). `Cudd_ApaCountMinterm`/`PrintMinterm`/`PrintMintermExp`/`PrintDensity` are verified through `ApaDdView` over the C DAG; the `DdManager` impl of `ApaDdView` is pending (P0-core). |
 | G1-bdd | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (rest) | todo | |
 | G2-reorder | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddLevelQ, cuddInteract | todo | |
 | G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | todo | |
@@ -85,11 +85,18 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   `None`. `Mtr_ReadGroups` leaks the partial tree on an unknown flag letter; Rust frees it.
   `Mtr_PrintTree` prints handle numbers where C prints addresses (the C test filters addresses).
   `Mtr_PrintTree`/`Mtr_PrintGroups` take a writer instead of writing to `stdout`.
+  `Mtr_ReadGroups`: `fscanf("%s")` into `char attrib[33]` overflows for flag tokens longer than 32
+  characters (undefined behaviour), and gcc -O2 removes the following `strlen(attrib) > 32`
+  check, so the built libcudd.a accepts some 33-36 character flag strings. Rust follows the
+  source and rejects every token longer than 32 (unit-tested in `support_mtr.rs`); the difftest
+  skips such inputs.
 - epd: `EpdGetString` and `EpdGetExponentDecimal` dereference NULL when `%e` has no `e`
   (decimal mantissa NaN/inf: unrecognised NaNs, or binary exponents near -1074 where
   `pow(10, -324)` underflows); Rust returns the `%e` text / 0.
-- apa: `Cudd_ApaPrintExponential` with `precision <= 0` may read `decimal[-1]`; Rust treats it as
-  even. `Cudd_ApaCountMinterm` hands out shared or fresh arrays and frees by reference count; Rust
+- apa: `Cudd_ApaPrintExponential` with `precision <= 0` reads `decimal[first + precision]` and
+  the digit before it, which for negative enough precisions lie before the array (out-of-bounds
+  read). Rust reads digits outside the array as 0 (like the in-range digits before `first`), never
+  panics, prints only the exponent (`e+NN`) and returns 1; `first + precision` saturates. `Cudd_ApaCountMinterm` hands out shared or fresh arrays and frees by reference count; Rust
   returns owned copies (same values, same caching rule).
 - util: `util_cpu_time`, `util_cpu_ctime`, `util_print_cpu_stats`, `getSoftDataLimit` read
   `/proc` instead of calling `times`/`getrusage`/`getrlimit` (no libc in safe Rust); CLK_TCK is
@@ -103,6 +110,18 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   cuddSubsetHB.c, cuddDecomp.c) cannot reproduce C's order; they will be deterministic but
   different. Where golden outputs are affected, compare modulo order (C's own tests already filter
   addresses).
+
+## Re-running the differential tests
+
+`cargo test -p support-difftest` uses the committed seeds. Two environment variables let
+verifiers run fresh sequences without patching code:
+
+- `CUDD_DIFFTEST_SALT=<u64>`: mixes the salt into every test seed (0 or unset = committed seeds).
+- `CUDD_DIFFTEST_SCALE=<n>`: multiplies the number of tables/trees/operations/cases by `n`.
+
+Example: `CUDD_DIFFTEST_SALT=1 CUDD_DIFFTEST_SCALE=10 cargo test --release -p support-difftest --
+--nocapture` (prints per-test counts, including inputs skipped because C has undefined behaviour
+on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.temp/cinstall`).
 
 ## Log
 
@@ -118,3 +137,14 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   arrays, printf 200000 values x 6 conversions, util_print_time 20000. Mutation checks: injected
   bugs in st rehash, mtr MakeGroup/ReorderGroups/SwapGroups, epd IsNanOrInf, apa conversion and
   rounding, util_qsort thresholds are all detected.
+- 2026-12-13 (P0-support, review fixes): integrator's fresh-seed run (salt 1, x10) found
+  `Mtr_ReadGroups` accepting over-long flag tokens in the C build (UB, see Deviations); the
+  difftest now skips tokens longer than 32 characters and Rust's rejection is unit-tested. Seeds
+  and counts are overridable (`CUDD_DIFFTEST_SALT`, `CUDD_DIFFTEST_SCALE`). `apa_print_exponential`
+  no longer panics for negative precisions. `#[doc(alias)]` added to private helpers and C-named
+  types (`FIND_ENTRY`, `ADD_DIRECT`, `DD_LSDIGIT`, `cuddApaCountMintermAux`, `MTR_TEST`, ...);
+  items whose Rust name equals the C name (`rehash`, `qst`, `check_file`, `do_hash`) carry a
+  "C origin" doc line instead, because rustdoc rejects an alias equal to the item name. All
+  difftests pass with committed seeds and with salts 1, 2, 3, 77 at scale 10 (per salt: st 1200
+  tables / 114000 order comparisons, mtr 450000 tree comparisons, ~3600 of 30000 ReadGroups
+  inputs accepted and ~3000 skipped as over-long, epd 4M ops, apa 600000 cases).
