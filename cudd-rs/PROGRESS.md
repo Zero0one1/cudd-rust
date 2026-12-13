@@ -516,6 +516,30 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   - `difftest_g3` seeds 793001-793200 × 3000 steps: 200/200 ok.
   - `oracle_g3_reorder` and `oracle_mutation_gaps` 5/5 on the merged tree.
   - Workspace at salt 79321: 0 warnings, rustdoc 0, 329/329.
+- 2026-12-13 perf2 4f2a99a MERGED (7f44416).
+  - No `unsafe` under `cudd/`. The new `unsafe` blocks are only C FFI, in `bench/src/mgr.rs` and
+    `difftest/tests/window_conv_mult.rs`.
+  - G2 fix 5b9fde0 checked against cuddWindow.c. C re-runs ddWindow3/ddWindow4 after the conv
+    variants only under `#ifdef DD_DEBUG`.
+  - `window_conv_mult` fails on 0c38921 (before the fix) and passes after it.
+  - reord-win3-conv:11 and reord-win4-conv:11: slots and the other hard counters equal C's.
+  - Bench counter fingerprint, 52 workloads: identical at 5b9fde0, 4f2a99a and the merged tree.
+  - Agent's gate (verify.sh) on the trial merge with salt 80417: VERIFY OK.
+    - difftest 300/300, GC pressure 200/200, g3 200/200.
+    - g4a/g4b pass at the default salt and at 80417.
+  - reorder_g2 17/17, reorder_g4b 4/4 and window_conv_mult 1/1 at salt 80419, with overflow
+    checks on.
+  - spec `rust_port` 7/7 at SPEC_SEED=80420, 200 cases.
+  - capi run_diff 7/7 identical.
+  - Timing spot check (min of 5, machine load about 5):
+
+    | Workload | Rust/C | RESULTS.md |
+    |---|---|---|
+    | queens:10 | 0.73 | – |
+    | reord-sift-conv:12 | 1.03 | 0.98 |
+    | reord-exact:6 | 1.02 | 1.09 |
+
+  - Workspace at salt 80418: 0 warnings, rustdoc 0, 330/330 (31 ignored).
 
 ## Work packages
 
