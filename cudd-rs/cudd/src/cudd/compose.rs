@@ -1,13 +1,9 @@
 //! Functional composition and variable permutation of DDs (port of
 //! `cuddCompose.c`).
-//!
-//! The ADD functions of this file (`Cudd_addCompose`, `Cudd_addPermute`,
-//! `Cudd_addSwapVariables`, `Cudd_addVectorCompose`,
-//! `Cudd_addGeneralVectorCompose`, `Cudd_addNonSimCompose` and their
-//! recursive steps) need `cuddAddIteRecur`, `cuddAddApplyRecur` and
-//! `cuddAddExistAbstractRecur` from G3 and are not ported yet.
 
+use super::add_apply::DdAop;
 use super::cache::CacheOp;
+use super::cudd_h::*;
 use super::cudd_int::*;
 use super::lcache::DdHashTable;
 
@@ -34,6 +30,74 @@ impl DdManager {
         }
         self.timeout_handler_check();
         res
+    }
+
+    /// Port of `Cudd_addCompose`: substitutes `g` for x_v in the ADD for
+    /// `f`. `g` must be a 0-1 ADD.
+    ///
+    /// Returns the composed ADD if successful; `None` otherwise.
+    #[doc(alias = "Cudd_addCompose")]
+    pub fn add_compose(&mut self, f: DdNode, g: DdNode, v: i32) -> Option<DdNode> {
+        /* Sanity check. */
+        if v < 0 || v >= self.size {
+            return None;
+        }
+
+        let proj = self.vars[v as usize];
+        let mut res;
+        loop {
+            self.reordered = 0;
+            res = self.cudd_add_compose_recur(f, g, proj);
+            if self.reordered != 1 {
+                break;
+            }
+        }
+        self.timeout_handler_check();
+        res
+    }
+
+    /// Port of `Cudd_addPermute`: permutes the variables of an ADD.
+    ///
+    /// The i-th entry of `permut` holds the index of the variable that is to
+    /// substitute the i-th variable.
+    #[doc(alias = "Cudd_addPermute")]
+    pub fn add_permute(&mut self, node: DdNode, permut: &[i32]) -> Option<DdNode> {
+        let mut res;
+        loop {
+            self.reordered = 0;
+            let mut table = DdHashTable::cudd_hash_table_init(self, 1, 2)?;
+            /* Recursively solve the problem. */
+            res = self.cudd_add_permute_recur(&mut table, node, permut);
+            if let Some(r) = res {
+                self.cudd_ref(r);
+            }
+            /* Dispose of local cache. */
+            table.cudd_hash_table_quit(self);
+            if self.reordered != 1 {
+                break;
+            }
+        }
+        if let Some(r) = res {
+            self.cudd_deref(r);
+        }
+        self.timeout_handler_check();
+        res
+    }
+
+    /// Port of `Cudd_addSwapVariables`: swaps two sets of variables of the
+    /// same size (`x` and `y`) in the ADD `f`. The two sets are assumed to be
+    /// disjoint.
+    #[doc(alias = "Cudd_addSwapVariables")]
+    pub fn add_swap_variables(&mut self, f: DdNode, x: &[DdNode], y: &[DdNode], n: i32) -> Option<DdNode> {
+        let mut permut: Vec<i32> = (0..self.size).collect();
+        for i in 0..n as usize {
+            let j = self.index_of(x[i]) as usize;
+            let k = self.index_of(y[i]) as usize;
+            permut[j] = k as i32;
+            permut[k] = j as i32;
+        }
+
+        self.add_permute(f, &permut)
     }
 
     /// Port of `Cudd_bddPermute`: permutes the variables of a BDD.
@@ -141,6 +205,199 @@ impl DdManager {
         }
 
         self.bdd_permute(b, &permut)
+    }
+
+    /// Port of `Cudd_addVectorCompose`: composes an ADD with a vector of 0-1
+    /// ADDs (simultaneous composition). There must be an entry in `vector`
+    /// for each variable in the manager; variables that are not substituted
+    /// get their ADD projection function.
+    #[doc(alias = "Cudd_addVectorCompose")]
+    pub fn add_vector_compose(&mut self, f: DdNode, vector: &[DdNode]) -> Option<DdNode> {
+        let mut res;
+        loop {
+            self.reordered = 0;
+            /* Initialize local cache. */
+            let mut table = DdHashTable::cudd_hash_table_init(self, 1, 2)?;
+
+            /* Find deepest real substitution. */
+            let mut deepest = self.size - 1;
+            while deepest >= 0 {
+                let i = self.invperm[deepest as usize];
+                if !self.dd_is_ith_add_var(vector[i as usize], i as u32) {
+                    break;
+                }
+                deepest -= 1;
+            }
+
+            /* Recursively solve the problem. */
+            res = self.cudd_add_vector_compose_recur(&mut table, f, vector, deepest);
+            if let Some(r) = res {
+                self.cudd_ref(r);
+            }
+
+            /* Dispose of local cache. */
+            table.cudd_hash_table_quit(self);
+            if self.reordered != 1 {
+                break;
+            }
+        }
+
+        if let Some(r) = res {
+            self.cudd_deref(r);
+        }
+        self.timeout_handler_check();
+        res
+    }
+
+    /// Port of `Cudd_addGeneralVectorCompose`: composes an ADD with a vector
+    /// of ADDs: `vector_on[i]` is substituted for x_i and `vector_off[i]` for
+    /// x_i' (simultaneous composition).
+    #[doc(alias = "Cudd_addGeneralVectorCompose")]
+    pub fn add_general_vector_compose(
+        &mut self,
+        f: DdNode,
+        vector_on: &[DdNode],
+        vector_off: &[DdNode],
+    ) -> Option<DdNode> {
+        let mut res;
+        loop {
+            self.reordered = 0;
+            /* Initialize local cache. */
+            let mut table = DdHashTable::cudd_hash_table_init(self, 1, 2)?;
+
+            /* Find deepest real substitution. */
+            let mut deepest = self.size - 1;
+            while deepest >= 0 {
+                let i = self.invperm[deepest as usize] as usize;
+                if !self.dd_is_ith_add_var_pair(vector_on[i], vector_off[i], i as u32) {
+                    break;
+                }
+                deepest -= 1;
+            }
+
+            /* Recursively solve the problem. */
+            res = self.cudd_add_general_vector_compose_recur(&mut table, f, vector_on, vector_off, deepest);
+            if let Some(r) = res {
+                self.cudd_ref(r);
+            }
+
+            /* Dispose of local cache. */
+            table.cudd_hash_table_quit(self);
+            if self.reordered != 1 {
+                break;
+            }
+        }
+
+        if let Some(r) = res {
+            self.cudd_deref(r);
+        }
+        self.timeout_handler_check();
+        res
+    }
+
+    /// Port of `Cudd_addNonSimCompose`: composes an ADD with a vector of 0-1
+    /// ADDs (non-simultaneous composition: the variables farther from the
+    /// roots in the order are substituted first).
+    #[doc(alias = "Cudd_addNonSimCompose")]
+    pub fn add_non_sim_compose(&mut self, f: DdNode, vector: &[DdNode]) -> Option<DdNode> {
+        /* The cache entry for this function is composed of three parts:
+        ** f itself, the replacement relation, and the cube of the
+        ** variables being substituted.
+        ** The replacement relation is the product of the terms (yi EXNOR gi).
+        ** This apporach allows us to use the global cache for this function,
+        ** with great savings in memory with respect to using arrays for the
+        ** cache entries.
+        ** First we build replacement relation and cube of substituted
+        ** variables from the vector specifying the desired composition.
+        */
+        let mut key = self.dd_one();
+        self.cudd_ref(key);
+        let mut cube = self.dd_one();
+        self.cudd_ref(cube);
+        let mut i = self.size - 1;
+        while i >= 0 {
+            if self.dd_is_ith_add_var(vector[i as usize], i as u32) {
+                i -= 1;
+                continue;
+            }
+            let var = match self.add_ith_var(i) {
+                Some(v) => v,
+                None => {
+                    self.recursive_deref(key);
+                    self.recursive_deref(cube);
+                    return None;
+                }
+            };
+            self.cudd_ref(var);
+            /* Update cube. */
+            let tmp = match self.add_apply(DdAop::Times, var, cube) {
+                Some(t) => t,
+                None => {
+                    self.recursive_deref(key);
+                    self.recursive_deref(cube);
+                    self.recursive_deref(var);
+                    return None;
+                }
+            };
+            self.cudd_ref(tmp);
+            self.recursive_deref(cube);
+            cube = tmp;
+            /* Update replacement relation. */
+            let piece = match self.add_apply(DdAop::Xnor, var, vector[i as usize]) {
+                Some(p) => p,
+                None => {
+                    self.recursive_deref(key);
+                    self.recursive_deref(var);
+                    return None;
+                }
+            };
+            self.cudd_ref(piece);
+            self.recursive_deref(var);
+            let tmp = match self.add_apply(DdAop::Times, key, piece) {
+                Some(t) => t,
+                None => {
+                    self.recursive_deref(key);
+                    self.recursive_deref(piece);
+                    return None;
+                }
+            };
+            self.cudd_ref(tmp);
+            self.recursive_deref(key);
+            self.recursive_deref(piece);
+            key = tmp;
+            i -= 1;
+        }
+
+        /* Now try composition, until no reordering occurs. */
+        let mut res;
+        loop {
+            /* Find real substitution with largest index. */
+            let mut lastsub = self.size - 1;
+            while lastsub >= 0 {
+                if !self.dd_is_ith_add_var(vector[lastsub as usize], lastsub as u32) {
+                    break;
+                }
+                lastsub -= 1;
+            }
+
+            /* Recursively solve the problem. */
+            self.reordered = 0;
+            res = self.cudd_add_non_sim_compose_recur(f, vector, key, cube, lastsub + 1);
+            if let Some(r) = res {
+                self.cudd_ref(r);
+            }
+            if self.reordered != 1 {
+                break;
+            }
+        }
+
+        self.recursive_deref(key);
+        self.recursive_deref(cube);
+        if let Some(r) = res {
+            self.cudd_deref(r);
+        }
+        self.timeout_handler_check();
+        res
     }
 
     /// Port of `Cudd_bddVectorCompose`: composes a BDD with a vector of
@@ -480,6 +737,452 @@ impl DdManager {
         }
         self.cudd_deref(res);
         Some(res.not_cond(ff != f))
+    }
+
+    /// Port of `cuddAddComposeRecur`: performs the recursive step of
+    /// `Cudd_addCompose`.
+    #[doc(alias = "cuddAddComposeRecur")]
+    pub(crate) fn cudd_add_compose_recur(&mut self, f: DdNode, g: DdNode, proj: DdNode) -> Option<DdNode> {
+        let v = self.perm[self.index_of(proj) as usize];
+        let topf = self.cudd_i(self.index_of(f));
+
+        /* Terminal case. Subsumes the test for constant f. */
+        if topf > v {
+            return Some(f);
+        }
+
+        /* Check cache. */
+        if let Some(r) = self.cudd_cache_lookup(DD_ADD_COMPOSE_RECUR_TAG, f, g, proj) {
+            return Some(r);
+        }
+
+        if self.check_whether_to_give_up() {
+            return None;
+        }
+
+        let r;
+        if topf == v {
+            /* Compose. */
+            let f1 = self.cudd_t(f);
+            let f0 = self.cudd_e(f);
+            r = self.cudd_add_ite_recur(g, f1, f0)?;
+        } else {
+            /* Compute cofactors of f and g. Remember the index of the top
+            ** variable.
+            */
+            let topg = self.cudd_i(self.index_of(g));
+            let topindex;
+            let (f1, f0);
+            if topf > topg {
+                topindex = self.index_of(g);
+                f1 = f;
+                f0 = f;
+            } else {
+                topindex = self.index_of(f);
+                f1 = self.cudd_t(f);
+                f0 = self.cudd_e(f);
+            }
+            let (g1, g0) = if topg > topf { (g, g) } else { (self.cudd_t(g), self.cudd_e(g)) };
+            /* Recursive step. */
+            let t = self.cudd_add_compose_recur(f1, g1, proj)?;
+            self.cudd_ref(t);
+            let e = match self.cudd_add_compose_recur(f0, g0, proj) {
+                Some(e) => e,
+                None => {
+                    self.recursive_deref(t);
+                    return None;
+                }
+            };
+            self.cudd_ref(e);
+
+            if t == e {
+                r = t;
+            } else {
+                r = match self.cudd_unique_inter(topindex as i32, t, e) {
+                    Some(r) => r,
+                    None => {
+                        self.recursive_deref(t);
+                        self.recursive_deref(e);
+                        return None;
+                    }
+                };
+            }
+            self.cudd_deref(t);
+            self.cudd_deref(e);
+        }
+
+        self.cudd_cache_insert(DD_ADD_COMPOSE_RECUR_TAG, f, g, proj, r);
+
+        Some(r)
+    }
+
+    /// Port of `cuddAddPermuteRecur`: implements the recursive step of
+    /// `Cudd_addPermute`.
+    ///
+    /// C returns NULL without dereferencing `T` and `E` when building the
+    /// projection variable fails; the port keeps that.
+    #[doc(alias = "cuddAddPermuteRecur")]
+    fn cudd_add_permute_recur(&mut self, table: &mut DdHashTable, node: DdNode, permut: &[i32]) -> Option<DdNode> {
+        /* Check for terminal case of constant node. */
+        if self.is_constant_int(node) {
+            return Some(node);
+        }
+
+        /* If problem already solved, look up answer and return. */
+        if self.node(node).ref_ != 1 {
+            if let Some(res) = table.cudd_hash_table_lookup1(self, node) {
+                return Some(res);
+            }
+        }
+
+        /* Split and recur on children of this node. */
+        let t = self.cudd_add_permute_recur(table, self.cudd_t(node), permut)?;
+        self.cudd_ref(t);
+        let e = match self.cudd_add_permute_recur(table, self.cudd_e(node), permut) {
+            Some(e) => e,
+            None => {
+                self.recursive_deref(t);
+                return None;
+            }
+        };
+        self.cudd_ref(e);
+
+        /* Move variable that should be in this position to this position
+        ** by creating a single var ADD for that variable, and calling
+        ** cuddAddIteRecur with the T and E we just created.
+        */
+        let index = permut[self.index_of(node) as usize];
+        let (one, zero) = (self.dd_one(), self.dd_zero());
+        let var = self.cudd_unique_inter(index, one, zero)?;
+        self.cudd_ref(var);
+        let res = match self.cudd_add_ite_recur(var, t, e) {
+            Some(r) => r,
+            None => {
+                self.recursive_deref(var);
+                self.recursive_deref(t);
+                self.recursive_deref(e);
+                return None;
+            }
+        };
+        self.cudd_ref(res);
+        self.recursive_deref(var);
+        self.recursive_deref(t);
+        self.recursive_deref(e);
+
+        /* Do not keep the result if the reference count is only 1, since
+        ** it will not be visited again.
+        */
+        if self.node(node).ref_ != 1 {
+            let fanout = (self.node(node).ref_ as isize) - 1; /* cuddSatDec */
+            if table.cudd_hash_table_insert1(self, node, res, fanout) == 0 {
+                self.recursive_deref(res);
+                return None;
+            }
+        }
+        self.cudd_deref(res);
+        Some(res)
+    }
+
+    /// Port of `cuddAddVectorComposeRecur`: performs the recursive step of
+    /// `Cudd_addVectorCompose`.
+    #[doc(alias = "cuddAddVectorComposeRecur")]
+    fn cudd_add_vector_compose_recur(
+        &mut self,
+        table: &mut DdHashTable,
+        f: DdNode,
+        vector: &[DdNode],
+        deepest: i32,
+    ) -> Option<DdNode> {
+        /* If we are past the deepest substitution, return f. */
+        if self.cudd_i(self.index_of(f)) > deepest {
+            return Some(f);
+        }
+
+        if let Some(res) = table.cudd_hash_table_lookup1(self, f) {
+            return Some(res);
+        }
+
+        /* Split and recur on children of this node. */
+        let t = self.cudd_add_vector_compose_recur(table, self.cudd_t(f), vector, deepest)?;
+        self.cudd_ref(t);
+        let e = match self.cudd_add_vector_compose_recur(table, self.cudd_e(f), vector, deepest) {
+            Some(e) => e,
+            None => {
+                self.recursive_deref(t);
+                return None;
+            }
+        };
+        self.cudd_ref(e);
+
+        /* Retrieve the 0-1 ADD for the current top variable and call
+        ** cuddAddIteRecur with the T and E we just created.
+        */
+        let v = vector[self.index_of(f) as usize];
+        let res = match self.cudd_add_ite_recur(v, t, e) {
+            Some(r) => r,
+            None => {
+                self.recursive_deref(t);
+                self.recursive_deref(e);
+                return None;
+            }
+        };
+        self.cudd_ref(res);
+        self.recursive_deref(t);
+        self.recursive_deref(e);
+
+        /* Do not keep the result if the reference count is only 1, since
+        ** it will not be visited again
+        */
+        if self.node(f).ref_ != 1 {
+            let fanout = (self.node(f).ref_ as isize) - 1; /* cuddSatDec */
+            if table.cudd_hash_table_insert1(self, f, res, fanout) == 0 {
+                self.recursive_deref(res);
+                return None;
+            }
+        }
+        self.cudd_deref(res);
+        Some(res)
+    }
+
+    /// Port of `cuddAddGeneralVectorComposeRecur`: performs the recursive
+    /// step of `Cudd_addGeneralVectorCompose`.
+    #[doc(alias = "cuddAddGeneralVectorComposeRecur")]
+    fn cudd_add_general_vector_compose_recur(
+        &mut self,
+        table: &mut DdHashTable,
+        f: DdNode,
+        vector_on: &[DdNode],
+        vector_off: &[DdNode],
+        deepest: i32,
+    ) -> Option<DdNode> {
+        /* If we are past the deepest substitution, return f. */
+        if self.cudd_i(self.index_of(f)) > deepest {
+            return Some(f);
+        }
+
+        if let Some(res) = table.cudd_hash_table_lookup1(self, f) {
+            return Some(res);
+        }
+
+        /* Split and recur on children of this node. */
+        let t_ = self.cudd_add_general_vector_compose_recur(table, self.cudd_t(f), vector_on, vector_off, deepest)?;
+        self.cudd_ref(t_);
+        let e_ = match self.cudd_add_general_vector_compose_recur(table, self.cudd_e(f), vector_on, vector_off, deepest)
+        {
+            Some(e) => e,
+            None => {
+                self.recursive_deref(t_);
+                return None;
+            }
+        };
+        self.cudd_ref(e_);
+
+        /* Retrieve the compose ADDs for the current top variable and call
+        ** cuddAddApplyRecur with the T and E we just created.
+        */
+        let idx = self.index_of(f) as usize;
+        let t = match self.cudd_add_apply_recur(DdAop::Times, vector_on[idx], t_) {
+            Some(t) => t,
+            None => {
+                self.recursive_deref(t_);
+                self.recursive_deref(e_);
+                return None;
+            }
+        };
+        self.cudd_ref(t);
+        let e = match self.cudd_add_apply_recur(DdAop::Times, vector_off[idx], e_) {
+            Some(e) => e,
+            None => {
+                self.recursive_deref(t_);
+                self.recursive_deref(e_);
+                self.recursive_deref(t);
+                return None;
+            }
+        };
+        self.cudd_ref(e);
+        let res = match self.cudd_add_apply_recur(DdAop::Plus, t, e) {
+            Some(r) => r,
+            None => {
+                self.recursive_deref(t_);
+                self.recursive_deref(e_);
+                self.recursive_deref(t);
+                self.recursive_deref(e);
+                return None;
+            }
+        };
+        self.cudd_ref(res);
+        self.recursive_deref(t_);
+        self.recursive_deref(e_);
+        self.recursive_deref(t);
+        self.recursive_deref(e);
+
+        /* Do not keep the result if the reference count is only 1, since
+        ** it will not be visited again
+        */
+        if self.node(f).ref_ != 1 {
+            let fanout = (self.node(f).ref_ as isize) - 1; /* cuddSatDec */
+            if table.cudd_hash_table_insert1(self, f, res, fanout) == 0 {
+                self.recursive_deref(res);
+                return None;
+            }
+        }
+        self.cudd_deref(res);
+        Some(res)
+    }
+
+    /// Port of `cuddAddNonSimComposeRecur`: performs the recursive step of
+    /// `Cudd_addNonSimCompose`.
+    ///
+    /// `vector` has `DdNode::NULL` entries where C has `NULL`. In C the
+    /// cofactor arrays have `lastsub` entries but are indexed with the index
+    /// of the top variable, which can be `>= lastsub` when a variable that is
+    /// not substituted lies above a substituted one in the order (a heap
+    /// overflow in C). The port sizes the arrays to cover that index and
+    /// reads such entries as NULL; for these inputs C's behaviour is
+    /// undefined.
+    #[doc(alias = "cuddAddNonSimComposeRecur")]
+    fn cudd_add_non_sim_compose_recur(
+        &mut self,
+        f: DdNode,
+        vector: &[DdNode],
+        key: DdNode,
+        cube: DdNode,
+        lastsub: i32,
+    ) -> Option<DdNode> {
+        /* If we are past the deepest substitution, return f. */
+        if cube == self.dd_one() || self.is_constant_int(f) {
+            return Some(f);
+        }
+
+        /* If problem already solved, look up answer and return. */
+        if let Some(r) = self.cudd_cache_lookup(DD_ADD_NON_SIM_COMPOSE_TAG, f, key, cube) {
+            return Some(r);
+        }
+
+        if self.check_whether_to_give_up() {
+            return None;
+        }
+
+        /* Find top variable. we just need to look at f, key, and cube,
+        ** because all the varibles in the gi are in key.
+        */
+        let topf = self.cudd_i(self.index_of(f));
+        let topk = self.cudd_i(self.index_of(key));
+        let mut top = std::cmp::min(topf, topk);
+        let topc = self.cudd_i(self.index_of(cube));
+        top = std::cmp::min(top, topc);
+        let index = self.invperm[top as usize] as u32;
+
+        /* Compute the cofactors. */
+        let (f1, f0) = if topf == top { (self.cudd_t(f), self.cudd_e(f)) } else { (f, f) };
+        let cube1;
+        let (key1, key0);
+        if topc == top {
+            cube1 = self.cudd_t(cube);
+            /* We want to eliminate vector[index] from key. Otherwise
+            ** cache performance is severely affected. Hence we
+            ** existentially quantify the variable with index "index" from key.
+            */
+            let var = self.add_ith_var(index as i32)?;
+            self.cudd_ref(var);
+            let k1 = match self.cudd_add_exist_abstract_recur(key, var) {
+                Some(k) => k,
+                None => {
+                    self.recursive_deref(var);
+                    return None;
+                }
+            };
+            self.cudd_ref(k1);
+            self.recursive_deref(var);
+            key1 = k1;
+            key0 = k1;
+        } else {
+            cube1 = cube;
+            if topk == top {
+                key1 = self.cudd_t(key);
+                key0 = self.cudd_e(key);
+            } else {
+                key1 = key;
+                key0 = key;
+            }
+            self.cudd_ref(key1);
+        }
+
+        /* Allocate two new vectors for the cofactors of vector. */
+        let len = std::cmp::max(lastsub as usize, index as usize + 1);
+        let mut vect1 = vec![DdNode::NULL; len];
+        let mut vect0 = vec![DdNode::NULL; len];
+
+        /* Cofactor the gi. Eliminate vect1[index] and vect0[index], because
+        ** we do not need them.
+        */
+        for i in 0..lastsub as usize {
+            let gi = vector.get(i).copied().unwrap_or(DdNode::NULL);
+            if gi.is_null() {
+                vect1[i] = DdNode::NULL;
+                vect0[i] = DdNode::NULL;
+            } else if self.index_of(gi) == index {
+                vect1[i] = self.cudd_t(gi);
+                vect0[i] = self.cudd_e(gi);
+            } else {
+                vect1[i] = gi;
+                vect0[i] = gi;
+            }
+        }
+        vect1[index as usize] = DdNode::NULL;
+        vect0[index as usize] = DdNode::NULL;
+
+        /* Recur on children. */
+        let t = match self.cudd_add_non_sim_compose_recur(f1, &vect1, key1, cube1, lastsub) {
+            Some(t) => t,
+            None => {
+                self.recursive_deref(key1);
+                return None;
+            }
+        };
+        drop(vect1);
+        self.cudd_ref(t);
+        let e = match self.cudd_add_non_sim_compose_recur(f0, &vect0, key0, cube1, lastsub) {
+            Some(e) => e,
+            None => {
+                self.recursive_deref(key1);
+                self.recursive_deref(t);
+                return None;
+            }
+        };
+        drop(vect0);
+        self.cudd_ref(e);
+        self.recursive_deref(key1);
+
+        /* Retrieve the 0-1 ADD for the current top variable from vector,
+        ** and call cuddAddIteRecur with the T and E we just created.
+        */
+        let vi = vector.get(index as usize).copied().unwrap_or(DdNode::NULL);
+        if vi.is_null() {
+            // C would pass NULL (or read out of bounds) to cuddAddIteRecur
+            // and crash; only reachable through the undefined case above.
+            self.recursive_deref(t);
+            self.recursive_deref(e);
+            self.error_code = CuddErrorType::InternalError;
+            return None;
+        }
+        let r = match self.cudd_add_ite_recur(vi, t, e) {
+            Some(r) => r,
+            None => {
+                self.recursive_deref(t);
+                self.recursive_deref(e);
+                return None;
+            }
+        };
+        self.cudd_ref(r);
+        self.recursive_deref(t);
+        self.recursive_deref(e);
+        self.cudd_deref(r);
+
+        /* Store answer to trim recursion. */
+        self.cudd_cache_insert(DD_ADD_NON_SIM_COMPOSE_TAG, f, key, cube, r);
+
+        Some(r)
     }
 
     /// Port of `ddIsIthAddVar`: returns true if `f` is the i-th ADD

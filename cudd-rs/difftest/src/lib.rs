@@ -17,6 +17,9 @@
 //! This crate is the only place where `unsafe` is allowed.
 
 pub mod ffi;
+/// G1a operations (abstraction, cofactors, composition, generalized cofactors).
+pub mod ops_g1a;
+pub mod ops_g3; // G3-add differential tests
 pub mod ops_g1b;
 
 use std::fmt;
