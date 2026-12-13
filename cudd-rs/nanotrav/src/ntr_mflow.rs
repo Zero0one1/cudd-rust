@@ -10,7 +10,6 @@ use cudd::util::cfmt::fmt_g6;
 use cudd::util::{util_cpu_time, util_print_time};
 use cudd::{DdManager, DdNode};
 
-use crate::pending::Pending;
 use crate::{eprintf, printf};
 
 /*---------------------------------------------------------------------------*/
@@ -109,7 +108,7 @@ impl<'a> Flow<'a> {
     /// `Cudd_bddSwapVariables(bdd, f, a, b, n)`.
     fn swap(&mut self, f: DdNode, a: V, b: V) -> Option<DdNode> {
         let (a, b) = (self.vars(a), self.vars(b));
-        let r = self.bdd.bdd_swap_variables(f, a, b);
+        let r = self.bdd.bdd_swap_variables(f, a, b, self.n);
         self.refd(r)
     }
 
@@ -244,20 +243,20 @@ fn maximum01_flow(fl: &mut Flow, sx: DdNode, ty: DdNode, mut e: DdNode, cut: &mu
     let r = fl.bdd.bdd_compute_cube(fl.z, None, n);
     fl.zcube = fl.refd(r)?;
     // Build the BDD for the priority functions.
-    let r = fl.bdd.dxygtdxz(fl.x, fl.y, fl.z);
+    let r = fl.bdd.dxygtdxz(n, fl.x, fl.y, fl.z);
     fl.pryz = fl.refd(r)?;
-    let r = fl.bdd.dxygtdyz(fl.x, fl.y, fl.z);
+    let r = fl.bdd.dxygtdyz(n, fl.x, fl.y, fl.z);
     fl.prxz = fl.refd(r)?;
     // Now "randomize" by shuffling the x variables in pryz and the y
     // variables in prxz.
-    let r = fl.bdd.bdd_adj_permute_x(fl.pryz, fl.x);
+    let r = fl.bdd.bdd_adj_permute_x(fl.pryz, fl.x, n);
     let p = fl.refd(r)?;
     fl.deref(fl.pryz);
     fl.pryz = p;
     if pr > 2 {
         fl.show("pryz", fl.pryz, n * 3);
     }
-    let r = fl.bdd.bdd_adj_permute_x(fl.prxz, fl.y);
+    let r = fl.bdd.bdd_adj_permute_x(fl.prxz, fl.y, n);
     let p = fl.refd(r)?;
     fl.deref(fl.prxz);
     fl.prxz = p;
@@ -275,7 +274,7 @@ fn maximum01_flow(fl: &mut Flow, sx: DdNode, ty: DdNode, mut e: DdNode, cut: &mu
         let r = fl.or(p, q)?;
         fl.deref(p);
         fl.deref(q);
-        let res = fl.bdd.xeqy(fl.x, fl.y);
+        let res = fl.bdd.xeqy(n, fl.x, fl.y);
         let p = fl.refd(res)?;
         let edc = fl.or(p, r)?;
         fl.deref(p);
@@ -815,7 +814,7 @@ fn rhombus(fl: &mut Flow, m: usize) -> Option<()> {
 /// `przy`: the priority function built by `hourglass` and `hourglassPush`.
 fn build_przy(fl: &mut Flow) -> Option<DdNode> {
     let p = fl.swap(fl.pryz, V::Y, V::Z)?;
-    let r = fl.bdd.bdd_adj_permute_x(p, fl.x);
+    let r = fl.bdd.bdd_adj_permute_x(p, fl.x, fl.n);
     let przy = fl.refd(r)?;
     fl.deref(p);
     if fl.stats.pr > 2 {

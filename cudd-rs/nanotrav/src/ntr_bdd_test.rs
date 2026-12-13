@@ -6,7 +6,6 @@ use cudd::{DdManager, DdNode, CUDD_OUT_OF_MEM};
 use crate::bnet::*;
 use crate::ntr::{ntr_build_tr, ntr_free_tr};
 use crate::ntr_h::*;
-use crate::pending::Pending;
 use crate::printf;
 
 /// `x = op; if (x == NULL) { printf(msg); return(0); }`
@@ -853,7 +852,7 @@ fn ntr_test_density_aux(dd: &mut DdManager, net: &BnetNetwork, f: DdNode, name: 
 /// Port of `ntrTestDecompAux`: processes one BDD for [`ntr_test_decomp`].
 /// Returns 1 if successful; 0 otherwise.
 fn ntr_test_decomp_aux(dd: &mut DdManager, net: &BnetNetwork, f: DdNode, name: &str, option: &NtrOptions) -> i32 {
-    type Decomp = fn(&mut DdManager, DdNode) -> Option<Vec<DdNode>>;
+    type Decomp = fn(&mut DdManager, DdNode) -> (i32, Vec<DdNode>);
     let mut result = 1;
     let pr = option.verb;
     let nvars = dd.support_size(f);
@@ -878,13 +877,11 @@ fn ntr_test_decomp_aux(dd: &mut DdManager, net: &BnetNetwork, f: DdNode, name: &
     ];
     let mut decomps: Vec<Vec<DdNode>> = Vec::with_capacity(4);
     for (method, slabel, glabel, hlabel) in methods {
-        let a = match method(dd, f) {
-            Some(a) if !a.is_empty() => a,
-            _ => {
-                printf!("TEST-DECOMP: computation failed\n");
-                return 0;
-            }
-        };
+        let (na, a) = method(dd, f);
+        if na == 0 {
+            printf!("TEST-DECOMP: computation failed\n");
+            return 0;
+        }
         let g = a[0];
         let h = if a.len() == 2 { a[1] } else { one };
         let size_s = dd.sharing_size(&a);
@@ -1270,7 +1267,7 @@ fn ntr_test_closest_cube_aux(
     } else {
         let numvars = dd.read_size();
         let min_bdd = or_fail!(
-            dd.bdd_pick_one_minterm(cube_n, &vars[..(numvars.max(0) as usize).min(vars.len())]),
+            dd.bdd_pick_one_minterm(cube_n, vars, numvars),
             "TEST-CC: minterm selection failed (5).\n"
         );
         dd.ref_(min_bdd);

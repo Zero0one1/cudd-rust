@@ -354,6 +354,10 @@ pub struct DdManager {
     pub(crate) isolated: u32,
     pub(crate) original_size: u32,
     pub(crate) linear_size: i32,
+    /// Interacting variable matrix (`interact`, a bit vector of `ptruint`).
+    pub(crate) interact: Vec<u64>,
+    /// Linear transform matrix (`linear`).
+    pub(crate) linear: Vec<u64>,
     /* Memory Management */
     /// Start index (in `nodes`) of each chunk of `DD_MEM_CHUNK` nodes, in
     /// allocation order (C keeps the newest chunk at the head of its list).
@@ -417,6 +421,10 @@ pub struct DdManager {
     pub(crate) termination_callback: Option<DdThfp>,
     pub(crate) out_of_mem_callback: DdOomfp,
     pub(crate) timeout_handler: Option<DdTohfp>,
+    /// Incremented by every `register_timeout_handler`; lets
+    /// `timeout_handler_check` tell whether the handler re-registered
+    /// (C: the handler may overwrite `dd->timeoutHandler` while it runs).
+    pub(crate) timeout_handler_gen: u64,
     /* Statistical counters. */
     pub(crate) memused: usize,
     pub(crate) maxmem: usize,
@@ -618,11 +626,17 @@ impl DdManager {
 
     /// Invokes the timeout handler, if any; used by the public wrappers after
     /// `if (dd->errorCode == CUDD_TIMEOUT_EXPIRED && dd->timeoutHandler)`.
+    ///
+    /// C calls `dd->timeoutHandler(dd, dd->tohArg)`; whatever the handler
+    /// stores in `dd->timeoutHandler` during the call (NULL, another handler)
+    /// stays. Here the closure is moved out for the call and put back only if
+    /// no `register_timeout_handler` happened meanwhile.
     pub(crate) fn timeout_handler_check(&mut self) {
         if self.error_code == CuddErrorType::TimeoutExpired && self.timeout_handler.is_some() {
+            let gen = self.timeout_handler_gen;
             let mut h = self.timeout_handler.take().unwrap();
             h(self);
-            if self.timeout_handler.is_none() {
+            if self.timeout_handler_gen == gen {
                 self.timeout_handler = Some(h);
             }
         }

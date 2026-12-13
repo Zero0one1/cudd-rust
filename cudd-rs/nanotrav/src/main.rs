@@ -40,7 +40,6 @@ use crate::ntr_bdd_test::*;
 use crate::ntr_h::*;
 use crate::ntr_short::ntr_shortest_paths;
 use crate::ntr_zdd_test::{ntr_test_isop, ntr_test_zdd};
-use crate::pending::Pending;
 
 /*---------------------------------------------------------------------------*/
 /* Constant declarations                                                     */

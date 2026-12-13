@@ -21,7 +21,6 @@ use cudd::util::util_qsort;
 use cudd::{DdManager, DdNode};
 
 use crate::cio::{fscanf_word, null_str, ScanResult};
-use crate::pending::Pending;
 use crate::{eprintf, printf};
 
 /*---------------------------------------------------------------------------*/
@@ -876,12 +875,12 @@ fn dump_by_format(
     dump_fmt: i32,
 ) -> i32 {
     match dump_fmt {
-        1 => dd.dump_blif(outputs, Some(inames), Some(onames), Some(mname), dfp, 0),
-        2 => dd.dump_da_vinci(outputs, Some(inames), Some(onames), dfp),
-        3 => dd.dump_ddcal(outputs, Some(inames), Some(onames), dfp),
-        4 => dd.dump_factored_form(outputs, Some(inames), Some(onames), dfp),
-        5 => dd.dump_blif(outputs, Some(inames), Some(onames), Some(mname), dfp, 1),
-        _ => dd.dump_dot(outputs, Some(inames), Some(onames), dfp),
+        1 => dd.dump_blif(outputs.len() as i32, outputs, Some(inames), Some(onames), Some(mname), dfp, 0),
+        2 => dd.dump_da_vinci(outputs.len() as i32, outputs, Some(inames), Some(onames), dfp),
+        3 => dd.dump_ddcal(outputs.len() as i32, outputs, Some(inames), Some(onames), dfp),
+        4 => dd.dump_factored_form(outputs.len() as i32, outputs, Some(inames), Some(onames), dfp),
+        5 => dd.dump_blif(outputs.len() as i32, outputs, Some(inames), Some(onames), Some(mname), dfp, 1),
+        _ => dd.dump_dot(outputs.len() as i32, outputs, Some(inames), Some(onames), dfp),
     }
 }
 

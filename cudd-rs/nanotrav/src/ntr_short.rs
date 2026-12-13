@@ -6,12 +6,11 @@
 use cudd::cudd::apa::{apa_add_in_place, apa_compare, apa_power_of_two, apa_print_decimal, apa_set_to_literal, new_apa_number};
 use cudd::util::cfmt::fmt_g6;
 use cudd::util::{util_cpu_time, util_print_time};
-use cudd::{DdManager, DdNode};
+use cudd::{DdAop, DdManager, DdNode};
 
 use crate::bnet::*;
 use crate::ntr::{ntr_build_tr, ntr_free_tr, ntr_init_state};
 use crate::ntr_h::*;
-use crate::pending::Pending;
 use crate::printf;
 
 /// `Cudd_Ref(x = op)` where `op` may fail: references and yields the node,
@@ -74,7 +73,7 @@ pub fn ntr_shortest_paths(dd: &mut DdManager, net: &mut BnetNetwork, option: &Nt
     let r = refd!(dd, dd.add_ite(q, one, inf), 0);
     dd.recursive_deref(q);
     // ...and zeroing the diagonal.
-    let q = refd!(dd, dd.add_xeqy(&xadd, &yadd), 0);
+    let q = refd!(dd, dd.add_xeqy(nvars, &xadd, &yadd), 0);
     let zero = dd.read_zero();
     let edges = refd!(dd, dd.add_ite(q, zero, r), 0);
     dd.recursive_deref(r);
@@ -205,9 +204,9 @@ fn ntr_bellman(
             dd.print_debug(Some(v), vars, pr);
         }
         // Compute the distances via triangulation as a function of x.
-        let w = refd!(dd, dd.add_triangle(diff, d, &x[..vars as usize]), None);
+        let w = refd!(dd, dd.add_triangle(diff, d, x, vars), None);
         dd.recursive_deref(diff);
-        let u = refd!(dd, dd.add_swap_variables(w, &x[..vars as usize], &y[..vars as usize]), None);
+        let u = refd!(dd, dd.add_swap_variables(w, x, y, vars), None);
         dd.recursive_deref(w);
         if pr > 2 {
             printf!("u");
@@ -216,7 +215,7 @@ fn ntr_bellman(
 
         // Take the minimum of the previous distances and those just
         // computed.
-        let min = refd!(dd, dd.add_apply(DdManager::add_minimum, v, u), None);
+        let min = refd!(dd, dd.add_apply(DdAop::Minimum, v, u), None);
         dd.recursive_deref(u);
         if pr > 2 {
             printf!("min");
@@ -234,7 +233,7 @@ fn ntr_bellman(
             break;
         }
         // Find the distances that decreased.
-        diff = refd!(dd, dd.add_apply(DdManager::add_diff, v, min), None);
+        diff = refd!(dd, dd.add_apply(DdAop::Diff, v, min), None);
         if pr > 2 {
             printf!("diff");
             dd.print_debug(Some(diff), vars, pr);
@@ -344,7 +343,7 @@ fn ntr_square(
     // Make a working copy of the original matrix.
     let mut r = d;
     dd.ref_(r);
-    let id = refd!(dd, dd.add_xeqy(z, y), None); // identity matrix
+    let id = refd!(dd, dd.add_xeqy(vars, z, y), None); // identity matrix
 
     // Make a copy of the matrix for the selective trace algorithm.
     let mut diff = r;
@@ -373,10 +372,10 @@ fn ntr_square(
         //   diff(z,y) -> RT(x,y) -> V(x,z)
 
         // RT(x,y)
-        let rt = refd!(dd, dd.add_swap_variables(diff, x, z), None);
+        let rt = refd!(dd, dd.add_swap_variables(diff, x, z, vars), None);
         dd.recursive_deref(diff);
         // V(x,z)
-        let v = refd!(dd, dd.add_swap_variables(rt, y, z), None);
+        let v = refd!(dd, dd.add_swap_variables(rt, y, z, vars), None);
         dd.recursive_deref(rt);
         if pr > 0 {
             printf!("V");
@@ -386,10 +385,10 @@ fn ntr_square(
         }
 
         // V(x,z) * R(z,y) -> P(x,y)
-        let p = refd!(dd, dd.add_triangle(v, r, z), None);
+        let p = refd!(dd, dd.add_triangle(v, r, z, vars), None);
         dd.recursive_deref(v);
         // P(x,y) => M(z,y)
-        let m = refd!(dd, dd.add_swap_variables(p, x, z), None);
+        let m = refd!(dd, dd.add_swap_variables(p, x, z, vars), None);
         dd.recursive_deref(p);
         if pr > 0 {
             printf!("M");
@@ -397,7 +396,7 @@ fn ntr_square(
         }
 
         // min(z,y)
-        let min = refd!(dd, dd.add_apply(DdManager::add_minimum, r, m), None);
+        let min = refd!(dd, dd.add_apply(DdAop::Minimum, r, m), None);
         dd.recursive_deref(m);
 
         if r == min {
@@ -409,7 +408,7 @@ fn ntr_square(
         }
         // diff(z,y)
         if st != 0 {
-            diff = refd!(dd, dd.add_apply(DdManager::add_diff, min, r), None);
+            diff = refd!(dd, dd.add_apply(DdAop::Diff, min, r), None);
         } else {
             diff = min;
             dd.ref_(diff);

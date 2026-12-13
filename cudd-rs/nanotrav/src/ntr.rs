@@ -600,7 +600,7 @@ pub fn ntr_trav(dd: &mut DdManager, net: &mut BnetNetwork, option: &NtrOptions) 
         Some(tr) => tr,
         None => return 0,
     };
-    let retval = dd.set_var_map(&tr.x, &tr.y);
+    let retval = dd.set_var_map(&tr.x, &tr.y, tr.nlatches);
     if retval == 0 {
         return 0;
     }
@@ -773,7 +773,7 @@ fn ntr_scc_body(dd: &mut DdManager, net: &BnetNetwork, option: &NtrOptions) -> O
 
     // Build transition relation and initial states.
     let tr = ntr_build_tr(dd, net, option, option.image)?;
-    if dd.set_var_map(&tr.x, &tr.y) == 0 {
+    if dd.set_var_map(&tr.x, &tr.y, tr.nlatches) == 0 {
         return None;
     }
     let sharing = dd.sharing_size(&tr.part[..tr.nparts as usize]);
@@ -793,11 +793,11 @@ fn ntr_scc_body(dd: &mut DdManager, net: &BnetNetwork, option: &NtrOptions) -> O
         let init;
         if nscc == 0 {
             let tmp = ntr_init_state(dd, net, option)?;
-            init = dd.bdd_pick_one_minterm(tmp, &tr.x)?;
+            init = dd.bdd_pick_one_minterm(tmp, &tr.x, tr.nlatches)?;
             dd.ref_(init);
             dd.recursive_deref(tmp);
         } else {
-            init = dd.bdd_pick_one_minterm(states, &tr.x)?;
+            init = dd.bdd_pick_one_minterm(states, &tr.x, tr.nlatches)?;
             dd.ref_(init);
         }
         // Initialize From.
@@ -995,7 +995,7 @@ pub fn ntr_closure_trav(dd: &mut DdManager, net: &mut BnetNetwork, option: &NtrO
         dd.ref_(reachedy);
 
         // Express in terms of present state variables.
-        let reachedx = dd.bdd_swap_variables(reachedy, &tr.x, &tr.y)?;
+        let reachedx = dd.bdd_swap_variables(reachedy, &tr.x, &tr.y, tr.nlatches)?;
         dd.ref_(reachedx);
         dd.recursive_deref(reachedy);
 
@@ -1067,10 +1067,10 @@ pub fn ntr_transitive_closure(dd: &mut DdManager, tr: &NtrPartTR, option: &NtrOp
         }?;
         dd.ref_(tred);
         // Express T in terms of z and y variables.
-        let tzy = dd.bdd_swap_variables(tred, &tr.x, &z)?;
+        let tzy = dd.bdd_swap_variables(tred, &tr.x, &z, tr.nlatches)?;
         dd.ref_(tzy);
         // Express T in terms of x and z variables.
-        let txz = dd.bdd_swap_variables(tred, &tr.y, &z)?;
+        let txz = dd.bdd_swap_variables(tred, &tr.y, &z, tr.nlatches)?;
         dd.ref_(txz);
         dd.recursive_deref(tred);
         // Square
@@ -1251,7 +1251,7 @@ pub fn ntr_envelope(
     let dump_fmt = option.dump_fmt;
 
     let one = dd.read_one();
-    let retval = dd.set_var_map(x, y);
+    let retval = dd.set_var_map(x, y, ns);
     if retval == 0 {
         return 0;
     }
@@ -1285,7 +1285,7 @@ pub fn ntr_envelope(
         dd.recursive_deref(old_envelope);
         printf!("Envelope[{}]{}", depth + 1, if pr > 0 { "" } else { "\n" });
         if pr > 0 {
-            dd.print_summary(envelope, ns, 1 /* exponential format */);
+            dd.print_summary(Some(envelope), ns, 1 /* exponential format */);
         }
         depth += 1;
     }
@@ -1301,12 +1301,12 @@ pub fn ntr_envelope(
     if let Some(dfp) = dfp {
         let dfunc = [tr.part[0], envelope];
         let retval = match dump_fmt {
-            1 => dd.dump_blif(&dfunc, None, Some(&ONAMES), None, dfp, 0),
-            2 => dd.dump_da_vinci(&dfunc, None, Some(&ONAMES), dfp),
-            3 => dd.dump_ddcal(&dfunc, None, Some(&ONAMES), dfp),
-            4 => dd.dump_factored_form(&dfunc, None, Some(&ONAMES), dfp),
-            5 => dd.dump_blif(&dfunc, None, Some(&ONAMES), None, dfp, 1),
-            _ => dd.dump_dot(&dfunc, None, Some(&ONAMES), dfp),
+            1 => dd.dump_blif(2, &dfunc, None, Some(&ONAMES), None, dfp, 0),
+            2 => dd.dump_da_vinci(2, &dfunc, None, Some(&ONAMES), dfp),
+            3 => dd.dump_ddcal(2, &dfunc, None, Some(&ONAMES), dfp),
+            4 => dd.dump_factored_form(2, &dfunc, None, Some(&ONAMES), dfp),
+            5 => dd.dump_blif(2, &dfunc, None, Some(&ONAMES), None, dfp, 1),
+            _ => dd.dump_dot(2, &dfunc, None, Some(&ONAMES), dfp),
         };
         if retval != 1 {
             eprintf!("abnormal termination\n");
@@ -1368,7 +1368,7 @@ pub fn ntr_maxflow(dd: &mut DdManager, net: &mut BnetNetwork, option: &NtrOption
             Some(t) => t,
             None => break 'endgame,
         };
-        ty = dd.bdd_swap_variables(tx, x, y);
+        ty = dd.bdd_swap_variables(tx, x, y, n as i32);
         let tyv = match ty {
             Some(t) => t,
             None => break 'endgame,
