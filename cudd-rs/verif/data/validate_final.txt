@@ -1,0 +1,31 @@
+M009 skip_cache_insert bdd_ite.rs 145 KILLED | thread 'repeated_call_is_a_cache_hit' (3669299) panicked at cudd/tests/oracle_mutation_gaps.rs:624:13:
+M022 skip_cache_insert bdd_ite.rs 681 KILLED | thread 'repeated_call_is_a_cache_hit' (3671047) panicked at cudd/tests/oracle_mutation_gaps.rs:624:13:
+M023 skip_cache_lookup bdd_ite.rs 375 KILLED | thread 'repeated_call_is_a_cache_hit' (3673773) panicked at cudd/tests/oracle_mutation_gaps.rs:628:17:
+M035 skip_cache_insert bdd_ite.rs 142 KILLED | thread 'repeated_call_is_a_cache_hit' (3674693) panicked at cudd/tests/oracle_mutation_gaps.rs:624:13:
+M048 skip_cache_insert bdd_ite.rs 932 KILLED | thread 'repeated_call_is_a_cache_hit' (3677376) panicked at cudd/tests/oracle_mutation_gaps.rs:624:13:
+M061 skip_cache_insert bdd_ite.rs 813 KILLED | thread 'repeated_call_is_a_cache_hit' (3678766) panicked at cudd/tests/oracle_mutation_gaps.rs:624:13: / thread 'cache_grows_under_hits' (3678763) panicked at cudd/tests/oracle_mutation_gaps.rs:525:5: / cache never resized: 2048 slots, 78 hits of 30970 lookups
+M062 skip_cache_lookup bdd_ite.rs 592 KILLED | thread 'repeated_call_is_a_cache_hit' (3681754) panicked at cudd/tests/oracle_mutation_gaps.rs:628:17:
+M074 skip_cache_insert bdd_ite.rs 137 KILLED | thread 'repeated_call_is_a_cache_hit' (3683159) panicked at cudd/tests/oracle_mutation_gaps.rs:624:13:
+M094 skip_cache_insert bdd_abs.rs 229 KILLED | thread 'repeated_call_is_a_cache_hit' (3685751) panicked at cudd/tests/oracle_mutation_gaps.rs:624:13:
+M095 skip_cache_lookup gen_cof.rs 781 KILLED | thread 'repeated_call_is_a_cache_hit' (3688202) panicked at cudd/tests/oracle_mutation_gaps.rs:624:13:
+M107 skip_cache_insert gen_cof.rs 619 KILLED | thread 'repeated_call_is_a_cache_hit' (3690292) panicked at cudd/tests/oracle_mutation_gaps.rs:624:13:
+M146 skip_cache_insert gen_cof.rs 753 KILLED | thread 'repeated_call_is_a_cache_hit' (3692209) panicked at cudd/tests/oracle_mutation_gaps.rs:624:13:
+M017 drop_reordered_retry bdd_ite.rs 232 KILLED | thread 'ops_retry_after_forced_reordering' (3694446) panicked at cudd/tests/oracle_mutation_gaps.rs:271:41: / bdd_or_limit returned NULL after a reordering
+M043 drop_reordered_retry bdd_ite.rs 161 KILLED | thread 'ops_retry_after_forced_reordering' (3698946) panicked at cudd/tests/oracle_mutation_gaps.rs:271:41: / bdd_intersect returned NULL after a reordering
+M056 drop_reordered_retry bdd_ite.rs 196 KILLED | thread 'ops_retry_after_forced_reordering' (3702458) panicked at cudd/tests/oracle_mutation_gaps.rs:271:41: / bdd_and_limit returned NULL after a reordering
+M069 drop_reordered_retry bdd_ite.rs 212 KILLED | thread 'ops_retry_after_forced_reordering' (3703704) panicked at cudd/tests/oracle_mutation_gaps.rs:271:41: / bdd_or returned NULL after a reordering
+M089 drop_reordered_retry bdd_abs.rs 54 KILLED | thread 'ops_retry_after_forced_reordering' (3705451) panicked at cudd/tests/oracle_mutation_gaps.rs:271:41: / bdd_exist_abstract_limit returned NULL after a reordering
+M102 drop_reordered_retry bdd_abs.rs 26 KILLED | thread 'ops_retry_after_forced_reordering' (3705991) panicked at cudd/tests/oracle_mutation_gaps.rs:271:41: / bdd_exist_abstract returned NULL after a reordering
+M128 drop_reordered_retry gen_cof.rs 148 KILLED | thread 'ops_retry_after_forced_reordering' (3707419) panicked at cudd/tests/oracle_mutation_gaps.rs:271:41: / bdd_np_and returned NULL after a reordering
+M021 ret_const cache.rs 266 KILLED | thread 'cache_grows_under_hits' (3709313) panicked at cudd/tests/oracle_mutation_gaps.rs:525:5: / cache never resized: 2048 slots, 14777 hits of 14777 lookups
+M115 drop_reordered_retry gen_cof.rs 246 KILLED | thread 'char_to_vect_retry_after_forced_reordering' (3710957) panicked at cudd/tests/oracle_mutation_gaps.rs:430:19: / Cudd_bddCharToVect returned NULL after a reordering
+M154 drop_reordered_retry compose.rs 286 KILLED | thread 'ops_retry_after_forced_reordering' (3714440) panicked at cudd/tests/oracle_mutation_gaps.rs:382:41: / add_general_vector_compose returned NULL after a reordering
+M141 drop_reordered_retry compose.rs 76 KILLED | thread 'add_permute_retry_after_forced_reordering' (3716031) panicked at cudd/tests/oracle_mutation_gaps.rs:481:19: / Cudd_addPermute returned NULL after a reordering
+M159 skip_cache_insert bdd_abs.rs 453 KILLED | thread 'repeated_call_is_a_cache_hit' (3717540) panicked at cudd/tests/oracle_mutation_gaps.rs:624:13:
+M167 drop_reordered_retry bdd_abs.rs 78 KILLED | thread 'ops_retry_after_forced_reordering' (3718813) panicked at cudd/tests/oracle_mutation_gaps.rs:271:41: / bdd_xor_exist_abstract returned NULL after a reordering
+M224 drop_reordered_retry add_apply.rs 561 KILLED | thread 'ops_retry_after_forced_reordering' (3720749) panicked at cudd/tests/oracle_mutation_gaps.rs:333:41: / add_monadic_apply(Log) returned NULL after a reordering
+M234 drop_reordered_retry add_apply.rs 156 KILLED | thread 'ops_retry_after_forced_reordering' (3724799) panicked at cudd/tests/oracle_mutation_gaps.rs:292:55:
+M120 skip_cache_insert gen_cof.rs 1462 survived | 
+M227 skip_cache_insert add_apply.rs 655 KILLED | thread 'repeated_call_is_a_cache_hit' (3747611) panicked at cudd/tests/oracle_mutation_gaps.rs:624:13:
+M237 skip_cache_insert add_apply.rs 711 survived | 
+M237 skip_cache_insert add_apply.rs 711 KILLED | thread 'repeated_call_is_a_cache_hit' (3757223) panicked at cudd/tests/oracle_mutation_gaps.rs:625:13:
