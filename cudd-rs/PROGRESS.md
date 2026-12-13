@@ -283,6 +283,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | verified (see notes) | Branch `trans-v2-g3`. coverage.py: G3-add **77/77** (the 4 cuddAPI.c rows `Cudd_addNewVar/NewVarAtLevel/IthVar/Const` were already in P0-core), plus `Cudd_addComputeCube` (cuddUtil.c, in `util_add.rs`). **Also ported from cuddRead.c (G5-approx): `Cudd_addRead`, `Cudd_bddRead`** (`read.rs`, with `CFile`, an `fscanf` emulation over a `BufRead`, shared with `Cudd_addHarwell`); G5 must not port them again. Not ported: none. Gates: zero warnings, `cargo test` green; oracle `cudd/tests/oracle_g3.rs` (12 tests: every operator/function pointwise over all 2^n assignments, canonicity, DebugCheck/CheckKeys/zero refs after each test); difftest vs libcudd.a (`difftest/src/ops_g3.rs`, bin `difftest_g3`, `tests/lockstep_g3.rs`, `tests/readers_g3.rs`); testcudd ADD parts (`cudd/tests/testcudd_g3.rs`) match `r7x8.1.out` line by line. testcudd's `Cudd_ShortestPath` (G1) is replaced by the golden's cube `000000--` built with `Cudd_bddComputeCube`; G7 should switch to the real call once G1 lands. |
 | G4-zdd | cuddZddCount, cuddZddFuncs, cuddZddGroup, cuddZddIsop, cuddZddLin, cuddZddMisc, cuddZddPort, cuddZddReord, cuddZddSetop, cuddZddSymm, cuddZddUtil | todo | |
 | G4a-zdd-algebra | cuddZddSetop, cuddZddFuncs, cuddZddCount, cuddZddIsop, cuddZddPort, cuddZddMisc, cuddZddUtil, cuddZddGetNodeIVO (cuddTable), ZDD part of cuddAPI (zddVarsFromBddVars, Read/Set/FreeZddTree, addMultiplicityGroups) | ported (all gates below pass; awaiting integrator) | branch `trans-v2-g4a`. coverage.py: the 88 G4-zdd rows outside cuddZddReord/Group/Lin/Symm are all covered (G4-zdd total 92/140; the 48 missing are G4b files). Not ported: the branch of `Cudd_zddVarsFromBddVars` taken when ZDD variables already exist (needs `Cudd_zddShuffleHeap`, G4b): returns 0 with `CUDD_INVALID_ARG`. Tests: `cudd/tests/oracle_g4a.rs` (family-of-sets oracle, ISOP bounds/irredundancy, divisions, port round trip, testextra `testZdd` output = extra.out, print formats, dot structure), `difftest` `ops_g4a` + `tests/zdd_g4a.rs` + `difftest_g4a` binary (numbers in Log) |
+| G4b-zdd-reorder | cuddZddReord, cuddZddGroup, cuddZddLin, cuddZddSymm; existing-ZDD-variables branch of Cudd_zddVarsFromBddVars | ported (all gates below pass; awaiting integrator) | Branch `trans-v2-g4b`. coverage.py: G4-zdd 140/140 (the 52 api_map rows of the four files: Reord 20, Group 13, Lin 7, Symm 12). Modules `zdd_reord` (core stub replaced: `Cudd_zddReduceHeap`, `Cudd_zddShuffleHeap`, `cuddZddAlignToBdd`, swap/sifting), `zdd_group` (`Cudd_MakeZddTreeNode`, `cuddZddTreeSifting`, group sifting), `zdd_lin`, `zdd_symm` (`Cudd_zddSymmProfile`). No core-fix. Tests: `cudd/tests/oracle_g4b.rs`, `difftest` `ops_g4b` + `tests/reorder_g4b.rs` + `difftest_g4b` binary (numbers in Log). Deviations and harness constraints (all C misbehaviour) under Deviations/G4b |
 | G5-approx | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddLCache, cuddExport, cuddRead | verified (all G5 rows except cuddRead/cuddLCache, see notes) | Branch `trans-v2-g5`. Ported (api_map rows with `doc(alias)`): cuddApprox 20/20, cuddSubsetHB 12/12, cuddSubsetSP 11/11, cuddDecomp 18/18, cuddSplit 5/5, cuddExport 12/12; also cuddLevelQ 9/9 (api_map says G2-reorder; ported here because cuddApprox needs it, `pub(crate) mod level_q`) and, for G1a, `Cudd_bddMinimize`/`Cudd_SubsetCompress`/`Cudd_SupersetCompress` (gen_cof.rs, api_map G1-bdd rows). Not ported here: cuddRead (`Cudd_addRead`/`Cudd_bddRead` ported by G3), cuddLCache (core). Tests: `cudd/tests/oracle_g5.rs`, `difftest/src/ops_g5.rs`, `difftest/tests/lockstep_g5.rs` |
 | G6-dddmp | dddmp/* | ported (awaiting integrator) | Branch `trans-v2-g6`, module `cudd::dddmp`. api_map: 111/111 functions ported (all 13 C files), plus the macros `Dddmp_Warning`/`Dddmp_CheckAndReturn`/`Dddmp_CheckAndGotoLabel`; not ported: `Dddmp_Assert` (only under `DDDMP_DEBUG`), `DDDMP_ALLOC`/`DDDMP_FREE` (Vec). Gates: zero warnings; testdddmp.c ported (`cudd/tests/dddmp_testdddmp.rs`, scripts test1-7: all diff checks pass, transcripts equal to the C program, every written file byte-identical to C, DebugCheck/CheckKeys verdicts equal to C); `cudd/tests/oracle_g6.rs` (11 tests); `difftest/src/ops_g6.rs` + `difftest/tests/dddmp_g6.rs` against libcudd.a. Depends on two **temporary shims** (see Design issues): `Cudd_addIte` (G3) and `Cudd_bddExistAbstract` (G1). |
 | G6-dddmp (update) | dddmp/* | ported (awaiting integrator); supersedes the row above | Merged `trans-v2` (core, g1a, g1b, g3, g2, g5, corefix1). `shim.rs` now only forwards to the real `DdManager::add_ite` (G3) and `DdManager::bdd_exist_abstract` (G1); no temporary ports left. With G2's real reordering, testdddmp's `4b.bdd.tmp` (stored after sifting) is byte-identical to C and now compared (22 files). Two difftest harness defects fixed (see Deviations/G6-dddmp and Log). |
@@ -463,6 +464,7 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   `Cudd_zddCoverPathToString` returns an owned `String`; `Cudd_zddIsop` returns
   `(bdd, zdd)`; `Cudd_zddDagSize` takes `&self` (C uses an st table, no marks).
 - `Cudd_zddVarsFromBddVars` when ZDD variables already exist: not ported (G4b, see WP row).
+- (G4b) That branch is now ported: it builds the permutation and calls `zdd_shuffle_heap` as C does.
 - G1a `cuddBddSqueeze`: the two "c-remap" branches call `cuddRef` on the result of a recursive
   call without a NULL check (C would crash on NULL); the port returns NULL there instead.
 - G1a `Cudd_bddLICompaction`: the two `st_table`s keyed by pointers and the mark cache
@@ -479,6 +481,51 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   replacement relation with the variable abstracted), so the else branch can get the then
   branch's result (f = x1, x1 := x0, x0 := x2 gives 1 instead of x2, in C too). The result then
   depends on cache contents, so C and Rust may differ when slot collisions differ.
+### G4b (ZDD reordering)
+
+- `zddReorderPostprocess` adds `(slots - oldslots) * sizeof(DdNode *)` to `memused` with
+  unsigned `slots`: when subtables shrink the difference wraps, and `memused` grows by
+  `(2^32 - d) * 8`. Reproduced (the core stub subtracted); `reorder_g4b::zdd_reorder_shrinks_subtables`
+  compares the change of `Cudd_ReadMemoryInUse` with C.
+- `cuddZddTreeSifting` returns `zddTreeSiftingAux`'s 1, so `Cudd_zddReduceHeap(SYMM_SIFT)`
+  returns 1, not `1 + symvars` (C confirmed). ZDD `LINEAR`/`LINEAR_CONVERGE` change the
+  represented families in C (200/200 probe seeds) and in the port; WINDOW*, ANNEALING,
+  GENETIC, EXACT and LAZY_SIFT return 0 as in C.
+- `zddFindNodeHiLo` skips subgroups with `low >= sizeZ` before reading `permZ[low]` (C reads an
+  uninitialised entry), as G2 does for `ddFindNodeHiLo`.
+- Where C reads or writes out of bounds the port panics on the index (e.g. `zddFixTree` leaving
+  a group past the last level, then `subtableZ[sizeZ]`). The cases below are excluded by the
+  difftest generator, each confirmed on the C side (probes in `.temp/scratch-g4b/`):
+  - `Cudd_zddShuffleHeap` neither checks nor updates the ZDD group tree: a permutation that
+    splits a group makes the next tree sifting loop forever. Shuffle only without a tree.
+  - ZDD reordering updates only the `index` fields of the tree (no `Mtr_ReorderGroups`, unlike
+    BDDs), so `low` is stale and siblings are unsorted. `Mtr_MakeGroup` then builds overlapping
+    or non-contiguous groups, and group sifting loops forever. `Mtr_MakeGroup` also checks only
+    the last included child for a cut, not the next one: a group that partially overlaps a later
+    sibling is accepted (`probe_mtr.c`: `(0(0(0,2)4)(3,5)7)`). New groups are only made on a
+    consistent tree (`low == permZ[index]`, sorted siblings), never partially overlapping.
+  - `cuddZddAlignToBdd` orders the ZDD variables in blocks of `M = sizeZ/size`, and `zddFixTree`
+    recomputes only `low`: a group that is not exactly one such block (a user group, or
+    multiplicity groups after the number of BDD variables changed) is split. BDD reordering
+    with ZDD realignment runs only when every group is a block.
+  - `cuddZddSwapping` with RANDOM_PIVOT draws `x = Cudd_Random() % (pivot - lower - 1)` without
+    adding `lower`. `cuddZddSymmSiftingConv`'s convergence passes iterate over stale `var`
+    entries without the range test of the first pass. Both move variables of other groups
+    inside a subgroup, which breaks the `next` rings: `Cudd_zddSymmProfile` or group sifting
+    then loop forever. These two methods never run with a ZDD tree.
+  - `Cudd_zddIthVar` computes `lower = univ[permZ[i]+1]` and the filler range before its retry
+    loops; when `cuddUniqueInterZdd` auto-reorders, it builds an illegal ZDD and later a cycle
+    (`probe_ithvar.c`: DebugCheck fails, wrong count, then a crash). No IthVar under ZDD
+    auto-dyn.
+  - `Cudd_zddPortFromBdd` needs equal BDD/ZDD orders. The cover operations (`Product`,
+    `WeakDiv*`, `Complement`, `MakeBddFromZddCover`, `PrintCover`) and `Cudd_zddIsop`
+    (`cuddZddGetNodeIVO` uses `cuddZddProduct`) need each pair (2i, 2i+1) on levels
+    (2k, 2k+1) with 2i on top (`cuddZddGetCofactors3` uses `level >> 1`; `probe_cover.c`).
+    After a reordering these run only when the precondition holds, and never under ZDD
+    auto-dyn, where the order can change inside the call.
+- The difftest also checks an invariant that holds in C whenever none of the above applies:
+  ZDD reordering keeps the variable set of every group (from `index`/`size`).
+
 ### G5-approx
 
 - Page-allocated node records (cuddApprox `NodeData`, cuddSubsetHB `NodeData_t` with its minterm/node/

@@ -636,15 +636,14 @@ fn gen_rop(rng: &mut Rng, size_z: usize, size: usize, mult: i32, autodyn: Option
             }
             75..=79 => ROp::Realign(rng.below(2) == 0, rng.below(2) == 0),
             80..=86 => {
-                /* cuddZddAlignToBdd orders the ZDD variables by blocks of
-                ** M = sizeZ / size following the BDD order and zddFixTree
-                ** only recomputes `low` from `index`: a ZDD group that is not
-                ** one such block (a user group, or multiplicity groups after
-                ** the number of BDD variables changed) is split or reversed.
-                ** C then reads subtableZ past its end in the next tree
-                ** sifting (segfault observed; Rust panics) or loops in group
-                ** sifting. So BDD reordering with ZDD realignment only when
-                ** every ZDD group is a block (zdd_tree_aligned). */
+                /* cuddZddAlignToBdd permutes level blocks of M = sizeZ / size
+                ** and zddFixTree only recomputes `low` from `index`: a ZDD
+                ** group that is not one such block (a user group, or
+                ** multiplicity groups after the number of BDD variables
+                ** changed) is split or reversed. C then reads subtableZ past
+                ** its end in the next tree sifting (segfault observed; Rust
+                ** panics) or loops in group sifting. So BDD reordering with
+                ** ZDD realignment only when zdd_tree_aligned holds. */
                 if !align_ok {
                     continue;
                 }
@@ -662,7 +661,9 @@ fn gen_rop(rng: &mut Rng, size_z: usize, size: usize, mult: i32, autodyn: Option
                 }
             }
             94..=97 => {
-                if size == 0 || pivot_autodyn {
+                /* Size cap only (keeps runs fast): no new ZDD variables past
+                ** 48 from here. */
+                if size == 0 || pivot_autodyn || (size as i32 * mult > 48 && size as i32 * mult > size_z as i32) {
                     continue;
                 }
                 ROp::VarsFromBdd(mult)
@@ -731,23 +732,29 @@ fn group_members(dd: &DdManager) -> (i32, Vec<BTreeSet<i32>>) {
     (n, sets)
 }
 
-/// True if every group of the ZDD group tree (root excluded) is one block of
-/// `M = sizeZ / size` variables `M*i .. M*i+M-1` (as built by
-/// `Cudd_zddVarsFromBddVars(M)`), the groups cuddZddAlignToBdd keeps
-/// together; or if alignment is a no-op (`sizeZ` not a multiple of `size`).
+/// Whether `cuddZddAlignToBdd` is sane and keeps the ZDD groups. It permutes
+/// the level blocks `[kM, kM+M)` (`M = sizeZ / size`) of the current ZDD order:
+/// BDD variable `i` takes the block holding ZDD variable `i*M`. So (a) these
+/// blocks must differ for different `i` (otherwise `invpermZ` is not a
+/// permutation and zddShuffle corrupts the manager), and (b) every group of
+/// the ZDD tree (root excluded) must be exactly one level block; zddFixTree
+/// then only recomputes `low`. True also when alignment is a no-op (`sizeZ`
+/// not a multiple of `size`, or no ZDD variables).
 fn zdd_tree_aligned(dd: &DdManager) -> bool {
     let (n, size) = (dd.read_zdd_size() as u32, dd.read_size() as u32);
-    if size == 0 || n % size != 0 {
+    if size == 0 || n == 0 || n % size != 0 {
         return true;
     }
     let m = n / size;
-    /* The group's variables (from index/size and the current order) must be
-    ** exactly the block of its index: a user group of M levels made over
-    ** variables of different blocks has the right shape but is split. */
-    let rows = r_tree(dd.mtr(), dd.read_zdd_tree());
-    let members = group_members(dd).1;
-    rows.iter().filter(|row| row.4 > 0).zip(members.iter()).all(|(&(_, _, gsize, index, _), mem)| {
-        index % m == 0 && gsize == m && mem.iter().copied().eq(index as i32..(index + m) as i32)
+    let mut seen = vec![false; size as usize];
+    for i in 0..size {
+        let b = (dd.read_perm_zdd((i * m) as i32) as u32 / m) as usize;
+        if std::mem::replace(&mut seen[b], true) {
+            return false;
+        }
+    }
+    r_tree(dd.mtr(), dd.read_zdd_tree()).iter().filter(|row| row.4 > 0).all(|&(_, _, gsize, index, _)| {
+        index < n && gsize == m && dd.read_perm_zdd(index as i32) as u32 % m == 0
     })
 }
 
@@ -926,8 +933,13 @@ pub fn run_reorder(cfg: &G4bConfig) -> Result<G4bStats, String> {
                     if b.sets.is_some() && a.sets.is_some() && b.sets != a.sets {
                         return Err(fail(step, &opname, format!("zdd pool {} family changed by reordering", k)));
                     }
-                    if b.count.split('/').next() != a.count.split('/').next() {
-                        return Err(fail(step, &opname, format!("zdd pool {} count changed by reordering", k)));
+                    /* Cudd_zddCountDouble sums in node order: above 2^53 the
+                    ** rounding depends on the variable order. */
+                    let cnt = |v: &ZView| v.count.split('/').next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(f64::NAN);
+                    let (cb, ca) = (cnt(b), cnt(a));
+                    let same = if cb.max(ca) < 9.007_199_254_740_992e15 { cb == ca } else { (cb - ca).abs() <= 1e-12 * cb.max(ca) };
+                    if !same {
+                        return Err(fail(step, &opname, format!("zdd pool {} count changed by reordering: {} -> {} (sizeZ {} -> {})", k, b.count, a.count, before.counters.perm_z.len(), rs.counters.perm_z.len())));
                     }
                 }
             }
