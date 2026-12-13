@@ -36,10 +36,39 @@ impl Zdd {
     }
 
     /// Set inclusion, the test behind `ZDD::operator<=`:
-    /// `Cudd_zddDiffConst(f, g) == Cudd_ReadZero`.
-    pub(crate) fn leq(&self, other: &Zdd) -> bool {
+    /// `Cudd_zddDiffConst(f, g) == Cudd_ReadZero`. Every set of `self` is a
+    /// set of `other`.
+    ///
+    /// Deviation from C++ (a C bug): when `Cudd_zddDiffConst` finds a dead
+    /// difference in the cache it shares with `Cudd_zddDiff`, the lookup
+    /// revives the node without referencing it, so the node is neither live
+    /// nor counted as dead, and the next garbage collection aborts ("dead
+    /// count != deleted"; reproduced with libcudd). The result is therefore
+    /// referenced and released again (`Cudd_Ref` + `Cudd_RecursiveDerefZdd`),
+    /// which counts a revived node as dead and changes nothing otherwise.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    ///
+    /// let mgr = Cudd::with_vars(0, 3);
+    /// let a = mgr.zdd_empty_set_family().change(0)?; // {{0}}
+    /// let b = a.union(&mgr.zdd_empty_set_family())?; // {{0}, {}}
+    /// assert!(a.leq(&b) && !b.leq(&a));
+    /// assert!(a.leq(&b) == (a <= b));
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
+    pub fn leq(&self, other: &Zdd) -> bool {
         self.mgr.check_same(&other.mgr);
-        self.mgr.with(|dd| dd.zdd_diff_const(self.node, other.node) == dd.read_zero())
+        self.mgr.with(|dd| {
+            let r = dd.zdd_diff_const(self.node, other.node);
+            if r != DD_NON_CONSTANT {
+                dd.ref_(r);
+                dd.recursive_deref_zdd(r);
+            }
+            r == dd.read_zero()
+        })
     }
 
     /// Port of `ZDD::print` (`Cudd_zddPrintDebug`): prints the number of nodes

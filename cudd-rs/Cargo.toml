@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["cudd", "difftest", "support-difftest", "spec", "spec-vs-c", "bench", "ctests"]
-# "nanotrav" is added once it exists.
+members = ["cudd", "difftest", "nanotrav", "support-difftest", "spec", "spec-vs-c", "bench", "ctests", "capi"]
 # spec: executable specification (no CUDD dependency); spec-vs-c: checks C CUDD (and the Rust port) against it.
 
 [workspace.package]

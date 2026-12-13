@@ -14,18 +14,12 @@
 //! first `dashed`, `dotted` and `N bytes` of each line, delete lines with
 //! `N ms`, and delete everything from the line containing `modifiable` on.
 //!
-//! **Pending part.** In the C++ run `Cudd_zddVarsFromBddVars(2)` in `testZdd2`
-//! finds the two ZDD variables of `Cudd(0, 2)` and calls `Cudd_zddShuffleHeap`,
-//! which belongs to ZDD reordering (G4b) and is not ported; the port returns
-//! `CUDD_INVALID_ARG` there. The rest of `testZdd2` is then skipped in the main
-//! sequence and its reference lines are listed in [`PENDING`]. One side effect
-//! of the skipped part is reproduced, so that the later sections can be
-//! compared: `Cudd_zddDumpDot` (via `Cudd_zddSupport`) creates the BDD
-//! variables 7..13, which changes the width of the later minterm listings.
-//! The skipped part is checked on its own by
-//! `testzdd2_in_fresh_manager_reproduces_cpp_output`, in a manager without ZDD
-//! variables, where `Cudd_zddVarsFromBddVars` takes its all-new path. Together
-//! the two tests compare every line of the filtered reference.
+//! **testZdd2.** In the C++ run `Cudd_zddVarsFromBddVars(2)` in `testZdd2`
+//! finds the two ZDD variables of `Cudd(0, 2)` and calls `Cudd_zddShuffleHeap`
+//! (G4b, ported), so the main sequence compares every line of the filtered
+//! reference ([`PENDING`] is empty). `testzdd2_in_fresh_manager_reproduces_cpp_output`
+//! also checks `testZdd2` in a manager without ZDD variables, where
+//! `Cudd_zddVarsFromBddVars` takes its all-new path.
 //!
 //! Two lines exercise the C++ "empty DD" (`BDD()`), which does not exist in
 //! Rust; they are produced by the test itself and listed in [`EMULATED`].
@@ -37,11 +31,9 @@ use std::rc::Rc;
 use cudd::obj::{Bdd, Cudd, CuddError};
 
 /// Lines of the filtered reference (1-based) whose statements are pending.
-const PENDING: &[(usize, usize, &str)] = &[(
-    298,
-    473,
-    "testZdd2 after zddVarsFromBddVars(2): that call needs Cudd_zddShuffleHeap (G4b) because testZdd created ZDD variables",
-)];
+/// Empty since G4b ported `Cudd_zddShuffleHeap` (it held 298..=473, the part
+/// of testZdd2 after `zddVarsFromBddVars(2)`).
+const PENDING: &[(usize, usize, &str)] = &[];
 
 /// Lines produced by the test, not by the library (C++ empty-DD semantics).
 const EMULATED: &[(usize, &str)] = &[
@@ -336,23 +328,9 @@ fn test_zdd2(mgr: &Cudd, verbosity: i32, o: &Shared) -> R {
     }
 
     // Create ZDD variables and build ZDD covers from BDDs.
-    match mgr.zdd_vars_from_bdd_vars(2) {
-        Err(CuddError::InvalidArg) => {
-            // PENDING (G4b): the ZDD variables 0 and 1 exist already (testZdd),
-            // and that case of Cudd_zddVarsFromBddVars needs
-            // Cudd_zddShuffleHeap, which is not ported. The rest of testZdd2
-            // is pending. Its side effect that the later sections can see:
-            // Cudd_zddDumpDot (via Cudd_zddSupport) calls cuddUniqueInter on
-            // every index below max(size, sizeZ) = 14, which creates the BDD
-            // variables 7..13.
-            mgr.clear_error_code();
-            if verbosity != 0 {
-                let _ = mgr.bdd_var(4 * N as i32 + 1)?;
-            }
-            return Ok(());
-        }
-        r => r?,
-    }
+    // In the main sequence the ZDD variables 0 and 1 exist already
+    // (testZdd), so this takes the Cudd_zddShuffleHeap path.
+    mgr.zdd_vars_from_bdd_vars(2)?;
     let mut z = Vec::with_capacity(N + 1);
     for pi in &p {
         let (_dummy, temp) = pi.zdd_isop(pi)?;
@@ -865,6 +843,7 @@ fn testzdd2_in_fresh_manager_reproduces_cpp_output() {
         n_pending_covered
     );
     assert!(PENDING.iter().all(|&(a, b, _)| a > start && b <= end));
+    assert!(PENDING.is_empty());
     for (k, e) in expected.iter().enumerate() {
         let a = actual.get(k).map(String::as_str);
         assert_eq!(a.map(norm), Some(norm(e)), "reference line {}", start + 1 + k);

@@ -314,8 +314,7 @@ impl DdManager {
         Some(zvar)
     }
 
-    // TODO(mtr/G2): Cudd_zddVarsFromBddVars (needs Mtr trees and
-    // Cudd_zddShuffleHeap).
+    // Cudd_zddVarsFromBddVars: see api_zdd.rs (both branches ported).
 
     /// Port of `Cudd_ReadMaxIndex`: returns the maximum possible index for a
     /// variable.

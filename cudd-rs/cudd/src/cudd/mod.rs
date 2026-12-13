@@ -38,6 +38,9 @@ pub mod sat;
 pub mod table;
 pub mod util;
 pub mod zdd_reord;
+pub mod zdd_group;
+pub mod zdd_lin;
+pub mod zdd_symm;
 pub mod api_zdd;
 pub mod zdd_count;
 pub mod zdd_funcs;
@@ -82,3 +85,4 @@ pub mod bdd_corr;
 pub mod solve;
 pub mod priority;
 pub mod util_g1;
+pub mod raw_handle; // X-capi core-fix: DdNode::from_raw

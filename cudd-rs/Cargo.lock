@@ -21,7 +21,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "cudd-capi"
+version = "0.1.0"
+dependencies = [
+ "cudd",
+]
+
+[[package]]
 name = "difftest"
+version = "0.1.0"
+dependencies = [
+ "cudd",
+]
+
+[[package]]
+name = "nanotrav"
 version = "0.1.0"
 dependencies = [
  "cudd",

@@ -197,21 +197,27 @@ fn lockstep_g1a_add_3_vars() {
 #[test]
 fn lockstep_g1a_add_non_sim_interacting() {
     // Cudd_addNonSimCompose with substituted functions that depend on
-    // substituted variables (cache-dependent in C, see
-    // run_non_sim_interacting), one call per fresh manager with a 2^20-entry
-    // computed table. Measured on 3000 7-variable seeds: 478 mismatches with
-    // 32 cache slots, 110 with 4096, 0 with the default size and with 2^20
-    // (slot collisions decide which stale entries survive).
+    // substituted variables, one call per fresh manager. Where the result
+    // is cache-independent (decided by a model of the C recursion), C, Rust
+    // and the model must agree exactly; elsewhere it depends on cache slot
+    // collisions in C (see run_non_sim_interacting) and is only counted.
     let salt = salt();
-    let mut interacting = 0;
+    let mut total = difftest::ops_g1a::NonSimStats::default();
     let seeds = 600 * scale() as u64;
     for seed in 300..300 + seeds {
         let nvars = 3 + (seed % 5) as usize;
         match difftest::ops_g1a::run_non_sim_interacting(seed + salt * 100_000, nvars, 1, 1 << 20) {
-            Ok(k) => interacting += k,
+            Ok(s) => {
+                total.interacting += s.interacting;
+                total.deterministic += s.deterministic;
+                total.conflicts += s.conflicts;
+                total.conflict_mismatches += s.conflict_mismatches;
+            }
             Err(m) => panic!("{}", m),
         }
     }
-    eprintln!("interacting NonSimCompose calls: {}", interacting);
-    assert!(interacting as u64 > seeds / 2);
+    eprintln!("{:?}", total);
+    assert!(total.interacting as u64 > seeds / 2);
+    assert!(total.deterministic as u64 > seeds / 2);
+    assert!(total.conflicts > 0);
 }
