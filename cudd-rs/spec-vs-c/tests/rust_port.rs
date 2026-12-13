@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 
 use spec_vs_c::harness::{run_checks, Check};
-use spec_vs_c::{ops_add, ops_approx, ops_bdd, ops_bdd_util, ops_mgr, ops_order, ops_zdd, CImpl, Cfg, RustImpl, Stats};
+use spec_vs_c::{ops_add, ops_approx, ops_bdd, ops_bdd_util, ops_dddmp, ops_mgr, ops_order, ops_zdd, CImpl, Cfg, RustImpl, Stats};
 
 /// Spec items where C and Rust disagree, with the reason. `(item, failing side)`.
 const DOCUMENTED_DIFFERENCES: &[(&str, &str, &str)] = &[
@@ -133,4 +133,12 @@ fn rust_vs_c_order() {
 fn rust_vs_c_mgr() {
     let (c, r) = run(ops_mgr::checks::<CImpl>(), ops_mgr::checks::<RustImpl>());
     compare("mgr", &c, &r);
+}
+
+/// dddmp: store/load, variable matching, header, CNF. The crashing CNF load of constants is
+/// compared in `tests/dddmp.rs` (`rust_vs_c_dddmp_crashing_checks`).
+#[test]
+fn rust_vs_c_dddmp() {
+    let (c, r) = run(ops_dddmp::checks::<CImpl>(), ops_dddmp::checks::<RustImpl>());
+    compare("dddmp", &c, &r);
 }
