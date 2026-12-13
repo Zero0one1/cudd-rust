@@ -48,8 +48,14 @@ fn main() -> Result<(), cudd::obj::CuddError> {
   thread. `cudd/tests/obj_testmulti.rs` runs four managers in four threads.
 - **Dropping to the C API.** `mgr.manager()` borrows the `DdManager` for any
   function of the C-style port. `Bdd::from_node(&mgr, node)` wraps a raw node
-  and adds a reference, and `f.node()` returns the raw handle. Do not call the
-  object layer while that borrow is alive.
+  and adds a reference, and `f.node()` returns the raw handle. While that borrow
+  is alive, DDs can be cloned and dropped (the reference counting is queued), but
+  any other call into the object layer panics.
+- **Callbacks** (the termination callback, hooks, output writers) run while the
+  manager is busy, so they cannot call the object layer either. A panic in the
+  termination callback is resumed after the interrupted operation has cleaned up.
+  Do not let them own a `Cudd` or a DD: that is an `Rc` cycle, and the manager is
+  never freed.
 - **Output.** Printing methods write to the manager's stdout stream, which
   can be redirected with `set_stdout`. Methods with a `_to` suffix take an
   explicit writer.
