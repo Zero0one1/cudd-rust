@@ -1,0 +1,373 @@
+//! Functions for the computed table (port of `cuddCache.c`).
+//!
+//! Entries store "pseudo pointers" ([`DdNode::ptr`]) so that the C tagging
+//! scheme for three-operand operators (tag bits stored in bits 1..3 of the
+//! first two operands) carries over unchanged. Operations that C caches by
+//! function pointer (`cuddCacheLookup2(dd, Cudd_bddAnd, ...)`) use a
+//! [`CacheOp`] tag instead.
+
+use std::io::Write;
+
+use super::cudd_int::*;
+
+/// Tags for the two- and one-operand cache functions, replacing the function
+/// pointers (`DD_CTFP`, `DD_CTFP1`) that C uses as operator identifiers.
+///
+/// Later packages add one variant per C function they cache this way.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u32)]
+pub(crate) enum CacheOp {
+    /// `Cudd_bddAnd` (used by `cuddBddAndRecur`).
+    BddAnd = 1,
+    /// `Cudd_bddXor` (used by `cuddBddXorRecur`).
+    BddXor,
+    /// `Cudd_bddIntersect` (used by `cuddBddIntersectRecur`).
+    BddIntersect,
+    /// `Cudd_bddLeq`.
+    BddLeq,
+}
+
+impl CacheOp {
+    /// Value stored in the `h` field of the cache entry (the C function
+    /// pointer). It is a multiple of 16, like a function address, and is never
+    /// confused with a three-operand entry because those have bit 1 of `f` set.
+    #[inline(always)]
+    pub(crate) fn h(self) -> u64 {
+        (self as u64) << 4
+    }
+}
+
+/// Port of `cuddComputeFloorLog2`: returns the floor of the logarithm to the
+/// base 2 (0 for `value <= 1`).
+pub(crate) fn cudd_compute_floor_log2(value: u32) -> i32 {
+    let mut value = value;
+    let mut floor_log = 0;
+    while value > 1 {
+        floor_log += 1;
+        value >>= 1;
+    }
+    floor_log
+}
+
+impl DdManager {
+    /// Port of `cuddInitCache`: initializes the computed table.
+    pub(crate) fn cudd_init_cache(&mut self, cache_size: u32, max_cache_size: u32) -> i32 {
+        /* Round cacheSize to largest power of 2 not greater than the requested
+        ** initial cache size. */
+        let log_size = cudd_compute_floor_log2(std::cmp::max(cache_size, self.slots / 2));
+        let cache_size: u32 = 1u32 << log_size;
+        self.cache = vec![DdCache::default(); cache_size as usize];
+        self.memused += (cache_size as usize + 1) * SIZEOF_DDCACHE;
+        self.cache_slots = cache_size;
+        self.cache_shift = (SIZEOF_INT * 8) as i32 - log_size;
+        self.max_cache_hard = max_cache_size;
+        /* If cacheSlack is non-negative, we can resize. */
+        self.cache_slack = std::cmp::min(
+            max_cache_size,
+            DD_MAX_CACHE_TO_SLOTS_RATIO.wrapping_mul(self.slots),
+        ) as i32
+            - 2 * cache_size as i32;
+        self.set_min_hit(DD_MIN_HIT);
+        /* Initialize to avoid division by 0 and immediate resizing. */
+        self.cache_misses = (cache_size as f64 * self.min_hit + 1.0) as i32 as f64;
+        self.cache_hits = 0.0;
+        self.tot_cachehits = 0.0;
+        /* The sum of cacheMisses and totCacheMisses is always correct,
+        ** even though cacheMisses is larger than it should for the reasons
+        ** explained above. */
+        self.tot_cache_misses = -self.cache_misses;
+        self.cachecollisions = 0.0;
+        self.cacheinserts = 0.0;
+        self.cache_last_inserts = 0.0;
+        self.cachedeletions = 0.0;
+
+        /* Initialize the cache: all entries have h == 0 and data == NULL. */
+        1
+    }
+
+    /// Port of `cuddCacheInsert`: inserts a result in the cache for a function
+    /// with three operands. The operator tag (see the `DD_*_TAG` constants) is
+    /// stored into unused bits of the first two pointers.
+    #[inline]
+    pub(crate) fn cudd_cache_insert(&mut self, op: u64, f: DdNode, g: DdNode, h: DdNode, data: DdNode) {
+        let uf = f.ptr() | (op & 0xe);
+        let ug = g.ptr() | (op >> 4);
+        let uh = h.ptr();
+
+        let posn = dd_chash2(uptr(uh), uptr(uf), uptr(ug), self.cache_shift) as usize;
+        let entry = &mut self.cache[posn];
+
+        self.cachecollisions += (!entry.data.is_null()) as i32 as f64;
+        self.cacheinserts += 1.0;
+
+        entry.f = uf;
+        entry.g = ug;
+        entry.h = uh;
+        entry.data = data;
+    }
+
+    /// Port of `cuddCacheInsert2`: inserts a result in the cache for a
+    /// function with two operands.
+    #[inline]
+    pub(crate) fn cudd_cache_insert2(&mut self, op: CacheOp, f: DdNode, g: DdNode, data: DdNode) {
+        let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(g.ptr()), self.cache_shift) as usize;
+        let entry = &mut self.cache[posn];
+
+        if !entry.data.is_null() {
+            self.cachecollisions += 1.0;
+        }
+        self.cacheinserts += 1.0;
+
+        entry.f = f.ptr();
+        entry.g = g.ptr();
+        entry.h = op.h();
+        entry.data = data;
+    }
+
+    /// Port of `cuddCacheInsert1`: inserts a result in the cache for a
+    /// function with one operand.
+    #[inline]
+    pub(crate) fn cudd_cache_insert1(&mut self, op: CacheOp, f: DdNode, data: DdNode) {
+        let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(f.ptr()), self.cache_shift) as usize;
+        let entry = &mut self.cache[posn];
+
+        if !entry.data.is_null() {
+            self.cachecollisions += 1.0;
+        }
+        self.cacheinserts += 1.0;
+
+        entry.f = f.ptr();
+        entry.g = f.ptr();
+        entry.h = op.h();
+        entry.data = data;
+    }
+
+    /// Cache miss bookkeeping shared by all lookup functions: decide whether
+    /// to resize.
+    #[inline(always)]
+    fn cache_miss(&mut self) {
+        self.cache_misses += 1.0;
+        if self.cache_slack >= 0 && self.cache_hits > self.cache_misses * self.min_hit {
+            self.cudd_cache_resize();
+        }
+    }
+
+    /// Port of `cuddCacheLookup`: looks up in the cache for the result of op
+    /// applied to f, g, and h. Returns the result if found; `None` otherwise.
+    #[inline]
+    pub(crate) fn cudd_cache_lookup(&mut self, op: u64, f: DdNode, g: DdNode, h: DdNode) -> Option<DdNode> {
+        let uf = f.ptr() | (op & 0xe);
+        let ug = g.ptr() | (op >> 4);
+        let uh = h.ptr();
+
+        let posn = dd_chash2(uptr(uh), uptr(uf), uptr(ug), self.cache_shift) as usize;
+        let en = self.cache[posn];
+        if !en.data.is_null() && en.f == uf && en.g == ug && en.h == uh {
+            let data = en.data.regular();
+            self.cache_hits += 1.0;
+            if self.nodes[data.idx()].ref_ == 0 {
+                self.cudd_reclaim(data);
+            }
+            return Some(en.data);
+        }
+
+        /* Cache miss: decide whether to resize. */
+        self.cache_miss();
+        None
+    }
+
+    /// Port of `cuddCacheLookupZdd`: like [`DdManager::cudd_cache_lookup`] for
+    /// ZDDs (reclaims with `cuddReclaimZdd`).
+    #[inline]
+    pub(crate) fn cudd_cache_lookup_zdd(&mut self, op: u64, f: DdNode, g: DdNode, h: DdNode) -> Option<DdNode> {
+        let uf = f.ptr() | (op & 0xe);
+        let ug = g.ptr() | (op >> 4);
+        let uh = h.ptr();
+
+        let posn = dd_chash2(uptr(uh), uptr(uf), uptr(ug), self.cache_shift) as usize;
+        let en = self.cache[posn];
+        if !en.data.is_null() && en.f == uf && en.g == ug && en.h == uh {
+            let data = en.data.regular();
+            self.cache_hits += 1.0;
+            if self.nodes[data.idx()].ref_ == 0 {
+                self.cudd_reclaim_zdd(data);
+            }
+            return Some(en.data);
+        }
+
+        /* Cache miss: decide whether to resize. */
+        self.cache_miss();
+        None
+    }
+
+    /// Port of `cuddCacheLookup2`: looks up in the cache for the result of op
+    /// applied to f and g.
+    #[inline]
+    pub(crate) fn cudd_cache_lookup2(&mut self, op: CacheOp, f: DdNode, g: DdNode) -> Option<DdNode> {
+        let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(g.ptr()), self.cache_shift) as usize;
+        let en = self.cache[posn];
+        if !en.data.is_null() && en.f == f.ptr() && en.g == g.ptr() && en.h == op.h() {
+            let data = en.data.regular();
+            self.cache_hits += 1.0;
+            if self.nodes[data.idx()].ref_ == 0 {
+                self.cudd_reclaim(data);
+            }
+            return Some(en.data);
+        }
+
+        /* Cache miss: decide whether to resize. */
+        self.cache_miss();
+        None
+    }
+
+    /// Port of `cuddCacheLookup1`: looks up in the cache for the result of op
+    /// applied to f.
+    #[inline]
+    pub(crate) fn cudd_cache_lookup1(&mut self, op: CacheOp, f: DdNode) -> Option<DdNode> {
+        let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(f.ptr()), self.cache_shift) as usize;
+        let en = self.cache[posn];
+        if !en.data.is_null() && en.f == f.ptr() && en.h == op.h() {
+            let data = en.data.regular();
+            self.cache_hits += 1.0;
+            if self.nodes[data.idx()].ref_ == 0 {
+                self.cudd_reclaim(data);
+            }
+            return Some(en.data);
+        }
+
+        /* Cache miss: decide whether to resize. */
+        self.cache_miss();
+        None
+    }
+
+    /// Port of `cuddCacheLookup2Zdd`.
+    #[inline]
+    pub(crate) fn cudd_cache_lookup2_zdd(&mut self, op: CacheOp, f: DdNode, g: DdNode) -> Option<DdNode> {
+        let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(g.ptr()), self.cache_shift) as usize;
+        let en = self.cache[posn];
+        if !en.data.is_null() && en.f == f.ptr() && en.g == g.ptr() && en.h == op.h() {
+            let data = en.data.regular();
+            self.cache_hits += 1.0;
+            if self.nodes[data.idx()].ref_ == 0 {
+                self.cudd_reclaim_zdd(data);
+            }
+            return Some(en.data);
+        }
+
+        /* Cache miss: decide whether to resize. */
+        self.cache_miss();
+        None
+    }
+
+    /// Port of `cuddCacheLookup1Zdd`.
+    #[inline]
+    pub(crate) fn cudd_cache_lookup1_zdd(&mut self, op: CacheOp, f: DdNode) -> Option<DdNode> {
+        let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(f.ptr()), self.cache_shift) as usize;
+        let en = self.cache[posn];
+        if !en.data.is_null() && en.f == f.ptr() && en.h == op.h() {
+            let data = en.data.regular();
+            self.cache_hits += 1.0;
+            if self.nodes[data.idx()].ref_ == 0 {
+                self.cudd_reclaim_zdd(data);
+            }
+            return Some(en.data);
+        }
+
+        /* Cache miss: decide whether to resize. */
+        self.cache_miss();
+        None
+    }
+
+    /// Port of `cuddConstantLookup`: looks up in the cache for the result of
+    /// op applied to f, g, and h. Assumes that the calling procedure (e.g.,
+    /// `Cudd_bddIteConstant`) is only interested in whether the result is
+    /// constant or not; does not reclaim.
+    #[inline]
+    pub(crate) fn cudd_constant_lookup(&mut self, op: u64, f: DdNode, g: DdNode, h: DdNode) -> Option<DdNode> {
+        let uf = f.ptr() | (op & 0xe);
+        let ug = g.ptr() | (op >> 4);
+        let uh = h.ptr();
+
+        let posn = dd_chash2(uptr(uh), uptr(uf), uptr(ug), self.cache_shift) as usize;
+        let en = self.cache[posn];
+
+        /* We do not reclaim here because the result should not be
+         * referenced, but only tested for being a constant.
+         */
+        if !en.data.is_null() && en.f == uf && en.g == ug && en.h == uh {
+            self.cache_hits += 1.0;
+            return Some(en.data);
+        }
+
+        /* Cache miss: decide whether to resize. */
+        self.cache_miss();
+        None
+    }
+
+    /// Port of `cuddCacheProfile`: computes and prints a profile of the cache
+    /// usage (the version compiled without `DD_CACHE_PROFILE`).
+    pub(crate) fn cudd_cache_profile(&mut self, fp: &mut dyn Write) -> i32 {
+        let slots = self.cache_slots as usize;
+        let mut nzeroes = 0;
+        for i in 0..slots {
+            nzeroes += (self.cache[i].h == 0) as i32;
+        }
+        let ex_used = 100.0
+            * (1.0 - (-(self.cacheinserts - self.cache_last_inserts) / slots as f64).exp());
+        let r = writeln!(
+            fp,
+            "Cache used slots = {:.2}% (expected {:.2}%)",
+            100.0 - nzeroes as f64 * 100.0 / slots as f64,
+            ex_used
+        );
+        if r.is_err() {
+            return 0;
+        }
+        1
+    }
+
+    /// Port of `cuddCacheResize`: resizes the cache (doubling its size).
+    pub(crate) fn cudd_cache_resize(&mut self) {
+        let oldslots = self.cache_slots;
+        self.cache_slots = oldslots << 1;
+        let slots = self.cache_slots;
+
+        let oldcache = std::mem::replace(&mut self.cache, vec![DdCache::default(); slots as usize]);
+
+        self.cache_shift -= 1;
+        let shift = self.cache_shift;
+        self.memused += (slots - oldslots) as usize * SIZEOF_DDCACHE;
+        self.cache_slack -= slots as i32; /* need these many slots to double again */
+
+        /* Copy from old cache to new one. */
+        let mut moved = 0;
+        for old in oldcache.iter() {
+            if !old.data.is_null() {
+                let posn = dd_chash2(uptr(old.h), uptr(old.f), uptr(old.g), shift) as usize;
+                self.cache[posn] = *old;
+                moved += 1;
+            }
+        }
+
+        /* Reinitialize measurements so as to avoid division by 0 and
+        ** immediate resizing.
+        */
+        let offset = (slots as f64 * self.min_hit + 1.0) as i32 as f64;
+        self.tot_cache_misses += self.cache_misses - offset;
+        self.cache_misses = offset;
+        self.tot_cachehits += self.cache_hits;
+        self.cache_hits = 0.0;
+        self.cache_last_inserts = self.cacheinserts - moved as f64;
+    }
+
+    /// Port of `cuddCacheFlush`: flushes the cache.
+    pub(crate) fn cudd_cache_flush(&mut self) {
+        let mut deletions = 0.0;
+        for c in self.cache.iter_mut() {
+            deletions += (!c.data.is_null()) as i32 as f64;
+            c.data = DdNode::NULL;
+        }
+        self.cachedeletions += deletions;
+        self.cache_last_inserts = self.cacheinserts;
+    }
+}

@@ -10,7 +10,7 @@ gates that apply pass). Never mark `verified` with failing or skipped checks.
 
 | WP | C files | Status | Owner / notes |
 |----|---------|--------|---------------|
-| P0-core | cuddInt.h, cudd.h types, cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI (manager/vars/ref/read/set), cuddBddIte, cuddUtil (core subset) | todo | |
+| P0-core | cuddInt.h, cudd.h types, cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI (manager/vars/ref/read/set), cuddBddIte, cuddUtil (core subset), cuddLCache | wip | API skeleton committed (`cudd/CORE_API.md`); all listed files ported except local caches; verification in progress |
 | P0-test | oracle helpers, `assert_invariants`, `difftest` crate + FFI + random-op generator | todo | with P0-core |
 | P0-support | st/, mtr/, epd/, util/ (cpu time, strings), cuddApa | todo | |
 | G1-bdd | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (rest) | todo | |
@@ -23,7 +23,8 @@ gates that apply pass). Never mark `verified` with failing or skipped checks.
 
 ## Deviations from C (with reasons)
 
-(none yet)
+- Hooks (`DD_HFP`) are plain `fn` pointers, not closures: `Cudd_RemoveHook`/`Cudd_IsInHook` identify hooks by function identity. The `void *` argument is a `usize`.
+- `ddReportRefMess` prints the C message and then panics (C calls `abort()`).
 
 ## Design issues
 
@@ -32,3 +33,4 @@ gates that apply pass). Never mark `verified` with failing or skipped checks.
 ## Log
 
 - 2026-12-13: branch, DESIGN.md, PROGRESS.md created. C reference built in `.temp/cinstall`.
+- 2026-12-13: P0-core API skeleton (compiling, smoke test green) committed on `trans-v2-core`; see `cudd/CORE_API.md`.
