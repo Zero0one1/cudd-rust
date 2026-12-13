@@ -249,3 +249,26 @@ fn annealing() {
     method_sweep(R::Annealing, 15, true);
     autodyn_sweep(R::Annealing, 4);
 }
+
+/// Genetic algorithm with the default and user-specified population size
+/// and number of crossovers (both drive `Cudd_Random`-based choices).
+#[test]
+fn genetic() {
+    method_sweep(R::Genetic, 12, true);
+    let mut total = ReorderStats::default();
+    for seed in seeds(12) {
+        let mut cfg = ReorderConfig::new(seed, R::Genetic);
+        cfg.nvars = 5 + (seed % 6) as u32;
+        // A population smaller than the number of variables makes C's
+        // roulette read `wheel[numvars-1]` past the array (UB), so stay at
+        // or above `nvars`.
+        cfg.params.population = Some(cfg.nvars as i32 + [0, 2, 9, 30][(seed % 4) as usize]);
+        cfg.params.xovers = Some([1, 3, 10, 50][((seed / 4) % 4) as usize]);
+        let s = check(&cfg);
+        total.order_changes += s.order_changes;
+        total.reorders += s.reorders;
+    }
+    eprintln!("genetic with parameters: {:?}", total);
+    assert!(total.order_changes > 0);
+    autodyn_sweep(R::Genetic, 3);
+}
