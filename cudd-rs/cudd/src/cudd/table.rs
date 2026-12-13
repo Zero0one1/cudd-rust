@@ -935,40 +935,42 @@ impl DdManager {
             ** It assumes that the effect of doubling the size of the table
             ** is to retain one more bit of the 32-bit hash value.
             ** The additional bit is the LSB. */
-            let nodes = &mut self.nodes;
-            for j in 0..oldslots as usize {
-                let mut node = oldnodelist[j];
-                let mut even_p: PrevP = None;
-                let mut odd_p: PrevP = None;
+            /* `even_p`/`odd_p` are C's `evenP`/`oddP`: the last node of
+            ** each new list, `NULL` while it still points at the bucket
+            ** head (a node in a list is never `NULL`). */
+            let nodes = &mut self.nodes[..];
+            for (&head, pair) in oldnodelist[..oldslots as usize].iter().zip(nodelist.chunks_exact_mut(2)) {
+                let mut node = head;
+                let mut even_p = DdNode::NULL;
+                let mut odd_p = DdNode::NULL;
                 while !node.is_null() {
-                    let next = nodes[node.idx()].next;
-                    let pos = dd_hash(
-                        uptr(nodes[node.idx()].t.ptr()),
-                        uptr(nodes[node.idx()].e.ptr()),
-                        shift,
-                    );
+                    let nd = &nodes[node.idx()];
+                    let next = nd.next;
+                    let pos = dd_hash(uptr(nd.t.ptr()), uptr(nd.e.ptr()), shift);
                     if pos & 1 != 0 {
-                        match odd_p {
-                            None => nodelist[(j << 1) + 1] = node,
-                            Some(p) => nodes[p.idx()].next = node,
+                        if odd_p.is_null() {
+                            pair[1] = node;
+                        } else {
+                            nodes[odd_p.idx()].next = node;
                         }
-                        odd_p = Some(node);
+                        odd_p = node;
                     } else {
-                        match even_p {
-                            None => nodelist[j << 1] = node,
-                            Some(p) => nodes[p.idx()].next = node,
+                        if even_p.is_null() {
+                            pair[0] = node;
+                        } else {
+                            nodes[even_p.idx()].next = node;
                         }
-                        even_p = Some(node);
+                        even_p = node;
                     }
                     node = next;
                 }
-                match even_p {
-                    None => nodelist[j << 1] = DdNode::NULL,
-                    Some(p) => nodes[p.idx()].next = DdNode::NULL,
+                /* Lists end in NULL (the sentinel); empty buckets are
+                ** already NULL. */
+                if !even_p.is_null() {
+                    nodes[even_p.idx()].next = DdNode::NULL;
                 }
-                match odd_p {
-                    None => nodelist[(j << 1) + 1] = DdNode::NULL,
-                    Some(p) => nodes[p.idx()].next = DdNode::NULL,
+                if !odd_p.is_null() {
+                    nodes[odd_p.idx()].next = DdNode::NULL;
                 }
             }
             let st = &mut self.subtables[iu];
