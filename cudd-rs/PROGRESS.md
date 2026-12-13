@@ -488,6 +488,18 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   - Workspace at salt 79121: 326/326.
   - rustdoc had 2 warnings, from g1a-flake (private `NonSimModel` links; my miss at that
     merge). I fixed them in the commit after the merge; rustdoc is at 0.
+- 2026-12-13 g1b-flake 6519357 MERGED (d90c060).
+  - lockstep_g1b at scale 3 passes 6/6 for each of 79201, 79202, 79203 and 271828 ×3.
+    `min_hamming_dist_model` covers both paths: per run about 3530 exact and 65-80 set calls, a
+    few of the set calls with C != Rust (both in the model's set).
+  - Constant pinning cannot hide a leak, because it is symmetric:
+    - a leaked ref on a constant leaves it alive after `unpin` on one side only. Strict
+      counters (dead) catch it, and after a cache divergence CheckZeroRef does.
+    - Injected: an extra `cuddRef` of the stored constant in `cuddMinHammingDistRecur`
+      (env-gated). Caught in 3 of 6 tests, e.g. "CheckZeroRef C 223 Rust 224" with equal cache
+      statistics and "167 vs 169" after divergence.
+  - Workspace at salt 79211: 327/327.
+  - 2 rustdoc private-link warnings fixed in the commit after the merge.
 
 ## Work packages
 
