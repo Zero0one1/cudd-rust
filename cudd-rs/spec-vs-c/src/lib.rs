@@ -29,6 +29,7 @@ pub mod rimpl_bdd;
 pub mod rimpl_bdd_util;
 pub mod rimpl_add;
 pub mod rimpl_approx;
+pub mod rimpl_zdd;
 
 pub use cimpl::CImpl;
 pub use harness::{Cfg, Stats};

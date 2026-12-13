@@ -45,23 +45,25 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | support | P0-support | .temp/wt/support · trans-v2-support | 16:20 | 17:05 | 374k | MERGED after a fix round |
 | apimap | API inventory | .temp/wt/apimap · trans-v2-apimap | 16:30 | 16:52 | 225k | done |
 | spec | Executable spec + C conformance | .temp/wt/spec · trans-v2-spec | 16:30 | 18:32 | ? | STALLED at 16:58; stopped |
-| spec2 | salvage + finish the spec; Rust DdImpl | .temp/wt/spec | 18:33 | 18:55 | 268k | done (REPORT.md pending) |
+| spec2 | salvage + finish the spec; Rust adapters (approx, addRestrict, ZDD) | .temp/wt/spec · trans-v2-spec2 | 18:33 | 19:50 | ~1M | done: all 272 items for C and Rust; d0a97e7 queued |
 | integrator | verify + merge (reused) | .temp/integrator | 16:51 | | | |
-| nanotrav | G7 nanotrav port | .temp/wt/nanotrav · trans-v2-nanotrav | 16:58 | 17:40 | 241k | paused; golden 1/13; resume after G1/G2/G4a/G5 merge |
-| g1a | BDD abs/AndAbs/Cof/Compose/GenCof | .temp/wt/g1a | 17:03 | | | |
+| nanotrav | G7 nanotrav port | .temp/wt/nanotrav · trans-v2-nanotrav | 16:58 | 19:45 | 366k | 11/13 golden; C17/s641 wait for g4b zddShuffleHeap |
+| g1a | BDD abs/AndAbs/Cof/Compose/GenCof (+ g1a-r addRestrict) | .temp/wt/g1a | 17:03 | 19:35 | 226k (g1a-r) | g1a merged; g1a-r 6d01e4c queued |
 | g1b | Sat/Essent/Priority/Clip/Literal/Sign/Solve/Corr/Util-rest | .temp/wt/g1b | 17:03 | 17:50 | 344k | done; queued |
 | g2 | reordering (sift first) | .temp/wt/g2 | 17:03 | 18:14 | 282k | done; queued |
 | g4b | ZDD reordering | .temp/wt/g4b (from g2) | 18:15 | | | |
 | g3 | ADD + bridge + Harwell + cuddRead | .temp/wt/g3 | 17:03 | | | |
-| g4a | ZDD algebra | .temp/wt/g4a | 17:03 | 18:20 | 191k | done; queued (review core-fix and loosening) |
+| g4a | ZDD algebra | .temp/wt/g4a | 17:03 | 19:20 | 217k (fix round) | MERGED 4b6dc3b |
 | g6 | dddmp | .temp/wt/g6 | 17:03 | 17:45 | 366k | done; queued for the integrator |
-| perf | C-vs-Rust benchmarks + safe optimisation | .temp/wt/perf | 17:52 | | | |
-| xcpp | cuddObj → RAII API + examples | .temp/wt/xcpp | 18:12 | 18:45 | 104k | done; resume after G4a/G5 for the 81 pending |
+| perf | C-vs-Rust benchmarks + safe optimisation | .temp/wt/perf | 17:52 | 19:18 | 115k | done: Rust/C 0.91; queued (handle layout change) |
+| xcpp | cuddObj → RAII API + examples (xcpp2 follow-up running) | .temp/wt/xcpp · trans-v2-xcpp2 | 18:12 | | | xcpp merged; xcpp2 running |
 | verifier2 | pre-verify g5, xcpp | .temp/verifier2 | 18:46 | | | |
 | mut | VERIF-2 mutation study | .temp/wt/mut | 18:50 | | | |
-| g7tests | testcudd/testextra golden | .temp/wt/g7tests | 18:12 | 18:25 | 213k | 319/319 + 26/31; resume after G4a/G2/G5 merge |
+| g7tests | testcudd/testextra golden | .temp/wt/g7tests | 18:12 | 19:48 | 232k | done: 319/319 + 31/31; 959e818 queued |
 | verif | VERIF-1 Kani bounded proofs | .temp/wt/verif | 18:12 | | | |
 | g5 | approx/subset/decomp/split/export (+ bddMinimize, SubsetCompress) | .temp/wt/g5 (from g1a) | 17:28 | 18:05 | 260k | done; queued |
+| capi | C-ABI drop-in cdylib (unsafe only there) | .temp/wt/capi | 19:52 | | | |
+| docs | crate docs, examples, publish dry-run | .temp/wt/docs | 19:52 | | | |
 
 The phase-B agents branch from trans-v2-core and follow `.temp/briefs/COMMON.md` (the shared brief:
 rules, gates, hazards, conflict-avoidance).
@@ -270,8 +272,34 @@ rules, gates, hazards, conflict-avoidance).
   g1a-r done (6d01e4c, addRestrict; exact runs clear the cache before Restrict because cache misses create temporary nodes).
   spec2 dab02f5 merges g1a-r and wires add_restrict, so Rust now runs every spec item except ZDD and ADD is identical to C.
   Integrator queue: perf → g1a-r + spec2 dab02f5 together.
+- 19:50 nanotrav: G6 and G4a stand-ins swapped (b796bf1, edf524d); still 11/13. C17 and s641 now fail at the ISOP test because
+  zddVarsFromBddVars has a `TODO(G4b)` placeholder (the zddShuffleHeap path) that returns 0 quietly. g4b was asked to wire it
+  (the only TODO(G4b) in the crate). dddmp -store/-loadfile is byte-identical to C.
+- 20:00 spec2 a7d40ed: **Rust runs all 272 spec items** (92k cases, 680k with seed 7). C and Rust differ on only 4:
+  cof_minterm, zdd_divide and zdd_divide_f fail only in C (C bugs the port fixes), and zdd_vars_from_bdd_vars fails only in
+  Rust (the same TODO(G4b) gap nanotrav hit). Two independent methods found the same gap. The manager updated REPORT.md
+  (d0a97e7). Integrator: merge spec2 up to d0a97e7. g4b: remove the gate entry when its fix lands.
+  Accepted deviation: the zddDivide dead-count fix. C's own DebugCheck fails there (internal accounting corruption), so it is
+  treated like the UB class.
+- 19:50 (real clock; my 19:40/20:00 entries ran ahead) g7tests done (959e818): testcudd 319/319, testextra 31/31 exact. Ran its
+  cleanup script after saving the trial worktree's uncommitted diff to .temp/scratch-g7tests/trial-uncommitted.patch.
+  Integrator queue: perf → g1a-r + spec2 d0a97e7 → g7tests (+ fix the testdddmp path-length test).
+  Usage 21%: about 3%/h recently, projecting about 72%, under target. **Launched 2 agents:**
+  - CAPI (a33aedd8ffedbdb84, wt/capi): a C-ABI drop-in cdylib, unsafe only in that crate, that runs C clients (cuddObj
+    testobj/testmulti, own C programs) on the Rust port. It serves compatibility and gives a second differential harness.
+  - DOCS (a30ec16e238f3dc71, wt/docs): crate docs, 7 examples, doc-tests, publish dry-run, README status.
+  Disk: /utils 93% used (134G free); .temp is 36G. Watch it.
+- 20:05 **perf merged** (5f8783b). Told g4b, verif, capi and docs to merge trans-v2.
+  xcpp2 done (efdbabb): obj layer has the G4a/G5 wrappers, testobj compares all 602 lines (176 in a fresh manager because of
+  the G4b gap; a third detection of the same gap), callback panics no longer leak, and clone-while-borrowed is deferred.
+  X-cpp 486/496 by hand. New C defect: Cudd_SplitSet leaks refs (53 of 2000 calls in libcudd). Queued after g7tests.
 
 ## Lessons (verification)
+- Placeholders for unported cases must fail loudly (panic "not ported" or a dedicated error), not return a plausible
+  error code. nanotrav found a `TODO(G4b)` path only because C17's golden output diverged at the ISOP test.
+- Downstream stand-ins can shadow real library methods (a `&mut self` stand-in beats a `&self` method on `&mut DdManager`),
+  so after a merge the stand-ins compile and keep running. Delete stand-ins as soon as the real function lands.
+- Tests that copy C's fixed buffer limits (testdddmp's 80-char line) fail when paths are long (worktrees): an environment-dependent test.
 
 - Fresh-seed re-runs by a separate agent pay off at once: the author's fixed seeds never
   produced a 33-char flag token. Make seeds overridable in every difftest.
@@ -294,6 +322,7 @@ rules, gates, hazards, conflict-avoidance).
 | 18:50 | 18% | 8 active. Average 6.5%/h since 16:48, projecting about 91%. On target. corefix2 merged (67fdc4f). verif is running CBMC (5.7 GB, timeout 20 min). |
 | 19:10 | 19% | 7 active. About 6.5%/h, projecting about 90%. On target. spec2 done; g4a fixing; verif quiet for 64 min (CBMC). |
 | 19:30 | 20% | 3%/h over the last 20 min (fewer agents); 5.6%/h average projects about 79%. ZDD follow-ups will raise it; re-check 20:10. |
+| 19:50 | 21% | about 3%/h for the last 40 min; projecting about 72%. Added CAPI and DOCS agents. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |

@@ -235,6 +235,37 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   seeds. The cache tag spacing core-fix (f4c5fa5) now reaches every package. Merged tree: 0 warnings, 216/216
   tests (31 ignored); all difftest and support-difftest suites with salt 70708 × 2 green; core
   difftest seeds 7950-8049 and difftest_g3 9000-9059 × 3000 identical to C.
+- 2026-12-13 perf 1125c25 (cudd-bench; handle = `index << 4 | complement`, 32-bit computed-table keys,
+  2^28-node arena cap, hot-path work) MERGED after g4a. No `unsafe` (`#![forbid(unsafe_code)]` kept).
+  `ptr()` values are unchanged (it now *is* the handle), so all hashing is as before. Raw-bit handle
+  uses outside `cudd_int.rs` were audited: dddmp's bit-0 visited marks, the dddmp node-index
+  encoding in `next` and `ddFindSupport`'s index stack (read back through `.0`) are layout-independent; the ZDD code
+  (g4a) has none. `cache_misses_i` stays in step with the f64 counter (debug_assert, exercised by all
+  runs with debug assertions). The perf agent's gate (`.temp/scratch-perf/verify.sh`, copied to
+  `.temp/integrator/perfgate/` so it runs on my trial tree): merged on pre-g4a trans-v2, VERIFY OK
+  (difftest 300/300 + 200/200 with GC pressure, difftest_g3 200/200, bench fingerprint of 26
+  workloads including the soft counters identical to the pre-perf baseline, so perf is behaviour-neutral). On
+  trans-v2 with g4a the fingerprint differs only in cache hits/reclaims and one workload's dead count
+  (g4a's tag spacing; all results equal). Merged tree: 0 warnings, 217/217 tests (31 ignored) incl.
+  testcudd golden; spec `rust_port` 5/5 (SPEC_SEED=70911, 120 cases); dddmp ×10 salt 70910: 8120 files
+  byte-identical; all difftest + support-difftest suites at salt 70909 × 3 green except
+  `lockstep_g1b_small_tables` / `lockstep_g5_16_vars_small_tables`. Those two are an existing harness flake, not
+  caused by perf: they fail 3/5 and 3/5 (and 3/5, 5/5 before g4a) at that salt without perf too. Rust's counters are the same
+  in every run (keys 57468, dead 25); C's vary (57466/23, 57469/26, 57468) even with ASLR off, so it is
+  C's address-keyed cache. The g1b/g5 harnesses compare keys/dead strictly and need the soft rule
+  that g3/g4a have. queens:10 spot check (9 alternating runs, load ~20): Rust/C 0.85 median, 0.84
+  best (RESULTS.md: 0.84). 0ab27aa is broken on its own (fixed by 285b3db); two merge
+  commits lack the trailer; history left as is.
+- 2026-12-13 g1a-r 6d01e4c (`Cudd_addRestrict`, `cuddAddRestrictRecur`, CacheOp `AddRestrict`) and spec2
+  d0a97e7 (add_restrict and Rust ZDD adapters; UNPORTED empty; rust_port gate over all 272 items)
+  MERGED together, so the `rust_unported_list_is_current` gate stays green. The recursion matches C line by line.
+  Exact difftest mode clears the computed table on both sides before each Restrict (a miss builds the
+  OR of c's cofactors as a temporary, so keys/dead depend on hits, which depend on C's addresses). That
+  is acceptable: values and DagSize are always exact, and `lockstep_g1a_add_live_counters` runs without
+  clearing and compares live counts. Salt 71002 × 3: lockstep_g1a 10/10, 4495 exact + 2875
+  live Restrict calls identical to C, 0 live divergences. Merged tree: 0 warnings, 221/221 tests (31
+  ignored); rust_port 7/7 at the default seed and at SPEC_SEED=71001/120 cases. Documented Rust-only
+  gap `zdd_vars_from_bdd_vars` (G4b shuffle stub) must be removed in the g4b merge.
 
 ## Work packages
 
@@ -247,6 +278,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G1a | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof | verified (BDD part + addConstrain); ADD part blocked | 57/73 api_map functions (54 ported + 3 `MarkCache*` replaced by a `HashMap` key). Blocked on G3 (`cuddAddIteRecur`, `cuddAddApplyRecur`, `cuddAddExistAbstractRecur`): `Cudd_addCompose`, `cuddAddComposeRecur`, `Cudd_addPermute`, `cuddAddPermuteRecur`, `Cudd_addSwapVariables`, `Cudd_addVectorCompose`, `cuddAddVectorComposeRecur`, `Cudd_addGeneralVectorCompose`, `cuddAddGeneralVectorComposeRecur`, `Cudd_addNonSimCompose`, `cuddAddNonSimComposeRecur`; on G3 + cuddLiteral (`Cudd_bddLiteralSetIntersection`): `Cudd_addRestrict`, `cuddAddRestrictRecur`; on G5: `Cudd_bddMinimize` (`Cudd_RemapOverApprox`), `Cudd_SubsetCompress` (`Cudd_SubsetShortPaths`, `Cudd_RemapUnderApprox`), `Cudd_SupersetCompress`. Tests: `cudd/tests/oracle_g1a.rs`, `gen_cof::tests`, `difftest/src/ops_g1a.rs`, `difftest/tests/lockstep_g1a.rs` |
 | G1b | cuddSat (rest), cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (G1-bdd rows not in P0-core) | verified | Branch `trans-v2-g1b` (merges `trans-v2-core`, `trans-v2-g1a` incl. G3). api_map rows of these 9 C files: **126/134** covered (coverage.py; some cuddUtil rows were ported by P0-core, e.g. `Cudd_EstimateCofactor`). The 8 uncovered rows are C memory/st-callback helpers with no Rust counterpart (tables are `HashMap`s / owned values dropped automatically): `CorrelCompare`, `CorrelHash`, `CorrelCleanUp`, `freePathPair`, `ddEpdFree`, `ddLdblFree`, `bitVectorFree`, `tlcInfoAlloc`. Blocked: none (`Cudd_addXeqy`, `Cudd_addHamming`, `Cudd_bddClosestCube` use G3; `Cudd_PrintSummary` uses the core's `ApaDdView`). Modules: `sat_g1.rs`, `literal.rs`, `essent.rs`, `clip.rs`, `priority.rs`, `sign.rs`, `solve.rs`, `bdd_corr.rs`, `util_g1.rs`. Tests: `cudd/tests/oracle_g1b.rs` (20 tests), `difftest/src/ops_g1b.rs` + `difftest/tests/lockstep_g1b.rs` (5 tests; C shim `difftest/csrc/g1b_shim.c` for the x87 `long double`). testcudd's `Cudd_ShortestPath` (see G3 note) can now use the real call. |
 | G1a (update) | cuddCompose ADD part | verified; supersedes the row above | 68/73 api_map functions (65 ported + 3 `MarkCache*` replaced). cuddCompose.c 24/24 (all 11 ADD functions ported after merging G3). Still blocked: `Cudd_addRestrict`, `cuddAddRestrictRecur` (need `Cudd_bddLiteralSetIntersection`; it exists on `trans-v2-g1b`, but merging that branch duplicates core's `estimate_cofactor`/`cudd_estimate_cofactor`/`cudd_unique_lookup` (util.rs vs util_g1.rs), so it waits for the g1b integration); on G5: `Cudd_bddMinimize`, `Cudd_SubsetCompress`, `Cudd_SupersetCompress`. Tests: `cudd/tests/oracle_g1a_add.rs`, `difftest` `run_g1a_add`/`run_non_sim_interacting` |
+| G1a (update 2) | cuddGenCof `Cudd_addRestrict` | verified; supersedes both rows above | 73/73 api_map functions: 67 ported by G1a + 3 `MarkCache*` replaced + `Cudd_bddMinimize`/`Cudd_SubsetCompress`/`Cudd_SupersetCompress` ported by G5. `Cudd_addRestrict` and `cuddAddRestrictRecur` ported on `trans-v2-g1a-r` (from trans-v2, which has G1b's `Cudd_bddLiteralSetIntersection`). Tests: `oracle_g1a_add::add_restrict_oracle`, difftest `G1aAddOp::Restrict` |
 | G2-reorder | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddLevelQ, cuddInteract | ported (awaiting integrator) | Branch `trans-v2-g2`. coverage.py: G2-reorder 133/142; the 9 missing rows are cuddLevelQ.c (moved to G5 by the manager). Modules `reorder`, `interact`, `group`, `window`, `symmetry`, `linear`, `anneal`, `genetic`, `exact` (all 21 `CUDD_REORDER_*` methods, `Cudd_ShuffleHeap`, auto-dyn, `cuddBddAlignToZdd`, `Cudd_MakeTreeNode`, `Cudd_SymmProfile`, `Cudd_PrintLinear`/`ReadLinear`). Core stubs `Cudd_ReduceHeap`/`cuddTreeSifting`/`cuddInitInteract` replaced; `cuddZddTreeSifting` stays G4's. Gates: `difftest/tests/reorder_g2.rs` (every method vs C: same return, perm, keys, slots, minDead, GC count, peak nodes, ReadNodeCount, truth tables, DagSize, DebugCheck, printouts; auto-dyn per step), `cudd/tests/oracle_g2.rs` (truth tables + CheckKeys/DebugCheck after every reorder, exact = brute-force optimum over all 720 orders, groups contiguous). Deviations and harness restrictions (all C UB) under Deviations/G2-reorder |
 | G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | verified (see notes) | Branch `trans-v2-g3`. coverage.py: G3-add **77/77** (the 4 cuddAPI.c rows `Cudd_addNewVar/NewVarAtLevel/IthVar/Const` were already in P0-core), plus `Cudd_addComputeCube` (cuddUtil.c, in `util_add.rs`). **Also ported from cuddRead.c (G5-approx): `Cudd_addRead`, `Cudd_bddRead`** (`read.rs`, with `CFile`, an `fscanf` emulation over a `BufRead`, shared with `Cudd_addHarwell`); G5 must not port them again. Not ported: none. Gates: zero warnings, `cargo test` green; oracle `cudd/tests/oracle_g3.rs` (12 tests: every operator/function pointwise over all 2^n assignments, canonicity, DebugCheck/CheckKeys/zero refs after each test); difftest vs libcudd.a (`difftest/src/ops_g3.rs`, bin `difftest_g3`, `tests/lockstep_g3.rs`, `tests/readers_g3.rs`); testcudd ADD parts (`cudd/tests/testcudd_g3.rs`) match `r7x8.1.out` line by line. testcudd's `Cudd_ShortestPath` (G1) is replaced by the golden's cube `000000--` built with `Cudd_bddComputeCube`; G7 should switch to the real call once G1 lands. |
 | G4-zdd | cuddZddCount, cuddZddFuncs, cuddZddGroup, cuddZddIsop, cuddZddLin, cuddZddMisc, cuddZddPort, cuddZddReord, cuddZddSetop, cuddZddSymm, cuddZddUtil | todo | |
@@ -257,6 +289,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
 | V-spec | executable spec `spec/` + `spec-vs-c/` (C and Rust adapters) | done for bdd, bdd_util, add (C and Rust); zdd, approx (C only) | Branch `trans-v2-spec`. 233 spec items, AMBIGUITIES.md 122 entries. Port divergence: `Cudd_bddIsVar(!x)` returns 1 (C: 0 via UB; doc: 0), fix suggested in api.rs:194. |
 | X-cpp | cplusplus/cuddObj.hh, cuddObj.cc (+ testobj.cc, testmulti.cc) | ported (awaiting integrator) | Branch `trans-v2-xcpp`. Module `cudd::obj` (`Cudd`, `Bdd`, `Add`, `Zdd`, `CuddError`; design in `cudd/src/obj/DESIGN_OBJ.md`). api_map X-cpp rows: **410/496 ported** (353 methods matched by `#[doc(alias)]`, 57 constructors/destructors/operators/assignments as `Clone`/`Drop`/`std::ops`/`PartialEq`/`PartialOrd`), 5 not ported on purpose (empty constructors `BDD()`/`ADD()`/`ZDD()`/`ABDD()`, `DD::operator bool`), 81 pending because the C function is not on trans-v2: ZDD algebra/printing/tree/port + ZDD operators (G4a), approx/decomp/subset/dump/factored form + `operator<<` (G5), `ADD::Restrict` (`Cudd_addRestrict`). Every row whose C callees exist is ported. Tests: `cudd/tests/obj_testobj.rs` (testobj.cc; 209 of 602 filtered C-binary lines compared, 393 pending G4a/G5), `cudd/tests/obj_testmulti.rs` (equals `multi.out`), `cudd/tests/obj_refcount.rs` (12 tests). Examples `cudd/examples/{n_queens,reachability,add_arithmetic}.rs`; `cudd-rs/README.md` "Using cudd-rs" |
+| PERF | (no C files; `bench/`) | done | Branch `trans-v2-perf`. `cudd-bench` crate (C vs Rust on identical workloads, FFI to libcudd.a; `cargo build -p cudd-bench --profile perf`). Rust/C wall time geomean 1.04 -> 0.91 over 28 workloads, peak RSS about 40% below C, instructions 1.59x -> 1.31x C. Behaviour gated by bit-identical bench fingerprints (all counters) plus tests and difftest. Details: `bench/RESULTS.md` |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -704,6 +737,14 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
 - No empty DD: `BDD()`, `ADD()`, `ZDD()`, `DD::operator bool` are not ported.
 - `Add::value()` (`Cudd_V`) added; C++ has no accessor.
 
+### PERF
+
+- The node arena is limited to `DD_MAX_ARENA_NODES` = 2^28 nodes (5 GiB of nodes), because handles
+  are `index << 4 | complement` in a `u32`. Reaching the limit takes C's failed-`ALLOC` path in
+  `cuddAllocNode` and `cuddDynamicAllocNode` (callbacks, stash, `CUDD_MEMORY_OUT`). C has no such
+  limit; before, the Rust handles silently wrapped beyond 2^31 nodes.
+- Computed-table entries keep 32-bit keys (16 bytes instead of C's 32). Lossless under the limit above.
+
 ## Design issues
 
 - V-spec: `bdd_is_var` (api.rs:194) returns 1 for a complemented projection function; C's
@@ -1004,3 +1045,22 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   Seed 59286 (salt 50000): 15 single-seed runs + 24 runs of seeds 59200–59299 × 3000, all pass
   (59286 diverged softly in 5 of the 24). New salts 314159 and 8675309: 300 seeds × 3000 = 900 000
   steps each, 0 failures (soft divergence in 2 and 1 seeds), one-shot 2962 + 2953 trials.
+- 2026-12-13 (PERF, branch `trans-v2-perf`): `cudd-bench` crate; 9 optimisation commits in
+  table/cache/refs/util (+ handle layout `index << 4`). Rust/C wall-time geomean 1.04 -> 0.91
+  (28 workloads, all results equal to C); every commit has bit-identical bench fingerprints,
+  green cudd/difftest tests and 700 difftest seeds. `bench/RESULTS.md`.
+
+- 2026-12-13 G1a-r (trans-v2-g1a-r, branched from trans-v2 at e24f76a): ported `Cudd_addRestrict` +
+  `cuddAddRestrictRecur` (new `CacheOp::AddRestrict`; no core-fix). As in C, a failed recursion
+  returns f (error code left set). Oracle `add_restrict_oracle` (3-6 vars, identity and random
+  orders, 1800 calls, >300 proper restrictions): agreement with f where c = 1, result is f or
+  strictly smaller, support within f's, f on disjoint supports, exact match with a value-vector
+  model of the C recursion plus the size rule, canonicity, no leaks. Difftest: `Restrict` added to
+  the G1a ADD ops; salts 0 and 21-25 at scale 3 (6 x 198k steps, ≈4.5k Restrict calls and ≈470
+  proper restrictions per salt in the 7-var runs alone): values, DagSize and all counters equal
+  to C. `Cudd_addRestrict` is cache-sensitive (on a miss it builds the OR of c's cofactors and
+  maybe an oversized result, which die), so keys/dead once differed by 1 (salt 21, seed 21104),
+  and clearing the computed table before each call removed the difference. Exact runs now clear
+  it before each Restrict via `Cudd_SetVarMap`; `lockstep_g1a_add_live_counters` runs without
+  clearing and compares live counters (0 divergent steps in 6 x 60k steps). Mutations: OR ->
+  XOR of the cofactors caught by both; a missing `cuddDeref` caught by the oracle (leak).

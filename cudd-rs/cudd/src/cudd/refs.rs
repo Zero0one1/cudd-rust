@@ -26,26 +26,30 @@ impl DdManager {
 
         let mut nn = n.regular();
 
+        /* Disjoint borrows of the fields the loop touches. */
+        let DdManager { nodes, stack, perm, subtables, constants, dead, .. } = self;
+        let (nodes, stack, perm) = (&mut nodes[..], &mut stack[..], &perm[..]);
+
         loop {
-            let ni = nn.idx();
-            if self.nodes[ni].ref_ == 1 {
-                self.nodes[ni].ref_ = 0;
-                self.dead += 1;
-                if self.nodes[ni].index == CUDD_CONST_INDEX {
-                    self.constants.dead += 1;
+            let nd = &mut nodes[nn.idx()];
+            if nd.ref_ == 1 {
+                nd.ref_ = 0;
+                *dead += 1;
+                if nd.index == CUDD_CONST_INDEX {
+                    constants.dead += 1;
                     sp -= 1;
-                    nn = self.stack[sp];
+                    nn = stack[sp];
                 } else {
-                    let ord = self.perm[self.nodes[ni].index as usize] as usize;
-                    self.stack[sp] = self.nodes[ni].e.regular();
+                    let ord = perm[nd.index as usize] as usize;
+                    stack[sp] = nd.e.regular();
                     sp += 1;
-                    self.subtables[ord].dead += 1;
-                    nn = self.nodes[ni].t;
+                    subtables[ord].dead += 1;
+                    nn = nd.t;
                 }
             } else {
-                self.nodes[ni].ref_ = self.nodes[ni].ref_.wrapping_sub(1);
+                nd.ref_ = nd.ref_.wrapping_sub(1);
                 sp -= 1;
-                nn = self.stack[sp];
+                nn = stack[sp];
             }
             if sp == 0 {
                 break;
@@ -68,20 +72,23 @@ impl DdManager {
 
         let mut nn = n.regular();
 
+        let DdManager { nodes, stack, perm, subtables, dead, .. } = self;
+        let (nodes, stack, perm) = (&mut nodes[..], &mut stack[..], &perm[..]);
+
         loop {
-            let ni = nn.idx();
-            if self.nodes[ni].ref_ == 1 {
-                self.nodes[ni].ref_ = 0;
-                self.dead += 1;
-                let ord = self.perm[self.nodes[ni].index as usize] as usize;
-                self.stack[sp] = self.nodes[ni].e.regular();
+            let nd = &mut nodes[nn.idx()];
+            if nd.ref_ == 1 {
+                nd.ref_ = 0;
+                *dead += 1;
+                let ord = perm[nd.index as usize] as usize;
+                stack[sp] = nd.e.regular();
                 sp += 1;
-                self.subtables[ord].dead += 1;
-                nn = self.nodes[ni].t;
+                subtables[ord].dead += 1;
+                nn = nd.t;
             } else {
-                self.nodes[ni].ref_ = self.nodes[ni].ref_.wrapping_sub(1);
+                nd.ref_ = nd.ref_.wrapping_sub(1);
                 sp -= 1;
-                nn = self.stack[sp];
+                nn = stack[sp];
             }
             if sp == 0 {
                 break;
@@ -278,29 +285,34 @@ impl DdManager {
 
         let mut nn = n.regular();
 
-        loop {
-            let ni = nn.idx();
-            if self.nodes[ni].ref_ == 0 {
-                self.nodes[ni].ref_ = 1;
-                self.dead -= 1;
-                if self.nodes[ni].index == CUDD_CONST_INDEX {
-                    self.constants.dead -= 1;
-                    sp -= 1;
-                    nn = self.stack[sp];
+        {
+            let DdManager { nodes, stack, perm, subtables, constants, dead, .. } = &mut *self;
+            let (nodes, stack, perm) = (&mut nodes[..], &mut stack[..], &perm[..]);
+
+            loop {
+                let nd = &mut nodes[nn.idx()];
+                if nd.ref_ == 0 {
+                    nd.ref_ = 1;
+                    *dead -= 1;
+                    if nd.index == CUDD_CONST_INDEX {
+                        constants.dead -= 1;
+                        sp -= 1;
+                        nn = stack[sp];
+                    } else {
+                        let ord = perm[nd.index as usize] as usize;
+                        stack[sp] = nd.e.regular();
+                        sp += 1;
+                        subtables[ord].dead -= 1;
+                        nn = nd.t;
+                    }
                 } else {
-                    let ord = self.perm[self.nodes[ni].index as usize] as usize;
-                    self.stack[sp] = self.nodes[ni].e.regular();
-                    sp += 1;
-                    self.subtables[ord].dead -= 1;
-                    nn = self.nodes[ni].t;
+                    nd.ref_ = nd.ref_.wrapping_add(1);
+                    sp -= 1;
+                    nn = stack[sp];
                 }
-            } else {
-                self.nodes[ni].ref_ = self.nodes[ni].ref_.wrapping_add(1);
-                sp -= 1;
-                nn = self.stack[sp];
-            }
-            if sp == 0 {
-                break;
+                if sp == 0 {
+                    break;
+                }
             }
         }
 

@@ -1859,12 +1859,18 @@ fn mm_out_of_memory(size: usize) {
 /// The global `MMoutOfMemory` handler of util/safe_mem.c.
 static MM_OUT_OF_MEMORY: Mutex<DdOomfp> = Mutex::new(mm_out_of_memory);
 
+/// The current global `MMoutOfMemory` handler (what `MMalloc` calls when an
+/// allocation fails).
+pub(crate) fn mm_out_of_memory_handler() -> DdOomfp {
+    *MM_OUT_OF_MEMORY.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Port of `Cudd_InstallOutOfMemoryHandler`: installs a handler for failed
 /// memory allocations and returns the previous one.
 ///
 /// As in C, this is a process-wide setting. Rust allocations abort instead
-/// of failing, so the handler is stored and returned but never invoked (C
-/// only calls it from the `safe_mem.c` wrappers).
+/// of failing; the handler is invoked only when the node arena reaches its
+/// size limit (`DD_MAX_ARENA_NODES`, see `cuddAllocNode`).
 #[doc(alias = "Cudd_InstallOutOfMemoryHandler")]
 pub fn install_out_of_memory_handler(new_handler: DdOomfp) -> DdOomfp {
     let mut h = MM_OUT_OF_MEMORY.lock().unwrap_or_else(|e| e.into_inner());
