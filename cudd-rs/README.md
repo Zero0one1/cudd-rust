@@ -86,9 +86,10 @@ methods of `cudd::obj` types: `BDD::ExistAbstract` is `Bdd::exist_abstract`.
 - **Storing and loading.** `f.store(path, &StoreOptions::default())`,
   `mgr.bdd_load(path, &LoadOptions::default())` and the `_to`/`_from`
   (writer/reader) and `array` variants store `Bdd`s and `Add`s in the dddmp
-  text or binary format. They take care of two C quirks that the C-style
-  `cudd::dddmp` functions keep (the reference count of the constant one after a
-  binary load, and the constant table after a store).
+  text or binary format. They work around three C bugs that the C-style
+  `cudd::dddmp` functions keep: the reference count of the constant one after a
+  binary load, the dead counts after an ADD load, and the constant table after
+  a store (`cudd/src/obj/DESIGN_OBJ.md`).
 - **Callbacks** (the termination callback, hooks, output writers) run while the
   manager is busy, so they cannot call the object layer either. A panic in the
   termination callback is resumed after the interrupted operation has cleaned up.
