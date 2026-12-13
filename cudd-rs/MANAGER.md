@@ -69,6 +69,8 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | capi | (done) C-ABI | .temp/wt/capi | 19:52 | 20:45 | 343k | MERGED a1d8ce3 |
 | perf2 | 2nd perf pass | .temp/wt/perf2 | 21:32 | | | |
 | gaps | mutation-gap tests | .temp/wt/gaps | 21:32 | | | |
+| panic | public-API panic/robustness audit | .temp/wt/panic | 22:12 | | | |
+| g1b (g1b-flake) | MinHammingDist harness | .temp/wt/g1b-flake | 22:05 | | | |
 | g3 (g3fix) | addApply NULL-on-reorder fix | .temp/wt/g3fix | 21:28 | | | |
 | g1a (g1a-flake) | NonSimCompose harness flake | .temp/wt/g1a-flake | 21:20 | | | |
 | review | old-attempt review.md (text) | .temp/wt/review (read-only) | 20:56 | | | |
@@ -408,6 +410,8 @@ rules, gates, hazards, conflict-avoidance).
   - flakefix 537f27d: CheckZeroRef as the live measure; 10/10 at both problem salts; a leak is still caught.
   - New flake: lockstep_g1b_permuted_order at salt 271828 (C MinHammingDist result is cache-dependent). The g1b agent is on
     wt/g1b-flake with a model-based classification.
+- 22:12 Usage 32% (6%/h; projecting about 79%). Launched PANIC (a91d0d630af73c155, wt/panic): reachable panics in the public
+  API, a hostile-input fuzzer (both layers), compared against C error codes; fix (a)/(c) and graceful obj errors.
 
 ## Lessons (verification)
 - Mutation study: forcing auto-reordering inside every API call is the cheapest strong test; it killed mutants no difftest
@@ -453,6 +457,7 @@ rules, gates, hazards, conflict-avoidance).
 | 21:10 | 27% | 6%/h; projecting about 80%. The g4b follow-ups (nanotrav, xcpp, capi) will add more. Hold. |
 | 21:30 | 28% | 3%/h recently, 4.9%/h average; projecting about 70%. Added PERF2 and GAPS. |
 | 21:50 | 30% | 6%/h; projecting about 79%. 6 agents active. Plan a final synthesis agent around 01:00 if still under. |
+| 22:10 | 32% | 6%/h; projecting about 79%. Added PANIC. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |
