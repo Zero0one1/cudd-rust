@@ -26,8 +26,16 @@
 //! in `src/obj/DESIGN_OBJ.md`.
 //!
 //! The C-style API is always reachable: [`Cudd::manager`] borrows the
-//! [`DdManager`], [`Bdd::node`] gives the raw [`DdNode`], and [`Bdd::from_node`]
-//! wraps a node returned by a C-style call.
+//! [`DdManager`], [`Bdd::node`] gives the raw [`DdNode`], [`Bdd::from_node`]
+//! wraps a node returned by a C-style call (adding a reference), and
+//! [`Bdd::from_referenced`] wraps one the caller has already referenced.
+//! [`Bdd::cudd`] is the [`Cudd`] that owns a DD.
+//!
+//! Beyond the C++ wrapper, the module stores and loads DDs with dddmp
+//! ([`Bdd::store`], [`Cudd::bdd_load`], [`StoreOptions`], [`LoadOptions`]) and
+//! has a few conveniences ([`Cudd::with_vars`], [`Cudd::zdd_empty_set_family`],
+//! [`Zdd::count_u64`], [`Bdd::is_tautology`]); see "Rust conveniences beyond
+//! cuddObj" in `src/obj/DESIGN_OBJ.md`.
 //!
 //! **Threads.** `Cudd` and the DD types are `!Send`. A manager belongs to one thread.
 //! For parallel work, create one `Cudd` per thread inside that thread.

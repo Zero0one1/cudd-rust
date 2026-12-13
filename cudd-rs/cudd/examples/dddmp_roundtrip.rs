@@ -1,15 +1,19 @@
 //! Storing BDDs with `dddmp` and loading them into another manager.
 //!
-//! `cudd::dddmp` is the port of CUDD's `dddmp` package. Its functions work on
-//! the C-style API ([`cudd::DdManager`] and raw [`cudd::DdNode`]s), so this
-//! example borrows the manager from the object layer with `Cudd::manager()`.
+//! The object layer stores and loads `Bdd`s and `Add`s directly:
 //!
-//! * `cudd_bdd_store` / `cudd_bdd_array_store` write to any `std::io::Write`
-//!   (here a `Vec<u8>`) or, when no writer is given, create the named file;
-//! * `cudd_bdd_load` / `cudd_bdd_array_load` read from a `DddmpFile` (an
-//!   in-memory file) or open the named file. **Loaded roots are already
-//!   referenced**, so they are wrapped with `Bdd::from_node` (which adds a
-//!   reference) followed by one `deref`.
+//! * `f.store(path, &opts)` / `f.store_to(&mut writer, &opts)` write one DD;
+//!   `mgr.bdd_array_store(&roots, path, &opts)` / `bdd_array_store_to` write
+//!   several roots in one file;
+//! * `mgr.bdd_load(path, &opts)` / `bdd_load_from(&mut reader, &opts)` read
+//!   the first root, `bdd_array_load` / `bdd_array_load_from` all of them.
+//!   The format (text or binary) is read from the file.
+//!
+//! `StoreOptions::default()` writes text with variable ids; set `mode:
+//! DddmpMode::Binary` for the compact format, and `var_names` to match
+//! variables by name when loading (`VarMatch::Names`). Loaded DDs own their
+//! references like any other DD. The C-style functions (`cudd::dddmp`,
+//! `Dddmp_cuddBddStore` = `cudd_bdd_store`, ...) remain available.
 //!
 //! The BDDs are stored in text and binary form, loaded into a second
 //! manager, transferred back, and compared with the originals.
@@ -18,29 +22,7 @@
 //! cargo run --example dddmp_roundtrip
 //! ```
 
-use cudd::dddmp::{
-    cudd_bdd_array_load, cudd_bdd_array_store, cudd_bdd_load, cudd_bdd_store, DddmpFile, DDDMP_MODE_BINARY,
-    DDDMP_MODE_DEFAULT, DDDMP_MODE_TEXT, DDDMP_ROOT_MATCHLIST, DDDMP_SUCCESS, DDDMP_VARIDS, DDDMP_VAR_MATCHIDS,
-};
-use cudd::obj::{Bdd, Cudd};
-use cudd::DdNode;
-
-/// Wraps a node that a dddmp loader returned already referenced.
-fn adopt(mgr: &Cudd, n: DdNode) -> Bdd {
-    let f = Bdd::from_node(mgr, n);
-    mgr.manager().deref(n);
-    f
-}
-
-/// A binary load leaves the constant one with one reference less (a bug of
-/// the C library that the port reproduces, see PROGRESS.md, G6-dddmp).
-fn compensate_binary_load(mgr: &Cudd, mode: i32) {
-    if mode == DDDMP_MODE_BINARY {
-        let mut dd = mgr.manager();
-        let one = dd.read_one();
-        dd.ref_(one);
-    }
-}
+use cudd::obj::{Bdd, Cudd, DddmpMode, LoadOptions, StoreOptions, VarMatch};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     const BITS: usize = 6;
@@ -60,12 +42,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let nvars = src.read_size();
     println!("a < b: {} nodes, {} minterms", less.node_count(), less.count_minterm(nvars)?);
 
-    for mode in [DDDMP_MODE_TEXT, DDDMP_MODE_BINARY] {
+    for mode in [DddmpMode::Text, DddmpMode::Binary] {
+        let opts = StoreOptions { mode, dd_name: Some("less".into()), ..Default::default() };
+
         // ---- one root ----
         let mut buf: Vec<u8> = Vec::new();
-        let r = cudd_bdd_store(&mut src.manager(), Some("less"), less.node(), None, None, mode, DDDMP_VARIDS, None, Some(&mut buf));
-        assert_eq!(r, DDDMP_SUCCESS);
-        if mode == DDDMP_MODE_TEXT {
+        less.store_to(&mut buf, &opts)?;
+        if mode == DddmpMode::Text {
             let text = String::from_utf8_lossy(&buf);
             let header: Vec<&str> = text.lines().take_while(|l| !l.starts_with(".nodes")).collect();
             println!("text dump of `less` ({} bytes), header:\n  {}", buf.len(), header.join("\n  "));
@@ -73,47 +56,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("binary dump of `less`: {} bytes", buf.len());
         }
 
-        // Load into a fresh manager; variables are matched by index.
+        // Load into a fresh manager; variables are matched by index (the default).
         let dst = Cudd::new();
-        let mut file = DddmpFile::from_bytes(buf);
-        let n = cudd_bdd_load(&mut dst.manager(), DDDMP_VAR_MATCHIDS, None, None, None, DDDMP_MODE_DEFAULT, None, Some(&mut file))
-            .ok_or("load failed")?;
-        compensate_binary_load(&dst, mode);
-        let single = adopt(&dst, n);
+        let single = dst.bdd_load_from(&mut &buf[..], &LoadOptions::default())?;
         assert_eq!(single.node_count(), less.node_count());
         assert_eq!(single.count_minterm(nvars)?, less.count_minterm(nvars)?);
         // Back to the first manager: canonicity makes it the very same node.
         assert!(single.transfer(&src)? == less);
 
         // ---- several roots in one file ----
-        let roots = [less.node(), equal.node(), (!&less).node()];
+        let roots = [less.clone(), equal.clone(), !&less];
         let mut buf: Vec<u8> = Vec::new();
-        let r = cudd_bdd_array_store(&mut src.manager(), None, 3, &roots, None, None, None, mode, DDDMP_VARIDS, None, Some(&mut buf));
-        assert_eq!(r, DDDMP_SUCCESS);
-        let mut file = DddmpFile::from_bytes(buf);
-        let (count, nodes) = cudd_bdd_array_load(
-            &mut dst.manager(),
-            DDDMP_ROOT_MATCHLIST,
-            None,
-            DDDMP_VAR_MATCHIDS,
-            None,
-            None,
-            None,
-            DDDMP_MODE_DEFAULT,
-            None,
-            Some(&mut file),
-        );
-        assert_eq!(count, 3);
-        compensate_binary_load(&dst, mode);
-        let loaded: Vec<Bdd> = nodes.ok_or("array load failed")?.into_iter().map(|n| adopt(&dst, n)).collect();
+        src.bdd_array_store_to(&roots, &mut buf, &StoreOptions { mode, ..Default::default() })?;
+        let loaded = dst.bdd_array_load_from(&mut &buf[..], &LoadOptions::default())?;
         let back: Vec<Bdd> = loaded.iter().map(|f| f.transfer(&src)).collect::<Result<_, _>>()?;
-        assert!(back[0] == less && back[1] == equal && back[2] == !&less);
+        assert!(back == roots);
         // Relations between the roots survive too: less and equal are disjoint.
         assert!((&loaded[0] & &loaded[1]).is_zero());
 
         drop((single, loaded));
         assert_eq!(dst.manager().check_zero_ref(), 0, "no references leaked");
-        println!("mode {}: single and 3-root round trips ok", if mode == DDDMP_MODE_TEXT { "text" } else { "binary" });
+        println!("mode {:?}: single and 3-root round trips ok", mode);
     }
+
+    // ---- matching variables by name ----
+    // Store with names a0 b0 a1 b1 ..., load into a manager that declares the
+    // same names in another order (all a's first): the variables follow the names.
+    let names: Vec<String> = (0..BITS).flat_map(|i| [format!("a{}", i), format!("b{}", i)]).collect();
+    let mut buf = Vec::new();
+    less.store_to(&mut buf, &StoreOptions { var_names: Some(names), ..Default::default() })?;
+    let dst = Cudd::with_vars(nvars as u32, 0);
+    let dst_names: Vec<String> = (0..BITS).map(|i| format!("a{}", i)).chain((0..BITS).map(|i| format!("b{}", i))).collect();
+    let renamed = dst.bdd_load_from(&mut &buf[..], &LoadOptions { var_match: VarMatch::Names(dst_names) })?;
+    // In dst, a_i is variable i and b_i is variable BITS + i.
+    let permutation: Vec<i32> = (0..BITS as i32).flat_map(|i| [i, BITS as i32 + i]).collect();
+    assert!(renamed.transfer(&src)? == less.permute(&permutation)?);
+    println!("name matching ok: {} nodes", renamed.node_count());
     Ok(())
 }

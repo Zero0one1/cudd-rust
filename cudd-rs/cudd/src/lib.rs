@@ -51,11 +51,14 @@
 //! The layers mix freely. [`obj::Cudd::manager`] borrows the [`DdManager`]
 //! behind a `Cudd`, [`obj::Bdd::node`] gives the raw handle of a DD, and
 //! [`obj::Bdd::from_node`] / [`obj::Bdd::from_raw`] wrap a node returned by
-//! a C-style call (taking a new reference). Do not call the object layer while
-//! a `manager()` borrow is alive: both use the same `RefCell`.
+//! a C-style call (taking a new reference), and [`obj::Bdd::from_referenced`]
+//! takes over a reference the caller already holds. [`obj::Bdd::cudd`] is the
+//! `Cudd` that owns a DD. Do not call the object layer while a `manager()`
+//! borrow is alive: both use the same `RefCell`.
 //!
 //! Other modules: [`dddmp`] (store and load DDs in the `dddmp` text, binary
-//! and CNF formats; C-style), and the support libraries [`st`] (hash tables),
+//! and CNF formats; C-style; the object layer has [`obj::Bdd::store`],
+//! [`obj::Cudd::bdd_load`] and friends), and the support libraries [`st`] (hash tables),
 //! [`mtr`] (variable group trees), [`epd`] (extended-precision doubles) and
 //! [`util`] (C `printf` formatting, the UCB `qsort`, CPU time).
 //!
@@ -75,7 +78,7 @@
 //! | `Cudd_zddUnion(dd, p, q)` | `dd.zdd_union(p, q)` |
 //! | `Cudd_Not(f)`, `Cudd_Regular(f)`, `Cudd_IsComplement(f)` | `f.not()`, `f.regular()`, `f.is_complement()` ([`DdNode`] methods) |
 //! | `Cudd_T(f)`, `Cudd_E(f)`, `Cudd_V(f)` | `dd.t(f)`, `dd.e(f)`, `dd.v(f)` |
-//! | `Cudd_Init(..)`, `Cudd_Quit(dd)` | [`DdManager::init`], `drop(dd)` |
+//! | `Cudd_Init(..)`, `Cudd_Quit(dd)` | [`DdManager::init`] ([`DdManager::new`] for the default sizes), `drop(dd)` |
 //! | `Dddmp_cuddBddStore(..)` | [`dddmp::cudd_bdd_store`] (free function) |
 //! | internal `cuddBddAndRecur` | `cudd_bdd_and_recur` (crate-private) |
 //! | `CUDD_REORDER_SIFT`, `CUDD_MEMORY_OUT`, ... | same names, re-exported at the crate root ([`CUDD_REORDER_SIFT`]); the types are enums ([`CuddReorderingType`], [`CuddErrorType`]) |
@@ -152,7 +155,7 @@
 //! | **ZDD reordering** | cuddZddReord, cuddZddGroup, cuddZddLin, cuddZddSymm | **in progress, not in this version**: [`DdManager::zdd_reduce_heap`] and ZDD auto-reordering keep the order unchanged and report success; `Cudd_zddShuffleHeap`, `Cudd_zddSymmProfile`, `Cudd_MakeZddTreeNode` are missing; `Cudd_zddVarsFromBddVars` fails with `CUDD_INVALID_ARG` when ZDD variables already exist |
 //! | Approximation, decomposition, export | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddExport | verified; 103/105 |
 //! | dddmp | dddmp/*.c | ported, verified against C (byte-identical files); 111/111 |
-//! | C++ wrapper | cuddObj.hh, cuddObj.cc | ported; ZDD algebra, approximation and dump methods of `obj` are still to come (use the C-style functions through [`obj::Cudd::manager`], see `examples/zdd_sets.rs`) |
+//! | C++ wrapper | cuddObj.hh, cuddObj.cc | ported, all but the three ZDD reordering members (`zddShuffleHeap`, `zddSymmProfile`, `MakeZddTreeNode`); plus Rust conveniences (dddmp store/load, `from_referenced`, `Zdd::count_u64`, ...) |
 //! | Applications | nanotrav, testcudd | in progress, not in this version |
 //!
 //! # Deviations from C
@@ -176,14 +179,16 @@
 //!   says which. Example: `Cudd_bddIsVar(!x)` returns 0.
 //! - **C defects that are kept** (so that results match C), for example: a
 //!   binary `dddmp` load dereferences the constant one once without having
-//!   referenced it; `Cudd_SplitSet` leaks references; `Cudd_addResidue`
+//!   referenced it (the object layer's loads give the reference back);
+//!   `Cudd_SplitSet` leaks references; `Cudd_addResidue`
 //!   rejects some arguments the documentation allows.
 //! - **Callbacks.** Hooks (`Cudd_AddHook`) are `fn` pointers (they are
 //!   compared by identity); termination and timeout callbacks are closures;
 //!   `ddReportRefMess` panics where C calls `abort()`.
-//! - **C++ wrapper.** No "empty" DDs; three C++ bugs fixed (`Cudd::Xeqy` for
+//! - **C++ wrapper.** No "empty" DDs; C++ bugs fixed (`Cudd::Xeqy` for
 //!   ADDs, `IteConstant`/`EvalConst` now return `Option`, `Cudd::Read` for
-//!   BDDs); see `cudd/src/obj/DESIGN_OBJ.md`.
+//!   BDDs, `ZDD::operator<=` no longer breaks the next garbage collection);
+//!   see `cudd/src/obj/DESIGN_OBJ.md`.
 //!
 //! # More documentation
 //!

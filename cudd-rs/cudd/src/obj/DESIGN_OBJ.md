@@ -250,12 +250,12 @@ unchanged, quirks included.
 ## Coverage
 
 `python3 -I api/coverage.py --wp X-cpp` counts a row as covered when some item carries
-`#[doc(alias = "<c_name>")]`. It reports 445/496. Of the 51 rows it misses:
+`#[doc(alias = "<c_name>")]`. It reports 446/496. Of the 50 rows it misses:
 
 - 41 are ported but cannot be matched, because their api_map name contains spaces
   (overloads such as `Cudd::SharingSize(DD *, int)`, `DD::DD(Capsule *, DdNode *)`,
   `DD::checkReturnValue(int, int)`), and rustdoc rejects whitespace in an alias;
-- 4 are pending (above);
+- 3 are pending (above);
 - 6 are not ported on purpose (above).
 
-So 486 of 496 rows are ported.
+So 487 of 496 rows are ported.
