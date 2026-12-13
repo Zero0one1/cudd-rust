@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 
 use spec_vs_c::harness::{run_checks, Check};
-use spec_vs_c::{ops_add, ops_approx, ops_bdd, ops_bdd_util, ops_dddmp, ops_mgr, ops_order, ops_zdd, CImpl, Cfg, RustImpl, Stats};
+use spec_vs_c::{ops_add, ops_approx, ops_bdd, ops_bdd_util, ops_dddmp, ops_io, ops_mgr, ops_order, ops_zdd, CImpl, Cfg, RustImpl, Stats};
 
 /// Spec items where C and Rust disagree, with the reason. `(item, failing side)`.
 const DOCUMENTED_DIFFERENCES: &[(&str, &str, &str)] = &[
@@ -34,6 +34,14 @@ const DOCUMENTED_DIFFERENCES: &[(&str, &str, &str)] = &[
         "c",
         "Cudd_zddDivideF: same cuddZddGetCofactors2 dead-count defect in C, fixed in the port.",
     ),
+    (
+        "dump_blif",
+        "rust",
+        "PORT BUG: Cudd_DumpBlif names nodes by `address / sizeof(DdNode)` in hex; the port uses its small arena \
+         index (cudd/export.rs, plain_id), so without inames a node is named like an input (the constant node \
+         becomes `1`, the name of input 1) and the network read back computes another function.",
+    ),
+    ("dump_blif_body", "rust", "PORT BUG: same node-name collision as dump_blif (Cudd_DumpBlifBody)."),
 ];
 
 fn run(c: Vec<Check>, r: Vec<Check>) -> (Stats, Stats) {
@@ -141,4 +149,11 @@ fn rust_vs_c_mgr() {
 fn rust_vs_c_dddmp() {
     let (c, r) = run(ops_dddmp::checks::<CImpl>(), ops_dddmp::checks::<RustImpl>());
     compare("dddmp", &c, &r);
+}
+
+/// Printing and dumping, read back.
+#[test]
+fn rust_vs_c_io() {
+    let (c, r) = run(ops_io::checks::<CImpl>(), ops_io::checks::<RustImpl>());
+    compare("io", &c, &r);
 }

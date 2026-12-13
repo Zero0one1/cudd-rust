@@ -27,7 +27,8 @@ use crate::tt::Tt;
 pub type Product = (Vec<u8>, f64);
 
 /// Parses the lines of a cube listing: `pattern value`, where `pattern` has `width`
-/// characters from `01-`. Blank lines are skipped; any other line makes the parse fail.
+/// characters from `01-` (just `value` when `width` is 0). Blank lines are skipped; any
+/// other line makes the parse fail.
 pub fn parse_products(text: &str, width: usize) -> Option<Vec<Product>> {
     let mut out = Vec::new();
     for line in text.lines() {
@@ -36,7 +37,8 @@ pub fn parse_products(text: &str, width: usize) -> Option<Vec<Product>> {
             continue;
         }
         let mut it = line.split_whitespace();
-        let pat = it.next()?;
+        // with no variables the pattern is empty and only the value is printed
+        let pat = if width == 0 { "" } else { it.next()? };
         let val: f64 = it.next()?.parse().ok()?;
         if it.next().is_some() || pat.len() != width || !pat.bytes().all(|c| c == b'0' || c == b'1' || c == b'-') {
             return None;
@@ -159,20 +161,31 @@ pub fn parse_counts(line: &str) -> (Option<f64>, Option<f64>, Option<f64>) {
 ///
 /// Returns `(counts line expected, products expected, node list expected)`. The counts
 /// must equal `Cudd_DagSize`, `Cudd_CountLeaves` and `Cudd_CountMinterm(f, n)`; the node
-/// list has one line per internal node (`I-5`).
+/// list is [`debug_node_lines`] long.
 pub fn print_debug_parts(pr: i32) -> (bool, bool, bool) {
     (pr > 0, pr == 2 || pr > 3, pr >= 3)
 }
 
+/// Length of the `Cudd_PrintDebug` node list (`I-5`: "list of nodes" is read as the
+/// internal nodes, or the constant itself for a constant DD).
+pub fn debug_node_lines(dag_size: usize, leaves: usize) -> usize {
+    if dag_size == leaves {
+        dag_size
+    } else {
+        dag_size - leaves
+    }
+}
+
 /// Splits `Cudd_PrintDebug` output into (counts lines, product lines, node lines): node
-/// lines contain `index =`, counts lines contain `nodes`, the rest are products.
+/// lines start with `ID =` (internal nodes show `index =`, constants `value =`), counts
+/// lines contain `nodes`, the rest are products.
 pub fn split_debug_output(text: &str) -> (Vec<String>, String, Vec<String>) {
     let (mut counts, mut prods, mut nodes) = (Vec::new(), String::new(), Vec::new());
     for l in text.lines() {
         if l.trim().is_empty() {
             continue;
         }
-        if l.contains("index =") {
+        if l.trim_start().starts_with("ID =") {
             nodes.push(l.to_string());
         } else if l.contains("nodes") {
             counts.push(l.to_string());
@@ -678,9 +691,9 @@ pub fn factored_form_ok(text: &str, syn: ExprSyntax, f: &Tt, var: &dyn Fn(&str) 
     eval_expr(text.trim(), syn, n, &atom).as_ref() == Some(f)
 }
 
-/// Reads back `Cudd_DumpDDcal` output (`I-8`): the first line lists the inputs, then
-/// `name = expression` definitions, then `[outputs]`. Returns the functions of the
-/// outputs, in order.
+/// Reads back `Cudd_DumpDDcal` output (`I-8`): a line listing the inputs (absent when
+/// there are no variables; it has no `=`), then `name = expression` definitions, then
+/// `[outputs]`. Returns the functions of the outputs, in order.
 ///
 /// > "Writes a DDcal file representing the argument BDDs. ... If the argument inames is
 /// > non-null, it is assumed to hold the pointers to the names of the inputs. Similarly for
@@ -690,7 +703,7 @@ pub fn ddcal_functions(text: &str, n: usize, var: &dyn Fn(&str) -> Option<usize>
     let mut outs: Vec<String> = Vec::new();
     for (k, raw) in text.lines().enumerate() {
         let l = raw.trim();
-        if l.is_empty() || k == 0 {
+        if l.is_empty() || (k == 0 && !l.contains('=')) {
             continue;
         }
         if l.starts_with('[') {
