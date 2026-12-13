@@ -1,0 +1,109 @@
+# `cudd::obj`: the RAII layer (port of `cplusplus/cuddObj.{hh,cc}`)
+
+The crate has two API layers. `DdManager` + `DdNode` is the faithful C API: handles are
+`Copy`, and the caller does `ref_`/`recursive_deref` by hand, exactly as in C. `cudd::obj`
+is the port of CUDD's C++ wrapper. It is the layer most users should use: decision
+diagrams are values that own a reference, and the compiler does the bookkeeping.
+
+## Types
+
+| C++ | Rust | notes |
+|---|---|---|
+| `Capsule` | `Capsule` (private) | the manager in a `RefCell`, the three error handlers, variable names, verbosity |
+| `Cudd` | `Cudd` | `Rc<Capsule>`. `Clone` shares the manager, as the C++ copy constructor does |
+| `DD` / `ABDD` | macros `impl_dd!` / `impl_abdd!` | the common methods, generated as inherent methods on each type |
+| `BDD`, `ADD`, `ZDD` | `Bdd`, `Add`, `Zdd` | each is `{ mgr: Cudd, node: DdNode }` |
+| `std::vector<BDD>` arguments | `&[Bdd]` | |
+| `PFC` | `Pfc = fn(&str)` | |
+
+- **Ownership.** Every `Bdd`/`Add`/`Zdd` holds one reference to its node. Constructing
+  one calls `Cudd_Ref`, `Clone` calls `Cudd_Ref` (the C++ copy constructor), and `Drop`
+  calls `Cudd_RecursiveDeref` (`Cudd_RecursiveDerefZdd` for `Zdd`), as the C++
+  constructors and destructors do. Compound assignment (`f &= g`) builds the result
+  first and then drops the old value, which is the C++ order (`Cudd_Ref(result)`, then
+  `Cudd_RecursiveDeref(node)`).
+- **Lifetime.** A DD holds an `Rc` to its manager, so the manager lives until the last
+  `Cudd` handle and the last DD are gone. (In C++ a DD keeps a raw `Capsule *` and
+  dangles if it outlives every `Cudd`.) When a DD is dropped while the manager is
+  mutably borrowed, for example while the user holds `cudd.manager()`, its deref is
+  queued and runs at the next access to the manager. Nothing leaks and nothing panics.
+- **Threads.** `Rc` and `RefCell` make `Cudd` and the DDs `!Send`. A manager and all its
+  DDs belong to one thread. To use several threads, give each thread its own `Cudd`,
+  created inside the thread (see `tests/obj_testmulti.rs`, the port of
+  `testmulti.cc`). This is the CUDD rule too: a manager is not thread-safe.
+
+## Errors
+
+C++ reports failures through `checkReturnValue`. It reads `Cudd_ReadErrorCode` and calls
+the error handler (by default `defaultError`, which throws `std::logic_error`), the
+timeout handler, or the termination handler. The Rust mapping:
+
+- Every method for which C++ calls `checkReturnValue` returns `Result<T, CuddError>`.
+  `CuddError` has one variant per error code. Its `Display` is the C++ message
+  (`"Out of memory."`, `"Invalid argument."`, `"Timeout expired.  Lag = N ms."`, ...).
+  A C++ `try { .. } catch (logic_error&)` becomes `match`, or `?`.
+- The handlers still exist (`set_handler`, `set_timeout_handler`,
+  `set_termination_handler`, each a `fn(&str)`). They are called with the C++ message
+  before the `Err` is returned. The default handler does nothing, because the `Err`
+  already plays the role of the exception.
+- `CUDD_TOO_MANY_NODES` (a node `limit` was exceeded): the C++ DD methods call no
+  handler and return an empty DD. Rust returns `Err(CuddError::TooManyNodes)` with no
+  handler call. `Cudd` methods call the handler with `"Too many nodes."`, as in C++.
+- **Operators** (`&`, `|`, `^`, `!`, `+`, `*`, `-`, and the `op=` forms) cannot return a
+  `Result`. They panic with the C++ message on failure, which is what an uncaught
+  `logic_error` does in C++. The named methods (`and`, `or`, `xor`, `plus`, ...) are the
+  fallible forms. Without limits (node, time or memory) the BDD operators fail only when
+  memory runs out.
+- **Mixing managers** is a programming error. C++ calls the handler with
+  `"Operands come from different manager."`. Rust calls the handler and then panics.
+  Exception: `==` returns `false` for DDs of different managers, because `PartialEq`
+  must be total. (C++ throws.)
+- There is no "empty DD" (C++ `BDD()`): a Rust DD always has a node. The C++ errors
+  `"empty DD."` cannot happen.
+
+## Comparisons
+
+`==` compares handles. Canonicity makes handle equality the same as function equality.
+`Hash` is consistent with it. `PartialOrd` follows C++: `f <= g` is `Cudd_bddLeq(f, g)`
+(`Cudd_addLeq` for ADDs), and `f < g` is `f != g && f <= g`. `partial_cmp` returns `None`
+for incomparable functions.
+
+## Output
+
+C++ writes some messages to `std::cout` (verbose constructor traces) and passes
+`stdout` as the default `FILE *`. Rust uses the manager's output stream (`set_stdout`)
+for all of these, so a program can capture everything the manager prints in one
+ordered stream. Each method with a `FILE *fp = stdout` parameter has two forms: `name()`,
+which writes to the manager's stdout, and `name_to(.., fp: &mut dyn Write)`.
+
+## Naming
+
+Method names are the C++ names in snake_case (`ExistAbstract` -> `exist_abstract`,
+`bddVar(int)` -> `bdd_var`). Each method carries `#[doc(alias = "BDD::ExistAbstract")]`,
+and its doc comment names the C++ member (`Port of BDD::ExistAbstract`). Overloads get
+distinct names:
+
+| C++ | Rust |
+|---|---|
+| `bddVar()` / `bddVar(int)` | `bdd_new_var()` / `bdd_var(i)` |
+| `addVar()` / `addVar(int)` | `add_new_var()` / `add_var(i)` |
+| `Xeqy(vector<BDD>..)` / `Xeqy(vector<ADD>..)` | `xeqy` / `add_xeqy` |
+| `Read(.. vector<ADD>..)` / `Read(.. vector<BDD>..)` | `add_read` / `bdd_read` |
+| `computeCube(vector<BDD>)` / `computeCube(vector<ADD>)` | `compute_cube` / `add_compute_cube_vec` |
+| `PrintCover()` / `PrintCover(u)` | `print_cover()` / `print_cover_interval(u)` |
+| `DumpDot(vector<BDD/ADD/ZDD>)`, `SupportIndices`, `VectorSupport`, ... | one generic method over `&[D]` with `D: DdHandle` |
+| `SharingSize(DD*, int)` / `SharingSize(vector<BDD>)` | `sharing_size(&[D])` |
+
+Default arguments become explicit parameters, plus a short form for the common case:
+`and(g)`, `and_limit(g, limit)`; `exist_abstract(cube)`, `exist_abstract_limit(cube, limit)`;
+`ite(g, h)`, `ite_limit(g, h, limit)`. Out-parameters become return values (tuples).
+
+## Fixed C++ bugs (deviations)
+
+- `Cudd::Xeqy(vector<ADD> x, vector<ADD> y)` passes `x` twice to `Cudd_addXeqy`. Rust
+  passes `x, y`.
+- `BDD::IteConstant`, `ADD::IteConstant` and `ADD::EvalConst` wrap `DD_NON_CONSTANT` in a
+  DD and call `Cudd_Ref` on it (undefined behaviour in C++). Rust returns `Option`, with
+  `None` meaning "not constant".
+- `Cudd::Read(.. vector<BDD>& y ..)` copies `y` with the bound of `x`. Rust copies `y`
+  using its own length.

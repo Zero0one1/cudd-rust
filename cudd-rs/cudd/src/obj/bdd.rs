@@ -1,0 +1,613 @@
+//! Port of class `BDD`.
+
+use std::io::Write;
+
+use super::{Abdd, Add, Cudd, CuddError, DdHandle, Result};
+use crate::cudd::apa::DdApaNumber;
+use crate::cudd::cudd_h::CUDD_OUT_OF_MEM;
+use crate::cudd::cudd_int::{DdManager, DdNode, DD_NON_CONSTANT};
+use crate::cudd::priority::DdPrfp;
+use crate::cudd::util_g1::LongDouble;
+
+/// Port of class `BDD`: a binary decision diagram that owns one reference to its
+/// node.
+///
+/// Logical operators: `&` and `*` (and), `|` and `+` (or), `^` (xor), `-` (and
+/// not), `!` (not), plus the assigning forms `&=`, `|=`, ... . They work on
+/// references (`&f & &g`) and on values. `f <= g` is implication (`Cudd_bddLeq`).
+pub struct Bdd {
+    pub(crate) mgr: Cudd,
+    pub(crate) node: DdNode,
+}
+
+impl_dd!(Bdd, "Bdd", false);
+impl_abdd!(Bdd);
+
+impl Abdd for Bdd {
+    fn wrap_node(mgr: &Cudd, node: DdNode) -> Bdd {
+        Bdd::wrap(mgr, node)
+    }
+    fn compute_cube_raw(dd: &mut DdManager, vars: &[DdNode], phase: Option<&[i32]>) -> Option<DdNode> {
+        dd.bdd_compute_cube(vars, phase, vars.len() as i32)
+    }
+}
+
+fn nodes(v: &[Bdd]) -> Vec<DdNode> {
+    v.iter().map(|b| b.node).collect()
+}
+
+impl Bdd {
+    fn op1(&self, f: impl FnOnce(&mut DdManager, DdNode) -> Option<DdNode>) -> Result<Bdd> {
+        let r = self.mgr.with(|dd| f(dd, self.node));
+        self.mk(r)
+    }
+
+    fn op2(&self, g: &Bdd, f: impl FnOnce(&mut DdManager, DdNode, DdNode) -> Option<DdNode>) -> Result<Bdd> {
+        self.mgr.check_same(&g.mgr);
+        let r = self.mgr.with(|dd| f(dd, self.node, g.node));
+        self.mk(r)
+    }
+
+    fn op3(
+        &self,
+        g: &Bdd,
+        h: &Bdd,
+        f: impl FnOnce(&mut DdManager, DdNode, DdNode, DdNode) -> Option<DdNode>,
+    ) -> Result<Bdd> {
+        self.mgr.check_same(&g.mgr);
+        self.mgr.check_same(&h.mgr);
+        let r = self.mgr.with(|dd| f(dd, self.node, g.node, h.node));
+        self.mk(r)
+    }
+
+    fn check_vec(&self, v: &[Bdd]) {
+        for b in v {
+            self.mgr.check_same(&b.mgr);
+        }
+    }
+
+    /// Port of `BDD::IsZero`: whether this is the constant 0.
+    #[doc(alias = "BDD::IsZero")]
+    pub fn is_zero(&self) -> bool {
+        self.mgr.with(|dd| self.node == dd.read_logic_zero())
+    }
+
+    /// Port of `BDD::IsVar`: whether this is a projection function.
+    #[doc(alias = "BDD::IsVar")]
+    pub fn is_var(&self) -> bool {
+        self.mgr.with(|dd| dd.bdd_is_var(self.node)) != 0
+    }
+
+    /// Port of `BDD::operator!` and `BDD::operator~`: the complement (no
+    /// allocation, cannot fail).
+    #[doc(alias = "BDD::operator!")]
+    #[doc(alias = "BDD::operator~")]
+    pub fn not(&self) -> Bdd {
+        Bdd::wrap(&self.mgr, self.node.not())
+    }
+
+    /// Port of `BDD::AndAbstract` with `limit = 0`: `∃cube. self ∧ g`.
+    #[doc(alias = "BDD::AndAbstract")]
+    pub fn and_abstract(&self, g: &Bdd, cube: &Bdd) -> Result<Bdd> {
+        self.and_abstract_limit(g, cube, 0)
+    }
+
+    /// Port of `BDD::AndAbstract`: `Cudd_bddAndAbstractLimit` if `limit != 0`.
+    pub fn and_abstract_limit(&self, g: &Bdd, cube: &Bdd, limit: u32) -> Result<Bdd> {
+        self.op3(g, cube, |dd, f, g, c| {
+            if limit == 0 {
+                dd.bdd_and_abstract(f, g, c)
+            } else {
+                dd.bdd_and_abstract_limit(f, g, c, limit)
+            }
+        })
+    }
+
+    /// Port of `BDD::ExistAbstract` with `limit = 0`: existential quantification
+    /// of the variables of `cube`.
+    #[doc(alias = "BDD::ExistAbstract")]
+    pub fn exist_abstract(&self, cube: &Bdd) -> Result<Bdd> {
+        self.exist_abstract_limit(cube, 0)
+    }
+
+    /// Port of `BDD::ExistAbstract`: `Cudd_bddExistAbstractLimit` if `limit != 0`.
+    pub fn exist_abstract_limit(&self, cube: &Bdd, limit: u32) -> Result<Bdd> {
+        self.op2(cube, |dd, f, c| {
+            if limit == 0 {
+                dd.bdd_exist_abstract(f, c)
+            } else {
+                dd.bdd_exist_abstract_limit(f, c, limit)
+            }
+        })
+    }
+
+    /// Port of `BDD::XorExistAbstract`: `∃cube. self ⊕ g`.
+    #[doc(alias = "BDD::XorExistAbstract")]
+    pub fn xor_exist_abstract(&self, g: &Bdd, cube: &Bdd) -> Result<Bdd> {
+        self.op3(g, cube, |dd, f, g, c| dd.bdd_xor_exist_abstract(f, g, c))
+    }
+
+    /// Port of `BDD::UnivAbstract`: universal quantification.
+    #[doc(alias = "BDD::UnivAbstract")]
+    pub fn univ_abstract(&self, cube: &Bdd) -> Result<Bdd> {
+        self.op2(cube, |dd, f, c| dd.bdd_univ_abstract(f, c))
+    }
+
+    /// Port of `BDD::BooleanDiff`: the Boolean difference with respect to
+    /// variable `x`.
+    #[doc(alias = "BDD::BooleanDiff")]
+    pub fn boolean_diff(&self, x: i32) -> Result<Bdd> {
+        self.op1(|dd, f| dd.bdd_boolean_diff(f, x))
+    }
+
+    /// Port of `BDD::VarIsDependent`.
+    #[doc(alias = "BDD::VarIsDependent")]
+    pub fn var_is_dependent(&self, var: &Bdd) -> bool {
+        self.mgr.check_same(&var.mgr);
+        self.mgr.with(|dd| dd.bdd_var_is_dependent(self.node, var.node)) != 0
+    }
+
+    /// Port of `BDD::Correlation`.
+    #[doc(alias = "BDD::Correlation")]
+    pub fn correlation(&self, g: &Bdd) -> f64 {
+        self.mgr.check_same(&g.mgr);
+        self.mgr.with(|dd| dd.bdd_correlation(self.node, g.node))
+    }
+
+    /// Port of `BDD::CorrelationWeights`.
+    #[doc(alias = "BDD::CorrelationWeights")]
+    pub fn correlation_weights(&self, g: &Bdd, prob: &[f64]) -> f64 {
+        self.mgr.check_same(&g.mgr);
+        self.mgr.with(|dd| dd.bdd_correlation_weights(self.node, g.node, prob))
+    }
+
+    /// Port of `BDD::Ite` with `limit = 0`: if `self` then `g` else `h`.
+    #[doc(alias = "BDD::Ite")]
+    pub fn ite(&self, g: &Bdd, h: &Bdd) -> Result<Bdd> {
+        self.ite_limit(g, h, 0)
+    }
+
+    /// Port of `BDD::Ite`: `Cudd_bddIteLimit` if `limit != 0`.
+    pub fn ite_limit(&self, g: &Bdd, h: &Bdd, limit: u32) -> Result<Bdd> {
+        self.op3(g, h, |dd, f, g, h| {
+            if limit == 0 {
+                dd.bdd_ite(f, g, h)
+            } else {
+                dd.bdd_ite_limit(f, g, h, limit)
+            }
+        })
+    }
+
+    /// Port of `BDD::IteConstant`: the constant value of ite(self, g, h) if it is
+    /// constant, `None` otherwise (C's `DD_NON_CONSTANT`; C++ wraps that value in
+    /// a BDD, which is undefined behaviour).
+    #[doc(alias = "BDD::IteConstant")]
+    pub fn ite_constant(&self, g: &Bdd, h: &Bdd) -> Option<Bdd> {
+        self.mgr.check_same(&g.mgr);
+        self.mgr.check_same(&h.mgr);
+        let r = self.mgr.with(|dd| dd.bdd_ite_constant(self.node, g.node, h.node));
+        if r == DD_NON_CONSTANT {
+            None
+        } else {
+            Some(Bdd::wrap(&self.mgr, r))
+        }
+    }
+
+    /// Port of `BDD::Intersect`: a function contained in `self ∧ g`, which is
+    /// non-zero iff the conjunction is.
+    #[doc(alias = "BDD::Intersect")]
+    pub fn intersect(&self, g: &Bdd) -> Result<Bdd> {
+        self.op2(g, |dd, f, g| dd.bdd_intersect(f, g))
+    }
+
+    /// Port of `BDD::And` with `limit = 0` (`Cudd_bddAnd`).
+    #[doc(alias = "BDD::And")]
+    pub fn and(&self, g: &Bdd) -> Result<Bdd> {
+        self.and_limit(g, 0)
+    }
+
+    /// Port of `BDD::And`: `Cudd_bddAndLimit` if `limit != 0`. Exceeding the
+    /// limit gives `Err(CuddError::TooManyNodes)`.
+    pub fn and_limit(&self, g: &Bdd, limit: u32) -> Result<Bdd> {
+        self.op2(g, |dd, f, g| if limit == 0 { dd.bdd_and(f, g) } else { dd.bdd_and_limit(f, g, limit) })
+    }
+
+    /// Port of `BDD::Or` with `limit = 0` (`Cudd_bddOr`).
+    #[doc(alias = "BDD::Or")]
+    pub fn or(&self, g: &Bdd) -> Result<Bdd> {
+        self.or_limit(g, 0)
+    }
+
+    /// Port of `BDD::Or`: `Cudd_bddOrLimit` if `limit != 0`.
+    pub fn or_limit(&self, g: &Bdd, limit: u32) -> Result<Bdd> {
+        self.op2(g, |dd, f, g| if limit == 0 { dd.bdd_or(f, g) } else { dd.bdd_or_limit(f, g, limit) })
+    }
+
+    /// `self ∧ ¬g` (C++ `BDD::operator-`: `Cudd_bddAnd(f, Cudd_Not(g))`).
+    pub fn and_not(&self, g: &Bdd) -> Result<Bdd> {
+        self.op2(g, |dd, f, g| dd.bdd_and(f, g.not()))
+    }
+
+    /// Port of `BDD::Nand`.
+    #[doc(alias = "BDD::Nand")]
+    pub fn nand(&self, g: &Bdd) -> Result<Bdd> {
+        self.op2(g, |dd, f, g| dd.bdd_nand(f, g))
+    }
+
+    /// Port of `BDD::Nor`.
+    #[doc(alias = "BDD::Nor")]
+    pub fn nor(&self, g: &Bdd) -> Result<Bdd> {
+        self.op2(g, |dd, f, g| dd.bdd_nor(f, g))
+    }
+
+    /// Port of `BDD::Xor`.
+    #[doc(alias = "BDD::Xor")]
+    pub fn xor(&self, g: &Bdd) -> Result<Bdd> {
+        self.op2(g, |dd, f, g| dd.bdd_xor(f, g))
+    }
+
+    /// Port of `BDD::Xnor` with `limit = 0`.
+    #[doc(alias = "BDD::Xnor")]
+    pub fn xnor(&self, g: &Bdd) -> Result<Bdd> {
+        self.xnor_limit(g, 0)
+    }
+
+    /// Port of `BDD::Xnor`: `Cudd_bddXnorLimit` if `limit != 0`.
+    pub fn xnor_limit(&self, g: &Bdd, limit: u32) -> Result<Bdd> {
+        self.op2(g, |dd, f, g| if limit == 0 { dd.bdd_xnor(f, g) } else { dd.bdd_xnor_limit(f, g, limit) })
+    }
+
+    /// Port of `BDD::Leq` and `BDD::operator<=`: whether `self` implies `g`.
+    #[doc(alias = "BDD::Leq")]
+    pub fn leq(&self, g: &Bdd) -> bool {
+        self.mgr.check_same(&g.mgr);
+        self.mgr.with(|dd| dd.bdd_leq(self.node, g.node)) != 0
+    }
+
+    /// Port of `BDD::Add` (`Cudd_BddToAdd`): the 0-1 ADD of this BDD.
+    #[doc(alias = "BDD::Add")]
+    pub fn to_add(&self) -> Result<Add> {
+        let r = self.mgr.with(|dd| dd.bdd_to_add(self.node));
+        let n = self.mgr.check(r)?;
+        Ok(Add::wrap(&self.mgr, n))
+    }
+
+    /// Port of `BDD::Transfer`: the same function in manager `destination`.
+    ///
+    /// The error, if any, is read from the destination manager (C++ reads the
+    /// source manager's error code). Transferring to the same manager returns a
+    /// copy.
+    #[doc(alias = "BDD::Transfer")]
+    pub fn transfer(&self, destination: &Cudd) -> Result<Bdd> {
+        if self.mgr.same(destination) {
+            return Ok(self.clone());
+        }
+        // Flush queued derefs of both managers first.
+        self.mgr.with(|_| ());
+        destination.with(|_| ());
+        let r = {
+            let src = self.mgr.p.manager.borrow();
+            let mut dst = destination.p.manager.borrow_mut();
+            src.bdd_transfer(&mut dst, self.node)
+        };
+        let n = destination.check(r)?;
+        Ok(Bdd::wrap(destination, n))
+    }
+
+    /// Port of `BDD::ClippingAnd`: an approximate conjunction (under-approximation
+    /// for `direction == 0`).
+    #[doc(alias = "BDD::ClippingAnd")]
+    pub fn clipping_and(&self, g: &Bdd, max_depth: i32, direction: i32) -> Result<Bdd> {
+        self.op2(g, |dd, f, g| dd.bdd_clipping_and(f, g, max_depth, direction))
+    }
+
+    /// Port of `BDD::ClippingAndAbstract`.
+    #[doc(alias = "BDD::ClippingAndAbstract")]
+    pub fn clipping_and_abstract(&self, g: &Bdd, cube: &Bdd, max_depth: i32, direction: i32) -> Result<Bdd> {
+        self.op3(g, cube, |dd, f, g, c| dd.bdd_clipping_and_abstract(f, g, c, max_depth, direction))
+    }
+
+    /// Port of `BDD::Cofactor` (`Cudd_Cofactor`): the cofactor with respect to
+    /// the cube `g`. A non-cube `g` gives `Err(CuddError::InvalidArg)`.
+    #[doc(alias = "BDD::Cofactor")]
+    pub fn cofactor(&self, g: &Bdd) -> Result<Bdd> {
+        self.op2(g, |dd, f, g| dd.cofactor(f, g))
+    }
+
+    /// Port of `BDD::VarAreSymmetric` (`Cudd_VarsAreSymmetric`).
+    #[doc(alias = "BDD::VarAreSymmetric")]
+    pub fn var_are_symmetric(&self, index1: i32, index2: i32) -> bool {
+        self.mgr.with(|dd| dd.vars_are_symmetric(self.node, index1, index2)) != 0
+    }
+
+    /// Port of `BDD::Compose`: substitutes `g` for variable `v`.
+    #[doc(alias = "BDD::Compose")]
+    pub fn compose(&self, g: &Bdd, v: i32) -> Result<Bdd> {
+        self.op2(g, |dd, f, g| dd.bdd_compose(f, g, v))
+    }
+
+    /// Port of `BDD::Permute`: renames variable `i` to `permut[i]`.
+    #[doc(alias = "BDD::Permute")]
+    pub fn permute(&self, permut: &[i32]) -> Result<Bdd> {
+        self.op1(|dd, f| dd.bdd_permute(f, permut))
+    }
+
+    /// Port of `BDD::SwapVariables`: swaps the variables of `x` and `y`.
+    #[doc(alias = "BDD::SwapVariables")]
+    pub fn swap_variables(&self, x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
+        self.check_vec(x);
+        self.check_vec(y);
+        let (xs, ys) = (nodes(x), nodes(y));
+        self.op1(|dd, f| dd.bdd_swap_variables(f, &xs, &ys, xs.len() as i32))
+    }
+
+    /// Port of `BDD::AdjPermuteX`.
+    #[doc(alias = "BDD::AdjPermuteX")]
+    pub fn adj_permute_x(&self, x: &[Bdd]) -> Result<Bdd> {
+        self.check_vec(x);
+        let xs = nodes(x);
+        self.op1(|dd, f| dd.bdd_adj_permute_x(f, &xs, xs.len() as i32))
+    }
+
+    /// Port of `BDD::VectorCompose`: substitutes `vector[i]` for variable `i`
+    /// (`vector` must have one entry per BDD variable).
+    #[doc(alias = "BDD::VectorCompose")]
+    pub fn vector_compose(&self, vector: &[Bdd]) -> Result<Bdd> {
+        self.check_vec(vector);
+        let vs = nodes(vector);
+        self.op1(|dd, f| {
+            let n = dd.read_size() as usize;
+            dd.bdd_vector_compose(f, &vs[..n])
+        })
+    }
+
+    /// Port of `BDD::IsVarEssential`.
+    #[doc(alias = "BDD::IsVarEssential")]
+    pub fn is_var_essential(&self, id: i32, phase: i32) -> bool {
+        self.mgr.with(|dd| dd.bdd_is_var_essential(self.node, id, phase)) != 0
+    }
+
+    /// Port of `BDD::Constrain` (generalized cofactor).
+    #[doc(alias = "BDD::Constrain")]
+    pub fn constrain(&self, c: &Bdd) -> Result<Bdd> {
+        self.op2(c, |dd, f, c| dd.bdd_constrain(f, c))
+    }
+
+    /// Port of `BDD::Restrict`.
+    #[doc(alias = "BDD::Restrict")]
+    pub fn restrict(&self, c: &Bdd) -> Result<Bdd> {
+        self.op2(c, |dd, f, c| dd.bdd_restrict(f, c))
+    }
+
+    /// Port of `BDD::NPAnd`.
+    #[doc(alias = "BDD::NPAnd")]
+    pub fn np_and(&self, g: &Bdd) -> Result<Bdd> {
+        self.op2(g, |dd, f, g| dd.bdd_np_and(f, g))
+    }
+
+    fn vector_result(&self, r: Option<Vec<DdNode>>) -> Result<Vec<Bdd>> {
+        let v = match r {
+            Some(v) => v,
+            None => return Err(self.mgr.dd_error(false)),
+        };
+        let size = self.mgr.with(|dd| dd.read_size()) as usize;
+        let mut out = Vec::with_capacity(size);
+        for &n in v.iter().take(size) {
+            self.mgr.with(|dd| dd.deref(n));
+            out.push(Bdd::wrap(&self.mgr, n));
+        }
+        Ok(out)
+    }
+
+    /// Port of `BDD::ConstrainDecomp`: one factor per BDD variable.
+    #[doc(alias = "BDD::ConstrainDecomp")]
+    pub fn constrain_decomp(&self) -> Result<Vec<Bdd>> {
+        let r = self.mgr.with(|dd| dd.bdd_constrain_decomp(self.node));
+        self.vector_result(r)
+    }
+
+    /// Port of `BDD::CharToVect`: the vector of functions whose image is this
+    /// characteristic function.
+    #[doc(alias = "BDD::CharToVect")]
+    pub fn char_to_vect(&self) -> Result<Vec<Bdd>> {
+        let r = self.mgr.with(|dd| dd.bdd_char_to_vect(self.node));
+        self.vector_result(r)
+    }
+
+    /// Port of `BDD::LICompaction`.
+    #[doc(alias = "BDD::LICompaction")]
+    pub fn li_compaction(&self, c: &Bdd) -> Result<Bdd> {
+        self.op2(c, |dd, f, c| dd.bdd_li_compaction(f, c))
+    }
+
+    /// Port of `BDD::Squeeze`: a small BDD between `self` and `u`.
+    #[doc(alias = "BDD::Squeeze")]
+    pub fn squeeze(&self, u: &Bdd) -> Result<Bdd> {
+        self.op2(u, |dd, l, u| dd.bdd_squeeze(l, u))
+    }
+
+    /// Port of `BDD::Interpolate`: an interpolant between `self` and `u`.
+    #[doc(alias = "BDD::Interpolate")]
+    pub fn interpolate(&self, u: &Bdd) -> Result<Bdd> {
+        self.op2(u, |dd, l, u| dd.bdd_interpolate(l, u))
+    }
+
+    /// Port of `BDD::LiteralSetIntersection`.
+    #[doc(alias = "BDD::LiteralSetIntersection")]
+    pub fn literal_set_intersection(&self, g: &Bdd) -> Result<Bdd> {
+        self.op2(g, |dd, f, g| dd.bdd_literal_set_intersection(f, g))
+    }
+
+    /// Port of `BDD::PrioritySelect`.
+    #[doc(alias = "BDD::PrioritySelect")]
+    pub fn priority_select(
+        &self,
+        x: &[Bdd],
+        y: &[Bdd],
+        z: Option<&[Bdd]>,
+        pi: Option<&Bdd>,
+        pifunc: Option<DdPrfp>,
+    ) -> Result<Bdd> {
+        self.check_vec(x);
+        self.check_vec(y);
+        if let Some(z) = z {
+            self.check_vec(z);
+        }
+        if let Some(pi) = pi {
+            self.mgr.check_same(&pi.mgr);
+        }
+        let (xs, ys) = (nodes(x), nodes(y));
+        let zs = z.map(nodes);
+        let pin = pi.map(|p| p.node);
+        self.op1(|dd, f| dd.priority_select(f, &xs, &ys, zs.as_deref(), pin, xs.len() as i32, pifunc))
+    }
+
+    /// Port of `BDD::CProjection`.
+    #[doc(alias = "BDD::CProjection")]
+    pub fn c_projection(&self, y: &Bdd) -> Result<Bdd> {
+        self.op2(y, |dd, r, y| dd.c_projection(r, y))
+    }
+
+    /// Port of `BDD::MinHammingDist`.
+    #[doc(alias = "BDD::MinHammingDist")]
+    pub fn min_hamming_dist(&self, minterm: &[i32], upper_bound: i32) -> i32 {
+        self.mgr.with(|dd| dd.min_hamming_dist(self.node, minterm, upper_bound))
+    }
+
+    /// Port of `BDD::Eval`: the value (constant BDD) for the assignment
+    /// `inputs`.
+    #[doc(alias = "BDD::Eval")]
+    pub fn eval(&self, inputs: &[i32]) -> Bdd {
+        let r = self.mgr.with(|dd| dd.eval(self.node, inputs));
+        Bdd::wrap(&self.mgr, r)
+    }
+
+    /// Port of `BDD::Decreasing`.
+    #[doc(alias = "BDD::Decreasing")]
+    pub fn decreasing(&self, i: i32) -> Result<Bdd> {
+        self.op1(|dd, f| dd.decreasing(f, i))
+    }
+
+    /// Port of `BDD::Increasing`.
+    #[doc(alias = "BDD::Increasing")]
+    pub fn increasing(&self, i: i32) -> Result<Bdd> {
+        self.op1(|dd, f| dd.increasing(f, i))
+    }
+
+    /// Port of `BDD::LeqUnless`: whether `self ≤ g` outside `d`.
+    #[doc(alias = "BDD::LeqUnless")]
+    pub fn leq_unless(&self, g: &Bdd, d: &Bdd) -> bool {
+        self.mgr.check_same(&g.mgr);
+        self.mgr.check_same(&d.mgr);
+        self.mgr.with(|dd| dd.bdd_leq_unless(self.node, g.node, d.node)) != 0
+    }
+
+    /// Port of `BDD::MakePrime`: expands the cube `self` to a prime implicant of
+    /// `f`. `self` must be a cube (`Err(CuddError::InvalidArg)` otherwise).
+    #[doc(alias = "BDD::MakePrime")]
+    pub fn make_prime(&self, f: &Bdd) -> Result<Bdd> {
+        self.mgr.check_same(&f.mgr);
+        if !self.is_cube() {
+            self.mgr.call_error_handler("Invalid argument.");
+            return Err(CuddError::InvalidArg);
+        }
+        self.op2(f, |dd, c, f| dd.bdd_make_prime(c, f))
+    }
+
+    /// Port of `BDD::MaximallyExpand`: the prime implicants of `f` that contain
+    /// `self` and are contained in `ub`.
+    #[doc(alias = "BDD::MaximallyExpand")]
+    pub fn maximally_expand(&self, ub: &Bdd, f: &Bdd) -> Result<Bdd> {
+        self.op3(ub, f, |dd, lb, ub, f| dd.bdd_maximally_expand(lb, ub, f))
+    }
+
+    /// Port of `BDD::LargestPrimeUnate`.
+    #[doc(alias = "BDD::LargestPrimeUnate")]
+    pub fn largest_prime_unate(&self, phases: &Bdd) -> Result<Bdd> {
+        self.op2(phases, |dd, f, p| dd.bdd_largest_prime_unate(f, p))
+    }
+
+    /// Port of `BDD::SolveEqn`: solves `self(x, y) = 0` for the `n` unknowns in
+    /// the cube `y`. Returns the consistency condition, the solutions (C++
+    /// appends them to `G`) and the indices of the unknowns (C++ `yIndex`).
+    #[doc(alias = "BDD::SolveEqn")]
+    pub fn solve_eqn(&self, y: &Bdd, n: i32) -> Result<(Bdd, Vec<Bdd>, Vec<i32>)> {
+        self.mgr.check_same(&y.mgr);
+        let mut g = vec![DdNode::NULL; n.max(0) as usize];
+        let (r, y_index) = self.mgr.with(|dd| dd.solve_eqn(self.node, y.node, &mut g, n));
+        let res = self.mgr.check(r)?;
+        let mut sols = Vec::with_capacity(g.len());
+        for &gi in &g {
+            sols.push(Bdd::wrap(&self.mgr, gi));
+            self.mgr.with(|dd| dd.recursive_deref(gi));
+        }
+        Ok((Bdd::wrap(&self.mgr, res), sols, y_index))
+    }
+
+    /// Port of `BDD::VerifySol`: substitutes the solutions `g` into `self`.
+    #[doc(alias = "BDD::VerifySol")]
+    pub fn verify_sol(&self, g: &[Bdd], y_index: &[i32]) -> Result<Bdd> {
+        self.check_vec(g);
+        let gs = nodes(g);
+        let yi = y_index.to_vec();
+        self.op1(|dd, f| dd.verify_sol(f, &gs, yi, gs.len() as i32))
+    }
+
+    /// Port of `BDD::PrintCover()`: prints a sum-of-products cover on the
+    /// manager's stdout (`Cudd_bddPrintCover(f, f)`).
+    #[doc(alias = "BDD::PrintCover")]
+    pub fn print_cover(&self) -> Result<()> {
+        let r = self.mgr.with(|dd| {
+            let _ = dd.read_stdout().flush();
+            dd.bdd_print_cover(self.node, self.node)
+        });
+        self.mgr.check_int(r == 1)
+    }
+
+    /// Port of `BDD::PrintCover(const BDD& u)`: a cover of the interval
+    /// `[self, u]`.
+    pub fn print_cover_with(&self, u: &Bdd) -> Result<()> {
+        self.mgr.check_same(&u.mgr);
+        let r = self.mgr.with(|dd| {
+            let _ = dd.read_stdout().flush();
+            dd.bdd_print_cover(self.node, u.node)
+        });
+        self.mgr.check_int(r == 1)
+    }
+
+    /// Port of `BDD::EstimateCofactor`.
+    #[doc(alias = "BDD::EstimateCofactor")]
+    pub fn estimate_cofactor(&self, i: i32, phase: i32) -> Result<i32> {
+        let r = self.mgr.with(|dd| dd.estimate_cofactor(self.node, i, phase));
+        self.mgr.check_int(r != CUDD_OUT_OF_MEM)?;
+        Ok(r)
+    }
+
+    /// Port of `BDD::EstimateCofactorSimple`.
+    #[doc(alias = "BDD::EstimateCofactorSimple")]
+    pub fn estimate_cofactor_simple(&self, i: i32) -> i32 {
+        self.mgr.with(|dd| dd.estimate_cofactor_simple(self.node, i))
+    }
+
+    /// Port of `BDD::PickOneCube`: one cube of the function, as one entry per
+    /// variable (0, 1, or 2 for don't care).
+    #[doc(alias = "BDD::PickOneCube")]
+    pub fn pick_one_cube(&self) -> Result<Vec<i8>> {
+        let (r, s) = self.mgr.with(|dd| {
+            let mut s = vec![0i8; dd.read_size().max(0) as usize];
+            let r = dd.bdd_pick_one_cube(self.node, &mut s);
+            (r, s)
+        });
+        self.mgr.check_int(r == 1)?;
+        Ok(s)
+    }
+
+    /// Port of `BDD::PickOneMinterm`: one minterm over `vars`. The zero BDD
+    /// gives `Err(CuddError::InvalidArg)`.
+    #[doc(alias = "BDD::PickOneMinterm")]
+    pub fn pick_one_minterm(&self, vars: &[Bdd]) -> Result<Bdd> {
+        self.check_vec(vars);
+        let vs = nodes(vars);
+        self.op1(|dd, f| dd.bdd_pick_one_minterm(f, &vs, vs.len() as i32))
+    }
+}

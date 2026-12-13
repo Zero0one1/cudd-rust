@@ -1,0 +1,1546 @@
+//! Port of class `Cudd` (the manager handle).
+
+use std::cell::{Cell, RefCell};
+use std::io::{BufRead, Write};
+use std::rc::Rc;
+
+use super::{default_error, Abdd, Add, Bdd, Capsule, Cudd, DdHandle, Pfc, Result, Zdd};
+use crate::cudd::apa::{self, DdApaDigit, DdApaNumber};
+use crate::cudd::cudd_h::{
+    CuddAggregationType, CuddErrorType, CuddHookType, CuddReorderingType, CuddValueType, DdHfp, DdOomfp, DdThfp,
+    CUDD_CACHE_SLOTS, CUDD_OUT_OF_MEM, CUDD_UNIQUE_SLOTS,
+};
+use crate::cudd::cudd_int::{DdManager, DdNode};
+use crate::cudd::read::CFile;
+use crate::mtr::MtrNode;
+
+fn raw<D: DdHandle>(mgr: &Cudd, v: &[D]) -> Vec<DdNode> {
+    v.iter()
+        .map(|d| {
+            mgr.check_same(d.cudd());
+            d.node()
+        })
+        .collect()
+}
+
+impl Default for Cudd {
+    /// `Cudd()` with all default arguments.
+    fn default() -> Cudd {
+        Cudd::new()
+    }
+}
+
+impl Clone for Cudd {
+    /// Port of the copy constructor `Cudd(const Cudd &)`: another handle to the
+    /// same manager.
+    #[doc(alias = "Cudd::Cudd")]
+    fn clone(&self) -> Cudd {
+        if self.verbose() {
+            self.with(|dd| {
+                let _ = writeln!(dd.read_stdout(), "Cudd Copy Constructor");
+            });
+        }
+        self.clone_quiet()
+    }
+}
+
+impl std::fmt::Debug for Cudd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Cudd({:#x})", self.addr())
+    }
+}
+
+impl Cudd {
+    pub(crate) fn clone_quiet(&self) -> Cudd {
+        Cudd { p: Rc::clone(&self.p) }
+    }
+
+    pub(crate) fn addr(&self) -> usize {
+        Rc::as_ptr(&self.p) as usize
+    }
+
+    /// Calls the error handler with `msg` (C++ `p->errorHandler(msg)`).
+    pub(crate) fn call_error_handler(&self, msg: &str) {
+        (self.p.error_handler.get())(msg);
+    }
+
+    // ------------------------------------------------------------------
+    // Construction, handlers, names, verbosity.
+    // ------------------------------------------------------------------
+
+    /// Port of `Cudd::Cudd` with its default arguments: no variables,
+    /// `CUDD_UNIQUE_SLOTS`, `CUDD_CACHE_SLOTS`, no memory limit.
+    #[doc(alias = "Cudd::Cudd")]
+    pub fn new() -> Cudd {
+        Cudd::with_params(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0)
+    }
+
+    /// Port of `Cudd::Cudd(numVars, numVarsZ, numSlots, cacheSize, maxMemory)`
+    /// (`Cudd_Init`). Panics if the manager cannot be created (C++ calls the
+    /// error handler with "Out of memory").
+    pub fn with_params(num_vars: u32, num_vars_z: u32, num_slots: u32, cache_size: u32, max_memory: usize) -> Cudd {
+        let manager = match DdManager::init(num_vars, num_vars_z, num_slots, cache_size, max_memory) {
+            Some(m) => m,
+            None => panic!("Out of memory"),
+        };
+        Cudd {
+            p: Rc::new(Capsule {
+                manager: RefCell::new(manager),
+                error_handler: Cell::new(default_error),
+                timeout_handler: Cell::new(default_error),
+                termination_handler: Cell::new(default_error),
+                varnames: RefCell::new(Vec::new()),
+                verbose: Cell::new(false),
+                pending: RefCell::new(Vec::new()),
+            }),
+        }
+    }
+
+    /// Port of `Cudd::setHandler`: installs the error handler and returns the
+    /// previous one.
+    #[doc(alias = "Cudd::setHandler")]
+    pub fn set_handler(&self, new_handler: Pfc) -> Pfc {
+        self.p.error_handler.replace(new_handler)
+    }
+
+    /// Port of `Cudd::getHandler`.
+    #[doc(alias = "Cudd::getHandler")]
+    pub fn get_handler(&self) -> Pfc {
+        self.p.error_handler.get()
+    }
+
+    /// Port of `Cudd::setTimeoutHandler`.
+    #[doc(alias = "Cudd::setTimeoutHandler")]
+    pub fn set_timeout_handler(&self, new_handler: Pfc) -> Pfc {
+        self.p.timeout_handler.replace(new_handler)
+    }
+
+    /// Port of `Cudd::getTimeoutHandler`.
+    #[doc(alias = "Cudd::getTimeoutHandler")]
+    pub fn get_timeout_handler(&self) -> Pfc {
+        self.p.timeout_handler.get()
+    }
+
+    /// Port of `Cudd::setTerminationHandler`.
+    #[doc(alias = "Cudd::setTerminationHandler")]
+    pub fn set_termination_handler(&self, new_handler: Pfc) -> Pfc {
+        self.p.termination_handler.replace(new_handler)
+    }
+
+    /// Port of `Cudd::getTerminationHandler`.
+    #[doc(alias = "Cudd::getTerminationHandler")]
+    pub fn get_termination_handler(&self) -> Pfc {
+        self.p.termination_handler.get()
+    }
+
+    /// Port of `Cudd::pushVariableName`. Names are used by [`Cudd::order_string`]
+    /// (and by `Display for Bdd` once `Cudd_FactoredFormString` is ported) when
+    /// every BDD variable has one.
+    #[doc(alias = "Cudd::pushVariableName")]
+    pub fn push_variable_name(&self, s: impl Into<String>) {
+        self.p.varnames.borrow_mut().push(s.into());
+    }
+
+    /// Port of `Cudd::clearVariableNames`.
+    #[doc(alias = "Cudd::clearVariableNames")]
+    pub fn clear_variable_names(&self) {
+        self.p.varnames.borrow_mut().clear();
+    }
+
+    /// Port of `Cudd::getVariableName`: the `i`-th pushed name (`None` where C++
+    /// throws `std::out_of_range`).
+    #[doc(alias = "Cudd::getVariableName")]
+    pub fn get_variable_name(&self, i: usize) -> Option<String> {
+        self.p.varnames.borrow().get(i).cloned()
+    }
+
+    /// Port of `Cudd::makeVerbose`: traces DD construction and destruction on the
+    /// manager's stdout.
+    #[doc(alias = "Cudd::makeVerbose")]
+    pub fn make_verbose(&self) {
+        self.p.verbose.set(true);
+    }
+
+    /// Port of `Cudd::makeTerse`.
+    #[doc(alias = "Cudd::makeTerse")]
+    pub fn make_terse(&self) {
+        self.p.verbose.set(false);
+    }
+
+    /// Port of `Cudd::isVerbose`.
+    #[doc(alias = "Cudd::isVerbose")]
+    pub fn is_verbose(&self) -> bool {
+        self.p.verbose.get()
+    }
+
+    /// Port of `Cudd::info` (`Cudd_PrintInfo`), on the manager's stdout.
+    #[doc(alias = "Cudd::info")]
+    pub fn info(&self) -> Result<()> {
+        let r = self.with_out(|dd, out| dd.print_info(out));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::info` writing to `fp`.
+    pub fn info_to(&self, fp: &mut dyn Write) -> Result<()> {
+        let r = self.with(|dd| dd.print_info(fp));
+        self.mgr_check_int(r != 0)
+    }
+
+    // ------------------------------------------------------------------
+    // Variables and constants.
+    // ------------------------------------------------------------------
+
+    fn mk_bdd(&self, r: Option<DdNode>) -> Result<Bdd> {
+        let n = self.mgr_check(r)?;
+        Ok(Bdd::wrap(self, n))
+    }
+
+    fn mk_add(&self, r: Option<DdNode>) -> Result<Add> {
+        let n = self.mgr_check(r)?;
+        Ok(Add::wrap(self, n))
+    }
+
+    fn mk_zdd(&self, r: Option<DdNode>) -> Result<Zdd> {
+        let n = self.mgr_check(r)?;
+        Ok(Zdd::wrap(self, n))
+    }
+
+    /// Port of `Cudd::bddVar()`: a new BDD variable (`Cudd_bddNewVar`).
+    #[doc(alias = "Cudd::bddVar")]
+    pub fn bdd_new_var(&self) -> Result<Bdd> {
+        let r = self.with(|dd| dd.bdd_new_var());
+        self.mk_bdd(r)
+    }
+
+    /// Port of `Cudd::bddVar(int)`: the BDD variable with index `index`
+    /// (`Cudd_bddIthVar`), created if needed.
+    pub fn bdd_var(&self, index: i32) -> Result<Bdd> {
+        let r = self.with(|dd| dd.bdd_ith_var(index));
+        self.mk_bdd(r)
+    }
+
+    /// Port of `Cudd::bddOne`.
+    #[doc(alias = "Cudd::bddOne")]
+    pub fn bdd_one(&self) -> Bdd {
+        let n = self.with(|dd| dd.read_one());
+        Bdd::wrap(self, n)
+    }
+
+    /// Port of `Cudd::bddZero` (`Cudd_ReadLogicZero`).
+    #[doc(alias = "Cudd::bddZero")]
+    pub fn bdd_zero(&self) -> Bdd {
+        let n = self.with(|dd| dd.read_logic_zero());
+        Bdd::wrap(self, n)
+    }
+
+    /// Port of `Cudd::addVar()`: a new ADD variable (`Cudd_addNewVar`).
+    #[doc(alias = "Cudd::addVar")]
+    pub fn add_new_var(&self) -> Result<Add> {
+        let r = self.with(|dd| dd.add_new_var());
+        self.mk_add(r)
+    }
+
+    /// Port of `Cudd::addVar(int)` (`Cudd_addIthVar`).
+    pub fn add_var(&self, index: i32) -> Result<Add> {
+        let r = self.with(|dd| dd.add_ith_var(index));
+        self.mk_add(r)
+    }
+
+    /// Port of `Cudd::addOne`.
+    #[doc(alias = "Cudd::addOne")]
+    pub fn add_one(&self) -> Add {
+        let n = self.with(|dd| dd.read_one());
+        Add::wrap(self, n)
+    }
+
+    /// Port of `Cudd::addZero` (`Cudd_ReadZero`).
+    #[doc(alias = "Cudd::addZero")]
+    pub fn add_zero(&self) -> Add {
+        let n = self.with(|dd| dd.read_zero());
+        Add::wrap(self, n)
+    }
+
+    /// Port of `Cudd::constant` (`Cudd_addConst`).
+    #[doc(alias = "Cudd::constant")]
+    pub fn constant(&self, c: CuddValueType) -> Result<Add> {
+        let r = self.with(|dd| dd.add_const(c));
+        self.mk_add(r)
+    }
+
+    /// Port of `Cudd::plusInfinity`.
+    #[doc(alias = "Cudd::plusInfinity")]
+    pub fn plus_infinity(&self) -> Add {
+        let n = self.with(|dd| dd.read_plus_infinity());
+        Add::wrap(self, n)
+    }
+
+    /// Port of `Cudd::minusInfinity`.
+    #[doc(alias = "Cudd::minusInfinity")]
+    pub fn minus_infinity(&self) -> Add {
+        let n = self.with(|dd| dd.read_minus_infinity());
+        Add::wrap(self, n)
+    }
+
+    /// Port of `Cudd::zddVar` (`Cudd_zddIthVar`).
+    #[doc(alias = "Cudd::zddVar")]
+    pub fn zdd_var(&self, index: i32) -> Result<Zdd> {
+        let r = self.with(|dd| dd.zdd_ith_var(index));
+        self.mk_zdd(r)
+    }
+
+    /// Port of `Cudd::zddOne` (`Cudd_ReadZddOne`): the ZDD of the universe of
+    /// the variables with index `>= i`.
+    #[doc(alias = "Cudd::zddOne")]
+    pub fn zdd_one(&self, i: i32) -> Result<Zdd> {
+        let r = self.with(|dd| dd.read_zdd_one(i));
+        self.mk_zdd(r)
+    }
+
+    /// Port of `Cudd::zddZero` (`Cudd_ReadZero`): the empty family.
+    #[doc(alias = "Cudd::zddZero")]
+    pub fn zdd_zero(&self) -> Zdd {
+        let n = self.with(|dd| dd.read_zero());
+        Zdd::wrap(self, n)
+    }
+
+    /// Port of `Cudd::addNewVarAtLevel`.
+    #[doc(alias = "Cudd::addNewVarAtLevel")]
+    pub fn add_new_var_at_level(&self, level: i32) -> Result<Add> {
+        let r = self.with(|dd| dd.add_new_var_at_level(level));
+        self.mk_add(r)
+    }
+
+    /// Port of `Cudd::bddNewVarAtLevel`.
+    #[doc(alias = "Cudd::bddNewVarAtLevel")]
+    pub fn bdd_new_var_at_level(&self, level: i32) -> Result<Bdd> {
+        let r = self.with(|dd| dd.bdd_new_var_at_level(level));
+        self.mk_bdd(r)
+    }
+
+    /// Port of `Cudd::ReadVars`: the projection function of variable `i`.
+    #[doc(alias = "Cudd::ReadVars")]
+    pub fn read_vars(&self, i: i32) -> Result<Bdd> {
+        let r = self.with(|dd| dd.read_vars(i));
+        self.mk_bdd(r)
+    }
+
+    /// Port of `Cudd::background` (`Cudd_ReadBackground`).
+    #[doc(alias = "Cudd::background")]
+    pub fn background(&self) -> Add {
+        let n = self.with(|dd| dd.read_background());
+        Add::wrap(self, n)
+    }
+
+    /// Port of `Cudd::SetBackground`.
+    #[doc(alias = "Cudd::SetBackground")]
+    pub fn set_background(&self, bg: &Add) {
+        if !self.same(&bg.mgr) {
+            let msg = "Background comes from different manager.";
+            self.call_error_handler(msg);
+            panic!("{}", msg);
+        }
+        self.with(|dd| dd.set_background(bg.node));
+    }
+
+    // ------------------------------------------------------------------
+    // Time limits and callbacks.
+    // ------------------------------------------------------------------
+
+    /// Port of `Cudd::ReadStartTime`.
+    #[doc(alias = "Cudd::ReadStartTime")]
+    pub fn read_start_time(&self) -> u64 {
+        self.with(|dd| dd.read_start_time())
+    }
+
+    /// Port of `Cudd::ReadElapsedTime`.
+    #[doc(alias = "Cudd::ReadElapsedTime")]
+    pub fn read_elapsed_time(&self) -> u64 {
+        self.with(|dd| dd.read_elapsed_time())
+    }
+
+    /// Port of `Cudd::SetStartTime`.
+    #[doc(alias = "Cudd::SetStartTime")]
+    pub fn set_start_time(&self, st: u64) {
+        self.with(|dd| dd.set_start_time(st))
+    }
+
+    /// Port of `Cudd::ResetStartTime`.
+    #[doc(alias = "Cudd::ResetStartTime")]
+    pub fn reset_start_time(&self) {
+        self.with(|dd| dd.reset_start_time())
+    }
+
+    /// Port of `Cudd::ReadTimeLimit`.
+    #[doc(alias = "Cudd::ReadTimeLimit")]
+    pub fn read_time_limit(&self) -> u64 {
+        self.with(|dd| dd.read_time_limit())
+    }
+
+    /// Port of `Cudd::SetTimeLimit`: sets a time limit in milliseconds and
+    /// returns the old one.
+    #[doc(alias = "Cudd::SetTimeLimit")]
+    pub fn set_time_limit(&self, tl: u64) -> u64 {
+        self.with(|dd| dd.set_time_limit(tl))
+    }
+
+    /// Port of `Cudd::UpdateTimeLimit`.
+    #[doc(alias = "Cudd::UpdateTimeLimit")]
+    pub fn update_time_limit(&self) {
+        self.with(|dd| dd.update_time_limit())
+    }
+
+    /// Port of `Cudd::IncreaseTimeLimit`.
+    #[doc(alias = "Cudd::IncreaseTimeLimit")]
+    pub fn increase_time_limit(&self, increase: u64) {
+        self.with(|dd| dd.increase_time_limit(increase))
+    }
+
+    /// Port of `Cudd::UnsetTimeLimit`.
+    #[doc(alias = "Cudd::UnsetTimeLimit")]
+    pub fn unset_time_limit(&self) {
+        self.with(|dd| dd.unset_time_limit())
+    }
+
+    /// Port of `Cudd::TimeLimited`.
+    #[doc(alias = "Cudd::TimeLimited")]
+    pub fn time_limited(&self) -> bool {
+        self.with(|dd| dd.time_limited()) != 0
+    }
+
+    /// Port of `Cudd::RegisterTerminationCallback`. The C callback argument is
+    /// captured by the closure.
+    #[doc(alias = "Cudd::RegisterTerminationCallback")]
+    pub fn register_termination_callback(&self, callback: DdThfp) {
+        self.with(|dd| dd.register_termination_callback(callback))
+    }
+
+    /// Port of `Cudd::UnregisterTerminationCallback`.
+    #[doc(alias = "Cudd::UnregisterTerminationCallback")]
+    pub fn unregister_termination_callback(&self) {
+        self.with(|dd| dd.unregister_termination_callback())
+    }
+
+    /// Port of `Cudd::RegisterOutOfMemoryCallback`.
+    #[doc(alias = "Cudd::RegisterOutOfMemoryCallback")]
+    pub fn register_out_of_memory_callback(&self, callback: DdOomfp) -> DdOomfp {
+        self.with(|dd| dd.register_out_of_memory_callback(callback))
+    }
+
+    /// Port of `Cudd::UnregisterOutOfMemoryCallback`.
+    #[doc(alias = "Cudd::UnregisterOutOfMemoryCallback")]
+    pub fn unregister_out_of_memory_callback(&self) {
+        self.with(|dd| dd.unregister_out_of_memory_callback())
+    }
+
+    /// Port of `Cudd::InstallOutOfMemoryHandler` (`Cudd_InstallOutOfMemoryHandler`).
+    #[doc(alias = "Cudd::InstallOutOfMemoryHandler")]
+    pub fn install_out_of_memory_handler(&self, new_handler: DdOomfp) -> DdOomfp {
+        crate::cudd::api::install_out_of_memory_handler(new_handler)
+    }
+
+    // ------------------------------------------------------------------
+    // Reordering parameters.
+    // ------------------------------------------------------------------
+
+    /// Port of `Cudd::AutodynEnable` (C++ default method: `CUDD_REORDER_SIFT`).
+    #[doc(alias = "Cudd::AutodynEnable")]
+    pub fn autodyn_enable(&self, method: CuddReorderingType) {
+        self.with(|dd| dd.autodyn_enable(method))
+    }
+
+    /// Port of `Cudd::AutodynDisable`.
+    #[doc(alias = "Cudd::AutodynDisable")]
+    pub fn autodyn_disable(&self) {
+        self.with(|dd| dd.autodyn_disable())
+    }
+
+    /// Port of `Cudd::ReorderingStatus`: whether automatic reordering is on, and
+    /// the method.
+    #[doc(alias = "Cudd::ReorderingStatus")]
+    pub fn reordering_status(&self) -> (bool, CuddReorderingType) {
+        let (r, m) = self.with(|dd| dd.reordering_status());
+        (r != 0, m)
+    }
+
+    /// Port of `Cudd::AutodynEnableZdd`.
+    #[doc(alias = "Cudd::AutodynEnableZdd")]
+    pub fn autodyn_enable_zdd(&self, method: CuddReorderingType) {
+        self.with(|dd| dd.autodyn_enable_zdd(method))
+    }
+
+    /// Port of `Cudd::AutodynDisableZdd`.
+    #[doc(alias = "Cudd::AutodynDisableZdd")]
+    pub fn autodyn_disable_zdd(&self) {
+        self.with(|dd| dd.autodyn_disable_zdd())
+    }
+
+    /// Port of `Cudd::ReorderingStatusZdd`.
+    #[doc(alias = "Cudd::ReorderingStatusZdd")]
+    pub fn reordering_status_zdd(&self) -> (bool, CuddReorderingType) {
+        let (r, m) = self.with(|dd| dd.reordering_status_zdd());
+        (r != 0, m)
+    }
+
+    /// Port of `Cudd::zddRealignmentEnabled`.
+    #[doc(alias = "Cudd::zddRealignmentEnabled")]
+    pub fn zdd_realignment_enabled(&self) -> bool {
+        self.with(|dd| dd.zdd_realignment_enabled()) != 0
+    }
+
+    /// Port of `Cudd::zddRealignEnable`.
+    #[doc(alias = "Cudd::zddRealignEnable")]
+    pub fn zdd_realign_enable(&self) {
+        self.with(|dd| dd.zdd_realign_enable())
+    }
+
+    /// Port of `Cudd::zddRealignDisable`.
+    #[doc(alias = "Cudd::zddRealignDisable")]
+    pub fn zdd_realign_disable(&self) {
+        self.with(|dd| dd.zdd_realign_disable())
+    }
+
+    /// Port of `Cudd::bddRealignmentEnabled`.
+    #[doc(alias = "Cudd::bddRealignmentEnabled")]
+    pub fn bdd_realignment_enabled(&self) -> bool {
+        self.with(|dd| dd.bdd_realignment_enabled()) != 0
+    }
+
+    /// Port of `Cudd::bddRealignEnable`.
+    #[doc(alias = "Cudd::bddRealignEnable")]
+    pub fn bdd_realign_enable(&self) {
+        self.with(|dd| dd.bdd_realign_enable())
+    }
+
+    /// Port of `Cudd::bddRealignDisable`.
+    #[doc(alias = "Cudd::bddRealignDisable")]
+    pub fn bdd_realign_disable(&self) {
+        self.with(|dd| dd.bdd_realign_disable())
+    }
+
+    /// Port of `Cudd::ReduceHeap` (C++ default heuristic: `CUDD_REORDER_SIFT`).
+    #[doc(alias = "Cudd::ReduceHeap")]
+    pub fn reduce_heap(&self, heuristic: CuddReorderingType, minsize: i32) -> Result<()> {
+        let r = self.with(|dd| dd.reduce_heap(heuristic, minsize));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::zddReduceHeap`.
+    #[doc(alias = "Cudd::zddReduceHeap")]
+    pub fn zdd_reduce_heap(&self, heuristic: CuddReorderingType, minsize: i32) -> Result<()> {
+        let r = self.with(|dd| dd.zdd_reduce_heap(heuristic, minsize));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::ReadReorderings`.
+    #[doc(alias = "Cudd::ReadReorderings")]
+    pub fn read_reorderings(&self) -> u32 {
+        self.with(|dd| dd.read_reorderings())
+    }
+
+    /// Port of `Cudd::ReadMaxReorderings`.
+    #[doc(alias = "Cudd::ReadMaxReorderings")]
+    pub fn read_max_reorderings(&self) -> u32 {
+        self.with(|dd| dd.read_max_reorderings())
+    }
+
+    /// Port of `Cudd::SetMaxReorderings`.
+    #[doc(alias = "Cudd::SetMaxReorderings")]
+    pub fn set_max_reorderings(&self, mr: u32) {
+        self.with(|dd| dd.set_max_reorderings(mr))
+    }
+
+    /// Port of `Cudd::ReadReorderingTime`.
+    #[doc(alias = "Cudd::ReadReorderingTime")]
+    pub fn read_reordering_time(&self) -> i64 {
+        self.with(|dd| dd.read_reordering_time())
+    }
+
+    /// Port of `Cudd::ReadSiftMaxVar`.
+    #[doc(alias = "Cudd::ReadSiftMaxVar")]
+    pub fn read_sift_max_var(&self) -> i32 {
+        self.with(|dd| dd.read_sift_max_var())
+    }
+
+    /// Port of `Cudd::SetSiftMaxVar`.
+    #[doc(alias = "Cudd::SetSiftMaxVar")]
+    pub fn set_sift_max_var(&self, smv: i32) {
+        self.with(|dd| dd.set_sift_max_var(smv))
+    }
+
+    /// Port of `Cudd::ReadSiftMaxSwap`.
+    #[doc(alias = "Cudd::ReadSiftMaxSwap")]
+    pub fn read_sift_max_swap(&self) -> i32 {
+        self.with(|dd| dd.read_sift_max_swap())
+    }
+
+    /// Port of `Cudd::SetSiftMaxSwap`.
+    #[doc(alias = "Cudd::SetSiftMaxSwap")]
+    pub fn set_sift_max_swap(&self, sms: i32) {
+        self.with(|dd| dd.set_sift_max_swap(sms))
+    }
+
+    /// Port of `Cudd::ReadMaxGrowth`.
+    #[doc(alias = "Cudd::ReadMaxGrowth")]
+    pub fn read_max_growth(&self) -> f64 {
+        self.with(|dd| dd.read_max_growth())
+    }
+
+    /// Port of `Cudd::SetMaxGrowth`.
+    #[doc(alias = "Cudd::SetMaxGrowth")]
+    pub fn set_max_growth(&self, mg: f64) {
+        self.with(|dd| dd.set_max_growth(mg))
+    }
+
+    /// Port of `Cudd::ReadTree`.
+    #[doc(alias = "Cudd::ReadTree")]
+    pub fn read_tree(&self) -> Option<MtrNode> {
+        self.with(|dd| dd.read_tree())
+    }
+
+    /// Port of `Cudd::SetTree`. The tree must be built in `manager().mtr_mut()`.
+    #[doc(alias = "Cudd::SetTree")]
+    pub fn set_tree(&self, tree: Option<MtrNode>) {
+        self.with(|dd| dd.set_tree(tree))
+    }
+
+    /// Port of `Cudd::FreeTree`.
+    #[doc(alias = "Cudd::FreeTree")]
+    pub fn free_tree(&self) {
+        self.with(|dd| dd.free_tree())
+    }
+
+    /// Port of `Cudd::ReadPerm`.
+    #[doc(alias = "Cudd::ReadPerm")]
+    pub fn read_perm(&self, i: i32) -> i32 {
+        self.with(|dd| dd.read_perm(i))
+    }
+
+    /// Port of `Cudd::ReadPermZdd`.
+    #[doc(alias = "Cudd::ReadPermZdd")]
+    pub fn read_perm_zdd(&self, i: i32) -> i32 {
+        self.with(|dd| dd.read_perm_zdd(i))
+    }
+
+    /// Port of `Cudd::ReadInvPerm`.
+    #[doc(alias = "Cudd::ReadInvPerm")]
+    pub fn read_inv_perm(&self, i: i32) -> i32 {
+        self.with(|dd| dd.read_inv_perm(i))
+    }
+
+    /// Port of `Cudd::ReadInvPermZdd`.
+    #[doc(alias = "Cudd::ReadInvPermZdd")]
+    pub fn read_inv_perm_zdd(&self, i: i32) -> i32 {
+        self.with(|dd| dd.read_inv_perm_zdd(i))
+    }
+
+    /// Port of `Cudd::ReadGroupcheck`.
+    #[doc(alias = "Cudd::ReadGroupcheck")]
+    pub fn read_groupcheck(&self) -> CuddAggregationType {
+        self.with(|dd| dd.read_groupcheck())
+    }
+
+    /// Port of `Cudd::SetGroupcheck`.
+    #[doc(alias = "Cudd::SetGroupcheck")]
+    pub fn set_groupcheck(&self, gc: CuddAggregationType) {
+        self.with(|dd| dd.set_groupcheck(gc))
+    }
+
+    /// Port of `Cudd::ReadRecomb`.
+    #[doc(alias = "Cudd::ReadRecomb")]
+    pub fn read_recomb(&self) -> i32 {
+        self.with(|dd| dd.read_recomb())
+    }
+
+    /// Port of `Cudd::SetRecomb`.
+    #[doc(alias = "Cudd::SetRecomb")]
+    pub fn set_recomb(&self, recomb: i32) {
+        self.with(|dd| dd.set_recomb(recomb))
+    }
+
+    /// Port of `Cudd::ReadSymmviolation`.
+    #[doc(alias = "Cudd::ReadSymmviolation")]
+    pub fn read_symmviolation(&self) -> i32 {
+        self.with(|dd| dd.read_symmviolation())
+    }
+
+    /// Port of `Cudd::SetSymmviolation`.
+    #[doc(alias = "Cudd::SetSymmviolation")]
+    pub fn set_symmviolation(&self, symmviolation: i32) {
+        self.with(|dd| dd.set_symmviolation(symmviolation))
+    }
+
+    /// Port of `Cudd::ReadArcviolation`.
+    #[doc(alias = "Cudd::ReadArcviolation")]
+    pub fn read_arcviolation(&self) -> i32 {
+        self.with(|dd| dd.read_arcviolation())
+    }
+
+    /// Port of `Cudd::SetArcviolation`.
+    #[doc(alias = "Cudd::SetArcviolation")]
+    pub fn set_arcviolation(&self, arcviolation: i32) {
+        self.with(|dd| dd.set_arcviolation(arcviolation))
+    }
+
+    /// Port of `Cudd::ReadPopulationSize`.
+    #[doc(alias = "Cudd::ReadPopulationSize")]
+    pub fn read_population_size(&self) -> i32 {
+        self.with(|dd| dd.read_population_size())
+    }
+
+    /// Port of `Cudd::SetPopulationSize`.
+    #[doc(alias = "Cudd::SetPopulationSize")]
+    pub fn set_population_size(&self, population_size: i32) {
+        self.with(|dd| dd.set_population_size(population_size))
+    }
+
+    /// Port of `Cudd::ReadNumberXovers`.
+    #[doc(alias = "Cudd::ReadNumberXovers")]
+    pub fn read_number_xovers(&self) -> i32 {
+        self.with(|dd| dd.read_number_xovers())
+    }
+
+    /// Port of `Cudd::SetNumberXovers`.
+    #[doc(alias = "Cudd::SetNumberXovers")]
+    pub fn set_number_xovers(&self, number_xovers: i32) {
+        self.with(|dd| dd.set_number_xovers(number_xovers))
+    }
+
+    /// Port of `Cudd::ReadOrderRandomization`.
+    #[doc(alias = "Cudd::ReadOrderRandomization")]
+    pub fn read_order_randomization(&self) -> u32 {
+        self.with(|dd| dd.read_order_randomization())
+    }
+
+    /// Port of `Cudd::SetOrderRandomization`.
+    #[doc(alias = "Cudd::SetOrderRandomization")]
+    pub fn set_order_randomization(&self, factor: u32) {
+        self.with(|dd| dd.set_order_randomization(factor))
+    }
+
+    /// Port of `Cudd::ReadNextReordering`.
+    #[doc(alias = "Cudd::ReadNextReordering")]
+    pub fn read_next_reordering(&self) -> u32 {
+        self.with(|dd| dd.read_next_reordering())
+    }
+
+    /// Port of `Cudd::SetNextReordering`.
+    #[doc(alias = "Cudd::SetNextReordering")]
+    pub fn set_next_reordering(&self, next: u32) {
+        self.with(|dd| dd.set_next_reordering(next))
+    }
+
+    /// Port of `Cudd::ReadSwapSteps`.
+    #[doc(alias = "Cudd::ReadSwapSteps")]
+    pub fn read_swap_steps(&self) -> f64 {
+        self.with(|dd| dd.read_swap_steps())
+    }
+
+    /// Port of `Cudd::EnableReorderingReporting`.
+    #[doc(alias = "Cudd::EnableReorderingReporting")]
+    pub fn enable_reordering_reporting(&self) -> Result<()> {
+        let r = self.with(|dd| dd.enable_reordering_reporting());
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::DisableReorderingReporting`.
+    #[doc(alias = "Cudd::DisableReorderingReporting")]
+    pub fn disable_reordering_reporting(&self) -> Result<()> {
+        let r = self.with(|dd| dd.disable_reordering_reporting());
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::ReorderingReporting`.
+    #[doc(alias = "Cudd::ReorderingReporting")]
+    pub fn reordering_reporting(&self) -> bool {
+        self.with(|dd| dd.reordering_reporting()) != 0
+    }
+
+    // ------------------------------------------------------------------
+    // Cache, unique table and memory statistics.
+    // ------------------------------------------------------------------
+
+    /// Port of `Cudd::ReadCacheSlots`.
+    #[doc(alias = "Cudd::ReadCacheSlots")]
+    pub fn read_cache_slots(&self) -> u32 {
+        self.with(|dd| dd.read_cache_slots())
+    }
+
+    /// Port of `Cudd::ReadCacheUsedSlots`.
+    #[doc(alias = "Cudd::ReadCacheUsedSlots")]
+    pub fn read_cache_used_slots(&self) -> f64 {
+        self.with(|dd| dd.read_cache_used_slots())
+    }
+
+    /// Port of `Cudd::ReadCacheLookUps`.
+    #[doc(alias = "Cudd::ReadCacheLookUps")]
+    pub fn read_cache_look_ups(&self) -> f64 {
+        self.with(|dd| dd.read_cache_look_ups())
+    }
+
+    /// Port of `Cudd::ReadCacheHits`.
+    #[doc(alias = "Cudd::ReadCacheHits")]
+    pub fn read_cache_hits(&self) -> f64 {
+        self.with(|dd| dd.read_cache_hits())
+    }
+
+    /// Port of `Cudd::ReadMinHit`.
+    #[doc(alias = "Cudd::ReadMinHit")]
+    pub fn read_min_hit(&self) -> u32 {
+        self.with(|dd| dd.read_min_hit())
+    }
+
+    /// Port of `Cudd::SetMinHit`.
+    #[doc(alias = "Cudd::SetMinHit")]
+    pub fn set_min_hit(&self, hr: u32) {
+        self.with(|dd| dd.set_min_hit(hr))
+    }
+
+    /// Port of `Cudd::ReadLooseUpTo`.
+    #[doc(alias = "Cudd::ReadLooseUpTo")]
+    pub fn read_loose_up_to(&self) -> u32 {
+        self.with(|dd| dd.read_loose_up_to())
+    }
+
+    /// Port of `Cudd::SetLooseUpTo`.
+    #[doc(alias = "Cudd::SetLooseUpTo")]
+    pub fn set_loose_up_to(&self, lut: u32) {
+        self.with(|dd| dd.set_loose_up_to(lut))
+    }
+
+    /// Port of `Cudd::ReadMaxCache`.
+    #[doc(alias = "Cudd::ReadMaxCache")]
+    pub fn read_max_cache(&self) -> u32 {
+        self.with(|dd| dd.read_max_cache())
+    }
+
+    /// Port of `Cudd::ReadMaxCacheHard`.
+    #[doc(alias = "Cudd::ReadMaxCacheHard")]
+    pub fn read_max_cache_hard(&self) -> u32 {
+        self.with(|dd| dd.read_max_cache_hard())
+    }
+
+    /// Port of `Cudd::SetMaxCacheHard`.
+    #[doc(alias = "Cudd::SetMaxCacheHard")]
+    pub fn set_max_cache_hard(&self, mc: u32) {
+        self.with(|dd| dd.set_max_cache_hard(mc))
+    }
+
+    /// Port of `Cudd::ReadSize`: the number of BDD variables.
+    #[doc(alias = "Cudd::ReadSize")]
+    pub fn read_size(&self) -> i32 {
+        self.with(|dd| dd.read_size())
+    }
+
+    /// Port of `Cudd::ReadZddSize`: the number of ZDD variables.
+    #[doc(alias = "Cudd::ReadZddSize")]
+    pub fn read_zdd_size(&self) -> i32 {
+        self.with(|dd| dd.read_zdd_size())
+    }
+
+    /// Port of `Cudd::ReadSlots`.
+    #[doc(alias = "Cudd::ReadSlots")]
+    pub fn read_slots(&self) -> u32 {
+        self.with(|dd| dd.read_slots())
+    }
+
+    /// Port of `Cudd::ReadKeys`.
+    #[doc(alias = "Cudd::ReadKeys")]
+    pub fn read_keys(&self) -> u32 {
+        self.with(|dd| dd.read_keys())
+    }
+
+    /// Port of `Cudd::ReadDead`.
+    #[doc(alias = "Cudd::ReadDead")]
+    pub fn read_dead(&self) -> u32 {
+        self.with(|dd| dd.read_dead())
+    }
+
+    /// Port of `Cudd::ReadMinDead`.
+    #[doc(alias = "Cudd::ReadMinDead")]
+    pub fn read_min_dead(&self) -> u32 {
+        self.with(|dd| dd.read_min_dead())
+    }
+
+    /// Port of `Cudd::ReadGarbageCollections`.
+    #[doc(alias = "Cudd::ReadGarbageCollections")]
+    pub fn read_garbage_collections(&self) -> i32 {
+        self.with(|dd| dd.read_garbage_collections())
+    }
+
+    /// Port of `Cudd::ReadGarbageCollectionTime`.
+    #[doc(alias = "Cudd::ReadGarbageCollectionTime")]
+    pub fn read_garbage_collection_time(&self) -> i64 {
+        self.with(|dd| dd.read_garbage_collection_time())
+    }
+
+    /// Port of `Cudd::ReadEpsilon`.
+    #[doc(alias = "Cudd::ReadEpsilon")]
+    pub fn read_epsilon(&self) -> CuddValueType {
+        self.with(|dd| dd.read_epsilon())
+    }
+
+    /// Port of `Cudd::SetEpsilon`.
+    #[doc(alias = "Cudd::SetEpsilon")]
+    pub fn set_epsilon(&self, ep: CuddValueType) {
+        self.with(|dd| dd.set_epsilon(ep))
+    }
+
+    /// Port of `Cudd::GarbageCollectionEnabled`.
+    #[doc(alias = "Cudd::GarbageCollectionEnabled")]
+    pub fn garbage_collection_enabled(&self) -> bool {
+        self.with(|dd| dd.garbage_collection_enabled()) != 0
+    }
+
+    /// Port of `Cudd::EnableGarbageCollection`.
+    #[doc(alias = "Cudd::EnableGarbageCollection")]
+    pub fn enable_garbage_collection(&self) {
+        self.with(|dd| dd.enable_garbage_collection())
+    }
+
+    /// Port of `Cudd::DisableGarbageCollection`.
+    #[doc(alias = "Cudd::DisableGarbageCollection")]
+    pub fn disable_garbage_collection(&self) {
+        self.with(|dd| dd.disable_garbage_collection())
+    }
+
+    /// Port of `Cudd::DeadAreCounted`.
+    #[doc(alias = "Cudd::DeadAreCounted")]
+    pub fn dead_are_counted(&self) -> bool {
+        self.with(|dd| dd.dead_are_counted()) != 0
+    }
+
+    /// Port of `Cudd::TurnOnCountDead`.
+    #[doc(alias = "Cudd::TurnOnCountDead")]
+    pub fn turn_on_count_dead(&self) {
+        self.with(|dd| dd.turn_on_count_dead())
+    }
+
+    /// Port of `Cudd::TurnOffCountDead`.
+    #[doc(alias = "Cudd::TurnOffCountDead")]
+    pub fn turn_off_count_dead(&self) {
+        self.with(|dd| dd.turn_off_count_dead())
+    }
+
+    /// Port of `Cudd::ReadMemoryInUse`.
+    #[doc(alias = "Cudd::ReadMemoryInUse")]
+    pub fn read_memory_in_use(&self) -> usize {
+        self.with(|dd| dd.read_memory_in_use())
+    }
+
+    /// Port of `Cudd::ReadPeakNodeCount`.
+    #[doc(alias = "Cudd::ReadPeakNodeCount")]
+    pub fn read_peak_node_count(&self) -> i64 {
+        self.with(|dd| dd.read_peak_node_count())
+    }
+
+    /// Port of `Cudd::ReadNodeCount`.
+    #[doc(alias = "Cudd::ReadNodeCount")]
+    pub fn read_node_count(&self) -> i64 {
+        self.with(|dd| dd.read_node_count())
+    }
+
+    /// Port of `Cudd::zddReadNodeCount`.
+    #[doc(alias = "Cudd::zddReadNodeCount")]
+    pub fn zdd_read_node_count(&self) -> i64 {
+        self.with(|dd| dd.zdd_read_node_count())
+    }
+
+    /// Port of `Cudd::ReadMaxLive`.
+    #[doc(alias = "Cudd::ReadMaxLive")]
+    pub fn read_max_live(&self) -> u32 {
+        self.with(|dd| dd.read_max_live())
+    }
+
+    /// Port of `Cudd::SetMaxLive`.
+    #[doc(alias = "Cudd::SetMaxLive")]
+    pub fn set_max_live(&self, max_live: u32) {
+        self.with(|dd| dd.set_max_live(max_live))
+    }
+
+    /// Port of `Cudd::ReadMaxMemory`.
+    #[doc(alias = "Cudd::ReadMaxMemory")]
+    pub fn read_max_memory(&self) -> usize {
+        self.with(|dd| dd.read_max_memory())
+    }
+
+    /// Port of `Cudd::SetMaxMemory`: sets the memory limit (bytes) and returns
+    /// the old one.
+    #[doc(alias = "Cudd::SetMaxMemory")]
+    pub fn set_max_memory(&self, max_memory: usize) -> usize {
+        self.with(|dd| dd.set_max_memory(max_memory))
+    }
+
+    /// Port of `Cudd::Reserve`: reserves room for `amount` more nodes.
+    #[doc(alias = "Cudd::Reserve")]
+    pub fn reserve(&self, amount: i32) -> Result<()> {
+        let r = self.with(|dd| dd.reserve(amount));
+        self.mgr_check_int(r != 0)
+    }
+
+    // ------------------------------------------------------------------
+    // Hooks, error code, streams.
+    // ------------------------------------------------------------------
+
+    /// Port of `Cudd::AddHook`.
+    #[doc(alias = "Cudd::AddHook")]
+    pub fn add_hook(&self, f: DdHfp, where_: CuddHookType) -> Result<()> {
+        let r = self.with(|dd| dd.add_hook(f, where_));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::RemoveHook`.
+    #[doc(alias = "Cudd::RemoveHook")]
+    pub fn remove_hook(&self, f: DdHfp, where_: CuddHookType) -> Result<()> {
+        let r = self.with(|dd| dd.remove_hook(f, where_));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::IsInHook`.
+    #[doc(alias = "Cudd::IsInHook")]
+    pub fn is_in_hook(&self, f: DdHfp, where_: CuddHookType) -> bool {
+        self.with(|dd| dd.is_in_hook(f, where_)) != 0
+    }
+
+    /// Port of `Cudd::ReadErrorCode`.
+    #[doc(alias = "Cudd::ReadErrorCode")]
+    pub fn read_error_code(&self) -> CuddErrorType {
+        self.with(|dd| dd.read_error_code())
+    }
+
+    /// Port of `Cudd::ClearErrorCode`.
+    #[doc(alias = "Cudd::ClearErrorCode")]
+    pub fn clear_error_code(&self) {
+        self.with(|dd| dd.clear_error_code())
+    }
+
+    /// Port of `Cudd::ReadStdout`: runs `f` on the manager's output stream.
+    #[doc(alias = "Cudd::ReadStdout")]
+    pub fn with_stdout<R>(&self, f: impl FnOnce(&mut dyn Write) -> R) -> R {
+        self.with(|dd| f(dd.read_stdout()))
+    }
+
+    /// Port of `Cudd::SetStdout`: replaces the manager's output stream and
+    /// returns the previous one.
+    #[doc(alias = "Cudd::SetStdout")]
+    pub fn set_stdout(&self, fp: Box<dyn Write>) -> Box<dyn Write> {
+        self.with(|dd| dd.set_stdout(fp))
+    }
+
+    /// Port of `Cudd::ReadStderr`: runs `f` on the manager's error stream.
+    #[doc(alias = "Cudd::ReadStderr")]
+    pub fn with_stderr<R>(&self, f: impl FnOnce(&mut dyn Write) -> R) -> R {
+        self.with(|dd| f(dd.read_stderr()))
+    }
+
+    /// Port of `Cudd::SetStderr`: replaces the manager's error stream and
+    /// returns the previous one.
+    #[doc(alias = "Cudd::SetStderr")]
+    pub fn set_stderr(&self, fp: Box<dyn Write>) -> Box<dyn Write> {
+        self.with(|dd| dd.set_stderr(fp))
+    }
+
+    /// Port of `Cudd::DebugCheck` (`Cudd_DebugCheck`).
+    #[doc(alias = "Cudd::DebugCheck")]
+    pub fn debug_check(&self) -> Result<()> {
+        let r = self.with(|dd| dd.debug_check());
+        self.mgr_check_int(r == 0)
+    }
+
+    /// Port of `Cudd::CheckKeys` (`Cudd_CheckKeys`).
+    #[doc(alias = "Cudd::CheckKeys")]
+    pub fn check_keys(&self) -> Result<()> {
+        let r = self.with(|dd| dd.check_keys());
+        self.mgr_check_int(r == 0)
+    }
+
+    // ------------------------------------------------------------------
+    // Variable binding, random numbers, misc.
+    // ------------------------------------------------------------------
+
+    /// Port of `Cudd::bddBindVar`.
+    #[doc(alias = "Cudd::bddBindVar")]
+    pub fn bdd_bind_var(&self, index: i32) -> i32 {
+        self.with(|dd| dd.bdd_bind_var(index))
+    }
+
+    /// Port of `Cudd::bddUnbindVar`.
+    #[doc(alias = "Cudd::bddUnbindVar")]
+    pub fn bdd_unbind_var(&self, index: i32) -> i32 {
+        self.with(|dd| dd.bdd_unbind_var(index))
+    }
+
+    /// Port of `Cudd::bddVarIsBound`.
+    #[doc(alias = "Cudd::bddVarIsBound")]
+    pub fn bdd_var_is_bound(&self, index: i32) -> bool {
+        self.with(|dd| dd.bdd_var_is_bound(index)) != 0
+    }
+
+    /// Port of `Cudd::Prime` (`Cudd_Prime`): the smallest prime `>= pr`.
+    #[doc(alias = "Cudd::Prime")]
+    pub fn prime(&self, pr: u32) -> u32 {
+        crate::cudd::table::cudd_prime(pr)
+    }
+
+    /// Port of `Cudd::PrintVersion`.
+    #[doc(alias = "Cudd::PrintVersion")]
+    pub fn print_version(&self, fp: &mut dyn Write) {
+        crate::cudd::util::print_version(fp)
+    }
+
+    /// Port of `Cudd::AverageDistance`.
+    #[doc(alias = "Cudd::AverageDistance")]
+    pub fn average_distance(&self) -> f64 {
+        self.with(|dd| dd.average_distance())
+    }
+
+    /// Port of `Cudd::Random` (`Cudd_Random`, bit-exact with C).
+    #[doc(alias = "Cudd::Random")]
+    pub fn random(&self) -> i32 {
+        self.with(|dd| dd.random())
+    }
+
+    /// Port of `Cudd::Srandom`.
+    #[doc(alias = "Cudd::Srandom")]
+    pub fn srandom(&self, seed: i32) {
+        self.with(|dd| dd.srandom(seed))
+    }
+
+    /// Port of `Cudd::OrderString`: the variables in level order, by name if
+    /// every variable has one, else as `x<index>`.
+    #[doc(alias = "Cudd::OrderString")]
+    pub fn order_string(&self) -> String {
+        let names = self.p.varnames.borrow();
+        self.with(|dd| {
+            let nvars = dd.read_size();
+            let has_names = names.len() == nvars as usize;
+            let mut s = String::new();
+            for level in 0..nvars {
+                if level > 0 {
+                    s.push(' ');
+                }
+                let index = dd.read_inv_perm(level);
+                if has_names {
+                    s.push_str(&names[index as usize]);
+                } else {
+                    s.push_str(&format!("x{}", index));
+                }
+            }
+            s
+        })
+    }
+
+    // ------------------------------------------------------------------
+    // Arbitrary-precision arithmetic.
+    // ------------------------------------------------------------------
+
+    /// Port of `Cudd::ApaNumberOfDigits`.
+    #[doc(alias = "Cudd::ApaNumberOfDigits")]
+    pub fn apa_number_of_digits(&self, binary_digits: i32) -> i32 {
+        apa::apa_number_of_digits(binary_digits)
+    }
+
+    /// Port of `Cudd::NewApaNumber`: a zeroed number of `digits` digits.
+    #[doc(alias = "Cudd::NewApaNumber")]
+    pub fn new_apa_number(&self, digits: i32) -> DdApaNumber {
+        vec![0; digits.max(0) as usize]
+    }
+
+    /// Port of `Cudd::ApaCopy`.
+    #[doc(alias = "Cudd::ApaCopy")]
+    pub fn apa_copy(&self, digits: i32, source: &[DdApaDigit], dest: &mut [DdApaDigit]) {
+        apa::apa_copy(digits, source, dest)
+    }
+
+    /// Port of `Cudd::ApaAdd`: `sum = a + b`, returns the carry.
+    #[doc(alias = "Cudd::ApaAdd")]
+    pub fn apa_add(&self, digits: i32, a: &[DdApaDigit], b: &[DdApaDigit], sum: &mut [DdApaDigit]) -> DdApaDigit {
+        apa::apa_add(digits, a, b, sum)
+    }
+
+    /// Port of `Cudd::ApaSubtract`: `diff = a - b`, returns the borrow.
+    #[doc(alias = "Cudd::ApaSubtract")]
+    pub fn apa_subtract(&self, digits: i32, a: &[DdApaDigit], b: &[DdApaDigit], diff: &mut [DdApaDigit]) -> DdApaDigit {
+        apa::apa_subtract(digits, a, b, diff)
+    }
+
+    /// Port of `Cudd::ApaShortDivision`: returns the remainder.
+    #[doc(alias = "Cudd::ApaShortDivision")]
+    pub fn apa_short_division(
+        &self,
+        digits: i32,
+        dividend: &[DdApaDigit],
+        divisor: DdApaDigit,
+        quotient: &mut [DdApaDigit],
+    ) -> DdApaDigit {
+        apa::apa_short_division(digits, dividend, divisor, quotient)
+    }
+
+    /// Port of `Cudd::ApaShiftRight`.
+    #[doc(alias = "Cudd::ApaShiftRight")]
+    pub fn apa_shift_right(&self, digits: i32, in_: DdApaDigit, a: &[DdApaDigit], b: &mut [DdApaDigit]) {
+        apa::apa_shift_right(digits, in_, a, b)
+    }
+
+    /// Port of `Cudd::ApaSetToLiteral`.
+    #[doc(alias = "Cudd::ApaSetToLiteral")]
+    pub fn apa_set_to_literal(&self, digits: i32, number: &mut [DdApaDigit], literal: DdApaDigit) {
+        apa::apa_set_to_literal(digits, number, literal)
+    }
+
+    /// Port of `Cudd::ApaPowerOfTwo`.
+    #[doc(alias = "Cudd::ApaPowerOfTwo")]
+    pub fn apa_power_of_two(&self, digits: i32, number: &mut [DdApaDigit], power: i32) {
+        apa::apa_power_of_two(digits, number, power)
+    }
+
+    /// Port of `Cudd::ApaPrintHex` with `fp = stdout` (the manager's stdout).
+    #[doc(alias = "Cudd::ApaPrintHex")]
+    pub fn apa_print_hex(&self, digits: i32, number: &[DdApaDigit]) -> Result<()> {
+        let r = self.with_out(|_, out| apa::apa_print_hex(out, digits, number));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::ApaPrintHex` writing to `fp`.
+    pub fn apa_print_hex_to(&self, digits: i32, number: &[DdApaDigit], fp: &mut dyn Write) -> Result<()> {
+        let r = apa::apa_print_hex(fp, digits, number);
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::ApaPrintDecimal` with `fp = stdout`.
+    #[doc(alias = "Cudd::ApaPrintDecimal")]
+    pub fn apa_print_decimal(&self, digits: i32, number: &[DdApaDigit]) -> Result<()> {
+        let r = self.with_out(|_, out| apa::apa_print_decimal(out, digits, number));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::ApaPrintDecimal` writing to `fp`.
+    pub fn apa_print_decimal_to(&self, digits: i32, number: &[DdApaDigit], fp: &mut dyn Write) -> Result<()> {
+        let r = apa::apa_print_decimal(fp, digits, number);
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::ApaStringDecimal`.
+    #[doc(alias = "Cudd::ApaStringDecimal")]
+    pub fn apa_string_decimal(&self, digits: i32, number: &[DdApaDigit]) -> String {
+        apa::apa_string_decimal(digits, number)
+    }
+
+    /// Port of `Cudd::ApaPrintExponential` with `fp = stdout`.
+    #[doc(alias = "Cudd::ApaPrintExponential")]
+    pub fn apa_print_exponential(&self, digits: i32, number: &[DdApaDigit], precision: i32) -> Result<()> {
+        let r = self.with_out(|_, out| apa::apa_print_exponential(out, digits, number, precision));
+        self.mgr_check_int(r != 0)
+    }
+
+    /// Port of `Cudd::ApaPrintExponential` writing to `fp`.
+    pub fn apa_print_exponential_to(
+        &self,
+        digits: i32,
+        number: &[DdApaDigit],
+        precision: i32,
+        fp: &mut dyn Write,
+    ) -> Result<()> {
+        let r = apa::apa_print_exponential(fp, digits, number, precision);
+        self.mgr_check_int(r != 0)
+    }
+
+    // ------------------------------------------------------------------
+    // Functions of vectors of variables.
+    // ------------------------------------------------------------------
+
+    /// Port of `Cudd::Walsh` (`Cudd_addWalsh`).
+    #[doc(alias = "Cudd::Walsh")]
+    pub fn walsh(&self, x: &[Add], y: &[Add]) -> Result<Add> {
+        let (xs, ys) = (raw(self, x), raw(self, y));
+        let r = self.with(|dd| dd.add_walsh(&xs, &ys, xs.len() as i32));
+        self.mk_add(r)
+    }
+
+    /// Port of `Cudd::addResidue` (`Cudd_addResidue`).
+    #[doc(alias = "Cudd::addResidue")]
+    pub fn add_residue(&self, n: i32, m: i32, options: i32, top: i32) -> Result<Add> {
+        let r = self.with(|dd| dd.add_residue(n, m, options, top));
+        self.mk_add(r)
+    }
+
+    /// Port of `Cudd::Xgty`: `x > y` for the binary numbers `x` and `y` (`z` are
+    /// the intermediate variables of the C interface).
+    #[doc(alias = "Cudd::Xgty")]
+    pub fn xgty(&self, z: &[Bdd], x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
+        let (zs, xs, ys) = (raw(self, z), raw(self, x), raw(self, y));
+        let r = self.with(|dd| dd.xgty(zs.len() as i32, &zs, &xs, &ys));
+        self.mk_bdd(r)
+    }
+
+    /// Port of `Cudd::Xeqy(vector<BDD>, vector<BDD>)`: `x = y`.
+    #[doc(alias = "Cudd::Xeqy")]
+    pub fn xeqy(&self, x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
+        let (xs, ys) = (raw(self, x), raw(self, y));
+        let r = self.with(|dd| dd.xeqy(xs.len() as i32, &xs, &ys));
+        self.mk_bdd(r)
+    }
+
+    /// Port of `Cudd::Xeqy(vector<ADD>, vector<ADD>)`: the 0-1 ADD of `x = y`.
+    /// (C++ passes `x` twice; this passes `x` and `y`.)
+    pub fn add_xeqy(&self, x: &[Add], y: &[Add]) -> Result<Add> {
+        let (xs, ys) = (raw(self, x), raw(self, y));
+        let r = self.with(|dd| dd.add_xeqy(xs.len() as i32, &xs, &ys));
+        self.mk_add(r)
+    }
+
+    /// Port of `Cudd::Dxygtdxz`.
+    #[doc(alias = "Cudd::Dxygtdxz")]
+    pub fn dxygtdxz(&self, x: &[Bdd], y: &[Bdd], z: &[Bdd]) -> Result<Bdd> {
+        let (xs, ys, zs) = (raw(self, x), raw(self, y), raw(self, z));
+        let r = self.with(|dd| dd.dxygtdxz(xs.len() as i32, &xs, &ys, &zs));
+        self.mk_bdd(r)
+    }
+
+    /// Port of `Cudd::Dxygtdyz`.
+    #[doc(alias = "Cudd::Dxygtdyz")]
+    pub fn dxygtdyz(&self, x: &[Bdd], y: &[Bdd], z: &[Bdd]) -> Result<Bdd> {
+        let (xs, ys, zs) = (raw(self, x), raw(self, y), raw(self, z));
+        let r = self.with(|dd| dd.dxygtdyz(xs.len() as i32, &xs, &ys, &zs));
+        self.mk_bdd(r)
+    }
+
+    /// Port of `Cudd::Inequality`: `x - y >= c`.
+    #[doc(alias = "Cudd::Inequality")]
+    pub fn inequality(&self, c: i32, x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
+        let (xs, ys) = (raw(self, x), raw(self, y));
+        let r = self.with(|dd| dd.inequality(xs.len() as i32, c, &xs, &ys));
+        self.mk_bdd(r)
+    }
+
+    /// Port of `Cudd::Disequality`: `x - y != c`.
+    #[doc(alias = "Cudd::Disequality")]
+    pub fn disequality(&self, c: i32, x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
+        let (xs, ys) = (raw(self, x), raw(self, y));
+        let r = self.with(|dd| dd.disequality(xs.len() as i32, c, &xs, &ys));
+        self.mk_bdd(r)
+    }
+
+    /// Port of `Cudd::Interval`: `lower_b <= x <= upper_b`.
+    #[doc(alias = "Cudd::Interval")]
+    pub fn interval(&self, x: &[Bdd], lower_b: u32, upper_b: u32) -> Result<Bdd> {
+        let xs = raw(self, x);
+        let r = self.with(|dd| dd.bdd_interval(xs.len() as i32, &xs, lower_b, upper_b));
+        self.mk_bdd(r)
+    }
+
+    /// Port of `Cudd::Hamming` (`Cudd_addHamming`).
+    #[doc(alias = "Cudd::Hamming")]
+    pub fn hamming(&self, x_vars: &[Add], y_vars: &[Add]) -> Result<Add> {
+        let (xs, ys) = (raw(self, x_vars), raw(self, y_vars));
+        let r = self.with(|dd| dd.add_hamming(&xs, &ys, xs.len() as i32));
+        self.mk_add(r)
+    }
+
+    /// Port of `Cudd::SharingSize`: the number of nodes of the DDs in `nodes`,
+    /// shared nodes counted once.
+    #[doc(alias = "Cudd::SharingSize")]
+    pub fn sharing_size<D: DdHandle>(&self, nodes: &[D]) -> Result<i32> {
+        let ns = raw(self, nodes);
+        let r = self.with(|dd| dd.sharing_size(&ns));
+        self.mgr_check_int(ns.is_empty() || r > 0)?;
+        Ok(r)
+    }
+
+    /// Port of `Cudd::nodeCount`: like [`Cudd::sharing_size`] for BDDs.
+    #[doc(alias = "Cudd::nodeCount")]
+    pub fn node_count(&self, roots: &[Bdd]) -> Result<i32> {
+        let ns = raw(self, roots);
+        let r = self.with(|dd| dd.sharing_size(&ns));
+        self.mgr_check_int(r > 0)?;
+        Ok(r)
+    }
+
+    /// Port of `Cudd::VectorSupport`: the cube of the variables in the support
+    /// of any of `roots`.
+    #[doc(alias = "Cudd::VectorSupport")]
+    pub fn vector_support<D: Abdd>(&self, roots: &[D]) -> Result<Bdd> {
+        let ns = raw(self, roots);
+        let r = self.with(|dd| dd.vector_support(&ns));
+        self.mk_bdd(r)
+    }
+
+    /// Port of `Cudd::SupportIndices`: the indices of the variables in the
+    /// support of any of `roots`.
+    #[doc(alias = "Cudd::SupportIndices")]
+    pub fn support_indices<D: Abdd>(&self, roots: &[D]) -> Vec<u32> {
+        let ns = raw(self, roots);
+        self.with(|dd| dd.vector_support_indices(&ns)).into_iter().map(|i| i as u32).collect()
+    }
+
+    /// Port of `Cudd::VectorSupportSize`.
+    #[doc(alias = "Cudd::VectorSupportSize")]
+    pub fn vector_support_size<D: Abdd>(&self, roots: &[D]) -> Result<i32> {
+        let ns = raw(self, roots);
+        let r = self.with(|dd| dd.vector_support_size(&ns));
+        self.mgr_check_int(r != CUDD_OUT_OF_MEM)?;
+        Ok(r)
+    }
+
+    /// Port of `Cudd::bddComputeCube`: the cube of `vars`, with `phase[i] == 0`
+    /// for complemented literals (`None`: all positive).
+    #[doc(alias = "Cudd::bddComputeCube")]
+    pub fn bdd_compute_cube(&self, vars: &[Bdd], phase: Option<&[i32]>) -> Result<Bdd> {
+        let vs = raw(self, vars);
+        let r = self.with(|dd| dd.bdd_compute_cube(&vs, phase, vs.len() as i32));
+        self.mk_bdd(r)
+    }
+
+    /// Port of `Cudd::addComputeCube`.
+    #[doc(alias = "Cudd::addComputeCube")]
+    pub fn add_compute_cube(&self, vars: &[Add], phase: Option<&[i32]>) -> Result<Add> {
+        let vs = raw(self, vars);
+        let r = self.with(|dd| dd.add_compute_cube(&vs, phase, vs.len() as i32));
+        self.mk_add(r)
+    }
+
+    /// Port of `Cudd::computeCube(vector<BDD>)` and `Cudd::computeCube(vector<ADD>)`:
+    /// the positive cube of `vars`, a BDD or an ADD like the inputs.
+    #[doc(alias = "Cudd::computeCube")]
+    pub fn compute_cube<D: Abdd>(&self, vars: &[D]) -> Result<D> {
+        let vs = raw(self, vars);
+        let r = self.with(|dd| D::compute_cube_raw(dd, &vs, None));
+        let n = self.mgr_check(r)?;
+        Ok(D::wrap_node(self, n))
+    }
+
+    /// Port of `Cudd::IndicesToCube`.
+    #[doc(alias = "Cudd::IndicesToCube")]
+    pub fn indices_to_cube(&self, array: &[i32]) -> Result<Bdd> {
+        let r = self.with(|dd| dd.indices_to_cube(array));
+        self.mk_bdd(r)
+    }
+
+    // ------------------------------------------------------------------
+    // Matrix readers.
+    // ------------------------------------------------------------------
+
+    /// Port of `Cudd::Harwell` (`Cudd_addHarwell`): reads a matrix in
+    /// Harwell-Boeing format. `x`, `y`, `xn`, `yn_` hold the existing row and
+    /// column variables and are extended as needed. Returns the ADD and the
+    /// numbers of rows and columns.
+    #[doc(alias = "Cudd::Harwell")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn harwell(
+        &self,
+        fp: &mut dyn BufRead,
+        x: &mut Vec<Add>,
+        y: &mut Vec<Add>,
+        xn: &mut Vec<Add>,
+        yn_: &mut Vec<Add>,
+        bx: i32,
+        sx: i32,
+        by: i32,
+        sy: i32,
+        pr: i32,
+    ) -> Result<(Add, i32, i32)> {
+        self.read_matrix(fp, x, y, xn, yn_, |dd, f, e, xa, ya, xna, yna, nx, ny, m, n| {
+            dd.add_harwell(f, e, xa, ya, xna, yna, nx, ny, m, n, bx, sx, by, sy, pr)
+        })
+    }
+
+    /// Port of `Cudd::Read(FILE *, vector<ADD>& ..)` (`Cudd_addRead`): reads a
+    /// sparse matrix. Same conventions as [`Cudd::harwell`].
+    #[doc(alias = "Cudd::Read")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_read(
+        &self,
+        fp: &mut dyn BufRead,
+        x: &mut Vec<Add>,
+        y: &mut Vec<Add>,
+        xn: &mut Vec<Add>,
+        yn_: &mut Vec<Add>,
+        bx: i32,
+        sx: i32,
+        by: i32,
+        sy: i32,
+    ) -> Result<(Add, i32, i32)> {
+        self.read_matrix(fp, x, y, xn, yn_, |dd, f, e, xa, ya, xna, yna, nx, ny, m, n| {
+            dd.add_read(f, e, xa, ya, xna, yna, nx, ny, m, n, bx, sx, by, sy)
+        })
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn read_matrix(
+        &self,
+        fp: &mut dyn BufRead,
+        x: &mut Vec<Add>,
+        y: &mut Vec<Add>,
+        xn: &mut Vec<Add>,
+        yn_: &mut Vec<Add>,
+        call: impl FnOnce(
+            &mut DdManager,
+            &mut CFile<'_>,
+            &mut DdNode,
+            &mut Vec<DdNode>,
+            &mut Vec<DdNode>,
+            &mut Vec<DdNode>,
+            &mut Vec<DdNode>,
+            &mut i32,
+            &mut i32,
+            &mut i32,
+            &mut i32,
+        ) -> i32,
+    ) -> Result<(Add, i32, i32)> {
+        let mut xa = raw(self, x);
+        let mut xna = raw(self, &xn[..x.len()]);
+        let mut ya = raw(self, y);
+        let mut yna = raw(self, &yn_[..y.len()]);
+        let (mut nx, mut ny) = (x.len() as i32, y.len() as i32);
+        let (mut m, mut n) = (0, 0);
+        let mut e = DdNode::NULL;
+        let r = self.with(|dd| {
+            let mut f = CFile::new(fp);
+            call(dd, &mut f, &mut e, &mut xa, &mut ya, &mut xna, &mut yna, &mut nx, &mut ny, &mut m, &mut n)
+        });
+        self.mgr_check_int(r != 0)?;
+        for i in x.len()..nx as usize {
+            x.push(Add::wrap(self, xa[i]));
+            xn.push(Add::wrap(self, xna[i]));
+        }
+        for j in y.len()..ny as usize {
+            y.push(Add::wrap(self, ya[j]));
+            yn_.push(Add::wrap(self, yna[j]));
+        }
+        self.with(|dd| dd.deref(e));
+        Ok((Add::wrap(self, e), m, n))
+    }
+
+    /// Port of `Cudd::Read(FILE *, vector<BDD>& ..)` (`Cudd_bddRead`): reads a
+    /// graph as a BDD over row variables `x` and column variables `y`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bdd_read(
+        &self,
+        fp: &mut dyn BufRead,
+        x: &mut Vec<Bdd>,
+        y: &mut Vec<Bdd>,
+        bx: i32,
+        sx: i32,
+        by: i32,
+        sy: i32,
+    ) -> Result<(Bdd, i32, i32)> {
+        let mut xa = raw(self, x);
+        let mut ya = raw(self, y);
+        let (mut nx, mut ny) = (x.len() as i32, y.len() as i32);
+        let (mut m, mut n) = (0, 0);
+        let mut e = DdNode::NULL;
+        let r = self.with(|dd| {
+            let mut f = CFile::new(fp);
+            dd.bdd_read(&mut f, &mut e, &mut xa, &mut ya, &mut nx, &mut ny, &mut m, &mut n, bx, sx, by, sy)
+        });
+        self.mgr_check_int(r != 0)?;
+        let (x0, y0) = (x.len(), y.len());
+        for &n in &xa[x0..nx as usize] {
+            x.push(Bdd::wrap(self, n));
+        }
+        for &n in &ya[y0..ny as usize] {
+            y.push(Bdd::wrap(self, n));
+        }
+        self.with(|dd| dd.deref(e));
+        Ok((Bdd::wrap(self, e), m, n))
+    }
+}
