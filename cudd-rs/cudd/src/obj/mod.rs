@@ -391,6 +391,12 @@ impl Cudd {
     pub(crate) fn deref_node(&self, n: DdNode, zdd: bool) {
         match self.p.manager.try_borrow_mut() {
             Ok(mut dd) => {
+                // Queued operations first, in order: a `Cudd_Ref` queued by a
+                // clone during a `manager()` borrow must not run after this
+                // deref has made the node dead (that would revive it without
+                // fixing the dead counts).
+                let pending = std::mem::take(&mut *self.p.pending.borrow_mut());
+                apply_pending(&mut dd, pending);
                 if zdd {
                     dd.recursive_deref_zdd(n);
                 } else {
