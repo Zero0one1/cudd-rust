@@ -264,6 +264,12 @@ rules, gates, hazards, conflict-avoidance).
   G5 76% (cuddLCache internals, replaced), G4 10% (in progress), X-cpp 65% (waits for G4a). No porting gap outside ZDD.
   The rate dipped to about 3%/h (perf, spec2 and nanotrav finished). The 4 ZDD follow-ups resume after the g4a merge, so hold.
   If still under 5%/h at 20:10, add a docs/usability agent (rustdoc, examples, publish dry-run) and an overnight soak run.
+- 19:40 **G4a merged** (4b6dc3b, re-verified by the integrator). Resumed the 4 ZDD follow-ups: spec2 (ZDD adapters),
+  nanotrav (ZDD swap, target 13/13; 11/13 before, and the only differences were ZDD-related), g7tests (testextra 31/31),
+  xcpp2 (G5/G4a wrappers, RefCell fixes). Told g4b to merge trans-v2.
+  g1a-r done (6d01e4c, addRestrict; exact runs clear the cache before Restrict because cache misses create temporary nodes).
+  spec2 dab02f5 merges g1a-r and wires add_restrict, so Rust now runs every spec item except ZDD and ADD is identical to C.
+  Integrator queue: perf → g1a-r + spec2 dab02f5 together.
 
 ## Lessons (verification)
 
