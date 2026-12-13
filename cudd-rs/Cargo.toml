@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["cudd", "difftest"]
+members = ["cudd", "difftest", "support-difftest"]
 # "nanotrav" is added once it exists.
 
 [workspace.package]

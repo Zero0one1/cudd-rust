@@ -4,6 +4,10 @@
 #![forbid(unsafe_code)]
 
 pub mod cudd;
+pub mod epd;
+pub mod mtr;
+pub mod st;
+pub mod util;
 
 pub use crate::cudd::cudd_h::*;
 pub use crate::cudd::cudd_int::{DdManager, DdNode, CUDD_CONST_INDEX, CUDD_MAXINDEX, DD_NON_CONSTANT};
