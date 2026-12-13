@@ -426,8 +426,8 @@ pub unsafe extern "C" fn Cudd_PrintTwoLiteralClauses(
     fp: *mut FILE,
 ) -> c_int {
     let (dd, _) = unsafe { mgr(dd) };
-    let size = dd.read_size();
-    let ns = unsafe { names_in(names as *const *const c_char, size) };
+    let used = used_indices(dd, &[node_in(f)], dd.read_size());
+    let ns = unsafe { names_in_used(names as *const *const c_char, &used) };
     let nr = strs(&ns);
     let mut w = CFile(fp);
     let fpo: Option<&mut dyn Write> = if fp.is_null() { None } else { Some(&mut w) };
@@ -949,6 +949,13 @@ pub unsafe extern "C" fn Cudd_MakeTreeNode(dd: *mut DdManagerC, low: c_uint, siz
     mtr_out(s, dd.make_tree_node(low, size, type_))
 }
 
+/// `MtrNode * Cudd_MakeZddTreeNode(DdManager * dd, unsigned int low, unsigned int size, unsigned int type)`.
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_MakeZddTreeNode(dd: *mut DdManagerC, low: c_uint, size: c_uint, type_: c_uint) -> *mut c_void {
+    let (dd, s) = unsafe { mgr(dd) };
+    mtr_out(s, dd.make_zdd_tree_node(low, size, type_))
+}
+
 /// `MtrNode * Cudd_ReadTree(DdManager * dd)`.
 #[no_mangle]
 pub unsafe extern "C" fn Cudd_ReadTree(dd: *mut DdManagerC) -> *mut c_void {
@@ -1365,8 +1372,7 @@ macro_rules! unsupported_fns {
     };
 }
 
+// No stubs left: every cudd.h function has a Rust counterpart (G4b ported
+// the last three). Keep this list for functions that cannot be supported.
 unsupported_fns! {
-    Cudd_MakeZddTreeNode(dd: *mut DdManagerC, low: c_uint, size: c_uint, type_: c_uint) -> *mut c_void; "not ported"
-    Cudd_zddShuffleHeap(dd: *mut DdManagerC, permutation: *mut c_int) -> c_int; "not ported"
-    Cudd_zddSymmProfile(dd: *mut DdManagerC, lower: c_int, upper: c_int); "not ported"
 }
