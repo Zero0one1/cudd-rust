@@ -31,6 +31,20 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   trees×150 ops (450000 comparisons) + 30000 ReadGroups inputs, epd 4.0M ops + ~1.98M strings +
   ~67300 alignment pairs, apa 600000 cases + 440000 rounding + ~63000 minterm pairs, util_qsort
   200000 arrays, printf 2.0M values; plus 8× longer sequences (st 12000 ops, mtr 1200 ops).
+- 2026-12-13 `trans-v2-support` (8f3d0d5, review fixes) **merged**. 0 warnings, 29/29 tests (on the
+  branch and again on trans-v2 after the merge), `#![forbid(unsafe_code)]`, all test RNGs salted via
+  `Rng::seeded`. New salts 4711 and 987654321 at `CUDD_DIFFTEST_SCALE=10`, release with overflow
+  checks: all green; per salt st 1200 tables / 114000 order comparisons, mtr 450000 tree
+  comparisons + 30000 ReadGroups inputs (3528 / 3608 accepted, 2967 / 3073 skipped as >32-char
+  tokens), epd 4.0M ops + ~1.98M strings + ~67350 alignment pairs, apa 600000 + 440000 rounding +
+  ~62700 minterm pairs, util_qsort 200000, printf 2.0M. The Mtr_ReadGroups deviation entry matches
+  the integrator's objdump and probe findings.
+- 2026-12-13 `trans-v2-apimap` (4080005) **merged**. api_map.csv: only the signature column
+  changed (445 C++ rows gain `const`). coverage.py now counts multi-alias attrs and same-named
+  fns: on trans-v2, P0-support **130/139 (93.5%)**, 2979/3098 LoC. The 9 missing are the
+  documented skips (EpdAlloc/EpdFree, st_free_table/st_free_gen, deleteStringStream,
+  util_pipefork, MMalloc/MMrealloc/MMout_of_memory). The 15 "unknown alias" warnings are
+  macros and types (FIND_ENTRY, st_table, ...) that the map does not list.
 
 ## Work packages
 
@@ -38,7 +52,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 |----|---------|--------|---------------|
 | P0-core | cuddInt.h, cudd.h types, cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI (manager/vars/ref/read/set), cuddBddIte, cuddUtil (core subset), cuddLCache | ported | branch `trans-v2-core`; conventions in `cudd/CORE_API.md`. coverage.py: 247/256 P0-core rows. Missing: mtr tree functions (`Cudd_ReadTree/SetTree/FreeTree`, `fixVarTree`, `ddPatchTree`, `cuddPrintVarGroups`), `Cudd_InstallOutOfMemoryHandler` (util global), st-based `cuddCollectNodes`/`cuddStCountfree`; all wait for P0-support. Stubs (TODO G2/G4): see Deviations. Not `verified` until P0-support is merged and the st/mtr parts are done |
 | P0-test | oracle helpers, `assert_invariants`, `difftest` crate + FFI + random-op generator | ported | `cudd/tests/common`, `cudd/tests/oracle_bdd_ite.rs`, `difftest/` (lib + `difftest` binary + `tests/lockstep.rs`). testcudd.c left to G7 (needs ADD/ZDD/export functions) |
-| P0-support | st/, mtr/, epd/, util/ (cpu time, strings), cuddApa | todo | |
+| P0-support | st/, mtr/, epd/, util/ (cpu time, strings), cuddApa | verified (see notes) | Branch `trans-v2-support`. Ported: st.c (all functions), mtrBasic.c + mtrGroup.c (all), epd.c (all but EpdAlloc/EpdFree), util/ (see "P0-support API"), cuddApa.c (all). Gates: zero warnings, `cargo test --workspace` green (~6 s), no `unsafe` in `cudd`; ported testst.c (5/5 ok) and testmtr.c (matches `mtr/test.out` under the `test_mtr.test` filter); `support-difftest` vs libcudd.a all green with committed seeds and with salts 1/2/3/77 at scale 10 (numbers in Log; re-run instructions under "Re-running the differential tests"). Not verifiable against C: `util_cpu_time`/`util_cpu_ctime`/`util_print_cpu_stats`/`getSoftDataLimit` read `/proc` (format checked, values are machine state). `Cudd_ApaCountMinterm`/`PrintMinterm`/`PrintMintermExp`/`PrintDensity` are verified through `ApaDdView` over the C DAG; the `DdManager` impl of `ApaDdView` is pending (P0-core). |
 | G1-bdd | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (rest) | todo | |
 | G2-reorder | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddLevelQ, cuddInteract | todo | |
 | G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | todo | |
@@ -47,7 +61,62 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G6-dddmp | dddmp/* | todo | |
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
 
+## P0-support API (for core / ZDD / reordering agents)
+
+- `cudd::st`: `StTable<K, V>` with closures for compare (0 = equal) and hash (`0..modulus`).
+  `init_table`, `init_table_with_params`, `init_table_with_arg`, `..._with_params_and_arg`,
+  shorthands `new_num()`, `new_ptr()`, `new_str()`. Methods: `insert -> i32` (0 new / 1 existed),
+  `add_direct`, `lookup(&self) -> Option<&V>` (also covers `st_lookup_int`), `is_member`,
+  `find_or_add(key) -> (i32, &mut V)` (`V: Default` plays C's NULL record), `find -> Option<&mut V>`,
+  `delete(&K) -> Option<(K, V)>` (also `st_delete_int`), `count`, `copy`,
+  `foreach(|&K, &mut V| -> StRetval) -> i32`, `init_gen()`/`iter()` (generator with `gen()`, also an
+  `Iterator`). `st_numhash/st_ptrhash/st_numcmp/st_ptrcmp` are generic over `StKeyBits` (the
+  `uintptr_t` value of a key); **P0-core should `impl StKeyBits for DdNode`**. `ST_OUT_OF_MEM` is
+  kept as a constant but never returned. `st_free_table`/`st_free_gen` are `Drop`.
+- `cudd::mtr`: `MtrArena` holds any number of trees; `MtrNode` is a `Copy` handle (C `MtrNode *`),
+  `Option<MtrNode>` is a nullable pointer. Fields are public via `arena[node].low` etc.
+  (`MtrNodeData { flags, low, size, index, parent, child, elder, younger }`), with `test/set/reset`
+  for `MTR_TEST/SET/RESET`. Methods use the C names: `alloc_node`, `dealloc_node`, `init_tree`,
+  `free_tree(Option)`, `copy_tree(Option, expansion)` (+ `copy_tree_from(&other_arena, ..)`),
+  `make_first_child`, `make_last_child`, `create_first_child`, `create_last_child`,
+  `make_next_sibling`, `print_tree(Option, &mut dyn Write)`, `init_group_tree`, `make_group ->
+  Option`, `dissolve_group -> Option`, `find_group -> Option`, `swap_groups -> i32`,
+  `reorder_groups(node, &[i32])`, `print_groups(root, silent, &mut dyn Write)`,
+  `print_grouped_order(root, &[i32], &mut dyn Write) -> i32`, `read_groups(&mut dyn Read, n)`.
+  Constants `MTR_DEFAULT/TERMINAL/SOFT/FIXED/NEWNODE`, `MTR_MAXHIGH`, type `MtrHalfWord = u32`.
+  Suggested manager shape: one `MtrArena` plus `tree: Option<MtrNode>`, `tree_z: Option<MtrNode>`.
+- `cudd::epd`: `EpDouble { value: f64, exponent: i32 }` (`Copy`). Free functions named after C:
+  `epd_convert(v, &mut e)`, `epd_multiply(&mut e, v)`, `epd_multiply2(&mut e1, &e2)`,
+  `epd_multiply3(&e1, &e2, &mut e3)`, the `*_decimal`, divide, add, subtract variants likewise,
+  `epd_pow2(n, &mut e)`, `epd_get_string(&e) -> String`, `epd_get_value_and_decimal_exponent(&e) ->
+  (f64, i32)`, `epd_make_inf/zero/nan`, `epd_copy`, `epd_cmp`, `epd_is_*` and `is_*_double`
+  (return `i32` like C). C calls that alias arguments copy first (`EpDouble` is `Copy`).
+- `cudd::cudd::apa`: `DdApaDigit = u32`, `DdApaNumber = Vec<u32>`; free functions `apa_add`,
+  `apa_subtract`, `apa_short_division`, `apa_int_division`, `apa_shift_right`,
+  `apa_set_to_literal`, `apa_power_of_two`, `apa_compare`, `apa_compare_ratios`, `apa_copy`,
+  `new_apa_number`, `apa_number_of_digits`, `apa_print_hex/decimal/exponential(&mut dyn Write, ..)
+  -> i32`, `apa_string_decimal -> String`; in-place variants for C's aliasing calls
+  (`apa_add_in_place`, `apa_shift_right_in_place`, `apa_short_division_in_place`). Minterm
+  functions `apa_count_minterm(&M, node, nvars) -> Option<(DdApaNumber, digits)>`,
+  `apa_print_minterm`, `apa_print_minterm_exp`, `apa_print_density` are generic over the trait
+  `ApaDdView` (regular / is_complement / not / is_constant / then_child / else_child / ref_count /
+  background / one / dag_size). **P0-core: `impl ApaDdView for DdManager`** and add thin
+  `DdManager::apa_count_minterm(..)` etc. wrappers.
+- `cudd::util`: `util_cpu_time() -> i64`, `util_cpu_ctime`, `util_print_cpu_stats(&mut dyn Write)`,
+  `get_soft_data_limit() -> usize`, `util_print_time(u64) -> String`, `util_strsav`,
+  `util_tilde_expand`, `util_path_search`, `util_file_search`, `util_qsort(&mut [T], |a, b| -> i32)`
+  (exact UCB algorithm: **use it wherever C calls `util_qsort`**, `std` sorts order ties
+  differently), `CStringStream` (cstringstream.c), and `util::cfmt::{fmt_e, fmt_f, fmt_g, fmt_g6}`
+  = C `%.*e/%E`, `%.*f`, `%.*g/%#g/%G` (byte-identical to glibc, including its `%#g` carry quirk);
+  use them for every `%e/%f/%g` in printing code.
+- Skipped from util/ (no meaning in safe Rust): `MMalloc`, `MMrealloc`, `MMout_of_memory` /
+  `MMoutOfMemory` (the manager's out-of-memory closure replaces the global), `ALLOC/REALLOC/FREE`,
+  `util_pipefork` (unused by cudd/dddmp/nanotrav), `EpdAlloc`/`EpdFree`, `Cudd_FreeApaNumber`
+  (drop).
+
 ## Deviations from C (with reasons)
+
+### P0-core
 
 - Hooks (`DD_HFP`) are plain `fn` pointers, not closures: `Cudd_RemoveHook`/`Cudd_IsInHook` identify hooks by function identity. The `void *` argument is a `usize`.
 - `ddReportRefMess` prints the C message and then panics (C calls `abort()`).
@@ -89,6 +158,34 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   faithful (hooks, GC, retry loops, `nextDyn` update). `cuddBddAlignToZdd`/`cuddZddAlignToBdd`
   do only checks and GC. `cuddZddGetNodeIVO` is a `todo!()` for G4.
 
+### P0-support
+
+All of these only change behaviour where C crashes, leaks or has undefined behaviour.
+
+- st: `st_delete` on tables with a non-zero `reorder_flag` unlinks through a stale pointer in C
+  after the move-to-front (corrupts the chain unless the entry was first); Rust unlinks correctly.
+  CUDD never creates such tables.
+- mtr: `Mtr_FindGroup` dereferences NULL when the range lies after the last child; Rust returns
+  `None`. `Mtr_ReadGroups` leaks the partial tree on an unknown flag letter; Rust frees it.
+  `Mtr_PrintTree` prints handle numbers where C prints addresses (the C test filters addresses).
+  `Mtr_PrintTree`/`Mtr_PrintGroups` take a writer instead of writing to `stdout`.
+  `Mtr_ReadGroups`: `fscanf("%s")` into `char attrib[33]` overflows for flag tokens longer than 32
+  characters (undefined behaviour), and gcc -O2 removes the following `strlen(attrib) > 32`
+  check, so the built libcudd.a accepts some 33-36 character flag strings. Rust follows the
+  source and rejects every token longer than 32 (unit-tested in `support_mtr.rs`); the difftest
+  skips such inputs.
+- epd: `EpdGetString` and `EpdGetExponentDecimal` dereference NULL when `%e` has no `e`
+  (decimal mantissa NaN/inf: unrecognised NaNs, or binary exponents near -1074 where
+  `pow(10, -324)` underflows); Rust returns the `%e` text / 0.
+- apa: `Cudd_ApaPrintExponential` with `precision <= 0` reads `decimal[first + precision]` and
+  the digit before it, which for negative enough precisions lie before the array (out-of-bounds
+  read). Rust reads digits outside the array as 0 (like the in-range digits before `first`), never
+  panics, prints only the exponent (`e+NN`) and returns 1; `first + precision` saturates. `Cudd_ApaCountMinterm` hands out shared or fresh arrays and frees by reference count; Rust
+  returns owned copies (same values, same caching rule).
+- util: `util_cpu_time`, `util_cpu_ctime`, `util_print_cpu_stats`, `getSoftDataLimit` read
+  `/proc` instead of calling `times`/`getrusage`/`getrlimit` (no libc in safe Rust); CLK_TCK is
+  taken as 100 (Linux USER_HZ). Without `/proc`, CPU time falls back to a monotonic clock.
+
 ## Design issues
 
 - DESIGN §3 says hooks are closures. `Cudd_RemoveHook`/`Cudd_IsInHook` need hook identity, so
@@ -96,10 +193,50 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   and timeout callbacks are closures as specified.
 - Functions that walk a DD with the visited-flag trick (complemented `next`) take `&mut self`
   even when C treats them as read-only (`Cudd_DagSize`, `Cudd_SupportIndices`, ...).
+- st iteration order for tables keyed by `DdNode` follows `st_ptrhash` of the key bits, which in C
+  are heap addresses. Outputs that iterate such tables (`st_init_gen` in cuddExport.c DumpDot/
+  DumpDaVinci/DumpFactoredForm visited tables, cuddZddUtil.c, cuddBridge.c, cuddEssent.c,
+  cuddSubsetHB.c, cuddDecomp.c) cannot reproduce C's order; they will be deterministic but
+  different. Where golden outputs are affected, compare modulo order (C's own tests already filter
+  addresses).
+
+## Re-running the differential tests
+
+`cargo test -p support-difftest` uses the committed seeds. Two environment variables let
+verifiers run fresh sequences without patching code:
+
+- `CUDD_DIFFTEST_SALT=<u64>`: mixes the salt into every test seed (0 or unset = committed seeds).
+- `CUDD_DIFFTEST_SCALE=<n>`: multiplies the number of tables/trees/operations/cases by `n`.
+
+Example: `CUDD_DIFFTEST_SALT=1 CUDD_DIFFTEST_SCALE=10 cargo test --release -p support-difftest --
+--nocapture` (prints per-test counts, including inputs skipped because C has undefined behaviour
+on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.temp/cinstall`).
 
 ## Log
 
 - 2026-12-13: branch, DESIGN.md, PROGRESS.md created. C reference built in `.temp/cinstall`.
+- 2026-12-13 (P0-support, branch `trans-v2-support`): st, mtr, epd, util, cuddApa ported;
+  `support-difftest` crate added (links libcudd.a). Results: testst 5/5 ok; testmtr matches
+  `mtr/test.out`; st 120 tables x 1500 random ops (11400 full iteration-order comparisons) +
+  20000 hash checks; mtr 300 trees x 150 ops (45000 tree comparisons; 204 FindGroup requests
+  run on the Rust side only, where C would crash) + 200 constructor sequences + 3000 ReadGroups
+  inputs; epd 400000 random ops (bit-exact; ops whose C asserts would fire are skipped, ~3%) +
+  201060 strings + 6751 alignment pairs; apa 60000 random cases (all functions and printing) +
+  44000 rounding cases + 6310 minterm count/print/density checks on C BDDs/ADDs; util_qsort 20000
+  arrays, printf 200000 values x 6 conversions, util_print_time 20000. Mutation checks: injected
+  bugs in st rehash, mtr MakeGroup/ReorderGroups/SwapGroups, epd IsNanOrInf, apa conversion and
+  rounding, util_qsort thresholds are all detected.
+- 2026-12-13 (P0-support, review fixes): integrator's fresh-seed run (salt 1, x10) found
+  `Mtr_ReadGroups` accepting over-long flag tokens in the C build (UB, see Deviations); the
+  difftest now skips tokens longer than 32 characters and Rust's rejection is unit-tested. Seeds
+  and counts are overridable (`CUDD_DIFFTEST_SALT`, `CUDD_DIFFTEST_SCALE`). `apa_print_exponential`
+  no longer panics for negative precisions. `#[doc(alias)]` added to private helpers and C-named
+  types (`FIND_ENTRY`, `ADD_DIRECT`, `DD_LSDIGIT`, `cuddApaCountMintermAux`, `MTR_TEST`, ...);
+  items whose Rust name equals the C name (`rehash`, `qst`, `check_file`, `do_hash`) carry a
+  "C origin" doc line instead, because rustdoc rejects an alias equal to the item name. All
+  difftests pass with committed seeds and with salts 1, 2, 3, 77 at scale 10 (per salt: st 1200
+  tables / 114000 order comparisons, mtr 450000 tree comparisons, ~3600 of 30000 ReadGroups
+  inputs accepted and ~3000 skipped as over-long, epd 4M ops, apa 600000 cases).
 - 2026-12-13: P0-core API skeleton (compiling, smoke test green) committed on `trans-v2-core`; see `cudd/CORE_API.md`.
 - 2026-12-13: P0-core ported (incl. cuddLCache, Cudd_EstimateCofactor); P0-test: oracle tests,
   `difftest` crate. Verification (release builds): `difftest` seeds 1–200 × 5000 steps
