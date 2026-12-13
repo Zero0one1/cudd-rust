@@ -247,8 +247,15 @@ impl DdManager {
         */
 
         /* First we build the node at the level of index i. */
-        let lower = if i < self.size_z - 1 {
-            self.univ.as_ref().unwrap()[(self.perm_z[i as usize] + 1) as usize]
+        // Deviation (C bug fix): C tests `i < dd->sizeZ - 1` (the index)
+        // and then reads `dd->univ[dd->permZ[i] + 1]`. When the ZDD order is
+        // not the identity (e.g. after Cudd_zddVarsFromBddVars on a permuted
+        // BDD order) an index whose level is the last one reads past the end
+        // of `univ` (undefined behaviour), and the last index at a higher
+        // level gets the wrong lower part. The test must be on the level.
+        let level = if i < self.size_z { self.perm_z[i as usize] } else { i };
+        let lower = if level < self.size_z - 1 {
+            self.univ.as_ref().unwrap()[(level + 1) as usize]
         } else {
             self.dd_one()
         };
