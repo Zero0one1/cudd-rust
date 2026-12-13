@@ -501,3 +501,68 @@ fn add_times_infinite_leaves() {
     assert_eq!(dd.check_zero_ref(), 0);
     assert_invariants(&mut dd);
 }
+
+fn hook_ok(_dd: &mut DdManager, _s: &str, _p: usize) -> i32 {
+    1
+}
+
+/// A pre-GC hook returning 1 lets the collection run (cuddGarbageCollect;
+/// mutation survivor M066). The collection is forced by the preprocessing
+/// of Cudd_ReduceHeap.
+#[test]
+fn pre_gc_hook_returning_one_lets_collection_run() {
+    use cudd::{CuddHookType, CuddReorderingType};
+    let mut dd = DdManager::init(N as u32, 0, 256, 1024, 0).unwrap();
+    let x: Vec<DdNode> = (0..N).map(|i| dd.bdd_ith_var(i as i32).unwrap()).collect();
+    assert_eq!(dd.add_hook(hook_ok, CuddHookType::PreGcHook), 1);
+    let f = dd.bdd_and(x[0], x[3]).unwrap();
+    dd.ref_(f);
+    let g = dd.bdd_xor(f, x[5]).unwrap();
+    dd.ref_(g);
+    dd.recursive_deref(g);
+    assert!(dd.read_dead() > 0);
+    let gcs = dd.read_garbage_collections();
+    assert_eq!(dd.reduce_heap(CuddReorderingType::Sift, 0), 1);
+    assert_eq!(dd.read_garbage_collections(), gcs + 1);
+    assert_eq!(dd.read_dead(), 0);
+    assert_eq!(truth_table(&dd, f, N), {
+        let (a, b) = (var_table(0, N), var_table(3, N));
+        a.iter().zip(&b).map(|(p, q)| *p && *q).collect::<Vec<_>>()
+    });
+    assert_eq!(dd.remove_hook(hook_ok, CuddHookType::PreGcHook), 1);
+    dd.recursive_deref(f);
+    assert_eq!(dd.check_zero_ref(), 0);
+    assert_invariants(&mut dd);
+}
+
+/// cuddDestroySubtables (public for testcudd.c): destroying the most recent
+/// variables releases their projection functions (mutation survivor M041)
+/// and is refused while the first of them is still used. (A refusal at a
+/// later variable leaves the earlier projection functions dereferenced, as
+/// in C: pinned in `difftest/tests/destroy_subtables.rs`.)
+#[test]
+fn destroy_subtables_releases_projection_functions() {
+    let mut dd = DdManager::init(N as u32, 0, 256, 1024, 0).unwrap();
+    let keys = dd.read_keys();
+    let a = dd.bdd_ith_var(0).unwrap();
+    let v = dd.bdd_ith_var(N as i32 - 2).unwrap();
+    let f = dd.bdd_and(a, v).unwrap();
+    dd.ref_(f);
+    // Variable N-2 is still in use by f.
+    assert_eq!(dd.cudd_destroy_subtables(2), 0);
+    assert_eq!(dd.read_size(), N as i32);
+    let w = dd.bdd_ith_var(N as i32 - 1).unwrap();
+    assert_eq!((dd.node_ref_count(v), dd.node_ref_count(w)), (2, 1));
+    dd.recursive_deref(f);
+    assert_eq!(dd.cudd_destroy_subtables(2), 1);
+    assert_eq!(dd.read_size(), N as i32 - 2);
+    assert_eq!(dd.read_keys(), keys - 2);
+    assert_eq!(dd.read_dead(), 0);
+    assert_eq!(dd.check_zero_ref(), 0);
+    assert_invariants(&mut dd);
+    // The variables can be created again.
+    let w = dd.bdd_ith_var(N as i32 - 1).unwrap();
+    assert_eq!(dd.read_size(), N as i32);
+    assert_eq!(dd.dag_size(w), 2);
+    assert_invariants(&mut dd);
+}

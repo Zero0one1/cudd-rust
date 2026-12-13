@@ -34,6 +34,7 @@ LAST = ["lockstep_g1a", "reorder_g2", "reorder_g4b", "lockstep_g5", "zdd_g4a", "
 # Mutants whose context changed too much since BASE_REV, relocated by hand:
 # id -> (anchor that starts the search, pattern after it, original snippet
 # inside the pattern). Checked against the old context in V-gaps.
+UI_FAIL = "None => {\n                self.recursive_deref(t);\n                self.recursive_deref(e);\n                return None;"
 OVERRIDES = {
     "M031": ("fn cudd_cache_lookup2_zdd", "&& en.h == uptr(op.h())", "&&"),
     "M044": ("fn cudd_cache_lookup_zdd", "!en.data.is_null() && en.f == uf", "&&"),
@@ -45,6 +46,9 @@ OVERRIDES = {
         "Some(r) => r,\n                None => {\n                    self.iter_deref_bdd(e);\n                    self.iter_deref_bdd(t);",
         "self.iter_deref_bdd(t);",
     ),
+    "M232": ("fn cudd_add_apply_recur", UI_FAIL, "self.recursive_deref(t);"),
+    "M242": ("fn cudd_add_monadic_apply_recur", UI_FAIL, "self.recursive_deref(t);"),
+    "M249": ("fn cudd_add_monadic_apply_recur", UI_FAIL, "self.recursive_deref(e);"),
 }
 
 
