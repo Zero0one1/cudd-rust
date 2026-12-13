@@ -1348,3 +1348,15 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   cuddZddSifting, missing `univ` update in cuddZddSwapInPlace, `<=` in symmetric sifting
   backward, linear-step undo threshold (lockstep, seed 1 each), memused without the C wrap
   (shrink test).
+- 2026-12-13 G1a flake fix (trans-v2-g1a-flake, from e795315): `lockstep_g1a_add_non_sim_interacting`
+  failed at salt 1, seed 100734 (7 vars). Root cause: the documented C defect of
+  `Cudd_addNonSimCompose` (cache key (f, abstracted key, cube) shared by calls with different
+  cofactored vectors) plus a slot collision. `ddCHash2` adds two operands, so the collision
+  happened at every cache size (4096 to 2^22): C had 109 cache hits and Rust 110, and Rust equals a
+  perfect-cache model of the recursion while C does not. The harness now runs a value-vector model of
+  `cuddAddNonSimComposeRecur` (no cache) and records each (f, key, cube) result. If no triple has
+  two different results, the C result is cache-independent: C, Rust and the model must be equal
+  (values, DagSize, counters). Otherwise only NULL status and DebugCheck are compared. Salt 1 (447
+  deterministic calls, 153 cache-dependent of which 1 differs) passes 10 out of 10 runs; fresh salts
+  31-33 pass with 0 cache-dependent mismatches. An injected wrong Rust result (one value) and a
+  recursion mutation (swapped f cofactors) are both caught. Workspace: 0 warnings, all tests pass.
