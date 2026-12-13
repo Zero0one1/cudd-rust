@@ -73,13 +73,6 @@ mod cffi {
         pub fn Cudd_PrintGroupedOrder(dd: *mut DdManager, str_: *const c_char, data: *mut c_void) -> c_int;
         pub fn Cudd_SymmProfile(table: *mut DdManager, lower: c_int, upper: c_int);
         pub fn Cudd_PrintLinear(table: *mut DdManager) -> c_int;
-        pub fn Cudd_ReadStdout(dd: *mut DdManager) -> *mut c_void;
-        pub fn Cudd_SetStdout(dd: *mut DdManager, fp: *mut c_void);
-        pub fn tmpfile() -> *mut c_void;
-        pub fn fflush(fp: *mut c_void) -> c_int;
-        pub fn rewind(fp: *mut c_void);
-        pub fn fread(ptr: *mut c_void, size: usize, nmemb: usize, fp: *mut c_void) -> usize;
-        pub fn fclose(fp: *mut c_void) -> c_int;
     }
 }
 
@@ -89,24 +82,24 @@ fn capture_c(dd: *mut ffi::DdManager, f: impl FnOnce()) -> String {
     // SAFETY: plain C calls on a valid manager; the temporary FILE is
     // installed only while `f` runs and closed afterwards.
     unsafe {
-        let old = cffi::Cudd_ReadStdout(dd);
-        let tmp = cffi::tmpfile();
+        let old = ffi::Cudd_ReadStdout(dd);
+        let tmp = ffi::tmpfile();
         assert!(!tmp.is_null(), "tmpfile failed");
-        cffi::Cudd_SetStdout(dd, tmp);
+        ffi::Cudd_SetStdout(dd, tmp);
         f();
-        cffi::fflush(tmp);
-        cffi::rewind(tmp);
+        ffi::fflush(tmp);
+        ffi::rewind(tmp);
         let mut out = Vec::new();
         let mut buf = [0u8; 4096];
         loop {
-            let n = cffi::fread(buf.as_mut_ptr() as *mut c_void, 1, buf.len(), tmp);
+            let n = ffi::fread(buf.as_mut_ptr() as *mut c_void, 1, buf.len(), tmp);
             if n == 0 {
                 break;
             }
             out.extend_from_slice(&buf[..n]);
         }
-        cffi::fclose(tmp);
-        cffi::Cudd_SetStdout(dd, old);
+        ffi::fclose(tmp);
+        ffi::Cudd_SetStdout(dd, old);
         String::from_utf8_lossy(&out).into_owned()
     }
 }
@@ -555,6 +548,46 @@ fn compare_after_reorder(
     Ok(())
 }
 
+/// [`gen_op`] without the group-tree operations that are invalid under
+/// reordering: `Op::Tree(0, ..)` calls `Mtr_MakeGroup` directly on the
+/// installed tree, which leaves the new group's `index` unset (only
+/// `Cudd_MakeTreeNode` sets it), so `bddFixTree`/`Mtr_ReorderGroups` would
+/// then place the group from a meaningless index (in C this trips the
+/// assertion in `Mtr_PrintGroupedOrder` or loops); `Op::Tree(2, ..)`
+/// (`Cudd_FreeTree`) would drop the groups a G2 test configured. Both sides
+/// see the same filtered sequence.
+fn gen_op_g2(rng: &mut Rng, pool_len: usize, size: usize, max_vars: usize, pool_max: usize) -> crate::Op {
+    loop {
+        let op = gen_op(rng, pool_len, size, max_vars, pool_max);
+        if !matches!(op, crate::Op::Tree(0, ..) | crate::Op::Tree(2, ..)) {
+            return op;
+        }
+    }
+}
+
+/// `CUDD_REORDER_EXACT` overflows its subset table in C when the reordered
+/// range contains unused variables (projection function referenced only by
+/// the manager, no other node at its level): the skip test in `cuddExact`
+/// looks at level `j+lower-1` instead of the variable being moved, so more
+/// subsets than `getMaxBinomial(size-unused)` are stored (heap overflow, UB;
+/// observed as a segfault in `updateEntry`). For Exact runs the harness
+/// therefore references every projection function on both sides (in
+/// lockstep), so that no variable is unused. `reffed` counts the variables
+/// already referenced.
+fn ref_all_vars_for_exact(c: &CSide, r: &mut RSide, method: CuddReorderingType, reffed: &mut i32) {
+    if method != CuddReorderingType::Exact {
+        return;
+    }
+    let size = r.dd.read_size();
+    while *reffed < size {
+        // SAFETY: plain C calls; the index is in range.
+        unsafe { ffi::Cudd_Ref(cffi::Cudd_bddIthVar(c.dd, *reffed)) };
+        let v = r.dd.bdd_ith_var(*reffed).expect("existing variable");
+        r.dd.ref_(v);
+        *reffed += 1;
+    }
+}
+
 /// Builds random BDDs in lockstep and reorders them `rounds` times with
 /// `cfg.method`, comparing order, sizes and functions after each call.
 pub fn run_reorder(cfg: &ReorderConfig) -> Result<ReorderStats, String> {
@@ -586,17 +619,20 @@ pub fn run_reorder(cfg: &ReorderConfig) -> Result<ReorderStats, String> {
         apply_params_r(&mut r, &cfg.params);
     }
     let nv = (cfg.nvars + cfg.extra_vars) as usize;
+    let mut reffed = 0;
+    ref_all_vars_for_exact(&c, &mut r, cfg.method, &mut reffed);
 
     // Every variable is in the pool once, so that projection functions have
     // external references in some runs and not in others.
     for step in 0..cfg.rounds {
         for k in 0..cfg.ops_per_round {
-            let op = gen_op(&mut rng, r.pool.len(), r.dd.read_size() as usize, nv, cfg.pool_max);
+            let op = gen_op_g2(&mut rng, r.pool.len(), r.dd.read_size() as usize, nv, cfg.pool_max);
             let co = c.apply(&op);
             let ro = r.apply(&op);
             stats.ops += 1;
             compare_op(&c, &mut r, co, ro, cfg.seed ^ k as u64)
                 .map_err(|e| format!("seed {} round {} op {} {:?}: {}", cfg.seed, step, k, op, e))?;
+            ref_all_vars_for_exact(&c, &mut r, cfg.method, &mut reffed);
             let cc = c.counters();
             let rc = r.counters();
             if cc != rc {
@@ -689,14 +725,17 @@ pub fn run_autodyn(cfg: &AutodynConfig) -> Result<ReorderStats, String> {
     r.dd.autodyn_enable(cfg.method);
     r.dd.set_next_reordering(cfg.next_reordering);
     let mut stats = ReorderStats::default();
+    let mut reffed = 0;
+    ref_all_vars_for_exact(&c, &mut r, cfg.method, &mut reffed);
 
     for step in 1..=cfg.steps {
-        let op = gen_op(&mut rng, r.pool.len(), r.dd.read_size() as usize, cfg.max_vars, cfg.pool_max);
+        let op = gen_op_g2(&mut rng, r.pool.len(), r.dd.read_size() as usize, cfg.max_vars, cfg.pool_max);
         let co = c.apply(&op);
         let ro = r.apply(&op);
         stats.ops += 1;
         compare_op(&c, &mut r, co, ro, cfg.seed ^ step as u64)
             .map_err(|e| format!("seed {} step {} {:?}: {}", cfg.seed, step, op, e))?;
+        ref_all_vars_for_exact(&c, &mut r, cfg.method, &mut reffed);
         let cc = c.counters();
         let rc = r.counters();
         if cc != rc {
