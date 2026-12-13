@@ -1,7 +1,8 @@
 //! Utility functions: the part of `cuddUtil.c` assigned to work package
 //! G1-bdd that is not in [`super::util`] (which holds the P0-core subset).
 //!
-//! Ported here: `Cudd_bddPrintCover`, `Cudd_EstimateCofactorSimple`,
+//! Ported here: `Cudd_PrintSummary`, `Cudd_bddPrintCover`,
+//! `Cudd_EstimateCofactorSimple`,
 //! `Cudd_EpdCountMinterm`,
 //! `Cudd_LdblCountMinterm`, `Cudd_EpdPrintMinterm`, `Cudd_bddPickOneMinterm`,
 //! `Cudd_bddPickArbitraryMinterms`, `Cudd_SubsetWithMaskVars`,
@@ -285,6 +286,57 @@ fn branches(dd: &DdManager, g: DdNode) -> (DdNode, DdNode) {
 }
 
 impl DdManager {
+    /// Port of `Cudd_PrintSummary`: prints a summary of a DD (number of
+    /// nodes, leaves and minterms over `n` variables) on the manager's
+    /// output, in integer (`mode == 0`) or exponential format. `f == None`
+    /// is C's NULL DD. Returns 1 if successful; 0 otherwise.
+    #[doc(alias = "Cudd_PrintSummary")]
+    pub fn print_summary(&mut self, f: Option<DdNode>, n: i32, mode: i32) -> i32 {
+        let mut retval = 1;
+
+        let f = match f {
+            Some(f) => f,
+            None => {
+                let _ = write!(self.out, ": is the NULL DD\n");
+                let _ = self.out.flush();
+                self.error_code = CuddErrorType::InvalidArg;
+                return 0;
+            }
+        };
+        let azero = self.dd_zero();
+        let bzero = self.dd_one().not();
+        if f == azero || f == bzero {
+            let _ = write!(self.out, ": is the zero DD\n");
+            let _ = self.out.flush();
+            return 1;
+        }
+        let nodes = self.dag_size(f);
+        if nodes == CUDD_OUT_OF_MEM {
+            retval = 0;
+        }
+        let leaves = self.count_leaves(f);
+        if leaves == CUDD_OUT_OF_MEM {
+            retval = 0;
+        }
+        let _ = write!(self.out, ": {} nodes {} leaves ", nodes, leaves);
+        match self.apa_count_minterm(f, n) {
+            None => retval = 0,
+            Some((count, digits)) => {
+                let ok = if mode != 0 {
+                    super::apa::apa_print_exponential(&mut *self.out, digits, &count, 6)
+                } else {
+                    super::apa::apa_print_decimal(&mut *self.out, digits, &count)
+                };
+                if ok == 0 {
+                    retval = 0;
+                }
+            }
+        }
+        let _ = write!(self.out, " minterms\n");
+        let _ = self.out.flush();
+        retval
+    }
+
     /// Port of `Cudd_bddPrintCover`: prints a sum of prime implicants of a
     /// BDD.
     ///

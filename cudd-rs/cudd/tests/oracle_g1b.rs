@@ -53,6 +53,15 @@ fn from_table(dd: &mut DdManager, vars: &[DdNode], t: &[bool]) -> DdNode {
     rec(dd, vars, t, vars.len(), 0)
 }
 
+/// Canonicity: rebuilding f from its truth table over `vars` must give the
+/// same handle (DESIGN §5.3).
+fn canon(dd: &mut DdManager, vars: &[DdNode], f: DdNode) {
+    let t = truth_table(dd, f, vars.len());
+    let g = from_table(dd, vars, &t);
+    assert_eq!(g, f, "canonicity violated");
+    dd.recursive_deref(g);
+}
+
 fn random_table(rng: &mut Rng, n: usize, density: usize) -> Table {
     (0..1usize << n).map(|_| rng.below(100) < density).collect()
 }
@@ -160,6 +169,7 @@ fn shortest_path_and_length() {
             let (p, len) = dd.shortest_path(f, w, Some(&mut support));
             let p = p.unwrap();
             dd.ref_(p);
+            canon(&mut dd, &vars, p);
             let slen = dd.shortest_length(f, w);
             if count(&t) == 0 {
                 assert_eq!(p, dd.read_logic_zero());
@@ -186,6 +196,7 @@ fn shortest_path_and_length() {
         let (c, len) = dd.largest_cube(f);
         let c = c.unwrap();
         dd.ref_(c);
+        canon(&mut dd, &vars, c);
         if count(&t) == 0 {
             assert_eq!(c, dd.read_logic_zero());
             assert_eq!(len, cudd::cudd::sat_g1::DD_BIGGY);
@@ -287,6 +298,7 @@ fn make_prime_expand_and_unate_prime() {
                 let cube = cube_of(&mut dd, &vars, &c);
                 let p = dd.bdd_make_prime(cube, f).unwrap();
                 dd.ref_(p);
+                canon(&mut dd, &vars, p);
                 let pc = cube_array_of(&dd, p, N);
                 assert!(is_prime(&pc, &t, N), "MakePrime result is not a prime");
                 assert_eq!(dd.bdd_leq(cube, p), 1, "prime does not contain the cube");
@@ -300,6 +312,7 @@ fn make_prime_expand_and_unate_prime() {
                 let tfu: Table = t.iter().zip(cube_array_table(&ubc, N)).map(|(&a, b)| a && b).collect();
                 let me = dd.bdd_maximally_expand(cube, ub, f).unwrap();
                 dd.ref_(me);
+                canon(&mut dd, &vars, me);
                 let ccube = cube_array_table(&c, N);
                 let mut expect = vec![false; 1 << N];
                 for q in all.iter() {
@@ -336,6 +349,7 @@ fn make_prime_expand_and_unate_prime() {
         dd.ref_(phase);
         let p = dd.bdd_largest_prime_unate(f, phase).unwrap();
         dd.ref_(p);
+        canon(&mut dd, &vars, p);
         if count(&t) == 0 {
             assert_eq!(p, dd.read_logic_zero());
         } else {
@@ -390,6 +404,7 @@ fn literal_set_intersection() {
         let g = mk(&mut dd, &c2);
         let r = dd.bdd_literal_set_intersection(f, g).unwrap();
         dd.ref_(r);
+        canon(&mut dd, &vars, r);
         let rc = cube_array_of(&dd, r, N);
         let expect: Vec<i32> = (0..N).map(|i| if c1[i] == c2[i] { c1[i] } else { 2 }).collect();
         assert_eq!(rc, expect);
@@ -429,6 +444,7 @@ fn check_essential(dd: &mut DdManager, vars: &[DdNode], rng: &mut Rng, rounds: u
         /* Essential literals. */
         let e = dd.find_essential(f).unwrap();
         dd.ref_(e);
+        canon(dd, vars, e);
         let ec = cube_array_of(dd, e, n);
         for v in 0..n {
             let pos = (0..1usize << n).all(|a| !t[a] || (a >> v) & 1 == 1);
@@ -557,6 +573,7 @@ fn clipping_and() {
             for dir in [0, 1] {
                 let r = dd.bdd_clipping_and(f, g, depth, dir).unwrap();
                 dd.ref_(r);
+                canon(&mut dd, &vars, r);
                 let tr = truth_table(&dd, r, N);
                 if dir == 1 {
                     assert!(leq(&fg, &tr), "ClippingAnd over-approximation");
@@ -569,6 +586,7 @@ fn clipping_and() {
                 dd.recursive_deref(r);
                 let r = dd.bdd_clipping_and_abstract(f, g, cube, depth, dir).unwrap();
                 dd.ref_(r);
+                canon(&mut dd, &vars, r);
                 let tr = truth_table(&dd, r, N);
                 if dir == 1 {
                     assert!(leq(&ex, &tr), "ClippingAndAbstract over-approximation");
@@ -611,6 +629,7 @@ fn priority_functions() {
 
     let check = |dd: &mut DdManager, r: DdNode, spec: &dyn Fn(usize) -> bool, what: &str| {
         dd.ref_(r);
+        canon(dd, &vars, r);
         let tt = truth_table(dd, r, nv);
         let expect: Table = (0..1usize << nv).map(spec).collect();
         assert_eq!(tt, expect, "{}", what);
@@ -672,6 +691,7 @@ fn priority_functions() {
         };
         let check_select = |dd: &mut DdManager, s: DdNode, what: &str| {
             dd.ref_(s);
+            canon(dd, &vars, s);
             let ts = truth_table(dd, s, nv);
             assert!(leq(&ts, &tr), "{}: not contained in R", what);
             for a in 0..1usize << nv {
@@ -817,6 +837,7 @@ fn solve_eqn_and_verify_sol() {
         let (consist, y_index) = dd.solve_eqn(fnode, ycube, &mut g, ny as i32);
         let consist = consist.unwrap();
         dd.ref_(consist);
+        canon(&mut dd, &vars, consist);
         assert_eq!(y_index, vec![3, 4, 5]);
         /* Consistency condition (the equation is consistent where it is
         ** 0): forall y . F(x,y). */
@@ -836,6 +857,10 @@ fn solve_eqn_and_verify_sol() {
         }
         let v = dd.verify_sol(fnode, &g, y_index, ny as i32).unwrap();
         dd.ref_(v);
+        canon(&mut dd, &vars, v);
+        for &gi in g.iter() {
+            canon(&mut dd, &vars, gi);
+        }
         let tv = truth_table(&dd, v, N);
         for a in 0..1usize << N {
             let yv = (0..ny).fold(0usize, |acc, k| acc | (gt[k][a] as usize) << k);
@@ -963,6 +988,7 @@ fn pick_minterms_and_subset_with_mask() {
         } else {
             let m = m.unwrap();
             dd.ref_(m);
+            canon(&mut dd, &vars, m);
             assert_eq!(count(&truth_table(&dd, m, N)), 1, "PickOneMinterm returns a minterm");
             assert_eq!(dd.bdd_leq(m, f), 1);
             dd.recursive_deref(m);
@@ -1000,6 +1026,7 @@ fn pick_minterms_and_subset_with_mask() {
         } else {
             let s = s.unwrap();
             dd.ref_(s);
+            canon(&mut dd, &vars, s);
             let ts = truth_table(&dd, s, N);
             assert!(leq(&ts, &t), "SubsetWithMaskVars is a subset");
             assert!(count(&ts) > 0, "SubsetWithMaskVars is not empty");
@@ -1203,6 +1230,7 @@ fn add_xeqy_hamming_and_closest_cube() {
         } else {
             let (c, d) = r.unwrap();
             dd.ref_(c);
+            canon(&mut dd, &vars, c);
             let best = (0..1usize << nv)
                 .filter(|&a| tf[a])
                 .flat_map(|a| (0..1usize << nv).filter(|&b| tg[b]).map(move |b| (a ^ b).count_ones()))
@@ -1222,4 +1250,38 @@ fn add_xeqy_hamming_and_closest_cube() {
         dd.recursive_deref(g);
     }
     finish(&mut dd, vec![]);
+}
+
+#[test]
+fn print_summary_text() {
+    const N: usize = 4;
+    let (mut dd, vars) = new_manager(N);
+    let f = dd.bdd_and(vars[0], vars[2]).unwrap();
+    dd.ref_(f);
+    let buf = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    struct W(std::rc::Rc<std::cell::RefCell<Vec<u8>>>);
+    impl std::io::Write for W {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.borrow_mut().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let old = dd.set_stdout(Box::new(W(buf.clone())));
+    assert_eq!(dd.print_summary(Some(f), N as i32, 0), 1);
+    assert_eq!(dd.print_summary(Some(f.not()), 100, 1), 1);
+    assert_eq!(dd.print_summary(Some(dd.read_logic_zero()), N as i32, 0), 1);
+    assert_eq!(dd.print_summary(None, N as i32, 0), 0);
+    dd.set_stdout(old);
+    let text = String::from_utf8(buf.borrow().clone()).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], ": 3 nodes 1 leaves 4 minterms");
+    assert_eq!(lines[1], ": 3 nodes 1 leaves 9.50738e+29 minterms");
+    assert_eq!(lines[2], ": is the zero DD");
+    assert_eq!(lines[3], ": is the NULL DD");
+    assert_eq!(dd.read_error_code(), cudd::CuddErrorType::InvalidArg);
+    dd.clear_error_code();
+    finish(&mut dd, vec![f]);
 }
