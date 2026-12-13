@@ -15,6 +15,7 @@ use super::*;
 use crate::cudd::cudd_int::{DdManager, DdNode};
 
 /// `Dddmp_CheckAndGotoLabel(expr, msg, label)`.
+#[doc(alias = "Dddmp_CheckAndGotoLabel")]
 macro_rules! check_goto {
     ($cond:expr, $msg:expr, $label:lifetime) => {
         if $cond {

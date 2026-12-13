@@ -359,44 +359,10 @@ pub(crate) fn c_atof(s: &str) -> f64 {
     s[start..j].parse::<f64>().unwrap_or(0.0)
 }
 
-/// C `printf("%g", v)` (precision 6, glibc output for infinities and NaN).
+/// C `printf("%g", v)`: [`crate::util::cfmt::fmt_g6`] (byte-identical to
+/// glibc).
 pub(crate) fn c_fmt_g(v: f64) -> String {
-    if v.is_nan() {
-        return if v.is_sign_negative() { "-nan".to_string() } else { "nan".to_string() };
-    }
-    if v.is_infinite() {
-        return if v < 0.0 { "-inf".to_string() } else { "inf".to_string() };
-    }
-    const P: i32 = 6;
-    /* Exponent X of the %e conversion with precision P - 1. */
-    let e = format!("{:.*e}", (P - 1) as usize, v);
-    let epos = e.find('e').unwrap();
-    let x: i32 = e[epos + 1..].parse().unwrap();
-    let mut s;
-    if P > x && x >= -4 {
-        s = format!("{:.*}", (P - 1 - x) as usize, v);
-        if s.contains('.') {
-            while s.ends_with('0') {
-                s.pop();
-            }
-            if s.ends_with('.') {
-                s.pop();
-            }
-        }
-    } else {
-        let mut m = e[..epos].to_string();
-        if m.contains('.') {
-            while m.ends_with('0') {
-                m.pop();
-            }
-            if m.ends_with('.') {
-                m.pop();
-            }
-        }
-        let sign = if x < 0 { '-' } else { '+' };
-        s = format!("{}e{}{:02}", m, sign, x.abs());
-    }
-    s
+    crate::util::cfmt::fmt_g6(v)
 }
 
 #[cfg(test)]

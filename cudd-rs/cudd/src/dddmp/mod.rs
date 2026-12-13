@@ -273,6 +273,7 @@ pub struct DddmpHeaderInfo {
 
 /// `Dddmp_Warning(expr, errMsg)`: prints a warning on stderr if `expr` holds.
 /// The location printed is the one of the Rust source.
+#[doc(alias = "Dddmp_Warning")]
 macro_rules! dddmp_warning {
     ($expr:expr, $msg:expr) => {
         if $expr {
@@ -285,6 +286,7 @@ pub(crate) use dddmp_warning;
 
 /// The message part of `Dddmp_CheckAndReturn` / `Dddmp_CheckAndGotoLabel`
 /// (the caller does the `return` / `goto`).
+#[doc(alias = "Dddmp_CheckAndReturn")]
 macro_rules! dddmp_fatal {
     ($msg:expr) => {{
         eprintln!("FATAL ERROR: {}", $msg);
