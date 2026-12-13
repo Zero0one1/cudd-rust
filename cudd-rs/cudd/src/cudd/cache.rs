@@ -25,6 +25,30 @@ pub(crate) enum CacheOp {
     BddIntersect,
     /// `Cudd_bddLeq`.
     BddLeq,
+    /// `Cudd_bddExistAbstract` (used by `cuddBddExistAbstractRecur`).
+    BddExistAbstract,
+    /// `Cudd_bddVarIsDependent`.
+    BddVarIsDependent,
+    /// `cuddBddBooleanDiffRecur`.
+    BddBooleanDiffRecur,
+    /// `Cudd_Cofactor` (used by `cuddCofactorRecur`).
+    Cofactor,
+    /// `Cudd_bddVarMap` (one operand, used by `cuddBddVarMapRecur`).
+    BddVarMap,
+    /// `Cudd_bddConstrain` (used by `cuddBddConstrainRecur`).
+    BddConstrain,
+    /// `Cudd_bddRestrict` (used by `cuddBddRestrictRecur`).
+    BddRestrict,
+    /// `Cudd_bddNPAnd` (used by `cuddBddNPAndRecur`).
+    BddNPAnd,
+    /// `Cudd_addConstrain` (used by `cuddAddConstrainRecur`).
+    AddConstrain,
+    /// `cuddBddCharToVect`.
+    BddCharToVect,
+    /// `Cudd_bddSqueeze` (used by `cuddBddSqueeze`).
+    BddSqueeze,
+    /// `Cudd_bddInterpolate` (used by `cuddBddInterpolate`).
+    BddInterpolate,
     /// `Cudd_Decreasing` (G1-bdd, cuddSat.c).
     Decreasing,
     /// `Cudd_EqualSupNorm` (G1-bdd, cuddSat.c).

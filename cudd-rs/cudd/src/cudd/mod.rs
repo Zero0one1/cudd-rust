@@ -22,6 +22,12 @@ pub mod sat;
 pub mod table;
 pub mod util;
 pub mod zdd_reord;
+// G1a: cuddBddAbs.c, cuddAndAbs.c, cuddCof.c, cuddCompose.c, cuddGenCof.c
+pub mod and_abs;
+pub mod bdd_abs;
+pub mod cof;
+pub mod compose;
+pub mod gen_cof;
 // G1-bdd (G1b): analysis and utility functions.
 pub mod sat_g1;
 pub mod literal;
