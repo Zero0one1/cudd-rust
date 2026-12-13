@@ -74,6 +74,22 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   larger than f, squeeze within [l, u]. Merged tree: 0 warnings, 58/58 tests, lockstep_g1a salt
   41 × 10 green, core difftest 7600–7659 green. The branch has since moved on (a23e94c: G3 merge +
   ADD compose family), which is not part of this merge.
+- 2026-12-13 `trans-v2-g3` (8c3bf71) **merged**. 0 warnings, 56/56 tests, no `unsafe`,
+  coverage G3-add 77/77; `testcudd_g3` really compares sections of `r7x8.1.out`. Fresh
+  `difftest_g3` seeds (release, overflow checks): 8000–8399 × 3000, 8500–8549 × 2000 (9 vars),
+  8600–8619 × 2000 (10 vars), 8701–8800 × 20000: **570/570 agree with C**, 2.11M node results
+  (value vectors / truth tables, DagSize, NULL-ness, scalars). Drift review: even seeds leave out
+  the 8 cache-sensitive ops and compare all counters exactly. Odd seeds include them and still
+  compare keys−dead, size and perm at every step (live counts are never skipped); only
+  keys/dead divergence is tolerated, plus the GC freed-count after one. With instrumentation
+  (scratch), every keys/dead divergence (2 in 2.0M odd-seed steps, plus the author's seed 221)
+  happened at MatrixMultiply, **after** C/Rust cache hit counts had already differed, and
+  re-converged at the next GC. There were none while the cache statistics were equal. Minor: after
+  a divergence, the GC freed-count stays uncompared even once the counters re-converge.
+  readers_g3 and lockstep_g3 with salts 11, 12 × 10: green (3000 reader cases each). Merge
+  conflicts (`CacheOp`, mod lists, PROGRESS) resolved as the union of both sides, identical to
+  the g1a author's own resolution in 869f27a. Merged tree: 0 warnings, 73/73 tests,
+  difftest_g3 8900–8999, core difftest 7700–7739 and lockstep_g1a/g3 salt 43 × 3: green.
 
 ## Work packages
 
