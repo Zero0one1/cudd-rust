@@ -32,3 +32,8 @@ pub mod gen_cof;
 pub mod sat_g1;
 pub mod literal;
 pub mod essent;
+pub mod clip;
+pub mod sign;
+pub mod bdd_corr;
+pub mod solve;
+pub mod priority;

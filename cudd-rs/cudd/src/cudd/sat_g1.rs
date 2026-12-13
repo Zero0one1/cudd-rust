@@ -570,6 +570,76 @@ impl DdManager {
         1
     }
 
+    /// Port of `Cudd_bddMakePrime`: expands cube to a prime implicant of f.
+    ///
+    /// Returns the prime if successful; `None` otherwise. In particular,
+    /// `None` is returned if cube is not a real cube or is not an implicant
+    /// of f.
+    #[doc(alias = "Cudd_bddMakePrime")]
+    pub fn bdd_make_prime(&mut self, cube: DdNode, f: DdNode) -> Option<DdNode> {
+        if self.bdd_leq(cube, f) == 0 {
+            return None;
+        }
+
+        let mut res;
+        loop {
+            self.reordered = 0;
+            res = self.cudd_bdd_make_prime(cube, f);
+            if self.reordered != 1 {
+                break;
+            }
+        }
+        self.timeout_handler_check();
+        res
+    }
+
+    /// Port of `cuddBddMakePrime`: performs the recursive step of
+    /// `Cudd_bddMakePrime`. Returns the prime if successful; `None`
+    /// otherwise.
+    #[doc(alias = "cuddBddMakePrime")]
+    pub(crate) fn cudd_bdd_make_prime(&mut self, cube: DdNode, f: DdNode) -> Option<DdNode> {
+        let mut res = cube;
+        let lzero = self.dd_one().not();
+
+        self.ref_(res);
+        let mut scan = cube;
+        while !self.is_constant_int(scan) {
+            let reg = scan.regular();
+            let var = self.vars[self.node(reg).index as usize];
+            let expanded = match self.bdd_exist_abstract(res, var) {
+                Some(x) => x,
+                None => {
+                    self.recursive_deref(res);
+                    return None;
+                }
+            };
+            self.ref_(expanded);
+            if self.bdd_leq(expanded, f) != 0 {
+                self.recursive_deref(res);
+                res = expanded;
+            } else {
+                self.recursive_deref(expanded);
+            }
+            let (t, e) = branches(self, scan);
+            if t == lzero {
+                scan = e;
+            } else if e == lzero {
+                scan = t;
+            } else {
+                self.recursive_deref(res);
+                return None; /* cube is not a cube */
+            }
+        }
+
+        if scan == self.dd_one() {
+            self.deref(res);
+            Some(res)
+        } else {
+            self.recursive_deref(res);
+            None
+        }
+    }
+
     /// Port of `Cudd_bddMaximallyExpand`: expands lb to prime implicants of
     /// (f and ub).
     ///
