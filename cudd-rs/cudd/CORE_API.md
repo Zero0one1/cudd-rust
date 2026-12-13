@@ -4,6 +4,35 @@ The full contract is `../DESIGN.md`. This file lists the concrete core signature
 the conventions that every package built on the core must follow. All items live in
 `cudd/src/cudd/`. "Internal" means `pub(crate)`.
 
+## Changes
+
+- 2026-12-13 (merge of P0-support into `trans-v2-core`; all additive, nothing renamed):
+  - Crate layout: `crate::{st, mtr, epd, util}` are top-level modules; `apa.rs` moved
+    into `crate::cudd` (`crate::cudd::apa`). Note `crate::util` (support: cfmt, qsort,
+    cpu time) vs `crate::cudd::util` (cuddUtil.c).
+  - `impl StKeyBits for DdNode` (`st_ptrhash` sees `n.ptr()`), so
+    `StTable<DdNode, V>::new_ptr()` works. Iteration order of such tables differs
+    from C (PROGRESS.md, Design issues).
+  - `impl ApaDdView for DdManager` (`cudd/apa_dd.rs`) and wrappers
+    `dd.apa_count_minterm(f, nvars)`, `dd.apa_print_minterm(fp, f, nvars)`,
+    `dd.apa_print_minterm_exp(fp, f, nvars, prec)`, `dd.apa_print_density(fp, f, nvars)`.
+  - Manager fields `mtr: MtrArena`, `tree: Option<MtrNode>`, `tree_z: Option<MtrNode>`
+    (internal) and public `read_tree`, `set_tree(Option<MtrNode>)`, `free_tree`,
+    `mtr()`, `mtr_mut()`. Trees given to `set_tree` must be built in `dd.mtr_mut()`.
+    `cuddInsertSubtables`/`ddResizeTable` now update `tree` as in C. **G2/G4: do not
+    add your own tree fields; use these.** `Cudd_ReadZddTree/SetZddTree/FreeZddTree`,
+    `Cudd_zddVarsFromBddVars` and `addMultiplicityGroups` are still G4's.
+  - `print_grouped_order` (api.rs) now has its tree branch (`Mtr_PrintGroupedOrder`).
+  - New internal: `cudd_print_var_groups(root, zdd, silent)` (check.rs),
+    `cudd_collect_nodes(f, &mut StTable<DdNode, V>)` and `cudd_st_countfree` (util.rs).
+    New public: `install_out_of_memory_handler` (free fn in api.rs),
+    `estimate_cofactor`, `node_ref_count`.
+  - Printing: `port_util::{fmt_g, fmt_g_space, fmt_g_left9}` now delegate to
+    `crate::util::cfmt`; new code should call `crate::util::cfmt::{fmt_e, fmt_f, fmt_g,
+    fmt_g6}` directly for every `%e/%f/%g`. Use `crate::util::util_qsort` wherever C
+    calls `util_qsort`. `port_util::util_cpu_time()` (`u64`) wraps
+    `crate::util::util_cpu_time`.
+
 ## Handles and nodes (`cudd_int.rs`)
 
 - `pub struct DdNode(pub(crate) u32)` stands for C's `DdNode *`. Bit 0 is the complement
