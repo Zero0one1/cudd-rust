@@ -1,0 +1,13 @@
+[package]
+name = "nanotrav"
+description = "Port of CUDD's nanotrav test driver to safe Rust"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "nanotrav"
+path = "src/main.rs"
+
+[dependencies]
+cudd = { path = "../cudd" }
