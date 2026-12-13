@@ -462,3 +462,105 @@ fn handlers_receive_the_cpp_messages() {
     mgr.clear_error_code();
     SEEN.with(|s| assert_eq!(*s.borrow(), vec!["Invalid argument.".to_string()]));
 }
+
+fn panic_message(e: &(dyn std::any::Any + Send)) -> String {
+    e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default()
+}
+
+/// A product of 14 xors over 28 variables (2^14 nodes in this order): big
+/// enough to call the termination callback many times.
+fn xor_chain(mgr: &Cudd, vars: &[Bdd]) -> Bdd {
+    let mut f = mgr.bdd_one();
+    for i in 0..14 {
+        f = &f & (&vars[i] ^ &vars[27 - i]);
+    }
+    f
+}
+
+#[test]
+fn clone_while_manager_is_borrowed_is_deferred() {
+    let mgr = Cudd::new();
+    let x = mgr.bdd_var(0).unwrap();
+    let y = mgr.bdd_var(1).unwrap();
+    let f = &x & &y;
+    let (g, h) = {
+        let mut dd = mgr.manager();
+        let g = f.clone(); // Cudd_Ref queued
+        let h = g.clone();
+        drop(g.clone()); // Ref and RecursiveDeref queued, in order
+        drop(f); // the node is still referenced by the queued refs' owners
+        dd.garbage_collect();
+        (g, h)
+    };
+    assert_eq!(g, h);
+    assert_eq!(g, &x & &y);
+    assert_eq!(g.count_minterm(2).unwrap(), 1.0);
+    drop((g, h, x, y));
+    assert_clean(&mgr);
+}
+
+#[test]
+fn reentrant_callback_panics_without_leaking() {
+    let mgr = Cudd::new();
+    let vars: Vec<Bdd> = (0..28).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let probe = vars[0].clone();
+    mgr.register_termination_callback(Box::new(move || {
+        let _ = probe.node_count(); // re-enters the manager: panics
+        false
+    }));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| xor_chain(&mgr, &vars)));
+    let msg = panic_message(&*r.err().expect("re-entrant use must panic"));
+    assert!(msg.contains("already in use"), "{}", msg);
+    // The interrupted operation released its intermediate results.
+    assert_eq!(mgr.read_error_code(), cudd::cudd::cudd_h::CuddErrorType::NoError);
+    mgr.unregister_termination_callback(); // drops `probe`
+    let f = xor_chain(&mgr, &vars); // usable again
+    assert_eq!(f.count_minterm(28).unwrap(), 2f64.powi(14));
+    drop((f, vars));
+    assert_clean(&mgr);
+}
+
+#[test]
+fn callback_panic_is_resumed_after_cleanup() {
+    let mgr = Cudd::new();
+    let vars: Vec<Bdd> = (0..28).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let mut calls = 0;
+    mgr.register_termination_callback(Box::new(move || {
+        calls += 1;
+        if calls == 3 {
+            panic!("callback gave up");
+        }
+        false
+    }));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| xor_chain(&mgr, &vars)));
+    assert_eq!(panic_message(&*r.err().expect("must panic")), "callback gave up");
+    mgr.unregister_termination_callback();
+    drop(vars);
+    assert_clean(&mgr);
+}
+
+#[test]
+fn callback_owning_the_manager_is_freed_by_unregister() {
+    struct Flag(Rc<std::cell::Cell<bool>>);
+    impl Write for Flag {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Drop for Flag {
+        fn drop(&mut self) {
+            self.0.set(true);
+        }
+    }
+    let freed = Rc::new(std::cell::Cell::new(false));
+    let mgr = Cudd::new();
+    mgr.set_stdout(Box::new(Flag(freed.clone())));
+    let keep = mgr.clone(); // an Rc cycle while the callback is registered
+    mgr.register_termination_callback(Box::new(move || keep.read_size() < 0));
+    mgr.unregister_termination_callback();
+    drop(mgr);
+    assert!(freed.get(), "the manager must be freed once the callback is gone");
+}

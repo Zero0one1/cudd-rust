@@ -36,9 +36,10 @@ impl Clone for Cudd {
     #[doc(alias = "Cudd::Cudd")]
     fn clone(&self) -> Cudd {
         if self.verbose() {
-            self.with(|dd| {
+            // Skipped during a `manager()` borrow, so that cloning never panics.
+            if let Ok(mut dd) = self.p.manager.try_borrow_mut() {
                 let _ = writeln!(dd.read_stdout(), "Cudd Copy Constructor");
-            });
+            }
         }
         self.clone_quiet()
     }
@@ -92,6 +93,7 @@ impl Cudd {
                 varnames: RefCell::new(Vec::new()),
                 verbose: Cell::new(false),
                 pending: RefCell::new(Vec::new()),
+                callback_panic: Rc::new(RefCell::new(None)),
             }),
         }
     }
@@ -409,9 +411,31 @@ impl Cudd {
 
     /// Port of `Cudd::RegisterTerminationCallback`. The C callback argument is
     /// captured by the closure.
+    ///
+    /// The callback runs while the manager is busy, so it must not use this
+    /// module: any method of a `Cudd` or a DD panics there. If the callback
+    /// panics, the panic is caught, the running operation is told to terminate
+    /// (so it releases its intermediate results, as on `CUDD_TERMINATION`), and
+    /// the panic is resumed when the operation returns. Until the callback is
+    /// unregistered the manager owns it: a callback that captures a `Cudd` or a
+    /// DD of this manager keeps the manager alive (an `Rc` cycle), and it is
+    /// freed only by [`Cudd::unregister_termination_callback`].
     #[doc(alias = "Cudd::RegisterTerminationCallback")]
-    pub fn register_termination_callback(&self, callback: DdThfp) {
-        self.with(|dd| dd.register_termination_callback(callback))
+    pub fn register_termination_callback(&self, mut callback: DdThfp) {
+        let slot = Rc::clone(&self.p.callback_panic);
+        let wrapped: DdThfp = Box::new(move || {
+            if slot.borrow().is_some() {
+                return true; // already panicked: keep asking to terminate
+            }
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut callback)) {
+                Ok(stop) => stop,
+                Err(payload) => {
+                    *slot.borrow_mut() = Some(payload);
+                    true
+                }
+            }
+        });
+        self.with(|dd| dd.register_termination_callback(wrapped))
     }
 
     /// Port of `Cudd::UnregisterTerminationCallback`.

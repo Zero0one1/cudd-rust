@@ -66,7 +66,7 @@ macro_rules! impl_dd {
 
             /// Builds a DD of the same manager from a call result, as the C++
             /// methods do: `checkReturnValue(result); return T(p, result);`.
-            #[allow(dead_code)] // unused for Zdd until the ZDD algebra (G4a) is merged
+            #[allow(dead_code)] // unused for Zdd until the ZDD algebra is wrapped
             pub(crate) fn mk(&self, r: Option<DdNode>) -> Result<$t> {
                 let n = self.mgr.check(r)?;
                 Ok($t::wrap(&self.mgr, n))
@@ -77,7 +77,7 @@ macro_rules! impl_dd {
             /// Port of the copy constructor `DD(const DD &)`: `Cudd_Ref`.
             #[doc(alias = "DD::DD")]
             fn clone(&self) -> $t {
-                self.mgr.ref_node(self.node, "Copy DD constructor for node");
+                self.mgr.ref_copy(self.node, "Copy DD constructor for node");
                 $t { mgr: self.mgr.clone_quiet(), node: self.node }
             }
         }

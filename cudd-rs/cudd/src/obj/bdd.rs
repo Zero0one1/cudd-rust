@@ -290,6 +290,8 @@ impl Bdd {
             let mut dst = destination.p.manager.borrow_mut();
             src.bdd_transfer(&mut dst, self.node)
         };
+        self.mgr.resume_callback_panic();
+        destination.resume_callback_panic();
         let n = destination.check(r)?;
         Ok(Bdd::wrap(destination, n))
     }
