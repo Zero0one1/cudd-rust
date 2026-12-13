@@ -50,8 +50,8 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 
 | WP | C files | Status | Owner / notes |
 |----|---------|--------|---------------|
-| P0-core | cuddInt.h, cudd.h types, cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI (manager/vars/ref/read/set), cuddBddIte, cuddUtil (core subset), cuddLCache | ported | branch `trans-v2-core`; conventions in `cudd/CORE_API.md`. coverage.py: 247/256 P0-core rows. Missing: mtr tree functions (`Cudd_ReadTree/SetTree/FreeTree`, `fixVarTree`, `ddPatchTree`, `cuddPrintVarGroups`), `Cudd_InstallOutOfMemoryHandler` (util global), st-based `cuddCollectNodes`/`cuddStCountfree`; all wait for P0-support. Stubs (TODO G2/G4): see Deviations. Not `verified` until P0-support is merged and the st/mtr parts are done |
-| P0-test | oracle helpers, `assert_invariants`, `difftest` crate + FFI + random-op generator | ported | `cudd/tests/common`, `cudd/tests/oracle_bdd_ite.rs`, `difftest/` (lib + `difftest` binary + `tests/lockstep.rs`). testcudd.c left to G7 (needs ADD/ZDD/export functions) |
+| P0-core | cuddInt.h, cudd.h types, cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI (manager/vars/ref/read/set), cuddBddIte, cuddUtil (core subset), cuddLCache | ported (awaiting integrator) | branch `trans-v2-core` (trans-v2 incl. P0-support merged in); conventions and dated API changes in `cudd/CORE_API.md`. coverage.py: P0-core 256/256. Stubs left to G2/G4 (see Deviations). Integrates support: `StKeyBits for DdNode`, `ApaDdView for DdManager` + `apa_*` wrappers, printing via `util::cfmt`, `util_qsort`, group trees in an `MtrArena` |
+| P0-test | oracle helpers, `assert_invariants`, `difftest` crate + FFI + random-op generator | ported (awaiting integrator) | `cudd/tests/common`, `cudd/tests/oracle_bdd_ite.rs`, `difftest/` (lib + `difftest` binary + `tests/lockstep.rs`; ops incl. EstimateCofactor, APA printing, group trees). testcudd.c left to G7 (needs ADD/ZDD/export functions) |
 | P0-support | st/, mtr/, epd/, util/ (cpu time, strings), cuddApa | verified (see notes) | Branch `trans-v2-support`. Ported: st.c (all functions), mtrBasic.c + mtrGroup.c (all), epd.c (all but EpdAlloc/EpdFree), util/ (see "P0-support API"), cuddApa.c (all). Gates: zero warnings, `cargo test --workspace` green (~6 s), no `unsafe` in `cudd`; ported testst.c (5/5 ok) and testmtr.c (matches `mtr/test.out` under the `test_mtr.test` filter); `support-difftest` vs libcudd.a all green with committed seeds and with salts 1/2/3/77 at scale 10 (numbers in Log; re-run instructions under "Re-running the differential tests"). Not verifiable against C: `util_cpu_time`/`util_cpu_ctime`/`util_print_cpu_stats`/`getSoftDataLimit` read `/proc` (format checked, values are machine state). `Cudd_ApaCountMinterm`/`PrintMinterm`/`PrintMintermExp`/`PrintDensity` are verified through `ApaDdView` over the C DAG; the `DdManager` impl of `ApaDdView` is pending (P0-core). |
 | G1-bdd | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (rest) | todo | |
 | G1a | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof | verified (BDD part + addConstrain); ADD part blocked | 57/73 api_map functions (54 ported + 3 `MarkCache*` replaced by a `HashMap` key). Blocked on G3 (`cuddAddIteRecur`, `cuddAddApplyRecur`, `cuddAddExistAbstractRecur`): `Cudd_addCompose`, `cuddAddComposeRecur`, `Cudd_addPermute`, `cuddAddPermuteRecur`, `Cudd_addSwapVariables`, `Cudd_addVectorCompose`, `cuddAddVectorComposeRecur`, `Cudd_addGeneralVectorCompose`, `cuddAddGeneralVectorComposeRecur`, `Cudd_addNonSimCompose`, `cuddAddNonSimComposeRecur`; on G3 + cuddLiteral (`Cudd_bddLiteralSetIntersection`): `Cudd_addRestrict`, `cuddAddRestrictRecur`; on G5: `Cudd_bddMinimize` (`Cudd_RemapOverApprox`), `Cudd_SubsetCompress` (`Cudd_SubsetShortPaths`, `Cudd_RemapUnderApprox`), `Cudd_SupersetCompress`. Tests: `cudd/tests/oracle_g1a.rs`, `gen_cof::tests`, `difftest/src/ops_g1a.rs`, `difftest/tests/lockstep_g1a.rs` |
@@ -138,9 +138,9 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   - Printing addresses: `cuddP`/`Cudd_PrintDebug` with `pr >= 3`, `dp2` print the arena index
     as the node ID; `cuddHeapProfile` prints address `0x0`; `Cudd_AverageDistance` uses
     pseudo-addresses. `Cudd_DebugCheck` reports errors in arena order.
-  - When P0-support lands: st tables keyed by `DdNode` hash the handle, so `st_foreach` order
-    differs from C. Any function whose *output* depends on st iteration order (e.g. DumpDot,
-    which uses `cuddCollectNodes`) must document or avoid this.
+  - st tables keyed by `DdNode` hash the pseudo-address (`impl StKeyBits for DdNode`), so
+    `st_foreach`/generator order differs from C. Any function whose *output* depends on st
+    iteration order (e.g. DumpDot, which uses `cuddCollectNodes`) must document or avoid this.
 - `Cudd_CountPath`, `Cudd_CountPathsToNonZero`, `cuddP` and `Cudd_EstimateCofactor` use
   `HashMap`/`HashSet` instead of a pointer-keyed `st_table` (lookups only, no iteration, so no
   visible difference). `Cudd_CountMinterm` uses the ported `DdHashTable`.
@@ -150,10 +150,19 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 - Allocation-failure paths (`MMalloc` returning NULL, `CUDD_MEMORY_OUT` from alloc) are kept
   where they are cheap but are unreachable: Rust aborts on OOM. `maxmem`/`maxMemory` limits
   still work as in C.
-- `util_cpu_time` reads `/proc/self/stat` (100 ticks/s assumed; wall clock as fallback) and
-  `getSoftDataLimit` reads `/proc/self/limits`, because safe Rust cannot call `times`/
-  `getrlimit` (`port_util.rs`; to be replaced by `util` from P0-support).
-- Printing of `%g`/`%e` values uses `port_util::fmt_g*` until `util::cfmt` is merged.
+- Timing and data limit come from `crate::util` (`/proc`, see P0-support deviations);
+  `port_util.rs` only adapts types and adds the `% g`/`%-9g` flags on top of `util::cfmt`.
+- `ApaDdView::dag_size` for `DdManager` counts with a `HashSet` (the trait takes `&self`,
+  the visited-flag `dag_size` needs `&mut self`); same count.
+- `Cudd_InstallOutOfMemoryHandler` stores the handler in a process-wide `Mutex` (C's global
+  `MMoutOfMemory`) and returns the previous one; it is never invoked because Rust
+  allocations abort instead of failing.
+- `cuddCollectNodes` stores `V::default()` where C stores `NULL` records; `cuddStCountfree`
+  only returns `Continue` (records are owned and dropped with the table).
+- Group trees: `Cudd_SetTree` takes a tree built in the manager's `MtrArena`. A tree whose
+  root covers levels past `size` (e.g. `Mtr_InitGroupTree(0, n)` passed to `Cudd_SetTree`
+  after `perm[0] != 0`) makes `Mtr_PrintGroupedOrder` read `invperm` out of bounds in C
+  (undefined behaviour); Rust panics with an index error.
 - **Stubs** (TODO(G2)): `cuddTreeSifting`, `cuddZddTreeSifting`, `cuddInitInteract` return
   failure (0) after their checks; `Cudd_ReduceHeap`/`Cudd_zddReduceHeap` are otherwise
   faithful (hooks, GC, retry loops, `nextDyn` update). `cuddBddAlignToZdd`/`cuddZddAlignToBdd`
@@ -273,3 +282,15 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   `lockstep_g1a_limits_hit` drives 14-var operands: 3200 limit calls per salt, 29-34 NULL results
   (salts 0-3) with identical error codes and counters; the oracle also checks NULL + TOO_MANY_NODES
   and recovery (`limit_variants_fail_and_recover`).
+- 2026-12-13: merged trans-v2 (P0-support) into `trans-v2-core`; `cudd::apa` inside the core
+  module; `StKeyBits for DdNode`, `ApaDdView for DdManager`, cfmt printing, `util_qsort`;
+  ported the remaining P0-core rows (group tree functions, `fixVarTree`, `ddPatchTree`,
+  `cuddPrintVarGroups`, `cuddCollectNodes`, `cuddStCountfree`,
+  `Cudd_InstallOutOfMemoryHandler`): coverage 256/256. difftest gained `ApaPrint` and `Tree`
+  ops. Fresh-seed campaign (release, all bounded, foreground): seeds 2000–2399 × 5000
+  (10 vars, default sizes, 99 s), 3000–3029 × 3000 and 3100–3299 × 5000 (20 vars, pool
+  200, 50 s), 4000–4059 × 3000 and 4100–4399 × 5000 (12 vars, 16 unique / 16 cache slots,
+  34 s), 5000–5199 × 5000 (16 vars, pool 100, 64 / 256 slots, 48 s): all results, truth
+  tables, printed text and hard counters equal to C. The first run found a generator bug
+  (tree root built with low 0, C UB in `Mtr_PrintGroupedOrder`), fixed in the generator.
+  `cargo test --workspace`: 41 tests green, zero warnings.

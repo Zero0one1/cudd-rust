@@ -10,6 +10,7 @@ pub mod cudd_int;
 pub(crate) mod port_util;
 
 pub mod apa;
+pub mod apa_dd;
 pub mod api;
 pub mod bdd_ite;
 pub mod cache;

@@ -353,9 +353,9 @@ impl DdManager {
             * (1.0 - (-(self.cacheinserts - self.cache_last_inserts) / slots as f64).exp());
         let r = writeln!(
             fp,
-            "Cache used slots = {:.2}% (expected {:.2}%)",
-            100.0 - nzeroes as f64 * 100.0 / slots as f64,
-            ex_used
+            "Cache used slots = {}% (expected {}%)",
+            crate::util::cfmt::fmt_f(100.0 - nzeroes as f64 * 100.0 / slots as f64, 2),
+            crate::util::cfmt::fmt_f(ex_used, 2)
         );
         if r.is_err() {
             return 0;

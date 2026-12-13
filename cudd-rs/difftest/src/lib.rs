@@ -21,7 +21,7 @@ pub mod ffi;
 pub mod ops_g1a;
 
 use std::fmt;
-use std::os::raw::c_int;
+use std::os::raw::{c_int, c_uint};
 
 use cudd::{DdManager, DdNode};
 
@@ -81,6 +81,19 @@ pub enum Op {
     /// `Cudd_PrintDebug(dd, f, size, pr)` with `pr` in 1..=2 (scalar: the
     /// printed text; `pr >= 3` prints addresses and is not comparable).
     PrintDebug(usize, i32),
+    /// APA printing with `nvars = size + extra` (scalar: the printed text):
+    /// kind 0 `Cudd_ApaPrintMinterm`, 1 `Cudd_ApaPrintMintermExp` (precision
+    /// `extra + 3`), 2 `Cudd_ApaPrintDensity`.
+    ApaPrint(usize, u8, i32),
+    /// Variable group tree (scalar): kind 0 creates the tree if needed
+    /// (`Mtr_InitGroupTree(invperm[0], size)` + `Cudd_SetTree`, whose
+    /// `fixVarTree` turns the index `invperm[0]` into level 0; a root built
+    /// with low 0 would cover levels past the end once `perm[0] != 0`, and C
+    /// then reads `invperm` out of bounds) and calls
+    /// `Mtr_MakeGroup` with a level range derived from the two values;
+    /// kind 1 `Cudd_PrintGroupedOrder(dd, "BDD", NULL)`; kind 2
+    /// `Cudd_FreeTree`. Later variable insertions exercise `ddPatchTree`.
+    Tree(u8, usize, usize),
     /// `Cudd_RecursiveDeref` and removal from the pool.
     Deref(usize),
     /// `Cudd_IterDerefBdd` and removal from the pool.
@@ -99,11 +112,11 @@ impl Op {
     pub fn first_operand(&self) -> Option<usize> {
         use Op::*;
         match *self {
-            NewVar | NewVarAtLevel(_) | IthVar(_) | GarbageCollect | ReadNodeCount => None,
+            NewVar | NewVarAtLevel(_) | IthVar(_) | GarbageCollect | ReadNodeCount | Tree(..) => None,
             Ite(a, _, _) | IteConstant(a, _, _) | And(a, _) | Or(a, _) | Nand(a, _) | Nor(a, _)
             | Xor(a, _) | Xnor(a, _) | Intersect(a, _) | Leq(a, _) => Some(a),
             Not(a) | Support(a) | SupportSize(a) | CountMinterm(a) | CountPath(a) | PickOneCube(a) => Some(a),
-            EstimateCofactor(a, _, _) | PrintDebug(a, _) => Some(a),
+            EstimateCofactor(a, _, _) | PrintDebug(a, _) | ApaPrint(a, _, _) => Some(a),
             Deref(a) | IterDeref(a) | DelayedDeref(a) => Some(a),
         }
     }
@@ -245,6 +258,50 @@ impl CSide {
                         ffi::Cudd_PrintDebug(dd, f, n, pr);
                     });
                     return OpResult::Scalar(text);
+                }
+                Op::ApaPrint(a, kind, extra) => {
+                    let n = ffi::Cudd_ReadSize(dd) + extra;
+                    let f = self.p(a);
+                    let mut ret = 0;
+                    let text = self.capture(|dd| {
+                        let fp = ffi::Cudd_ReadStdout(dd);
+                        ret = match kind {
+                            0 => ffi::Cudd_ApaPrintMinterm(fp, dd, f, n),
+                            1 => ffi::Cudd_ApaPrintMintermExp(fp, dd, f, n, extra + 3),
+                            _ => ffi::Cudd_ApaPrintDensity(fp, dd, f, n),
+                        };
+                    });
+                    return OpResult::Scalar(format!("{} {}", ret, text));
+                }
+                Op::Tree(kind, a, b) => {
+                    return OpResult::Scalar(match kind {
+                        0 => {
+                            let mut tree = ffi::Cudd_ReadTree(dd);
+                            if tree.is_null() {
+                                /* Indices as Cudd_SetTree expects them (see Op::Tree). */
+                                tree = ffi::Mtr_InitGroupTree(ffi::Cudd_ReadInvPerm(dd, 0), ffi::Cudd_ReadSize(dd));
+                                ffi::Cudd_SetTree(dd, tree);
+                            }
+                            let n = ffi::mtr_size(tree) as usize;
+                            if n == 0 {
+                                "empty".to_string()
+                            } else {
+                                let low = a % n;
+                                let size = 1 + b % (n - low);
+                                let flags = if (a >> 16) & 1 == 1 { 4 } else { 0 };
+                                let g = ffi::Mtr_MakeGroup(tree, low as c_uint, size as c_uint, flags);
+                                format!("{} {}", n, !g.is_null())
+                            }
+                        }
+                        1 => self.capture(|dd| {
+                            let s = b"BDD\0";
+                            ffi::Cudd_PrintGroupedOrder(dd, s.as_ptr() as *const std::os::raw::c_char, std::ptr::null_mut());
+                        }),
+                        _ => {
+                            ffi::Cudd_FreeTree(dd);
+                            String::new()
+                        }
+                    });
                 }
                 Op::Deref(a) => {
                     let n = self.remove(a);
@@ -565,6 +622,54 @@ impl RSide {
                 self.dd.set_stdout(old);
                 return OpResult::Scalar(buf.text());
             }
+            Op::Tree(kind, a, b) => {
+                return OpResult::Scalar(match kind {
+                    0 => {
+                        let tree = match self.dd.read_tree() {
+                            Some(t) => t,
+                            None => {
+                                let size = self.dd.read_size();
+                                let lower = self.dd.read_inv_perm(0);
+                                let t = self.dd.mtr_mut().init_group_tree(lower, size);
+                                self.dd.set_tree(Some(t));
+                                t
+                            }
+                        };
+                        let n = self.dd.mtr()[tree].size as usize;
+                        if n == 0 {
+                            "empty".to_string()
+                        } else {
+                            let low = a % n;
+                            let size = 1 + b % (n - low);
+                            let flags = if (a >> 16) & 1 == 1 { cudd::mtr::MTR_FIXED } else { cudd::mtr::MTR_DEFAULT };
+                            let g = self.dd.mtr_mut().make_group(tree, low as u32, size as u32, flags);
+                            format!("{} {}", n, g.is_some())
+                        }
+                    }
+                    1 => {
+                        let buf = SharedBuf::default();
+                        let old = self.dd.set_stdout(Box::new(buf.clone()));
+                        cudd::cudd::api::print_grouped_order(&mut self.dd, "BDD", 0);
+                        self.dd.set_stdout(old);
+                        buf.text()
+                    }
+                    _ => {
+                        self.dd.free_tree();
+                        String::new()
+                    }
+                });
+            }
+            Op::ApaPrint(a, kind, extra) => {
+                let f = self.p(a);
+                let n = self.dd.read_size() + extra;
+                let mut out: Vec<u8> = Vec::new();
+                let ret = match kind {
+                    0 => self.dd.apa_print_minterm(&mut out, f, n),
+                    1 => self.dd.apa_print_minterm_exp(&mut out, f, n, extra + 3),
+                    _ => self.dd.apa_print_density(&mut out, f, n),
+                };
+                return OpResult::Scalar(format!("{} {}", ret, String::from_utf8_lossy(&out)));
+            }
             Op::Deref(a) => {
                 let n = self.remove(a);
                 self.dd.recursive_deref(n);
@@ -756,10 +861,12 @@ pub fn gen_op(rng: &mut Rng, pool_len: usize, nvars: usize, max_vars: usize, poo
             }
         }
         72 => {
-            if rng.below(4) == 0 {
-                Op::PrintDebug(a, 1 + (b % 2) as i32)
-            } else {
-                Op::PickOneCube(a)
+            match rng.below(10) {
+                0 | 1 => Op::PrintDebug(a, 1 + (b % 2) as i32),
+                2 => Op::ApaPrint(a, (b % 3) as u8, (c % 4) as i32),
+                3 => Op::Tree(0, a, b),
+                4 => Op::Tree(if c % 8 == 0 { 2 } else { 1 }, a, b),
+                _ => Op::PickOneCube(a),
             }
         }
         73..=80 => Op::Deref(a),
