@@ -645,3 +645,10 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   golden results. Mutation checks detected: `sort_by` instead of `util_qsort` in cuddSifting,
   EXC_PROB 0.45 in annealing, `wheel[popsize-1]` in genetic roulette, `<=` in exact's updateUB,
   exact replaced by symmetric sifting.
+- 2026-12-13 (`trans-v2-corefix1`, reported by G7-tests): `timeout_handler_check` reinstalled
+  a handler that had unregistered itself (`register_timeout_handler(None)` inside the handler,
+  as testextra.c does). Fixed with a registration counter: the handler is put back only if no
+  registration happened during the call, so the last registration wins as in C (also when it
+  registers a different handler). Regression test `difftest/tests/timeout_handler.rs` runs
+  the three cases (unregister, replace, keep) on C and Rust and compares call counts and the
+  final registered handler; it fails on the old code (unregister case).
