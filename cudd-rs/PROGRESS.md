@@ -57,6 +57,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G2-reorder | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddLevelQ, cuddInteract | todo | |
 | G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | todo | |
 | G4-zdd | cuddZddCount, cuddZddFuncs, cuddZddGroup, cuddZddIsop, cuddZddLin, cuddZddMisc, cuddZddPort, cuddZddReord, cuddZddSetop, cuddZddSymm, cuddZddUtil | todo | |
+| G4a-zdd-algebra | cuddZddSetop, cuddZddFuncs, cuddZddCount, cuddZddIsop, cuddZddPort, cuddZddMisc, cuddZddUtil, cuddZddGetNodeIVO (cuddTable), ZDD part of cuddAPI (zddVarsFromBddVars, Read/Set/FreeZddTree, addMultiplicityGroups) | ported (all gates below pass; awaiting integrator) | branch `trans-v2-g4a`. coverage.py: the 88 G4-zdd rows outside cuddZddReord/Group/Lin/Symm are all covered (G4-zdd total 92/140; the 48 missing are G4b files). Not ported: the branch of `Cudd_zddVarsFromBddVars` taken when ZDD variables already exist (needs `Cudd_zddShuffleHeap`, G4b): returns 0 with `CUDD_INVALID_ARG`. Tests: `cudd/tests/oracle_g4a.rs` (family-of-sets oracle, ISOP bounds/irredundancy, divisions, port round trip, testextra `testZdd` output = extra.out, print formats, dot structure), `difftest` `ops_g4a` + `tests/zdd_g4a.rs` + `difftest_g4a` binary (numbers in Log) |
 | G5-approx | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddLCache, cuddExport, cuddRead | todo | |
 | G6-dddmp | dddmp/* | todo | |
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
@@ -195,6 +196,34 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   `/proc` instead of calling `times`/`getrusage`/`getrlimit` (no libc in safe Rust); CLK_TCK is
   taken as 100 (Linux USER_HZ). Without `/proc`, CPU time falls back to a monotonic clock.
 
+### G4a (ZDD algebra)
+
+- `cuddZddGetCofactors2` references `*f1` while computing `*f0 = cuddZddSubset0(..)` and
+  dereferences it afterwards. C leaves the fresh `f1` unreferenced; when the subset recursion
+  finds it in the unique table it is "reclaimed" (`ref` 0 → 1, `deadZ--` although it was never
+  counted dead), so `deadZ` drifts and C's own `Cudd_DebugCheck` fails after `Cudd_zddDivide`/
+  `Cudd_zddDivideF`/`Cudd_zddUnateProduct` (repro: `.temp/scratch-g4a/c/dividef.c`). Results
+  are unchanged. difftest runs these operations on fresh managers (`run_oneshot`) and counts the
+  C failures (`c_dead_count_bug`); Rust must stay clean.
+- `cuddCacheLookup2Zdd` skips the reclaim test for a cached `DD_NON_CONSTANT` (core-fix below);
+  C dereferences `Cudd_Regular(DD_NON_CONSTANT)` and crashes on the second identical
+  `Cudd_zddDiffConst` (repro: `.temp/scratch-g4a/c/diffconst.c`).
+- `Cudd_zddIthVar` with a non-identity ZDD order (core-fix below): C tests the *index* against
+  `sizeZ - 1` but uses the *level* for `univ[level + 1]`, reading past `univ` or building the
+  wrong function. The port tests the level. difftest skips the C-bug cases.
+- `cuddZddIsop` with `U < L`: C prints the message and calls `exit(1)`; the port prints the same
+  message and panics.
+- Division by the empty family (`Cudd_zddWeakDiv*`/`Divide*` with `g = 0`): C uses
+  `CUDD_CONST_INDEX` as a variable index and attempts a huge allocation (repro:
+  `.temp/scratch-g4a/c/oneshot162.c`). The port follows the C code; difftest skips `g = 0`.
+- Printed node IDs: `Cudd_zddPrintSubtable`/`cuddZddP`/`Cudd_zddPrintDebug` (pr ≥ 3) print the
+  arena index; `Cudd_zddDumpDot` masks pseudo-addresses as C masks addresses (difftest masks
+  both, including the bare `"0"` that `%#lx` prints for a zero masked address).
+- API shape: `Cudd_zddFirstPath`/`NextPath` return the `DdGen` holding the path;
+  `Cudd_zddCoverPathToString` returns an owned `String`; `Cudd_zddIsop` returns
+  `(bdd, zdd)`; `Cudd_zddDagSize` takes `&self` (C uses an st table, no marks).
+- `Cudd_zddVarsFromBddVars` when ZDD variables already exist: not ported (G4b, see WP row).
+
 ## Design issues
 
 - DESIGN §3 says hooks are closures. `Cudd_RemoveHook`/`Cudd_IsInHook` need hook identity, so
@@ -208,6 +237,23 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   cuddSubsetHB.c, cuddDecomp.c) cannot reproduce C's order; they will be deterministic but
   different. Where golden outputs are affected, compare modulo order (C's own tests already filter
   addresses).
+
+- core-fix (G4a): `DdGen` fields `pub(crate)` (ZDD path generators live in zdd_util.rs).
+- core-fix (G4a): `cudd_cache_lookup2_zdd` does not reclaim `DD_NON_CONSTANT` (C crashes there).
+- core-fix (G4a): `Cudd_zddIthVar` tests the level, not the index (C reads past `univ`).
+- core-fix (G4a): `CacheOp::h()` tags spaced `1 << 20` apart (were 16). The two-operand hash adds
+  the tag to the pseudo-pointer `index << 4`, so keys `(f, op)` and `(f - 16, op + 1)` aliased to
+  the same slot in every cache size. Rust then missed where C hits; after a GC the recomputation
+  re-creates intermediate ZDD nodes and `keys`/`dead` drifted from C (7 of 200 G4a seeds × 3000
+  steps before, 0 after). Core `difftest` (20 seeds × 2000): hard counters equal before and after;
+  the first soft (cache-hit) mismatch moves from step ~912 to ~1527 on average.
+- Cache hits still depend on addresses on the C side (C's heap addresses alias in other slots,
+  and differ with the heap layout of the process), so a long run can legitimately see one side
+  recompute what the other finds in the cache. The G4a lockstep therefore accepts a `keys`/`dead`
+  difference only when the cache statistics already differ, live node counts (BDD and ZDD) are
+  equal and both `Cudd_DebugCheck`s pass, and from then on still compares results, DAG sizes,
+  text, live counts, sizes and the ZDD order (`ZStats::diverged_at`). Seen in 2 of ~600 seeds in
+  earlier runs (heap-layout dependent), 0 in the final campaigns.
 
 ## Re-running the differential tests
 
@@ -265,3 +311,18 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   tables, printed text and hard counters equal to C. The first run found a generator bug
   (tree root built with low 0, C UB in `Mtr_PrintGroupedOrder`), fixed in the generator.
   `cargo test --workspace`: 41 tests green, zero warnings.
+
+- 2026-12-13 (G4a, branch `trans-v2-g4a`): ZDD algebra ported (cuddZddSetop/Funcs/Count/Isop/
+  Port/Misc/Util, cuddZddGetNodeIVO, zddVarsFromBddVars incl. treeZ + addMultiplicityGroups,
+  Read/Set/FreeZddTree). 0 warnings; `cargo test -p cudd -p difftest -p support-difftest` green.
+  oracle_g4a: 8 tests (400 random set-op rounds on 6 vars vs BTreeSet families incl. counts,
+  dag size, canonicity; ISOP L ≤ cover ≤ U, irredundancy, bddIsop = zddIsop BDD, MakeBdd,
+  divisions vs set quotient, port round trip, testextra testZdd = extra.out, print formats).
+  difftest (committed seeds): 24 × 1200 = 28 800 lockstep steps, 394 one-shot trials (38 cached
+  DD_NON_CONSTANT), 600 group-tree trials (3015 treeZ nodes); salt 5000 × scale 3: 86 400 steps,
+  1179 one-shot, 1800 tree trials. Release campaigns (`difftest_g4a 1 3000 300 3000`): seeds
+  1–300 × 3000 = 900 000 steps (331 143 ZDD / 105 826 BDD / 94 499 print results), salt 100000
+  and salt 200000 (`G4A_FULL`: PrintInfo counters every step) 900 000 steps each: all results
+  (families ≤ 12 vars + canonical DAGs), zddDagSize/DagSize, printed text and hard counters
+  (keys, dead, keysZ, deadZ, zddReadNodeCount, slots, minDead, GCs, permZ) equal to C, 0
+  address-dependent divergences; one-shot 2957 + 2960 trials, C's dead-count bug seen in 1.
