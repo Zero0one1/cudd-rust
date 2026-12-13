@@ -145,6 +145,31 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G5-approx | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddLCache, cuddExport, cuddRead | todo | |
 | G6-dddmp | dddmp/* | todo | |
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
+| G7-tests | testcudd.c, testextra.c (mtr/st tests: already ported by P0-support) | ported; testcudd verified, testextra blocked on G4 (5 golden lines) | Branch `trans-v2-g7tests`. Crate `ctests/` (workspace member): bins `testcudd`, `testextra` (faithful ports: same options, calls, printing via `util::cfmt`), `src/lib.rs` = the `sed` script + `diff -b` of `test_cudd.test.in`, `tests/golden.rs` (runner checked on the C binaries first). See "Golden tests" below. Not ported yet (stubs print `... is not ported yet` on stderr and fail like a C error path): `Cudd_SymmProfile` (G2; testcudd `-a 6/7`), `Cudd_DumpDot`/`Cudd_DumpBlif` (G5; testcudd `-d`), testZdd body (`Cudd_zddIntersect`, `Cudd_zddDiff`, `Cudd_zddPrintMinterm`, G4). `cudd/tests/testcudd_g3.rs` now uses the real `Cudd_ShortestPath`. |
+
+## Golden tests (G7-tests)
+
+Run as `src_c/cudd/test_cudd.test.in` does (`testcudd -p 2 r7x8.1.mat`, `testextra 2`, output and
+golden filtered with its `sed` script, compared with `diff -b`): `cargo test -p ctests --test golden`.
+The same runner passes on the C binaries of `.temp/cbuild` (test `runner_passes_on_c_binaries`).
+"Matched" = golden lines (after the filter) found in order in the port's output.
+
+| Test | Golden file | Lines matched / total | Blocker |
+|------|-------------|-----------------------|---------|
+| testcudd -p 2 r7x8.1.mat | r7x8.1.out | 319/319 (identical, exit 0) | none |
+| testextra 2 | extra.out | 26/31 (exit 0) | G4-zdd: the 5 lines of testZdd (`1110 1`, `110- 1`, `10-- 1`, `0--- 1`, empty line) need `Cudd_zddIntersect`, `Cudd_zddDiff`, `Cudd_zddPrintMinterm`; the port prints one stderr line instead. `golden.rs` asserts exactly this difference, so it fails as soon as G4 lands (then replace the stub). |
+| testmtr, testst | mtr/test.out | see P0-support (done there) | none |
+
+Trial merge (scratch worktree, not committed) of `trans-v2-g4a` (1e5c2ab), `trans-v2-g2` (1f3c8da) and
+`trans-v2-g5` (bdaacda) with the stubs replaced by the real calls: testextra **31/31**, testcudd
+319/319. Beyond the golden runs, C and Rust testcudd outputs (same filter) are identical for
+`-a 0,2..17 -k` (every reordering method, permutations printed), `-D -n 9`, `-a 4 -n 8 -D -k`,
+`-a 6 -n 6 -C -k`, `-a 14 -g 0 -n 7 -k`, `-a 16/17 -n 6 -k`, `-a 5 -x 128 -S 8 -v 1 -n 7 -k`;
+`-d` dumps: BLIF equal up to a bijective renaming of node names (addresses), DOT equal up to
+addresses and line order (st order, see Design issues). Without the trial merge: `-C`, `-c`, `-P`
+(only the heap-profile address differs), `-g 5`, `-k`, `-n 6/7`, `-x 64 -S 16 -v 2`, `-p 0/1`,
+`-p 3` (equal after replacing `0x...` IDs), Harwell input `-H` (single and `-m` multi-matrix,
+`-p 1/2/3`); testextra verbosity 0, 1, 3, " 4", and the usage errors `x`, `1a` (exit 255 both).
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -381,6 +406,17 @@ C behaviour that is reproduced (not a deviation, but surprising; documented for 
   index order equals level order; with other orders the result is sound but not always the
   complete set of implied two-literal clauses (C behaves the same; difftest compares exactly).
 
+### G7-tests (testcudd.c, testextra.c)
+
+- testextra's `testTimeout` handler `longjmp`s out of `Cudd_bddAnd`. The port's handler sets a
+  flag; the CUDD call returns NULL and the code checks the flag after every call of the protected
+  region and continues at the `setjmp` branch (same `f`/`clause` state as C).
+- `%Lg` of the `long double` count: exact formatter in testextra (`fmt_lg6`, from the x87 bits,
+  round half to even); identical to glibc on 200000 random values (scratch check).
+- testcudd: `-g` values outside 0..9 (C stores any int in the enum) are rejected with the usage
+  message; `-p 3` node IDs are arena indices (C: address / sizeof(DdNode)); the C program's
+  `fopen("/dev/null")` for `pr == 0` is `std::io::sink()`.
+
 ## Design issues
 
 - DESIGN §3 says hooks are closures. `Cudd_RemoveHook`/`Cudd_IsInHook` need hook identity, so
@@ -403,6 +439,17 @@ C behaviour that is reproduced (not a deviation, but surprising; documented for 
   `cudd_bdd_compose_recur`, `cudd_bdd_restrict_recur`) and, through `trans-v2-g1a`, on G3
   (`add_ite`, `bdd_to_add`, `add_apply`, `cudd_add_bdd_do_pattern`): merge G1a/G3 before G1b.
 - G1b's difftest `build.rs` compiles `difftest/csrc/g1b_shim.c` with `$CC` (default `cc`).
+
+- G7-tests core-fix `1906b8d`: `cuddUniqueInter`, `cuddDestroySubtables`, `cuddHeapProfile`,
+  `cuddCacheProfile` are `pub` (testcudd.c includes cuddInt.h), plus a doc-hidden
+  `testcudd_clear_cache_data` for testcudd's `-c` loop over `dd->cache[i].data`.
+- **Core bug (G7-tests, not fixed):** `timeout_handler_check` (cudd_int.rs) takes the handler out,
+  calls it and puts it back if the slot is empty, so a handler that unregisters itself with
+  `register_timeout_handler(None)` (testextra's does, as C's `Cudd_RegisterTimeoutHandler(dd,
+  NULL, NULL)`) is re-registered. Reproducer: register such a handler, `set_time_limit(1)`, conjoin
+  clauses `x_i + x_{i+30}` until `bdd_and` returns NULL; then `read_timeout_handler().is_some()`
+  is true (C: `Cudd_ReadTimeoutHandler` returns NULL). No golden output is affected (the handler
+  also unsets the time limit). Fix suggestion: a registration counter checked after the call.
 
 ## Re-running the differential tests
 
@@ -523,3 +570,9 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   (×5, release): all green. The first runs found the C UB cases above (essent sentinel, CofMinterm
   on constants) and the address dependence of ClosestCube. `cargo test --workspace` green, zero
   warnings.
+- 2026-12-13 (G7-tests, branch `trans-v2-g7tests`): crate `ctests` with testcudd/testextra ports
+  and the golden runner. Runner passes on the C binaries; testcudd 319/319 golden lines,
+  testextra 26/31 (5 testZdd lines blocked on G4); with G4a+G2+G5 trial-merged 31/31 and 319/319,
+  and C/Rust testcudd outputs identical for all 17 reordering methods and the other options listed
+  under "Golden tests". `cargo test -p ctests`: 7 tests green (2 lib, 1 bin, 4 golden), zero
+  warnings. Found: the timeout-handler re-registration bug (Design issues).
