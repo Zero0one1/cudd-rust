@@ -1116,3 +1116,25 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   it before each Restrict via `Cudd_SetVarMap`; `lockstep_g1a_add_live_counters` runs without
   clearing and compares live counters (0 divergent steps in 6 x 60k steps). Mutations: OR ->
   XOR of the cofactors caught by both; a missing `cuddDeref` caught by the oracle (leak).
+- 2026-12-13 (G4b, branch `trans-v2-g4b`, trans-v2 incl. perf merged in): ZDD reordering
+  ported (cuddZddReord, cuddZddGroup, cuddZddLin, cuddZddSymm; coverage G4-zdd 140/140) and the
+  existing-ZDD-variables branch of `Cudd_zddVarsFromBddVars` (spec gate entry removed). No
+  core-fix. 0 warnings; `cargo test -p cudd` green; `cargo test -p difftest --test reorder_g4b`
+  4 tests (36 s debug); spec gate `rust_port` green. oracle_g4b: 13 tests (12 seeds x 9 methods x 3
+  rounds with families/canonicity, all 120 orders of 5 variables vs sifting, shuffles, linear
+  invariants, groups contiguous, realignment both ways, auto-dyn, SymmProfile and C-ABI
+  `t_zddreord` golden values from C). difftest vs C (release, frozen binary on the merged tree):
+  seeds 1-1000 x 400 steps (99 528 reorder ops: 51 985 zddReduceHeap, 26 318 order changes,
+  4 274 shuffles, 21 755 realignment checks, 51 263 reorderings incl. auto-dyn, 2 082 198 ZDD
+  comparisons) and fresh seeds 900001-900400 x 1000 steps at 40 % reorder ops (158 792 reorder
+  ops, 83 908 zddReduceHeap, 43 428 order changes, 7 054 shuffles, 39 114 realignments, 81 732
+  reorderings, 3 900 758 ZDD comparisons): 0 failures. Every reorder op compares return value,
+  memory-in-use change, counters (keys/dead/keysZ/deadZ/slots/minDead/GCs), permZ/perm, group
+  tree, univ, SymmProfile text, all pool ZDDs (families <= 12 vars, canonical DAGs, counts) and
+  BDDs, and DebugCheck on both sides. Subtable-shrink scenario (memused wrap) and
+  `Cudd_zddVarsFromBddVars(2)` + `Cudd_zddIsop` scenario (1200 ISOPs) also equal to C. Earlier
+  campaigns found the C misbehaviours listed under Deviations/G4b; each is excluded by the
+  generator. Mutation checks, all detected: `sort_by` instead of `util_qsort` in
+  cuddZddSifting, missing `univ` update in cuddZddSwapInPlace, `<=` in symmetric sifting
+  backward, linear-step undo threshold (lockstep, seed 1 each), memused without the C wrap
+  (shrink test).
