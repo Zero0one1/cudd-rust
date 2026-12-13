@@ -46,13 +46,14 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | apimap | API inventory | .temp/wt/apimap · trans-v2-apimap | 16:30 | 16:52 | 225k | done |
 | spec | Executable spec + C conformance | .temp/wt/spec · trans-v2-spec | 16:30 | | | |
 | integrator | verify + merge (reused) | .temp/integrator | 16:51 | | | |
-| nanotrav | G7 nanotrav port | .temp/wt/nanotrav · trans-v2-nanotrav | 16:58 | | | |
+| nanotrav | G7 nanotrav port | .temp/wt/nanotrav · trans-v2-nanotrav | 16:58 | 17:40 | 241k | paused; golden 1/13; resume after G1/G2/G4a/G5 merge |
 | g1a | BDD abs/AndAbs/Cof/Compose/GenCof | .temp/wt/g1a | 17:03 | | | |
-| g1b | Sat/Essent/Priority/Clip/Literal/Sign/Solve/Corr/Util-rest | .temp/wt/g1b | 17:03 | | | |
+| g1b | Sat/Essent/Priority/Clip/Literal/Sign/Solve/Corr/Util-rest | .temp/wt/g1b | 17:03 | 17:50 | 344k | done; queued |
 | g2 | reordering (sift first) | .temp/wt/g2 | 17:03 | | | |
 | g3 | ADD + bridge + Harwell + cuddRead | .temp/wt/g3 | 17:03 | | | |
 | g4a | ZDD algebra | .temp/wt/g4a | 17:03 | | | |
-| g6 | dddmp | .temp/wt/g6 | 17:03 | | | |
+| g6 | dddmp | .temp/wt/g6 | 17:03 | 17:45 | 366k | done; queued for the integrator |
+| perf | C-vs-Rust benchmarks + safe optimisation | .temp/wt/perf | 17:52 | | | |
 | g5 | approx/subset/decomp/split/export (+ bddMinimize, SubsetCompress) | .temp/wt/g5 (from g1a) | 17:28 | | | |
 
 The phase-B agents branch from trans-v2-core and follow `.temp/briefs/COMMON.md` (the shared brief:
@@ -136,6 +137,28 @@ rules, gates, hazards, conflict-avoidance).
   ADD output is 222 lines identical to r7x8.1.out. Found C UB in Harwell (`1 << (lny-1)` with lny=0). Queued for
   the integrator after core and g1a. The g1a agent was resumed for its 13 G3-blocked ADD compose/permute/restrict functions.
 
+- 17:40 **nanotrav paused at the end of stage 2** (241k tokens, 43 min). The whole app is ported (8 C files) and the
+  BLIF and option front end is identical to C on 486/486 runs. Golden tests pass 1/13 (s27b); 12 are blocked on
+  G1/G2/G3/G4/G5 functions via 81 clean "unimplemented feature" stand-ins (`nanotrav/src/pending.rs`).
+  `golden.py` reproduces C's sed and diff check, and passes 13/13 on the C binary. Plan: resume the same agent after the G1, G2,
+  G4a and G5 merges to swap the stand-ins for real calls, then use the golden tests as the end-to-end gate. Risk:
+  s27c's `ntrPartCompare` sorts by pointer, so the order may differ from C.
+
+- 17:45 **g6 dddmp done** (366k tokens, 48 min). 111/111; testdddmp 7/7, with 21 output files byte-identical to C; difftest
+  about 8k byte-identical files per salt plus cross-loading. Reproduces several C dddmp bugs faithfully (ADD store
+  corrupts the constant table, binary load leaks the ref of ONE, CNF double deref). Temporary `shim.rs` copies of addIte and
+  bddExistAbstract. Queued for the integrator after g3, with a shim swap and a probe of the skip justification.
+
+- 17:50 **g1b done** (344k tokens, 50 min). 126/134 (the missing 8 are alloc/free callbacks), with exact C agreement
+  on about 42k ops including shortest paths, primes and minterm picks. Two C UB cases found (two-literal clause list read past
+  the end; CofMinterm on constants). 80-bit long double emulated and checked bit-exact via a C shim. Queued:
+  core → g1a → g3 → g1b → g6.
+
+- 17:52 The integrator merged **core (2464c89), g1a (1be78cb), g3 (244e134)** into trans-v2 (details in the PROGRESS
+  Integration log). Usage 13%. Overall since 16:48 that's about 7.7%/h, but only about 3%/h over the last 20 min, so the
+  projection is about 85–100%. **PERF agent launched** (C-vs-Rust benchmarks plus behaviour-preserving safe
+  optimisation; answers the user's "speed?" question). The spec agent has uncommitted edits (active, not stuck).
+
 ## Lessons (verification)
 
 - Fresh-seed re-runs by a separate agent pay off at once: the author's fixed seeds never
@@ -151,6 +174,7 @@ rules, gates, hazards, conflict-avoidance).
 | 16:48 | 5% | 4 |
 | 16:50 | 6% | 4 (2 just finished) |
 | 16:59 | 7% | 10 |
+| 17:50 | 13% | 6 active (spec, g1a-add, g2, g4a, g5, integrator) + perf launched. |
 | 17:30 | 12% | 9 (g1a resumed for ADD functions). 9%/h over 17:10–17:30, projecting about 124% if sustained. Hold, no new agents. Phase B agents should finish within about 1 h. Spec told to checkpoint and narrow its scope. If still ≥ 8%/h at 17:47, ask nanotrav and spec to wrap up. |
 | 17:27 | 11% | 8 (core and g1a done; g5 added). About 7%/h, projecting about 98%. |
 | 17:10 | 9% | 10. Rate ≈ 11%/h, so the naive projection is about 150%. Don't add agents; re-check at 17:27. Phase B agents will finish and the rate should drop. Pause the lowest-priority agents (spec, nanotrav) if the rate stays above 8%/h. |
