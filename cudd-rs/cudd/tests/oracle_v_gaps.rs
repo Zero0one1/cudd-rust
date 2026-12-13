@@ -566,3 +566,126 @@ fn destroy_subtables_releases_projection_functions() {
     assert_eq!(dd.dag_size(w), 2);
     assert_invariants(&mut dd);
 }
+
+/// Calls `op` twice; the second call must return the same handle with at
+/// least one cache lookup and no miss.
+fn assert_second_call_hits(dd: &mut DdManager, name: &str, op: &dyn Fn(&mut DdManager) -> Option<DdNode>) {
+    let r1 = op(dd).unwrap();
+    dd.ref_(r1);
+    let (l0, h0) = (dd.read_cache_look_ups(), dd.read_cache_hits());
+    let r2 = op(dd).unwrap();
+    let (dl, dh) = (dd.read_cache_look_ups() - l0, dd.read_cache_hits() - h0);
+    assert_eq!(r1, r2, "{}: different results", name);
+    assert!(dl >= 1.0, "{}: the repeated call made no cache lookup", name);
+    assert_eq!(dl, dh, "{}: the repeated call missed the cache ({} lookups)", name, dl);
+    dd.recursive_deref(r1);
+}
+
+/// Second part of the cache contract: the operand normalisations that only
+/// serve cache efficiency, the "cache only shared operands" rule, and the
+/// cache resize (perf-only survivors of the mutation study: M018, M038,
+/// M086, M103, M112, M129). C behaves the same way: these are the
+/// conditions under which `cuddCacheLookup*` sees the key `cuddCacheInsert*`
+/// stored.
+#[test]
+fn cache_normalisation_contract() {
+    let mut dd = DdManager::init(N as u32, 0, cudd::CUDD_UNIQUE_SLOTS, 64, 0).unwrap();
+    let x: Vec<DdNode> = (0..N).map(|i| dd.bdd_ith_var(i as i32).unwrap()).collect();
+    let mut rng = Rng(0x5eed_cafe);
+    let mut fresh = |dd: &mut DdManager| {
+        let t = random_table(&mut rng, N);
+        build(dd, &x, &t)
+    };
+    let (a, b, c, d) = (fresh(&mut dd), fresh(&mut dd), fresh(&mut dd), fresh(&mut dd));
+    for n in [a, b, c, d] {
+        dd.ref_(n);
+    }
+    let cube = x[N - 1];
+
+    // (1) Commutative operands are ordered before the cache is used:
+    // and_abstract(g, f) finds and_abstract(f, g) (M086).
+    dd.ref_(a);
+    dd.ref_(b); // shared: ref 2
+    let r1 = dd.bdd_and_abstract(a, b, cube).unwrap();
+    dd.ref_(r1);
+    let (l0, h0) = (dd.read_cache_look_ups(), dd.read_cache_hits());
+    let r2 = dd.bdd_and_abstract(b, a, cube).unwrap();
+    let (dl, dh) = (dd.read_cache_look_ups() - l0, dd.read_cache_hits() - h0);
+    assert_eq!(r1, r2);
+    assert!(dl >= 1.0 && dl == dh, "and_abstract(g, f): {} lookups, {} hits", dl, dh);
+    dd.recursive_deref(r1);
+
+    // (2) and_abstract and NPAnd use the cache when at least one operand is
+    // shared (ref != 1), whichever it is (M103, M112, M129): c has ref 1,
+    // d has ref 2, then the other way round.
+    dd.ref_(d);
+    for round in 0..2 {
+        assert_eq!(dd.node_ref_count(c), 1 + round);
+        assert_eq!(dd.node_ref_count(d), 2 - round);
+        assert_second_call_hits(&mut dd, "and_abstract", &|dd| dd.bdd_and_abstract(c, d, cube));
+        assert_second_call_hits(&mut dd, "np_and", &|dd| dd.bdd_np_and(c, d));
+        if round == 0 {
+            dd.ref_(c);
+            dd.deref(d);
+        }
+    }
+
+    // (3) ITE(F, 1, H) is normalised to put the higher variable first, so
+    // ite(h, 1, f) finds ite(f, 1, h) (bddVarToCanonical, M018).
+    let f = {
+        let t = dd.bdd_and(x[2], x[4]).unwrap();
+        dd.ref_(t);
+        let f = dd.bdd_or(t, x[5]).unwrap();
+        dd.ref_(f);
+        dd.recursive_deref(t);
+        f
+    };
+    let h = dd.bdd_and(x[0], x[3]).unwrap();
+    dd.ref_(h);
+    assert!(!h.is_complement());
+    let one = dd.read_one();
+    let r1 = dd.bdd_ite(f, one, h).unwrap();
+    dd.ref_(r1);
+    let (l0, h0) = (dd.read_cache_look_ups(), dd.read_cache_hits());
+    let r2 = dd.bdd_ite(h, one, f).unwrap();
+    let (dl, dh) = (dd.read_cache_look_ups() - l0, dd.read_cache_hits() - h0);
+    assert_eq!(r1, r2);
+    assert!(dl >= 1.0 && dl == dh, "ite(h, 1, f): {} lookups, {} hits", dl, dh);
+    dd.recursive_deref(r1);
+
+    // (4) A cache resize keeps the cached results (cuddCacheResize, M038):
+    // cache X, make the cache grow with a hit-heavy workload whose misses
+    // insert one entry each, then X must still hit.
+    let rx = dd.bdd_xor(a, b).unwrap();
+    dd.ref_(rx);
+    let slots = dd.read_cache_slots();
+    let pairs: Vec<(usize, usize)> = (0..N).flat_map(|i| (i + 1..N).map(move |j| (i, j))).collect();
+    let mut k = 0;
+    while dd.read_cache_slots() == slots {
+        for _ in 0..8 {
+            let r = dd.bdd_and_abstract(a, b, cube).unwrap(); // hit
+            dd.ref_(r);
+            dd.recursive_deref(r);
+        }
+        // One miss: a new conjunction of two literals (one insert).
+        let (i, j) = pairs[k % pairs.len()];
+        let (p, q) = (x[i].not_cond(k / pairs.len() % 2 == 1), x[j].not_cond(k / pairs.len() / 2 % 2 == 1));
+        let r = dd.bdd_and(p, q).unwrap();
+        dd.ref_(r);
+        dd.recursive_deref(r);
+        k += 1;
+        assert!(k < 4 * pairs.len(), "the cache never grew");
+    }
+    let (l0, h0) = (dd.read_cache_look_ups(), dd.read_cache_hits());
+    let r2 = dd.bdd_xor(a, b).unwrap();
+    let (dl, dh) = (dd.read_cache_look_ups() - l0, dd.read_cache_hits() - h0);
+    assert_eq!(rx, r2);
+    assert!(dl >= 1.0 && dl == dh, "xor after the cache resize: {} lookups, {} hits", dl, dh);
+    dd.recursive_deref(rx);
+
+    for n in [a, a, b, b, c, c, d, f, h] {
+        dd.recursive_deref(n);
+    }
+    assert_eq!(dd.check_zero_ref(), 0);
+    assert_invariants(&mut dd);
+}
