@@ -37,6 +37,14 @@ pub mod bdd_abs;
 pub mod cof;
 pub mod compose;
 pub mod gen_cof;
+// G5: cuddApprox.c, cuddSubsetHB.c, cuddSubsetSP.c, cuddLevelQ.c, cuddDecomp.c, cuddSplit.c, cuddExport.c
+pub mod approx;
+pub(crate) mod level_q;
+pub mod subset_hb;
+pub mod subset_sp;
+pub mod decomp;
+pub mod split;
+pub mod export;
 pub mod add_abs; // G3-add
 pub mod add_apply; // G3-add
 pub mod add_find; // G3-add
