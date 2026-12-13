@@ -25,7 +25,11 @@ const DD_LIC_NL: i32 = 3;
 /// C keeps this cache in an `st_table` with the hash `MarkCacheHash` and
 /// the comparison `MarkCacheCompare`; the table is never enumerated except
 /// to free the keys (`MarkCacheCleanUp`), so a `HashMap` keyed by the pair
-/// behaves identically.
+/// behaves identically. The derived `Hash` and `Eq` replace `MarkCacheHash`
+/// and `MarkCacheCompare`; dropping the map replaces `MarkCacheCleanUp`.
+#[doc(alias = "MarkCacheHash")]
+#[doc(alias = "MarkCacheCompare")]
+#[doc(alias = "MarkCacheCleanUp")]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct MarkCacheKey {
     f: DdNode,

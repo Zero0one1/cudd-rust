@@ -40,6 +40,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | P0-test | oracle helpers, `assert_invariants`, `difftest` crate + FFI + random-op generator | todo | with P0-core |
 | P0-support | st/, mtr/, epd/, util/ (cpu time, strings), cuddApa | todo | |
 | G1-bdd | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (rest) | todo | |
+| G1a | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof | verified (BDD part + addConstrain); ADD part blocked | 57/73 api_map functions (54 ported + 3 `MarkCache*` replaced by a `HashMap` key). Blocked on G3 (`cuddAddIteRecur`, `cuddAddApplyRecur`, `cuddAddExistAbstractRecur`): `Cudd_addCompose`, `cuddAddComposeRecur`, `Cudd_addPermute`, `cuddAddPermuteRecur`, `Cudd_addSwapVariables`, `Cudd_addVectorCompose`, `cuddAddVectorComposeRecur`, `Cudd_addGeneralVectorCompose`, `cuddAddGeneralVectorComposeRecur`, `Cudd_addNonSimCompose`, `cuddAddNonSimComposeRecur`; on G3 + cuddLiteral (`Cudd_bddLiteralSetIntersection`): `Cudd_addRestrict`, `cuddAddRestrictRecur`; on G5: `Cudd_bddMinimize` (`Cudd_RemapOverApprox`), `Cudd_SubsetCompress` (`Cudd_SubsetShortPaths`, `Cudd_RemapUnderApprox`), `Cudd_SupersetCompress`. Tests: `cudd/tests/oracle_g1a.rs`, `gen_cof::tests`, `difftest/src/ops_g1a.rs`, `difftest/tests/lockstep_g1a.rs` |
 | G2-reorder | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddLevelQ, cuddInteract | todo | |
 | G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | todo | |
 | G4-zdd | cuddZddCount, cuddZddFuncs, cuddZddGroup, cuddZddIsop, cuddZddLin, cuddZddMisc, cuddZddPort, cuddZddReord, cuddZddSetop, cuddZddSymm, cuddZddUtil | todo | |
@@ -52,6 +53,13 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 - Hooks (`DD_HFP`) are plain `fn` pointers, not closures: `Cudd_RemoveHook`/`Cudd_IsInHook` identify hooks by function identity. The `void *` argument is a `usize`.
 - `ddReportRefMess` prints the C message and then panics (C calls `abort()`).
 
+- G1a `cuddBddSqueeze`: the two "c-remap" branches call `cuddRef` on the result of a recursive
+  call without a NULL check (C would crash on NULL); the port returns NULL there instead.
+- G1a `Cudd_bddLICompaction`: the two `st_table`s keyed by pointers and the mark cache
+  (`MarkCacheKey` with `MarkCacheHash`/`MarkCacheCompare`/`MarkCacheCleanUp`) are `HashMap`s. C never
+  enumerates them (only to free keys), so behaviour is identical.
+- G1a `Cudd_bddConstrainDecomp`/`Cudd_bddCharToVect` return `Vec<DdNode>` (C: malloc'ed array).
+
 ## Design issues
 
 (none yet)
@@ -60,3 +68,22 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 
 - 2026-12-13: branch, DESIGN.md, PROGRESS.md created. C reference built in `.temp/cinstall`.
 - 2026-12-13: P0-core API skeleton (compiling, smoke test green) committed on `trans-v2-core`; see `cudd/CORE_API.md`.
+- 2026-12-13 G1a (trans-v2-g1a): cuddBddAbs.c (10/10), cuddAndAbs.c (3/3), cuddCof.c (7/7), cuddCompose.c
+  (13/24, ADD part blocked on G3), cuddGenCof.c (20/28 + 3 replaced; addRestrict blocked on G3/cuddLiteral,
+  Minimize/Subset/SupersetCompress on G5). No core-fix needed; `CacheOp` got 12 variants. Oracle
+  (`oracle_g1a`, 10 tests, 2 s debug): all 65536 pairs of 3-var functions in 3 variable orders checked for
+  constrain (closest-point spec + (f'@c)=(f@c)' + agreement on c), restrict, LICompaction (agreement on
+  c, never larger, support), NPAnd (functional spec of the C recursion), squeeze/interpolate (interval,
+  size, support), andAbstract and xorExistAbstract (every cube), with canonicity by handle; 3900 random
+  steps on 5/6/8 vars (also shuffled orders) over all 26 BDD entry points incl. error paths; 5-var hang
+  regressions (13.6k constrain/restrict/andAbstract/xorExistAbstract calls on parity/majority/adder
+  inputs, all orders and complements); constrain doc properties + image restriction (200 steps);
+  addConstrain closest-point oracle (400 steps, in-crate); testcudd `testXor` port (400 calls); no
+  leaks (node count back to baseline) and DebugCheck/CheckKeys clean after each test. Difftest
+  (`lockstep_g1a`, 28 G1a ops interleaved 35-60% with the core ops): default 56 seeds / 82k steps
+  (10 vars, 16 vars sampled, 16-slot unique table + 64-entry cache) plus salts 1-3 at scale 3
+  (≈678k steps): truth tables, DagSize, keys/dead/slots/minDead/GCs/peak and DebugCheck identical to C
+  at every step. Mutation check: replacing one `Cudd_DelayedDerefBdd` in cuddBddAndAbstractRecur by
+  `Cudd_IterDerefBdd` is caught (dead count, seed 1 step 69). Limit variants never hit the
+  node limit in difftest (C only checks `maxLive` when a new node chunk is allocated); their NULL
+  path is covered by the oracle with limit 0.

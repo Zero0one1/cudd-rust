@@ -851,3 +851,61 @@ fn var_map_registration() {
     // (Cudd_ReadNodeCount does not count the isolated projection function v4.)
     ctx.assert_clean("var_map_registration");
 }
+
+/// Port of `testXor` from testcudd.c: builds the boolean difference with
+/// respect to the middle variable in three ways (ITE of the cofactors, XOR
+/// of the cofactors, `Cudd_bddBooleanDiff`) and checks that the results are
+/// the same node. Applied to random functions of 7 variables.
+#[test]
+fn testcudd_test_xor() {
+    fn test_xor(dd: &mut DdManager, f: DdNode, nvars: i32) -> i32 {
+        /* Extract cofactors w.r.t. mid variable. */
+        let x = nvars / 2;
+        let vx = dd.read_vars(x).unwrap();
+        let Some(f1) = dd.cofactor(f, vx) else { return 0 };
+        dd.ref_(f1);
+        let Some(f0) = dd.cofactor(f, vx.not()) else {
+            dd.recursive_deref(f1);
+            return 0;
+        };
+        dd.ref_(f0);
+        /* Compute XOR of cofactors with ITE. */
+        let Some(res1) = dd.bdd_ite(f1, f0.not(), f0) else { return 0 };
+        dd.ref_(res1);
+        /* Compute XOR of cofactors with XOR. */
+        let Some(res2) = dd.bdd_xor(f1, f0) else {
+            dd.recursive_deref(res1);
+            return 0;
+        };
+        dd.ref_(res2);
+        if res1 != res2 {
+            dd.recursive_deref(res1);
+            dd.recursive_deref(res2);
+            return 0;
+        }
+        dd.recursive_deref(res1);
+        dd.recursive_deref(f1);
+        dd.recursive_deref(f0);
+        /* Compute boolean difference directly. */
+        let Some(res1) = dd.bdd_boolean_diff(f, x) else {
+            dd.recursive_deref(res2);
+            return 0;
+        };
+        dd.ref_(res1);
+        let ok = (res1 == res2) as i32;
+        dd.recursive_deref(res1);
+        dd.recursive_deref(res2);
+        ok
+    }
+    let n = 7;
+    let mut rng = Rng(77);
+    let mut ctx = Ctx::new(n, None);
+    for _ in 0..200 {
+        let t = random_table(&mut rng, n);
+        let f = ctx.build(&t);
+        assert_eq!(test_xor(&mut ctx.dd, f, n as i32), 1);
+        assert_eq!(test_xor(&mut ctx.dd, f.not(), n as i32), 1);
+        ctx.dd.recursive_deref(f);
+    }
+    ctx.assert_clean("testcudd_test_xor");
+}
