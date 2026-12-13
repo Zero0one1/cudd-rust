@@ -469,3 +469,39 @@ fn symm_profile_output() {
     dd.recursive_deref_zdd(f);
     assert_invariants(&mut dd);
 }
+
+/// The C-ABI repro `capi/ctests/t_zddreord.c` (trans-v2-capi): pairs
+/// {i, (3i+1) mod 8} over 8 ZDD variables. Golden values from C
+/// (`.temp/scratch-g4b/probe_capi.c`): sifting takes the ZDD from 24 to 15
+/// nodes with order 3 2 5 4 1 0 7 6; symmetric sifting then gives order
+/// 1 0 5 4 2 3 6 7 with 24 live ZDD nodes.
+#[test]
+fn capi_zdd_reorder_repro() {
+    let mut dd = DdManager::init(0, 8, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).unwrap();
+    let mut s = dd.read_zero();
+    dd.ref_(s);
+    for i in 0..8 {
+        let p = dd.zdd_ith_var(i).unwrap();
+        dd.ref_(p);
+        let q = dd.zdd_ith_var((i * 3 + 1) % 8).unwrap();
+        dd.ref_(q);
+        let pq = dd.zdd_product(p, q).unwrap();
+        dd.ref_(pq);
+        let v = dd.zdd_union(s, pq).unwrap();
+        dd.ref_(v);
+        for n in [p, q, pq, s] {
+            dd.recursive_deref_zdd(n);
+        }
+        s = v;
+    }
+    assert_eq!((dd.zdd_dag_size(s), dd.zdd_count(s)), (24, 32));
+    assert_eq!(dd.zdd_reduce_heap(R::Sift, 0), 1);
+    assert_eq!((dd.zdd_dag_size(s), dd.zdd_count(s)), (15, 32));
+    let perm: Vec<i32> = (0..8).map(|i| dd.read_perm_zdd(i)).collect();
+    assert_eq!(perm, [3, 2, 5, 4, 1, 0, 7, 6]);
+    assert_eq!(dd.zdd_reduce_heap(R::SymmSift, 0), 1);
+    let perm: Vec<i32> = (0..8).map(|i| dd.read_perm_zdd(i)).collect();
+    assert_eq!(perm, [1, 0, 5, 4, 2, 3, 6, 7]);
+    assert_eq!((dd.zdd_read_node_count(), dd.zdd_dag_size(s)), (24, 15));
+    dd.recursive_deref_zdd(s);
+}
