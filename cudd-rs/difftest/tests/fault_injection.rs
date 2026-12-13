@@ -197,6 +197,9 @@ enum Op {
     ZSubset1,
     ZIsop,
     ZPortToBdd,
+    /// `Cudd_bddIthVar(N + 2)`: three new variables (`cuddResizeTableIndex`
+    /// and its restore path when a projection function cannot be made).
+    NewVars,
 }
 
 fn kind(op: Op) -> Kind {
@@ -274,6 +277,7 @@ const ALL_OPS: &[Op] = &[
     Op::ZSubset1,
     Op::ZIsop,
     Op::ZPortToBdd,
+    Op::NewVars,
 ];
 
 /// Operand pool indices (same layout on both sides).
@@ -358,6 +362,10 @@ struct Outcome {
     keys: u32,
     dead: u32,
     zdd_nodes: i64,
+    /// Number of BDD variables and unique-table slots (restored when new
+    /// variables cannot be created).
+    size: i32,
+    slots: u32,
     /// DAG sizes of the results (if ok).
     sizes: Vec<i32>,
 }
@@ -545,6 +553,7 @@ impl CS {
             NpAnd => one(Cudd_bddNPAnd(dd, g(ix::A), g(ix::C))),
             Squeeze => one(Cudd_bddSqueeze(dd, g(ix::L), g(ix::U))),
             Interpolate => one(Cudd_bddInterpolate(dd, g(ix::L), g(ix::U))),
+            NewVars => one(ffi::Cudd_bddIthVar(dd, N as c_int + 2)),
             Isop => one(Cudd_bddIsop(dd, g(ix::L), g(ix::U))),
             CharToVect => {
                 let v = Cudd_bddCharToVect(dd, g(ix::A));
@@ -636,6 +645,8 @@ impl CS {
             keys: ffi::Cudd_ReadKeys(dd),
             dead: ffi::Cudd_ReadDead(dd),
             zdd_nodes: Cudd_zddReadNodeCount(dd) as i64,
+            size: ffi::Cudd_ReadSize(dd),
+            slots: ffi::Cudd_ReadSlots(dd),
             sizes,
         }
     }
@@ -862,6 +873,7 @@ impl RS {
             NpAnd => one(dd.bdd_np_and(g(ix::A), g(ix::C))),
             Squeeze => one(dd.bdd_squeeze(g(ix::L), g(ix::U))),
             Interpolate => one(dd.bdd_interpolate(g(ix::L), g(ix::U))),
+            NewVars => one(dd.bdd_ith_var(N as i32 + 2)),
             Isop => one(dd.bdd_isop(g(ix::L), g(ix::U))),
             CharToVect => dd.bdd_char_to_vect(g(ix::A)).map(|v| {
                 for &n in &v {
@@ -930,6 +942,8 @@ impl RS {
             keys: self.dd.read_keys(),
             dead: self.dd.read_dead(),
             zdd_nodes: self.dd.zdd_read_node_count(),
+            size: self.dd.read_size(),
+            slots: self.dd.read_slots(),
             sizes,
         }
     }
