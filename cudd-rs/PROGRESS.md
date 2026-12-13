@@ -913,6 +913,46 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   addresses vs. Rust handles); results, DagSize and live node counts always agree.
   `addLog` on a non-positive leaf creates NaN constants, which never match in
   `cuddUniqueConst`, so their count is also cache-dependent.
+- **Failure inside an operator's terminal case is propagated (C: UB/crash).** C's operators
+  return NULL both for "not a terminal case" and when the terminal computation fails:
+  `Cudd_addMinus` returns `cuddAddNegateRecur(dd, G)` when F is the zero ADD, which is NULL
+  when automatic reordering (or a timeout / termination request) interrupts it; `Cudd_addPlus`,
+  `Cudd_addTimes`, `Cudd_addDivide`, `Cudd_addMinus` and `Cudd_addLog` return
+  `cuddUniqueConst(...)`, which is NULL on a timeout / termination request.
+  `cuddAddApplyRecur` and `cuddAddMonadicApplyRecur` read every NULL as "not terminal" and keep
+  recursing with the levels of the old order: the C library segfaults
+  (`verif/minus_reorder.c` on `trans-v2-mut`) and the faithful port returned ADDs with wrong
+  values. The port keeps the two cases apart internally (`AopTerm` in `add_apply.rs`:
+  Terminal / NotTerminal / Failed) and returns NULL from the recursion on Failed, so the
+  `reordered` retry loop of `Cudd_addApply`/`Cudd_addMonadicApply` (and of the callers of
+  `cuddAddApplyRecur`) recomputes the result. The public operator functions keep the C
+  signature (`None` = not terminal or failed). The other 12 operators cannot fail in a
+  terminal case. Audit: the two `(*op)` call sites in cuddAddApply.c are the only places in
+  the C library where a callback's NULL means "not terminal"; every other `!= NULL` return
+  in the ADD files is a cache look-up. Behaviour is unchanged wherever C does not crash.
+  Regression test: `cudd/tests/oracle_g3_reorder.rs` (sifting forced inside each of the 16
+  operators and Log; values vs. specification and canonicity).
+- **Narrowed after the integrator's hold (supersedes the Minus part of the entry above).** A
+  NULL from `cuddAddNegateRecur` in Minus's terminal case counts as a failure only if a
+  reordering happened during it (`reordered == 1`, or the `Cudd_ReadReorderings` count
+  changed: `cuddUniqueInter` reports a reordering followed by a termination request / timeout
+  with `reordered == 0`, and the pending levels would still build nodes in the old order) or
+  if G is a constant (the failed call was `cuddUniqueConst`; C then recurses into two
+  constants and segfaults). A timeout / termination without reordering on a non-constant G
+  stays "not terminal", exactly as in C: the recursion continues and can return a correct
+  result with `CUDD_TERMINATION` / `CUDD_TIMEOUT_EXPIRED` set. A failed `cuddUniqueConst` on
+  two constants (Plus, Times, Divide, Minus, Log) remains a failure (C crashes there).
+  Difftest: `difftest/tests/minus_termination_g3.rs` (fire-once termination callback, consulted
+  at deterministic points: an empty free list in `cuddAllocNode`, the GC paths of
+  `cuddUniqueInter`/`cuddUniqueConst`; cache cannot resize, cases whose miss count reaches a
+  `checkWhetherToGiveUp` point would be cache-dependent and are only checked for correctness;
+  C runs in child processes because it segfaults on some inputs). Compared with C: NULL status,
+  values, DagSize, error code, number of callback calls, DebugCheck, hard counters.
+- C defect found by that test, kept (core, not G3): `cuddUniqueConst` increments `keys` and
+  `constants.keys` *before* `cuddAllocNode`, so when the allocation fails (termination /
+  timeout / memory) the constant table's key count is one too high and `Cudd_DebugCheck`
+  reports "wrong number of keys found in the constant table". The port does the same (C and
+  Rust agree on it in the difftest). `cuddUniqueInter` counts after the allocation.
 
 ### VERIF-2 mutation study: C defects kept
 
@@ -1337,6 +1377,11 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
 - X-ergo: `cargo clippy -W clippy::incompatible_msrv` with `rust-version = "1.84"` flags only
   `std::ptr::fn_addr_eq` (api.rs, 3 uses); at 1.85 it reports nothing. Edition 2021, no
   supertrait objects (no trait upcasting), so no newer language feature is used either.
+- (G3 fix, for the core owner) `cuddUniqueConst` counts the new key before `cuddAllocNode`; a
+  failed allocation (termination / timeout / memory) leaves `keys` and `constants.keys` one
+  too high (C defect, ported faithfully; `Cudd_DebugCheck` then reports the constant table).
+  A sane-behaviour fix would move the two increments after the allocation, as in
+  `cuddUniqueInter`; it would change the hard counters only on that failure path.
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
@@ -1828,3 +1873,33 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   (C != Rust in 6 of the runs, accepted by the model); fresh salts 8675309 and 1618033 x3 pass.
   Injected Rust bugs (dropped +1 on the E branch, cache hit returns h+1, no minterm swap, bound not
   decremented) are all caught. Workspace: 0 warnings, all tests pass.
+- 2026-12-13 (G3 fix, branch `trans-v2-g3fix`): ADD apply operators propagate failures of their
+  terminal cases (mutation-study finding: `Cudd_addMinus` + reordering, C segfaults; see
+  Deviations, G3-add). New `oracle_g3_reorder` (8 rounds x 18 calls with sifting forced inside
+  each operator, 144 results; salt 8675309 x10: 1440 results, every operator reordered inside
+  the call) fails on the old code and passes now. Gates: `cargo build --workspace --all-targets`
+  0 warnings, `cargo test --workspace` 67 suites / 313 tests green; fresh salt 8675309 x5:
+  lockstep_g3 30 seeds / 95,041 node results, readers_g3 1500 inputs; `difftest_g3` seeds
+  9100-9299 x 2000 steps: 200/200 agree with C, 253,815 node results, no keys/dead divergence.
+- 2026-12-13 (G3 fix, narrowed after the integrator's hold; trans-v2 764ef97 merged): Minus's
+  negation failure is a failure only after a reordering or on a constant G; otherwise C's
+  "not terminal, continue" is kept. New `minus_termination_g3` difftest (C in child processes):
+  salts 0, 1, 2, 31337, 271828 at scale 10 = 7475 cases compared with C, 1225 of them finish
+  with a correct result and `CUDD_TERMINATION` set (C continued after the NULL), 25 cases
+  where C segfaults (Rust returns NULL), 0 cache-dependent cases; the 5e4a7df rule fails it
+  (NULL where C returns the result). `oracle_g3_reorder` still green (salt 271828 x10: 1440
+  results). Gates: 0 warnings, `cargo test --workspace` 70 suites / 325 tests; fresh salt
+  271828 x5: lockstep_g3 30 seeds / 95,017 node results, readers_g3 1500 inputs; `difftest_g3`
+  seeds 9400-9599 x 2000: 200/200 agree with C, 253,756 node results, no divergence.
+- 2026-12-13 (G3 fix, test hold): `minus_termination_g3` compared the hard counters strictly and
+  failed at salt 79003 x50 case 1509 whenever C's address-hashed cache got fewer hits (C 39-41,
+  Rust 45; slots C 672 vs Rust 688; callback never reached). It now applies the shared
+  soft-counter rule: new `difftest::check_counters_soft_states` = `check_counters_soft` on
+  captured states (counters, cache stats, DebugCheck, CheckZeroRef, read in that order; C runs in
+  child processes). Results, error codes, callback calls and DebugCheck stay strict. Merged
+  trans-v2 (cd1cbae). Salt 79003 x50 run 11 times: green every time, case 1509 accepted under the
+  rule in 4 runs and equal in 7 (C varies run to run); salts 79001, 79002 x50 and fresh salt 86420
+  x50: green (about 7475 cases each, 1205-1258 finish correct with CUDD_TERMINATION, 15-27 C
+  segfaults). Workspace: 0 warnings, `cargo test --workspace` 71 suites / 328 tests.
+  Correction to the line above: salt 79003 x50 was run 12 times (1 + 5 + 6), case 1509 accepted
+  under the soft rule in 4 runs and equal in 8.

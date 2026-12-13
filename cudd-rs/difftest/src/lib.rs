@@ -1023,6 +1023,44 @@ pub fn check_counters_soft(
     Ok(())
 }
 
+/// The state [`check_counters_soft`] reads from one side, captured in the
+/// same order (counters, cache statistics, `Cudd_DebugCheck`,
+/// `Cudd_CheckZeroRef`). For harnesses that run C in a child process (C
+/// crashes on some of their inputs) and so cannot pass a live [`CSide`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct SoftRuleState {
+    pub counters: Counters,
+    pub cache_stats: (u32, u64, u64),
+    pub debug_check: i32,
+    pub check_zero_ref: i32,
+}
+
+/// [`check_counters_soft`] for a single comparison (no earlier divergence)
+/// on captured states: `Ok(false)` if the counters are equal, `Ok(true)` if
+/// they differ but the difference is accepted (cache statistics differ,
+/// `Cudd_CheckZeroRef`, size and order equal, `Cudd_DebugCheck` clean on
+/// both sides), `Err` otherwise.
+pub fn check_counters_soft_states(c: &SoftRuleState, r: &SoftRuleState) -> Result<bool, String> {
+    let (cc, rc) = (&c.counters, &r.counters);
+    if cc == rc {
+        return Ok(false);
+    }
+    let cache_differs = c.cache_stats != r.cache_stats;
+    if cache_differs
+        && c.check_zero_ref == r.check_zero_ref
+        && cc.size == rc.size
+        && cc.perm == rc.perm
+        && c.debug_check == 0
+        && r.debug_check == 0
+    {
+        return Ok(true);
+    }
+    Err(format!(
+        "counters differ (DebugCheck C {} Rust {}, cache stats differ: {}, CheckZeroRef C {} Rust {}):\n  C    {:?}\n  Rust {:?}",
+        c.debug_check, r.debug_check, cache_differs, c.check_zero_ref, r.check_zero_ref, cc, rc
+    ))
+}
+
 /// Parameters of a run.
 #[derive(Clone, Debug)]
 pub struct RunConfig {
