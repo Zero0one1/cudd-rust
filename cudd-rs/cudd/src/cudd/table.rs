@@ -166,19 +166,26 @@ impl DdManager {
                 return true;
             }
             /* successful allocation; slice memory */
-            self.memused += (DD_MEM_CHUNK + 1) * SIZEOF_DDNODE;
-            let start = self.nodes.len();
-            self.nodes.extend((1..=DD_MEM_CHUNK).map(|i| DdNodeData {
-                index: 0,
-                ref_: 0,
-                next: if i < DD_MEM_CHUNK { DdNode::from_idx(start + i) } else { DdNode::NULL },
-                t: DdNode::NULL,
-                e: DdNode::NULL,
-            }));
-            self.memory_list.push(start as u32);
-            self.next_free = DdNode::from_idx(start);
+            self.slice_new_chunk();
         }
         true
+    }
+
+    /// Appends a block of `DD_MEM_CHUNK` nodes to the arena and makes it the
+    /// free list (the successful-`ALLOC` branch of `cuddAllocNode` and
+    /// `cuddDynamicAllocNode`). The caller checked [`Self::arena_has_room`].
+    pub(crate) fn slice_new_chunk(&mut self) {
+        self.memused += (DD_MEM_CHUNK + 1) * SIZEOF_DDNODE;
+        let start = self.nodes.len();
+        self.nodes.extend((1..=DD_MEM_CHUNK).map(|i| DdNodeData {
+            index: 0,
+            ref_: 0,
+            next: if i < DD_MEM_CHUNK { DdNode::from_idx(start + i) } else { DdNode::NULL },
+            t: DdNode::NULL,
+            e: DdNode::NULL,
+        }));
+        self.memory_list.push(start as u32);
+        self.next_free = DdNode::from_idx(start);
     }
 
     /// True if one more chunk of `DD_MEM_CHUNK` nodes fits in the arena

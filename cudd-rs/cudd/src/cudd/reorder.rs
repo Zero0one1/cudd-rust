@@ -300,15 +300,7 @@ impl DdManager {
                 return None;
             }
             /* Successful allocation; slice memory. */
-            self.memused += (DD_MEM_CHUNK + 1) * SIZEOF_DDNODE;
-            let start = self.nodes.len();
-            self.nodes.reserve(DD_MEM_CHUNK);
-            for i in 1..=DD_MEM_CHUNK {
-                let next = if i < DD_MEM_CHUNK { DdNode::from_idx(start + i) } else { DdNode::NULL };
-                self.nodes.push(DdNodeData { index: 0, ref_: 0, next, t: DdNode::NULL, e: DdNode::NULL });
-            }
-            self.memory_list.push(start as u32);
-            self.next_free = DdNode::from_idx(start);
+            self.slice_new_chunk();
         }
 
         let node = self.next_free;
