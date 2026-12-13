@@ -493,6 +493,15 @@ fn compute_clauses(
     ** one child that are implied by a one-literal clause of the other
     ** child. */
     while !sentinelp(tcv[pt], tcv[pt + 1]) || !sentinelp(ecv[pe], ecv[pe + 1]) {
+        /* Deviation from C: an exhausted list (at its sentinel) is never
+        ** selected.  In C, beforep() orders the sentinel (0,+0) before a
+        ** clause whose first literal is ~x0 (and vice versa), so the scan
+        ** would step past the sentinel and read beyond the end of the
+        ** array (undefined behavior).  This can only happen when variable
+        ** 0 is not the top variable; in all other cases the choice below
+        ** is the one beforep() makes. */
+        let t_end = sentinelp(tcv[pt], tcv[pt + 1]);
+        let e_end = sentinelp(ecv[pe], ecv[pe + 1]);
         if equalp(
             tcv[pt],
             rd(tcp, pt),
@@ -508,16 +517,19 @@ fn compute_clauses(
             pt += 2;
             pe += 2;
             cv += 1;
-        } else if beforep(
-            tcv[pt],
-            rd(tcp, pt),
-            tcv[pt + 1],
-            rd(tcp, pt + 1),
-            ecv[pe],
-            rd(ecp, pe),
-            ecv[pe + 1],
-            rd(ecp, pe + 1),
-        ) {
+        } else if e_end
+            || (!t_end
+                && beforep(
+                    tcv[pt],
+                    rd(tcp, pt),
+                    tcv[pt + 1],
+                    rd(tcp, pt + 1),
+                    ecv[pe],
+                    rd(ecp, pe),
+                    ecv[pe + 1],
+                    rd(ecp, pe + 1),
+                ))
+        {
             if oneliteralp(tcv[pt + 1]) {
                 /* Add this one-literal clause to the T set. */
                 tclauses.push_front(TlClause { v1: tcv[pt], v2: CUDD_MAXINDEX, p1: rd(tcp, pt), p2: 1 });
