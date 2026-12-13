@@ -615,8 +615,21 @@ pub fn run_reorder(cfg: &ReorderConfig) -> Result<ReorderStats, String> {
         compare_op(&c, &mut r, co, ro, cfg.seed).map_err(|e| format!("seed {} extra var: {}", cfg.seed, e))?;
     }
     if cfg.extra_at_level {
-        apply_params_c(&c, &cfg.params);
-        apply_params_r(&mut r, &cfg.params);
+        // Cudd_MakeTreeNode takes the index of the first variable and puts
+        // the group at its level; after insertions at random levels
+        // `perm[low] + size` may exceed `size`, and C would again read
+        // `invperm` past the variables in use. Such groups are moved to end
+        // at the last level (same adjusted groups on both sides).
+        let size = r.dd.read_size() as u32;
+        let mut params = cfg.params.clone();
+        for g in params.groups.iter_mut() {
+            let level = if g.low < size { r.dd.read_perm(g.low as i32) as u32 } else { g.low };
+            if level + g.size > size {
+                g.low = r.dd.read_inv_perm((size - g.size.min(size)) as i32) as u32;
+            }
+        }
+        apply_params_c(&c, &params);
+        apply_params_r(&mut r, &params);
     }
     let nv = (cfg.nvars + cfg.extra_vars) as usize;
     let mut reffed = 0;
