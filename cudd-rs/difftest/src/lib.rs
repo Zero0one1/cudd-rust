@@ -74,6 +74,9 @@ pub enum Op {
     CountPath(usize),
     /// `Cudd_bddPickOneCube` (scalar: the cube; exercises `Cudd_Random`).
     PickOneCube(usize),
+    /// `Cudd_PrintDebug(dd, f, size, pr)` with `pr` in 1..=2 (scalar: the
+    /// printed text; `pr >= 3` prints addresses and is not comparable).
+    PrintDebug(usize, i32),
     /// `Cudd_RecursiveDeref` and removal from the pool.
     Deref(usize),
     /// `Cudd_IterDerefBdd` and removal from the pool.
@@ -117,6 +120,8 @@ pub struct Counters {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SoftCounters {
     pub cache_slots: u32,
+    pub cache_look_ups: u64,
+    pub cache_hits: u64,
     pub memory_in_use: usize,
 }
 
@@ -138,8 +143,12 @@ fn pick(len: usize, i: usize) -> usize {
 
 impl CSide {
     pub fn new(num_vars: u32) -> CSide {
+        Self::with_sizes(num_vars, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS)
+    }
+
+    pub fn with_sizes(num_vars: u32, num_slots: u32, cache_size: u32) -> CSide {
         // SAFETY: plain C call; the manager is freed in Drop.
-        let dd = unsafe { ffi::Cudd_Init(num_vars, 0, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0) };
+        let dd = unsafe { ffi::Cudd_Init(num_vars, 0, num_slots, cache_size, 0) };
         assert!(!dd.is_null(), "Cudd_Init failed");
         CSide { dd, pool: Vec::new() }
     }
@@ -205,6 +214,14 @@ impl CSide {
                     let r = ffi::Cudd_bddPickOneCube(dd, self.p(a), s.as_mut_ptr());
                     return OpResult::Scalar(format!("{} {:?}", r, &s[..size]));
                 }
+                Op::PrintDebug(a, pr) => {
+                    let n = ffi::Cudd_ReadSize(dd);
+                    let f = self.p(a);
+                    let text = self.capture(|dd| {
+                        ffi::Cudd_PrintDebug(dd, f, n, pr);
+                    });
+                    return OpResult::Scalar(text);
+                }
                 Op::Deref(a) => {
                     let n = self.remove(a);
                     ffi::Cudd_RecursiveDeref(dd, n);
@@ -235,6 +252,34 @@ impl CSide {
         OpResult::Node(Some(node))
     }
 
+    /// Runs `f` with the manager's stdout redirected to a temporary file and
+    /// returns what was written.
+    ///
+    /// # Safety
+    /// `f` must only use the manager passed to it.
+    unsafe fn capture(&mut self, f: impl FnOnce(*mut ffi::DdManager)) -> String {
+        let dd = self.dd;
+        let tmp = ffi::tmpfile();
+        assert!(!tmp.is_null(), "tmpfile failed");
+        let old = ffi::Cudd_ReadStdout(dd);
+        ffi::Cudd_SetStdout(dd, tmp);
+        f(dd);
+        ffi::Cudd_SetStdout(dd, old);
+        ffi::fflush(tmp);
+        ffi::rewind(tmp);
+        let mut out = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            let k = ffi::fread(buf.as_mut_ptr() as *mut std::os::raw::c_void, 1, buf.len(), tmp);
+            if k == 0 {
+                break;
+            }
+            out.extend_from_slice(&buf[..k]);
+        }
+        ffi::fclose(tmp);
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
     pub fn counters(&self) -> Counters {
         let dd = self.dd;
         // SAFETY: read-only accessors.
@@ -258,6 +303,8 @@ impl CSide {
         unsafe {
             SoftCounters {
                 cache_slots: ffi::Cudd_ReadCacheSlots(self.dd),
+                cache_look_ups: ffi::Cudd_ReadCacheLookUps(self.dd) as u64,
+                cache_hits: ffi::Cudd_ReadCacheHits(self.dd) as u64,
                 memory_in_use: ffi::Cudd_ReadMemoryInUse(self.dd),
             }
         }
@@ -325,7 +372,11 @@ impl Drop for CSide {
 
 impl RSide {
     pub fn new(num_vars: u32) -> RSide {
-        let dd = DdManager::init(num_vars, 0, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).expect("init");
+        Self::with_sizes(num_vars, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS)
+    }
+
+    pub fn with_sizes(num_vars: u32, num_slots: u32, cache_size: u32) -> RSide {
+        let dd = DdManager::init(num_vars, 0, num_slots, cache_size, 0).expect("init");
         RSide { dd, pool: Vec::new() }
     }
 
@@ -425,6 +476,15 @@ impl RSide {
                 let r = self.dd.bdd_pick_one_cube(a, &mut s);
                 return OpResult::Scalar(format!("{} {:?}", r, &s[..size]));
             }
+            Op::PrintDebug(a, pr) => {
+                let f = self.p(a);
+                let n = self.dd.read_size();
+                let buf = SharedBuf::default();
+                let old = self.dd.set_stdout(Box::new(buf.clone()));
+                self.dd.print_debug(Some(f), n, pr);
+                self.dd.set_stdout(old);
+                return OpResult::Scalar(buf.text());
+            }
             Op::Deref(a) => {
                 let n = self.remove(a);
                 self.dd.recursive_deref(n);
@@ -469,7 +529,12 @@ impl RSide {
     }
 
     pub fn soft_counters(&self) -> SoftCounters {
-        SoftCounters { cache_slots: self.dd.read_cache_slots(), memory_in_use: self.dd.read_memory_in_use() }
+        SoftCounters {
+            cache_slots: self.dd.read_cache_slots(),
+            cache_look_ups: self.dd.read_cache_look_ups() as u64,
+            cache_hits: self.dd.read_cache_hits() as u64,
+            memory_in_use: self.dd.read_memory_in_use(),
+        }
     }
 
     pub fn truth_table(&self, f: DdNode, n: usize) -> Vec<bool> {
@@ -519,6 +584,26 @@ pub fn assignments(n: usize, seed: u64) -> Vec<Vec<i32>> {
     } else {
         let mut rng = Rng::new(seed);
         (0..SAMPLE_ROWS).map(|_| (0..width).map(|_| (rng.next_u64() >> 33) as i32 & 1).collect()).collect()
+    }
+}
+
+/// A cloneable in-memory writer used to capture the Rust manager's output.
+#[derive(Clone, Default)]
+pub struct SharedBuf(std::rc::Rc<std::cell::RefCell<Vec<u8>>>);
+
+impl SharedBuf {
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.borrow()).into_owned()
+    }
+}
+
+impl std::io::Write for SharedBuf {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }
 
@@ -576,7 +661,13 @@ pub fn gen_op(rng: &mut Rng, pool_len: usize, nvars: usize, max_vars: usize, poo
         68 => Op::SupportSize(a),
         69..=70 => Op::CountMinterm(a),
         71 => Op::CountPath(a),
-        72 => Op::PickOneCube(a),
+        72 => {
+            if rng.below(4) == 0 {
+                Op::PrintDebug(a, 1 + (b % 2) as i32)
+            } else {
+                Op::PickOneCube(a)
+            }
+        }
         73..=80 => Op::Deref(a),
         81..=85 => Op::IterDeref(a),
         86..=91 => Op::DelayedDeref(a),
@@ -606,6 +697,7 @@ impl fmt::Display for Mismatch {
 pub struct RunStats {
     pub steps: usize,
     pub final_counters: Option<Counters>,
+    pub final_soft: Option<SoftCounters>,
     /// Steps at which the soft counters (cache size, memory) differed.
     pub soft_mismatches: usize,
     pub first_soft_mismatch: Option<(usize, SoftCounters, SoftCounters)>,
@@ -626,6 +718,9 @@ pub struct RunConfig {
     pub max_vars: usize,
     /// Pool size above which dereferencing is favoured.
     pub pool_max: usize,
+    /// `numSlots` and `cacheSize` arguments of `Cudd_Init`.
+    pub unique_slots: u32,
+    pub cache_size: u32,
 }
 
 impl RunConfig {
@@ -638,6 +733,8 @@ impl RunConfig {
             verbose: false,
             max_vars: MAX_VARS,
             pool_max: POOL_SOFT_MAX,
+            unique_slots: cudd::CUDD_UNIQUE_SLOTS,
+            cache_size: cudd::CUDD_CACHE_SLOTS,
         }
     }
 }
@@ -645,8 +742,8 @@ impl RunConfig {
 /// Runs one lockstep sequence. Returns the first mismatch, if any.
 pub fn run(cfg: &RunConfig) -> Result<RunStats, Mismatch> {
     let mut rng = Rng::new(cfg.seed);
-    let mut c = CSide::new(cfg.init_vars);
-    let mut r = RSide::new(cfg.init_vars);
+    let mut c = CSide::with_sizes(cfg.init_vars, cfg.unique_slots, cfg.cache_size);
+    let mut r = RSide::with_sizes(cfg.init_vars, cfg.unique_slots, cfg.cache_size);
     let seed32 = (cfg.seed % 1000) as i32 + 1;
     c.srandom(seed32);
     r.dd.srandom(seed32);
@@ -720,5 +817,6 @@ pub fn run(cfg: &RunConfig) -> Result<RunStats, Mismatch> {
         stats.steps = step;
     }
     stats.final_counters = Some(r.counters());
+    stats.final_soft = Some(r.soft_counters());
     Ok(stats)
 }
