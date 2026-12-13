@@ -18,13 +18,13 @@ fn main() {
     let c_only = args.iter().any(|a| a == "--c-only");
     let rust_only = args.iter().any(|a| a == "--rust-only");
     let cats_sel: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
-    // The ZDD and approximation packages are not merged into the port yet.
+    // The ZDD package is not merged into the port yet.
     let cats: Vec<Cat> = vec![
         ("bdd", ops_bdd::checks::<CImpl>(), Some(ops_bdd::checks::<RustImpl>())),
         ("bdd_util", ops_bdd_util::checks::<CImpl>(), Some(ops_bdd_util::checks::<RustImpl>())),
         ("add", ops_add::checks::<CImpl>(), Some(ops_add::checks::<RustImpl>())),
         ("zdd", ops_zdd::checks::<CImpl>(), None),
-        ("approx", ops_approx::checks::<CImpl>(), None),
+        ("approx", ops_approx::checks::<CImpl>(), Some(ops_approx::checks::<RustImpl>())),
     ];
     println!("implementations: {} | {}   config: {cfg:?}", CImpl::NAME, RustImpl::NAME);
     let (mut tc, mut tr) = (Stats::default(), Stats::default());

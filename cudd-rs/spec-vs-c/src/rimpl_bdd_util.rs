@@ -1,7 +1,4 @@
 //! [`BddUtilOps`] for the Rust port: one-to-one with the C adapter in `ops_bdd_util.rs`.
-//!
-//! `Cudd_SplitSet` (cuddSplit.c, G5) and `Cudd_bddMinimize` (cuddGenCof.c, waits for G5)
-//! are not ported yet; they are listed in `RustImpl::UNPORTED` and their checks are skipped.
 
 use std::collections::HashMap;
 
@@ -144,8 +141,10 @@ impl BddUtilOps for RustImpl {
         let r = self.dd.get_mut().subset_with_mask_vars(f, &v, v.len() as i32, &m, m.len() as i32);
         self.keep(r)
     }
-    fn split_set(&mut self, _s: DdNode, _xvars: &[usize], _m: f64) -> Option<DdNode> {
-        panic!("not ported: Cudd_SplitSet (cuddSplit.c, package G5)")
+    fn split_set(&mut self, s: DdNode, xvars: &[usize], m: f64) -> Option<DdNode> {
+        let v = self.vars_of(xvars);
+        let r = self.dd.get_mut().split_set(s, &v, v.len() as i32, m);
+        self.keep(r)
     }
     fn foreach_cube(&mut self, f: DdNode) -> Option<Vec<(Vec<i32>, f64)>> {
         let n = self.nvars();
@@ -246,7 +245,5 @@ impl BddUtilOps for RustImpl {
     bin!(bdd_li_compaction);
     bin!(bdd_squeeze);
     bin!(bdd_interpolate);
-    fn bdd_minimize(&mut self, _f: DdNode, _c: DdNode) -> Option<DdNode> {
-        panic!("not ported: Cudd_bddMinimize (cuddGenCof.c, waits for package G5)")
-    }
+    bin!(bdd_minimize);
 }
