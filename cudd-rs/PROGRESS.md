@@ -172,6 +172,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G5-approx | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddLCache, cuddExport, cuddRead | todo | |
 | G6-dddmp | dddmp/* | todo | |
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
+| V-spec | executable spec `spec/` + `spec-vs-c/` (C and Rust adapters) | done for bdd, bdd_util, add (C and Rust); zdd, approx (C only) | Branch `trans-v2-spec`. 233 spec items, AMBIGUITIES.md 122 entries. Port divergence: `Cudd_bddIsVar(!x)` returns 1 (C: 0 via UB; doc: 0), fix suggested in api.rs:194. |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -476,6 +477,9 @@ persists across reorderings as in C.
 
 ## Design issues
 
+- V-spec: `bdd_is_var` (api.rs:194) returns 1 for a complemented projection function; C's
+  cuddAPI.c:241 reads the complemented pointer (UB) and returns 0, which the doc and the spec
+  require. Suggested core-fix: `!f.is_complement() && ...`. Found by `spec-vs-c` (`rust_port` test).
 - DESIGN §3 says hooks are closures. `Cudd_RemoveHook`/`Cudd_IsInHook` need hook identity, so
   `DD_HFP` hooks are `fn` pointers compared with `std::ptr::fn_addr_eq`. The termination
   and timeout callbacks are closures as specified.
@@ -645,3 +649,7 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   golden results. Mutation checks detected: `sort_by` instead of `util_qsort` in cuddSifting,
   EXC_PROB 0.45 in annealing, `wheel[popsize-1]` in genetic roulette, `<=` in exact's updateUB,
   exact replaced by symmetric sifting.
+- 2026-12-13 V-spec: spec conformance, default seed: C 272 names / 92 015 cases, 35 failing (all
+  documented deviations or informative); Rust (bdd, bdd_util, add) 200 names / 65 105 cases, 24
+  failing = C's set minus `cof_minterm` (C OOB, fixed in port) plus `bdd_is_var` (port divergence).
+  Seed 7 x 300 cases: 491 043 C / 480 225 Rust cases, same failing sets.
