@@ -66,6 +66,10 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | docs | crate docs, examples, publish dry-run | .temp/wt/docs | 19:52 | 20:22 | 236k | done; queued |
 | san | ASan/UBSan audit of C defects | .temp/wt/san | 20:32 | | | |
 | ergo | additive obj conveniences | .temp/wt/ergo | 20:32 | | | |
+| capi | (done) C-ABI | .temp/wt/capi | 19:52 | 20:45 | 343k | MERGED a1d8ce3 |
+| review | old-attempt review.md (text) | .temp/wt/review (read-only) | 20:56 | | | |
+| stress | stress/robustness regimes | .temp/wt/stress | 20:57 | | | |
+| g5 (flakefix) | soft counters for g1b/g5 lockstep | .temp/wt/flakefix | 20:48 | | | |
 
 The phase-B agents branch from trans-v2-core and follow `.temp/briefs/COMMON.md` (the shared brief:
 rules, gates, hazards, conflict-avoidance).
@@ -326,6 +330,10 @@ rules, gates, hazards, conflict-avoidance).
   capi e058b97 (addRestrict wired) queued, and the integrator is on it now.
   Open: g1b/g5 small-table lockstep harnesses are flaky (C keys/dead are address-dependent) → resumed the g5 agent on
   wt/flakefix to apply the shared soft-counter rule. Told ERGO that docs has merged.
+- 20:55 **capi merged** (a1d8ce3, 265/265 tests). Usage 25%, about 3–5%/h, projecting about 60–70%, well under target. Launched:
+  - REVIEW (a0985085b6840ce40): the old-attempt review.md, which the user paused at 16:xx "to translate first". The
+    translation core is done and spare budget exists, so it runs now at low priority. The reply is text; the manager saves it.
+  - STRESS (a0c691755ea705269, wt/stress): memory limits, autodyn inside ops, timeouts, large n, hooks, threads.
 
 ## Lessons (verification)
 - A C-ABI layer turns every existing C client into a differential harness. It found a silent stub (ZDD reorder no-op) that
@@ -361,6 +369,7 @@ rules, gates, hazards, conflict-avoidance).
 | 19:50 | 21% | about 3%/h for the last 40 min; projecting about 72%. Added CAPI and DOCS agents. |
 | 20:10 | 23% | 6%/h with CAPI and DOCS running; projecting about 82%. Fine; re-check 20:30. |
 | 20:30 | 24% | 3%/h; projecting about 70%. Added SAN and ERGO. |
+| 20:50 | 25% | about 3%/h recently, 5%/h on average; projecting 60–70%. Added REVIEW and STRESS. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |
