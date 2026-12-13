@@ -389,6 +389,7 @@ impl DdManager {
             shuffle_select: 0,
             shuffle_table: [0; STAB_SIZE],
             max_arena_nodes: DD_MAX_ARENA_NODES,
+            cache_misses_i: 0,
         }
     }
 
@@ -630,7 +631,8 @@ impl DdManager {
     /// if a timeout expired, or if reordering took place.
     #[doc(alias = "cuddUniqueInter")]
     pub(crate) fn cudd_unique_inter(&mut self, index: i32, t: DdNode, e: DdNode) -> Option<DdNode> {
-        if 0x1ffffi64 & (self.cache_misses as i64) == 0 && self.unique_inter_give_up() {
+        debug_assert_eq!(self.cache_misses_i, self.cache_misses as i64);
+        if 0x1ffffi64 & self.cache_misses_i == 0 && self.unique_inter_give_up() {
             return None;
         }
         if index >= self.size && !self.unique_inter_resize(index) {
@@ -793,7 +795,8 @@ impl DdManager {
     /// of an internal ZDD node; if it does not exist, it creates a new one.
     #[doc(alias = "cuddUniqueInterZdd")]
     pub(crate) fn cudd_unique_inter_zdd(&mut self, index: i32, t: DdNode, e: DdNode) -> Option<DdNode> {
-        if 0x1ffffi64 & (self.cache_misses as i64) == 0 {
+        debug_assert_eq!(self.cache_misses_i, self.cache_misses as i64);
+        if 0x1ffffi64 & self.cache_misses_i == 0 {
             if self.termination_requested() {
                 self.error_code = CuddErrorType::Termination;
                 return None;

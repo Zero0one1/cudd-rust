@@ -457,6 +457,12 @@ pub struct DdManager {
     /// Arena size limit (no C counterpart): [`DD_MAX_ARENA_NODES`]; tests
     /// lower it to exercise the failed-allocation path of `cuddAllocNode`.
     pub(crate) max_arena_nodes: usize,
+    /// `(int64_t) cacheMisses`, kept in step with `cache_misses` by
+    /// cache.rs (the only writer, as cuddCache.c is in C). The periodic
+    /// checks `(int64_t) MASK & (int64_t) cacheMisses` read it instead of
+    /// converting the double each time. `cache_misses` is always integral
+    /// and far below 2^53, so the two agree exactly.
+    pub(crate) cache_misses_i: i64,
 }
 
 /*---------------------------------------------------------------------------*/
@@ -624,7 +630,8 @@ impl DdManager {
     /// the caller must return `NULL`.
     #[inline(always)]
     pub(crate) fn check_whether_to_give_up(&mut self) -> bool {
-        if CUDD_CHECK_MASK & (self.cache_misses as i64) == 0 {
+        debug_assert_eq!(self.cache_misses_i, self.cache_misses as i64);
+        if CUDD_CHECK_MASK & self.cache_misses_i == 0 {
             if self.termination_requested() {
                 self.error_code = CuddErrorType::Termination;
                 return true;

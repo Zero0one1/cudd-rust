@@ -188,6 +188,7 @@ impl DdManager {
         self.set_min_hit(DD_MIN_HIT);
         /* Initialize to avoid division by 0 and immediate resizing. */
         self.cache_misses = (cache_size as f64 * self.min_hit + 1.0) as i32 as f64;
+        self.cache_misses_i = self.cache_misses as i64;
         self.cache_hits = 0.0;
         self.tot_cachehits = 0.0;
         /* The sum of cacheMisses and totCacheMisses is always correct,
@@ -268,6 +269,7 @@ impl DdManager {
     #[inline(always)]
     fn cache_miss(&mut self) {
         self.cache_misses += 1.0;
+        self.cache_misses_i = self.cache_misses_i.wrapping_add(1);
         if self.cache_slack >= 0 && self.cache_hits > self.cache_misses * self.min_hit {
             self.cudd_cache_resize();
         }
@@ -485,6 +487,7 @@ impl DdManager {
         let offset = (slots as f64 * self.min_hit + 1.0) as i32 as f64;
         self.tot_cache_misses += self.cache_misses - offset;
         self.cache_misses = offset;
+        self.cache_misses_i = offset as i64;
         self.tot_cachehits += self.cache_hits;
         self.cache_hits = 0.0;
         self.cache_last_inserts = self.cacheinserts - moved as f64;
