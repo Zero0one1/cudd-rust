@@ -70,6 +70,7 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | perf2 | 2nd perf pass | .temp/wt/perf2 | 21:32 | | | |
 | gaps | mutation-gap tests | .temp/wt/gaps | 21:32 | | | |
 | panic | public-API panic/robustness audit | .temp/wt/panic | 22:12 | | | |
+| spec3 | spec coverage extension | .temp/wt/spec3 | 22:33 | | | |
 | g1b (g1b-flake) | MinHammingDist harness | .temp/wt/g1b-flake | 22:05 | | | |
 | g3 (g3fix) | addApply NULL-on-reorder fix | .temp/wt/g3fix | 21:28 | | | |
 | g1a (g1a-flake) | NonSimCompose harness flake | .temp/wt/g1a-flake | 21:20 | | | |
@@ -420,6 +421,11 @@ rules, gates, hazards, conflict-avoidance).
 - 22:35 **flakefix and verif merged**; trans-v2 = cd1cbae, 326/326 tests. g3fix is HOLD again, only for its new test (strict counters
   fail at salt 79003 because of C cache hits), and was sent back for the soft rule. Integrator note: clipping AND is only
   value-checked, so its ref counts are never compared with C (a gap). Forwarded to GAPS.
+- 22:30 g1b-flake merged (cd123b7, 327 tests): the integrator confirmed with an injected leak that the constant pinning can't hide one.
+  g3fix resubmitted at 2b7788e (soft rule via captured state). Usage 33% (about 4%/h; projecting about 70–75%). Launched
+  SPEC3 (ab6b733798876d456, wt/spec3): spec items for reordering properties, dddmp round-trip, counting/IO, limits and hooks,
+  and any remaining documented functions. Added two rules to COMMON.md: rustdoc must have 0 warnings, and difftests use the
+  shared soft rule. Plan: a final synthesis agent (VERIFICATION.md, text) around 01:30–02:00.
 
 ## Lessons (verification)
 - Kani/CBMC: pure kernels prove in seconds, division doesn't scale, and the full manager is the wall (Vec heap +
@@ -468,6 +474,7 @@ rules, gates, hazards, conflict-avoidance).
 | 21:30 | 28% | 3%/h recently, 4.9%/h average; projecting about 70%. Added PERF2 and GAPS. |
 | 21:50 | 30% | 6%/h; projecting about 79%. 6 agents active. Plan a final synthesis agent around 01:00 if still under. |
 | 22:10 | 32% | 6%/h; projecting about 79%. Added PANIC. |
+| 22:30 | 33% | about 4%/h; projecting about 72%. Added SPEC3. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |
