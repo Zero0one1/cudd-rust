@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 
 use spec_vs_c::harness::{run_checks, Check};
-use spec_vs_c::{ops_add, ops_approx, ops_bdd, ops_bdd_util, ops_order, ops_zdd, CImpl, Cfg, RustImpl, Stats};
+use spec_vs_c::{ops_add, ops_approx, ops_bdd, ops_bdd_util, ops_mgr, ops_order, ops_zdd, CImpl, Cfg, RustImpl, Stats};
 
 /// Spec items where C and Rust disagree, with the reason. `(item, failing side)`.
 const DOCUMENTED_DIFFERENCES: &[(&str, &str, &str)] = &[
@@ -126,4 +126,11 @@ fn rust_zdd_crashing_checks() {
 fn rust_vs_c_order() {
     let (c, r) = run(ops_order::checks::<CImpl>(), ops_order::checks::<RustImpl>());
     compare("order", &c, &r);
+}
+
+/// Manager API: limits, error codes, hooks, parameters, variable flags.
+#[test]
+fn rust_vs_c_mgr() {
+    let (c, r) = run(ops_mgr::checks::<CImpl>(), ops_mgr::checks::<RustImpl>());
+    compare("mgr", &c, &r);
 }

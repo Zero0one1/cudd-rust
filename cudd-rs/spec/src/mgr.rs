@@ -286,7 +286,7 @@ pub fn param_range(p: Param) -> (f64, f64) {
 /// outside the manager makes setters return 0 and the typed predicates return -1.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VarFlags {
-    /// `Cudd_bddVarIsBound`.
+    /// Bound by `Cudd_bddBindVar` (see [`var_is_bound_answer`] for `Cudd_bddVarIsBound`).
     pub bound: bool,
     /// Variable type: 0 = primary input, 1 = present state, 2 = next state
     /// (`Cudd_bddIsPiVar`, `Cudd_bddIsPsVar`, `Cudd_bddIsNsVar`).
@@ -296,6 +296,19 @@ pub struct VarFlags {
     /// `Cudd_bddIsVarToBeGrouped` / `Cudd_bddIsVarHardGroup` / `Cudd_bddIsVarToBeUngrouped`
     /// as a triple of 0/1 answers.
     pub group: (i32, i32, i32),
+}
+
+/// `Cudd_bddVarIsBound(index)` as documented: 1 if the variable can be sifted (it is not
+/// bound), 0 if it is bound or the index is out of range (`M-9`: the function's name and
+/// `@brief` suggest the opposite polarity of the `@details` text).
+///
+/// > "Tells whether a variable can be sifted. This function returns 1 if a variable is
+/// > enabled for sifting.  Initially all variables can be sifted. This function returns 0
+/// > if there has been a previous call to Cudd_bddBindVar for that variable not followed by
+/// > a call to Cudd_bddUnbindVar. The function returns 0 also in the case in which the
+/// > index of the variable is out of bounds." (src_c/cudd/cuddAPI.c:4283-4291)
+pub fn var_is_bound_answer(bound: bool, valid_index: bool) -> i32 {
+    (valid_index && !bound) as i32
 }
 
 /// `Cudd_SetBackground` / `Cudd_ReadBackground`: "Sets the background constant of the
