@@ -356,9 +356,12 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
 - `cuddCacheLookup2Zdd` skips the reclaim test for a cached `DD_NON_CONSTANT` (core-fix below);
   C dereferences `Cudd_Regular(DD_NON_CONSTANT)` and crashes on the second identical
   `Cudd_zddDiffConst` (repro: `.temp/scratch-g4a/c/diffconst.c`).
-- `Cudd_zddIthVar` with a non-identity ZDD order (core-fix below): C tests the *index* against
-  `sizeZ - 1` but uses the *level* for `univ[level + 1]`, reading past `univ` or building the
-  wrong function. The port tests the level. difftest skips the C-bug cases.
+- `Cudd_zddIthVar` with a non-identity ZDD order: C tests the *index* against `sizeZ - 1` but
+  reads `univ[permZ[i] + 1]`. **C defect kept**: index `sizeZ - 1` at a level above the last
+  gets `DD_ONE` as lower part (not the i-th variable function; C is defined here, the port
+  follows it, difftest compares it, oracle_g4a expects C's family). **Deviation (C UB)**: an
+  index below `sizeZ - 1` at the last level makes C read `univ[sizeZ]`; the port uses `DD_ONE`
+  there and difftest skips that case.
 - `cuddZddIsop` with `U < L`: C prints the message and calls `exit(1)`; the port prints the same
   message and panics.
 - Division by the empty family (`Cudd_zddWeakDiv*`/`Divide*` with `g = 0`): C uses
@@ -602,7 +605,8 @@ persists across reorderings as in C.
 
 - core-fix (G4a): `DdGen` fields `pub(crate)` (ZDD path generators live in zdd_util.rs).
 - core-fix (G4a): `cudd_cache_lookup2_zdd` does not reclaim `DD_NON_CONSTANT` (C crashes there).
-- core-fix (G4a): `Cudd_zddIthVar` tests the level, not the index (C reads past `univ`).
+- core-fix (G4a): `Cudd_zddIthVar` guards C's out-of-bounds `univ[sizeZ]` read (c217036, narrowed
+  after review to the UB case only; the defined-but-wrong case keeps C's behaviour).
 - core-fix (G4a): `CacheOp::h()` tags spaced `1 << 20` apart (were 16). The two-operand hash adds
   the tag to the pseudo-pointer `index << 4`, so keys `(f, op)` and `(f - 16, op + 1)` aliased to
   the same slot in every cache size. Rust then missed where C hits; after a GC the recomputation
@@ -612,10 +616,11 @@ persists across reorderings as in C.
 - Cache hits still depend on addresses on the C side (C's heap addresses alias in other slots,
   and differ with the heap layout of the process), so a long run can legitimately see one side
   recompute what the other finds in the cache. The G4a lockstep therefore accepts a `keys`/`dead`
-  difference only when the cache statistics already differ, live node counts (BDD and ZDD) are
-  equal and both `Cudd_DebugCheck`s pass, and from then on still compares results, DAG sizes,
-  text, live counts, sizes and the ZDD order (`ZStats::diverged_at`). Seen in 2 of ~600 seeds in
-  earlier runs (heap-layout dependent), 0 in the final campaigns.
+  difference, or a different `cuddGarbageCollect` return value (nodes freed), only when the cache
+  statistics already differ, live node counts (BDD and ZDD) are equal and both
+  `Cudd_DebugCheck`s pass, and from then on still compares results, DAG sizes, text, live counts,
+  sizes and the ZDD order (`ZStats::diverged_at`). Heap-layout dependent: seed 59286 (salt
+  50000) diverged at step 2664 in 5 of 24 runs (integrator: GC return 12 vs 11 at step 2668).
 
 ## Re-running the differential tests
 
@@ -805,3 +810,9 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   only at scale 6 (seed 21 step 1581); export mask choice is invisible after the address filter by
   design, DBL_MAX_EXP-1 in the numVars=0 default is not observable. `cargo test` green, zero
   warnings.
+- 2026-12-13 (G4a, review fixes): merged trans-v2 (G1, G2, G3, G5, corefix1). `zddIthVar`
+  restored to C for the defined case (C defect kept, compared by difftest). GC return value soft
+  after cache divergence. `cargo test -p cudd -p difftest -p support-difftest` green, 0 warnings.
+  Seed 59286 (salt 50000): 15 single-seed runs + 24 runs of seeds 59200–59299 × 3000, all pass
+  (59286 diverged softly in 5 of the 24). New salts 314159 and 8675309: 300 seeds × 3000 = 900 000
+  steps each, 0 failures (soft divergence in 2 and 1 seeds), one-shot 2962 + 2953 trials.

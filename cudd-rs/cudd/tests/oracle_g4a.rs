@@ -346,7 +346,19 @@ fn new_cover_manager(nb: usize, rng: &mut Rng, shuffle: bool) -> DdManager {
     for i in 0..nz as i32 {
         let v = dd.zdd_ith_var(i).unwrap();
         dd.ref_(v);
-        let want: Fam = universe(nz).into_iter().filter(|s| s & (1 << i) != 0).collect();
+        let li = dd.read_perm_zdd(i);
+        let want: Fam = if i == nz as i32 - 1 && li < nz as i32 - 1 {
+            // C defect kept: the last index at a higher level gets DD_ONE
+            // below its node, so only variables above its level may join.
+            universe(nz)
+                .into_iter()
+                .filter(|s| {
+                    s & (1 << i) != 0 && (0..nz as i32).all(|j| j == i || s & (1 << j) == 0 || dd.read_perm_zdd(j) < li)
+                })
+                .collect()
+        } else {
+            universe(nz).into_iter().filter(|s| s & (1 << i) != 0).collect()
+        };
         assert_eq!(family(&dd, v), want, "zddIthVar({})", i);
         dd.recursive_deref_zdd(v);
     }
