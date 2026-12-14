@@ -633,6 +633,7 @@ s641: the stored text files are byte-identical to C's, and loading C's file give
 output as C. Loading a missing file prints dddmp's fatal error in both; C then crashes
 (SIGSEGV), Rust exits with status 2.
 | VERIF-1 | (no C files; `cudd/src/verif_kani.rs`, `verif/`) | partial (L1, L2, L6 proven; L3-L5 intractable with Kani, see notes) | Branch `trans-v2-verif`. Kani 0.68 / CBMC 6.11 bounded proofs. Proven for all inputs: handle algebra and the `index<<4` pseudo-pointer encoding (5 harnesses), unique-table and cache hashes stay in bounds for every valid shift plus the rehash split law (4), cache keys of 3-operand tags are injective and never equal 2-/1-operand keys, tags distinct (3); C-vs-Rust (CBMC, real C macros/sources via `-Z c-ffi`): `ddHash`, unique-table slot, both cache slots, `Cudd_ApaAdd/Subtract/Compare/ShiftRight/PowerOfTwo` (2-digit numbers) equal on all inputs, `Cudd_Prime` for p < 2^8; `Cudd_ApaShortDivision`/`IntDivision` equivalence timed out (20 min, divider circuits). Manager-level harnesses (unique-table canonicity, ite/and truth tables, GC safety) are written but out of reach: a concrete `Cudd_Init` alone costs 213 s / 3.7 GB, one symbolic `cuddUniqueInter` exceeds 8 GB. Two C defects kept (Deviations). Kani-only hook `DD_MEM_CHUNK = 16` (Design issues). Write-up: `verif/REPORT.md` |
+| V-deduct | (no C files; `verif-deduct/`) | done (feasibility study): all targets proved, except ApaIntDivision correctness (bounded/tests only) | Branch `trans-v2-deduct`. Verus 0.2026.12.06.d8ac11a (Z3 4.16.0, rustc 1.100.1 in `.temp/tools/rustup`). Unbounded deductive proofs on token-identical copies of the port (`check_sync.py`: 63 items in sync, its self-test detects 2593/2593 single-token mutations); 183 VCs, 0 errors, ~5 s. Proved for all inputs and all lengths: (a) APA add/subtract/short-division/shift-right (and in-place variants), compare, set-to-literal, power-of-two against big-integer semantics; (b) handle encoding laws (Not involution, Regular/Complement idempotent, NotCond, index/complement round trip under the 2^28 cap, ptr round trip); (c) ddHash/ddCHash/ddCHash2 < 2^(32-s) for s in 0..=31, rehash split, floor-log2 and slot bound; (d) Cudd_Random/Srandom: output range, invariant, no i32 overflow, exact Lehmer steps; find_insertion_point (the cuddUniqueInter walk): termination, sorted insertion, canonicity. ApaIntDivision: memory-safe for all inputs; exact iff divisor <= 2^21 (paper proof + 6M-step tests; reproducer at 2^21+1); the Kani step proof timed out at 30 min. Finding: Srandom(+-2147483563) is silently Srandom(1) (C too). No port bug. TCB: wrapping_neg spec, f64 helper external_body, DdNode Eq/Ord stated as manual impls. Write-up: REPORT.md (returned to the manager as text) |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -1959,3 +1960,19 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   cudd + difftest tests, difftests at default salt and salt 90417 (difftest 300+200 seeds, g3 200, g4a/g4b).
   Final: workspace 0 warnings (release + debug), `cargo test --workspace --release` 313 passed / 0 failed.
   `bench/RESULTS.md` "Pass 2".
+- 2026-12-14 (V-deduct, branch `trans-v2-deduct`): deductive verification feasibility study with Verus
+  0.2026.12.06.d8ac11a. The prebuilt zip plus pinned rustc 1.100.1 took about 5 min to install (isolated
+  RUSTUP_HOME under `.temp/tools`). `verif-deduct/`: token-identical annotated copies of 63 port items, kept in
+  sync by `check_sync.py` (self-test 2593/2593 mutations detected). `run_verus.sh`: 183 verified, 0 errors,
+  about 5 s, 0.45 GB.
+  Proved, unbounded:
+  - all APA helpers except ApaIntDivision (functional spec over digit arrays);
+  - the handle algebra;
+  - the hash range for every shift, plus rehash split and slot bound;
+  - Cudd_Random/Srandom range, invariant and exact LCG steps;
+  - the cuddUniqueInter insertion walk (termination, sorted insertion, canonicity).
+  ApaIntDivision is exact iff divisor <= 2^21: paper proof, plus `verif-deduct/kani` tests over 6M steps
+  (adversarial and random), plus a reproducer `0x00200000_ffffffff / 0x200001` that gives q=0, r=0.
+  The Kani step proof timed out (30 min, CBMC FP division).
+  Finding: `Cudd_Srandom(+-2147483563)` is equivalent to seed 1 (C too, checked on libcudd.a).
+  No port bug; library unchanged. Journal: `journal/deduct.md`.
