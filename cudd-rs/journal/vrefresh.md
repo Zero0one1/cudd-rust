@@ -1,6 +1,6 @@
 # Journal: VREFRESH (refresh stale "pending/unmerged" markers in VERIFICATION.md, EXPERIMENT.md, README.md)
 
-**Status:** in progress. Branch trans-v2-vrefresh (from trans-v2 2720c14), worktree .temp/wt/vrefresh.
+**Status:** DONE (commits 304baec, 6582e47; not pushed). Branch trans-v2-vrefresh (from trans-v2 2720c14), worktree .temp/wt/vrefresh.
 Docs only. Sources: `git log --merges --first-parent trans-v2`, HANDOFF §1, MANAGER events to 06:35,
 PROGRESS Integration log (stacks 2-6), verif-sweep/REPORT.md, verif/MUTATION_REPORT.md (Round 2),
 bench/RESULTS.md (PERF3), journal/appdiff.md and PROGRESS "V-appdiff".
