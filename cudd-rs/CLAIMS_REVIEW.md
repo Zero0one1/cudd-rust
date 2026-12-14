@@ -119,6 +119,9 @@ Every OVERCLAIM, WRONG, UNSUPPORTED and STALE row is fixed on `trans-v2-review2`
    272 / 92,015). `rust_port.rs` documents 3 C-only differences, so Rust = C − 3 = 55 is more plausible. VERIFICATION.md
    now quotes the total row and names the discrepancy. One `cargo run --release -p spec-vs-c --bin conformance` settles
    it (not run here, to save build time).
+   **Resolved (SYNTH, 04:15):** SPEC3 re-ran the conformance run and corrected the REPORT on trans-v2-spec4 9edf869:
+   432 distinct names, 127,997 cases, C 58 and Rust 55. The rows sum to 434 because two names are each in two
+   categories. VERIFICATION.md now quotes these numbers without the caveat.
 2. **The `keys - dead` harnesses** (G3 odd seeds, g1a ADD-restrict, g4a) still use the live measure that the
    integrator rejected for flakefix as GC-timing dependent. The docs now say so; whether to migrate them to
    `check_counters_soft` is a code decision.

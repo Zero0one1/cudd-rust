@@ -309,9 +309,11 @@ the full testobj (603 lines) are identical to C (`run_upstream.sh`, PROGRESS cap
 - `AMBIGUITIES.md` with 170 entries, 27 of them at least partly open.
 
 `spec-vs-c` runs the same checks on C and on the port. Results (spec/REPORT.md §3):
-- the default run over all ten categories has 433 names and 127,997 cases; C fails 58 names, Rust 56
-  (the total row of spec/REPORT.md §3.1; its category rows add up to 432 names, 127,357 cases and
-  55 Rust failures, a discrepancy still to be resolved);
+- the default run over all ten categories covers 432 distinct names and 127,997 cases; C fails 58
+  names and Rust 55. The category rows sum to 434 names because `bdd_and_limit` and `zdd_dag_size` are
+  each listed in two categories. These are the corrected totals of spec/REPORT.md §3.1, on
+  trans-v2-spec4 9edf869 (queued for merge). An earlier total of 433 / Rust 56 was a counting error:
+  names containing spaces were dropped, and the Rust figure was a stale sum;
 - the C and Rust failing sets differ only in documented items: `cof_minterm`, `zdd_divide` and
   `zdd_divide_f` fail only in C (C bugs the port fixes);
 - the `tests/rust_port.rs` gate fails if the sets ever diverge.
