@@ -93,6 +93,9 @@ rules, gates, hazards, conflict-avoidance).
 
 ## Lessons (process)
 
+- Disk: about 20 parallel worktrees with debug and release builds can eat 20 GB/h. Make every agent run `cargo clean` when it finishes, and check `df` every tick.
+- The integrator merges in the main checkout. The manager must not `git pull` there during a merge; use `git ls-remote` to check, and commit only between merges.
+
 - When many agents fix bugs in parallel, keep a shared "pending fixes on unmerged branches" list. Without one, later agents re-fix the same bugs; the hook walk was fixed 3 times.
 
 - Agent memory lived only in transcripts and final reports. Make each agent keep a committed journal file from the start; it allows resuming and auditing.
@@ -479,6 +482,18 @@ rules, gates, hazards, conflict-avoidance).
 - 02:20 Usage 43% (6%/h; projecting about 65%). AUDIT2 and AUDITZ were re-fixing bugs already fixed on unmerged branches (panic's SwapVariables n<0; the hook walk,
   now found 3 times). Wrote .temp/briefs/PENDING_FIXES.md (the unmerged fixes) and told them about it. Launched AUDITR (reordering algorithms),
   AUDIT5 (G5 approx/decomp/export plus dddmp) and SYNTH (journal back-fill, VERIFICATION.md, EXPERIMENT.md; update round at 04:30).
+
+- 02:25–02:50 The user OK'd replacing the trans-v2 root README (a44cb59). **AUDITZ done** (about 150 ZDD functions). New port bug in addMultiplicityGroups (e03fea3); the hook walk was its 3rd independent find. Round 2: ZDD reorder coverage gaps, plus salt() rejecting unparseable values (a hex salt silently became 0). **SYNTH pass 1 done**: 30 back-filled journals, VERIFICATION.md, EXPERIMENT.md, README/lib.rs/DESIGN_OBJ status fixes (91e253d, docs-only, queued). It counts 18 port bugs found by verification (12 merged); only 3 of the 12 were caught by their package's own gates.
+- **panic HOLD**: the fuzzers fail at fresh salts:
+  - a fuzz_api hang after autodyn at 82007;
+  - the odd-sizeZ cover-op panic (C UB, misclassified);
+  - a group.rs negative index (possibly a port bug);
+  - an infallible dddmp loader allocation.
+  Routed to PANIC. Pre-existing: lockstep_g1b_small_tables at salt 82003 aborts on a C assert in Mtr_PrintGroupedOrder; routed to g1b (wt/g1b-assert).
+- 02:50 The user flagged disk (98G free). Ran cargo clean on audit, spec3, stress and defects (17 GB) and manager-clean-scratch-4.py, reaching 112G. Then cov-drop-profraw and integrator-cleanup2 brought it to 129G. Added a DISK rule to COMMON.md; told AUDIT5 to clean its 14.6 GB target. The user asked whether all 71k lines are translated: yes, all of src_c (115k lines with comments and tests). coverage.py gives 98.7% of the 56.7k lines of C function code; the rest is allocator/st-callback helpers, C++ overloads, and types/macros folded into other constructs.
+- 03:00 **COV done**: lines 85.96% → 90.38%, never-run public functions 518 → 19, (b)-class untested lines 2205 → 649; no port bugs. It found a C infinite loop in ZDD SYMM_SIFT_CONV under group trees, a bddFixTree OOB print, and a window.rs debug_assert that C DD_DEBUG also fails. Decisions: break the hang only if C-identical where C terminates; make the print defined; drop the assert; fix the obj-layer bugs. Round 2 is running.
+- Lesson: the integrator merges in the main checkout, so the manager must not `git pull` there while a merge is in progress (a collision happened at 02:55, nothing lost).
+- 03:05 spec3 merged (8190c57) and defects merged (2a58e8f); trans-v2 is at ef721fd. The integrator is now gating stress, then audit (keeping a single run_hooks). g1b-assert fixed the 82003 C-assert harness issue (faaa812); it was asked to also guard the main lockstep loop.
 
 ## Lessons (verification)
 
