@@ -39,3 +39,24 @@ Append-only. Newest status first in this header; entries below in time order.
   branch is dead in C too (only caller Cudd_bddIteConstant returns DD_NON_CONSTANT first).
   (3) cuddDestroySubtables is not transactional: a busy variable found after others were already
   dereferenced leaves those projections dead (same in C and Rust; internal function, testcudd only).
+
+## 2026-12-14 02:18 UTC — reorder corner cases, a C hang, obj wrappers
+- difftest/tests/cov_reorder.rs: generic scenario (trait Side for C and Rust) over symmetric-rich
+  functions (thresholds, parity with a complemented var, sums of pair products): BDD SymmSift(Conv),
+  GroupSift(Conv) with group trees, Window*Conv, Sift, LinearConverge, siftMaxSwap/siftMaxVar limits;
+  ZDD symm/sift/linear with ZDD trees, BDD tree + bddRealign (cuddBddAlignToZdd/bddFixTree). 40+30 seeds,
+  salts 0/1/2/3/77 at scale 3 all equal to C.
+- C DEFECT found: Cudd_zddReduceHeap(SYMM_SIFT_CONV) inside a ZDD group tree can loop forever in
+  cuddZddSymmSummary (convergence pass iterates min(siftMaxVar, nvars) entries of var[] instead of
+  classes, so stale entries sift variables outside [lower,upper]; BDD version uses classes). Port is
+  faithful and hangs too. Reproducer verif-cov/zdd_symm_conv_hang.c (seed 27 hangs, 39/40 finish).
+  Located with a temporary loop-counter patch (reverted); a temporary min(.., classes) patch made the
+  hanging seed finish (reverted). Test avoids that combination; left for the manager to decide.
+- C DEFECT: bddFixTree/zddFixTree also recompute the ROOT's low from perm[root->index], so after
+  alignment the root may start at level > 0 and span past size; Cudd_PrintGroupedOrder then reads
+  invperm out of bounds in C (garbage "0,0,53") and the port panics (index out of bounds). Test
+  compares the tree shape instead.
+- Dead end: gdb (can't read /proc/pid/mem in this sandbox) and perf (no linux-tools) unusable.
+- Subagent wrote cudd/tests/obj_cov.rs (24 tests, 22 run + 2 ignored C/C++ defects): 536/539 never-run
+  obj rows now covered. Defects kept: EpdMultiply debug_assert on ADD zero leaf (epd.c:172),
+  Cudd::Hamming passes ADDs to Cudd_addHamming (needs BDD vars) -> C UB / Rust panic.
