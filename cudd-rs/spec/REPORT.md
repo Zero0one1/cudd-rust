@@ -4,6 +4,8 @@ Date: 2026-12-13. Branch `trans-v2-spec`, first written against `trans-v2` at 5a
 ADD, reordering). Updated on `trans-v2-spec2` (a7d40ed): Rust adapters for every category, including
 approximation, `Cudd_addRestrict` (G1a-r) and ZDD (G4a). ZDD reordering (G4b) is not merged yet.
 (The spec agent wrote this; the manager committed it because subagents can't write report files.)
+Updated on `trans-v2-spec3` (2026-12-14): four new categories (reordering/order, manager and limits,
+dddmp, printing/dumping), run on C and on Rust, and one port bug found and fixed (`Cudd_DumpBlif`, §3.3 item 5).
 
 ## 1. What this is
 
@@ -15,7 +17,7 @@ approximation, `Cudd_addRestrict` (G1a-r) and ZDD (G4a). ZDD reordering (G4b) is
   - a **function** where the documentation determines the result;
   - a **relation** `*_ok(inputs, result)` where the documentation only constrains it.
 - Every item quotes the C doc comment it formalises (`src_c/cudd/<file>.c:<line>`).
-- **`spec/AMBIGUITIES.md`** has 122 entries (G 3, B 23, U 28, A 27, Z 26, P 15). Each covers a place where the docs are vague, contradictory or silent. It says what the spec chose and whether the C code resolved the question. 21 entries are at least partly open.
+- **`spec/AMBIGUITIES.md`** has 159 entries (G 3, B 23, U 28, A 27, Z 26, P 15, O 11, D 7, I 10, M 9). Each covers a place where the docs are vague, contradictory or silent. It says what the spec chose and whether the C code resolved the question. 25 entries are at least partly open.
 - **`spec-vs-c/`** checks implementations against the spec on seeded random inputs plus edge cases.
   - The interface is `DdImpl` plus one `*Ops` trait per category.
   - `CImpl` implements it through FFI to `.temp/cinstall/lib/libcudd.a`. This is the only `unsafe` code.
@@ -25,7 +27,7 @@ approximation, `Cudd_addRestrict` (G1a-r) and ZDD (G4a). ZDD reordering (G4b) is
 Run:
 
 ```
-cargo run --release -p spec-vs-c --bin conformance [bdd bdd_util add zdd approx] [--c-only|--rust-only]
+cargo run --release -p spec-vs-c --bin conformance [bdd bdd_util add zdd approx order mgr dddmp io] [--c-only|--rust-only]
 cargo test --release -p spec-vs-c                               # per-category C tests + rust_port
 cargo test --release --no-fail-fast -p spec-vs-c -- --ignored   # strict deviation tests (all fail)
 SPEC_SEED=7 SPEC_CASES=300 ...                                  # also SPEC_NMAX, SPEC_NMAX_SLOW
@@ -42,16 +44,24 @@ The default config is seed 2026 with 40 cases per variable count, n = 0..8. Expe
 | `add` | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddBridge, cuddCompose (ADD), cuddGenCof (ADD) | 66 | 4 | 55 |
 | `zdd` | cuddZddFuncs, cuddZddSetop, cuddZddIsop, cuddZddCount, cuddZddMisc, cuddZddPort, cuddZddUtil | 33 | 5 | 35 |
 | `approx` | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddClip, cuddDecomp | 26 | 20 | 23 |
-| **total** | | **233** | **60** | **228** |
+| `order` | cuddReorder, cuddAPI (order, groups, autodyn, realign), cuddZddReord, cuddGroup, cuddZddGroup, cuddLinear, cuddSymmetry, cuddWindow, cuddAnneal, cuddGenetic, cuddExact | 18 | 4 | 20 |
+| `mgr` | cuddAPI (parameters, limits, hooks, error codes, variable flags and binding), cuddBddIte (AndLimit) | 13 | 2 | 46 |
+| `io` | cuddUtil (Print*), cuddExport (Dump*, FactoredFormString), cuddZddUtil, cuddEssent (two-literal clauses) | 23 | 6 | 18 |
+| `dddmp` | dddmpStoreBdd, dddmpLoad, dddmpStoreCnf, dddmpLoadCnf, dddmpUtil (header) | 11 | 1 | 6 |
+| **total** | | **298** | **73** | **309** |
 
 Priority (a) is the `bdd` and `bdd_util` rows: BDD core, abstraction, compose, cofactor, generalized cofactors, counting and support. It is complete for the assigned functions.
 
+The last column counts `Cudd_*`/`Dddmp_*` names quoted in the module; the total counts distinct names (81 are new). The four new modules have 65 items:
+- `order`: permutations under `Cudd_ShuffleHeap`/`Cudd_ReduceHeap` for every method (BDD and ZDD), function preservation, group trees, realignment, automatic reordering, reordering counters and limits;
+- `mgr`: parameter set/read round trips, `*Limit` and `maxLive`, hooks, the termination callback and time limit, error codes, variable flags and binding;
+- `io`: printers and dumpers, read back by parsers in the spec (minterm/cover listings, PrintDebug, factored forms, DDcal, BLIF, dot);
+- `dddmp`: store-then-load identity in text and binary mode, header fields, the variable-matching modes, CNF store and load.
+
 Not specified:
-- printing and dumping;
-- file readers (`Cudd_addRead`, `Cudd_addHarwell`);
-- reordering and grouping;
-- manager statistics;
-- dddmp.
+- file readers (`Cudd_addRead`, `Cudd_addHarwell`, `Cudd_bddRead`);
+- the remaining exporters and dddmp formats (`Cudd_DumpDaVinci`, `Cudd_zddPrintCover`, `Dddmp_Text2Bin`/`Bin2Text`, prefix/BLIF/SMV store, `Dddmp_cuddBddArrayLoadCnf`, `Dddmp_cuddHeaderLoadCnf`);
+- reordering reports and statistics printers (`Cudd_StdPreReordHook`, `Cudd_PrintGroupedOrder`, `Cudd_PrintLinear`, ...).
 
 ## 3. Conformance results
 
@@ -64,12 +74,17 @@ Not specified:
 | add | 74 / 25 268 / 9 | 74 / 25 268 / 9 |
 | zdd | 32 / 11 715 / 3 | 32 / 11 715 / 1 |
 | approx | 35 / 13 097 / 8 (4 of them "informative") | 35 / 13 097 / 8 (same 4 informative) |
-| **total** | 272 / 92 015 / 35 | 272 / 92 015 / 33 |
+| order | 80 / 18 566 / 9 | 80 / 18 566 / 9 |
+| mgr | 16 / 1 394 / 3 | 16 / 1 394 / 3 |
+| dddmp | 26 / 5 576 / 5 | 26 / 5 576 / 5 |
+| io | 16 / 5 904 / 2 | 16 / 5 904 / 2 (4 before the `Cudd_DumpBlif` fix) |
+| **total** | 410 / 123 455 / 54 | 410 / 123 455 / 52 |
 
 - **Names** are recorded spec items, including edge-case sub-items such as `inequality/N=0` or `add_round_off@second_n`.
-- **Rust now runs every name** (since a7d40ed). Rust fails 33 names in total, C fails 35: see §3.2.
+- **Rust now runs every name** (since a7d40ed). Rust fails 52 names in total, C fails 54: see §3.2. The 19 failing names of the four new categories are the same on both sides.
+- **Crash-only items** run in a child process on both sides: `zdd_group_tree@symm_sift_conv` (order) and `dddmp_load_cnf@constant` (dddmp).
 - **Informative names:** `approx/informative:*` names measure properties the docs do not promise. They never count as deviations.
-- **Larger run:** seed 7 with 300 cases per n covers all categories with 680 389 cases on each side; C fails 37 names and Rust fails 35. The differences are exactly the four items of §3.3.
+- **Larger run:** seed 7 with 300 cases per n covers the first five categories with 680 389 cases on each side; C fails 37 names and Rust fails 35. The differences are exactly the four items of §3.3. The four new categories and the `rust_port` gate also pass at seed 7 (default case counts).
 
 ### 3.2 C and Rust side by side (every failing name; default config, pass/fail)
 
@@ -100,12 +115,27 @@ Not specified:
 | subset_short_paths, superset_short_paths | 341/28, 694/26 | 341/28, 694/26 | both: C bug (hardlimit not enforced), kept |
 | subset_compress, superset_compress | 361/8, 351/9 | 361/8, 351/9 | both: inherited from ShortPaths (threshold 0) |
 | approx informative rows (biased_under_approx, subset_heavy_branch, subset_short_paths ×3, bdd_clipping_and_abstract) | | | identical counts on both sides |
+| reduce_heap@symm_return, zdd_reduce_heap@symm_return | 5/200, 0/200 | 5/200, 0/200 | both: C vs doc (returns 1, not 1 + number of symmetric variables) |
+| zdd_reduce_heap@linear, @linear_converge | 51/21, 48/24 | 51/21, 48/24 | both: C bug (ZDD linear sifting changes the family), kept |
+| zdd_group_tree@linear, @linear_converge | 49/11, 56/4 | 49/11, 56/4 | both: same C bug, kept |
+| zdd_realign@shuffle_heap | 14/41 | 14/41 | both: ambiguity O-11 (realignment only in ReduceHeap) |
+| max_reorderings_zdd | 0/67 | 0/67 | both: C vs doc (the limit is ignored by `Cudd_zddReduceHeap`) |
+| autodyn@small_threshold | 19/22 | 19/22 | both: C bug (NULL with error code 0), kept |
+| bdd_and_limit, max_live | 3/38, 3/38 | 3/38, 3/38 | both: C vs doc (limits checked only when the free list is empty; M-2) |
+| bdd_var_is_bound | 8/320 | 8/320 | both: C vs doc (polarity; M-9) |
+| dddmp_load@matchauxids_text, _binary | 166/30, 143/21 | 166/30, 143/21 | both: C bug (dddmpLoad.c:764-766), kept |
+| dddmp_store_cnf@node | 235/52 | 235/52 | both: C bug (non-identity order), kept |
+| dddmp_store_cnf@constant | 1/40 | 1/40 | both: C vs doc (`p cnf -1 0`, no clauses, for 0 and 1) |
+| dddmp_load_cnf@mode0 | 5/200 | 5/200 | both: C vs doc (NULL roots) |
+| dump_factored_form | 213/156 | 213/156 | both: C bug (`(` for `)`), kept |
+| print_debug@zero | 9/360 | 9/360 | both: C vs doc (I-10) |
+| dump_blif, dump_blif_body | 369/0, 369/0 | 369/0, 369/0 | **was Rust only: port bug** (275/94 and 269/100), fixed (§3.3 item 5) |
 
 Everything else passes for both implementations. `tests/rust_port.rs` turns this table into a regression gate. It fails if C and Rust ever fail different names, apart from the documented differences of §3.3. It also fails when a documented difference stops occurring, so the list cannot go stale. The unported list is empty. C's crashing ZDD checks (`zdd_diff_const_repeat`, where C segfaults; `zdd_vars_from_bdd_vars` with 0 BDD variables and m > 1, UB in C) run in-process for Rust and pass (328/0 and 80/0).
 
 ### 3.3 Rust port findings
 
-Out of 272 spec items, C and Rust differ on four. Three are C defects the port fixes (`cof_minterm`, `zdd_divide`, `zdd_divide_f`); one is a port gap (`zdd_vars_from_bdd_vars`). A fifth difference (`bdd_is_var`) was a port bug, fixed after the spec found it.
+Out of the 272 spec items of the first five categories, C and Rust differ on four. Three are C defects the port fixes (`cof_minterm`, `zdd_divide`, `zdd_divide_f`); one is a port gap (`zdd_vars_from_bdd_vars`). A fifth difference (`bdd_is_var`) was a port bug, fixed after the spec found it.
 
 1. **`Cudd_bddIsVar` on a complemented projection function (port divergence).**
    - `bdd_is_var(!x)` returns 1 in Rust. C returns 0, and the spec (B-21) requires 0.
@@ -128,6 +158,13 @@ Out of 272 spec items, C and Rust differ on four. Three are C defects the port f
    - Cause: the branch is a `TODO(G4b)` stub in `cudd/src/cudd/api_zdd.rs`. C builds a permutation and calls `Cudd_zddShuffleHeap` (cuddAPI.c:446-464), which comes with ZDD reordering (G4b). nanotrav's C17 and s641 golden tests fail on the same stub.
    - The gate records it as a Rust-side difference to remove when G4b lands.
 
+5. **`Cudd_DumpBlif` / `Cudd_DumpBlifBody` node names (port bug, fixed).**
+   - C names a node `(ptruint) f / sizeof(DdNode)` in hex, a large heap-derived number. The port used its small arena index (`plain_id` in `cudd/src/cudd/export.rs`).
+   - Without `inames`, inputs are named by their decimal index. A node could then get the name of an input: the constant node (arena index 1) was named `1`, like input 1, so the network read back computed another function.
+   - Reproducer: n = 2, f = `Tt{n=2, 1011}`, no inames: the dump contains `.names 1` (the constant) and `.names 1 1 1 6`, and the network read back is `x0`. Rust failed 94 of 369 cases of `dump_blif` and 100 of `dump_blif_body`; C passes all.
+   - **Fixed** by the `core-fix:` commit on `trans-v2-spec3`: the unmasked IDs are offset by `0x2aaa_aaaa_0000`, so every ID has the hex digit `a` in its high part (close to C's heap addresses) and can no longer be read as an input index or another small name. The ignored reproducer is now the regression test `rust_dump_blif_regression` (`tests/io.rs`), and the two documented differences are gone from the gate.
+   - The other exporters were checked for the same collision. `Cudd_DumpDot`, `Cudd_zddDumpDot` and `Cudd_DumpDaVinci` print masked IDs as quoted `"0x..."` strings, `Cudd_DumpDDcal` as `n0x...`, dddmp as `node<hex>`, and `Cudd_PrintDebug` only prints IDs as information; none of them can collide with an input name. `Cudd_DumpFactoredForm` names no nodes.
+
 There is no other difference in 92 015 Rust cases (680 389 with seed 7). The port reproduces every ADD defect of C case for case, including the cache-key bugs and the CountMinterm constant-table pollution. This is strong evidence that the port is faithful on these packages.
 
 The approximation package matches C case for case, including the clipping functions whose results depend on cache contents, and the shared ShortPaths hardlimit bug.
@@ -136,7 +173,7 @@ The approximation package matches C case for case, including the clipping functi
 
 ## 4. C deviations from the documentation, with reproducers
 
-Every item below has an `#[ignore]`d strict test in `spec-vs-c/tests/<category>.rs`. There are 30 such tests, and all of them fail when run with `--ignored`. Crash reproducers run in a child process.
+Every item below has an `#[ignore]`d strict test in `spec-vs-c/tests/<category>.rs`. There are 51 such tests (30 before `trans-v2-spec3`), and all of them fail when run with `--ignored`. Crash reproducers run in a child process. Standalone C reproducers for §4.6-4.9 are in `.temp/scratch-spec3/c/`.
 
 ### 4.1 BDD core (`tests/bdd.rs`)
 
@@ -240,6 +277,52 @@ Every item below has an `#[ignore]`d strict test in `spec-vs-c/tests/<category>.
    - Standalone reproducers: `.temp/scratch-spec/approx-c/t2.c` and `t3.c`.
 2. **`threshold = 0` makes ShortPaths and Compress fail.** They return NULL with `CUDD_INTERNAL_ERROR` ("All computations are bogus", cuddSubsetSP.c:384), although 0 is a valid answer.
 
+### 4.6 Reordering (`tests/order.rs`)
+
+C and Rust fail identically on every item; the port keeps the C behaviour.
+
+1. **`Cudd_ReduceHeap` / `Cudd_zddReduceHeap` with `CUDD_REORDER_SYMM_SIFT[_CONV]` return 1 (C vs doc).**
+   - Doc: "1 plus the number of symmetric variables" (cuddReorder.c:119-121).
+   - `cuddTreeSifting` discards the count returned by `cuddSymmSifting`. It fails 200 of 205 BDD cases and all 200 ZDD cases.
+2. **ZDD linear sifting changes the families (C bug).**
+   - `Cudd_zddReduceHeap` accepts `CUDD_REORDER_LINEAR[_CONVERGE]`, which is not in its documented method list. `cuddZddLinearSifting` applies linear transformations, so the stored ZDDs no longer denote the same families.
+   - Reproducer (`zlin.c`): {{x0, x1}} becomes {{x0}}. Fails 21/72 and 24/72 cases, and 11/60 and 4/60 under a ZDD group tree.
+3. **`zdd_realign@shuffle_heap` (ambiguity O-11).** `Cudd_zddRealignEnable` says ZDDs are realigned "after the BDDs have been reordered", but only `Cudd_ReduceHeap` realigns (cuddReorder.c:245); `Cudd_ShuffleHeap` never does.
+4. **Automatic ZDD reordering ignores `Cudd_SetMaxReorderings` (C vs doc).** The automatic ZDD trigger (cuddTable.c:1450) does not test `maxReorderings`. Fails all 67 cases.
+5. **Automatic reordering with fewer than 10 live nodes (C bug).**
+   - When the threshold is reached with fewer than 10 live nodes, `cuddUniqueInter[Zdd]` calls `Cudd_[zdd]ReduceHeap(..., 10)`. That returns 1 without reordering (cuddReorder.c:142), `reordered` stays 0, and the operation returns NULL with error code `CUDD_NO_ERROR` (cuddTable.c:1188-1200, 1449-1460).
+   - Reproducer: `autodyn.c`. Fails 22 of 41 cases.
+6. **Crash: `Cudd_zddReduceHeap(CUDD_REORDER_SYMM_SIFT_CONV)` under a ZDD group tree allocates without bound (C bug).**
+   - Example: 5 ZDD variables, order [2,1,3,0,4], groups {4} and {3,0} fixed, {2,1} default. C ends with "CUDD: out of memory"; the port aborts the same way.
+   - Reproducer: `zsym.c`. It runs in a child process with `ulimit -v`.
+
+### 4.7 Manager and limits (`tests/mgr.rs`)
+
+1. **`Cudd_bddAndLimit` and `Cudd_SetMaxLive` are not enforced (C vs doc, M-2).**
+   - The limit (as `maxLive`) is only checked when the node free list is empty (`cuddAllocNode`, cuddTable.c:234-249).
+   - `Cudd_bddAndLimit` with limit 21 returns a result that needed 75 new nodes, with `CUDD_NO_ERROR`. After `Cudd_SetMaxLive(245)`, 298 nodes are live after a call. Each fails 38 of 41 cases.
+2. **`Cudd_bddVarIsBound` has the opposite polarity (C vs doc, M-9).**
+   - Doc: "returns 1 if a variable is enabled for sifting" (cuddAPI.c:4283-4291). C returns the `bindVar` flag: 1 after `Cudd_bddBindVar`, 0 initially.
+   - Reproducer: `bind.c`. Fails 320 of 328 cases.
+
+### 4.8 dddmp (`tests/dddmp.rs`)
+
+1. **`DDDMP_VAR_MATCHAUXIDS` matches only some variables (C bug).**
+   - The inverse aux-id table is built only for reading-manager variables whose index occurs in the file's support (dddmpLoad.c:764-766, `invauxids[varmatchauxids[Hdr->ids[i]]]`).
+   - A stored variable whose aux id belongs to another reading variable is "not found" and matched by ID. Fails 30 (text) and 21 (binary) cases.
+2. **`Dddmp_cuddBddStoreCnf(DDDMP_CNF_MODE_NODE)` with a non-identity order writes wrong clauses (C bug).**
+   - Reproducer: f = `!x0 & !x1` with order [1,0] gives the single clause `-3` (`cnfnor.c`, `SHUF=1`). Fails 52 of 287 cases.
+3. **The CNF of a constant is `p cnf -1 0` with no clauses (C vs doc).** The constant 0 is stored as a satisfiable, empty CNF, and the header is not DIMACS.
+4. **`Dddmp_cuddBddLoadCnf` mode 0 returns `DDDMP_SUCCESS` with `nRoots = 1` but a NULL root array (C vs doc, dddmpLoadCnf.c:79-85).**
+5. **Crash: loading the CNF file stored for a constant.** C allocates a negative size ("CUDD: out of memory allocating 18446744073709551612 bytes") and exits; the port panics (`load_cnf.rs`). Reproducer: `cnfconst.c`, child-process test.
+
+### 4.9 Printing and dumping (`tests/io.rs`)
+
+1. **`Cudd_DumpFactoredForm` closes a parenthesised complemented ELSE factor with `(` (C bug).**
+   - Example: `f0 = x0 * (x1 * x2) + !x0 * !(x1 * x2(`.
+   - Source: cuddExport.c:1387. The string version, `Cudd_FactoredFormString` (cuddExport.c:1478), is right. Fails 156 of 369 cases.
+2. **`Cudd_PrintDebug` of the zero DD prints `: is the zero DD` (C vs doc, I-10).** It prints neither the documented statistics nor the products or node list (cuddUtil.c:329-333).
+
 ## 5. Ambiguities (summary; details in `AMBIGUITIES.md`)
 
 Priority (a) covers the B and U sections, 51 entries. 41 are resolved from the C code or the doc, and 10 are at least partly open:
@@ -253,6 +336,14 @@ Priority (a) covers the B and U sections, 51 entries. 41 are resolved from the C
 - U-15: SplitSet with an infeasible m;
 - U-16: the ForeachPrime irredundancy contradiction;
 - U-28: "small" in Squeeze and Minimize.
+
+The `trans-v2-spec3` sections add 37 entries (O 11, D 7, I 10, M 9). 33 are resolved from the C code, and 4 are at least partly open:
+- O-11: ZDD realignment after `Cudd_ShuffleHeap`;
+- I-10: `Cudd_PrintDebug` of the zero DD;
+- M-2: how hard the `*Limit` and `maxLive` limits are;
+- M-9: `Cudd_bddVarIsBound` polarity.
+
+The output formats of all printers and dumpers are undocumented (I-1), so the `io` checks parse each output and compare the denoted functions, not the text.
 
 Patterns that recur across all categories:
 
@@ -326,6 +417,6 @@ The `rust_port` test makes this classification permanent.
 ## 7. Limitations
 
 - **Small sizes only:** n <= 8, or 12 for the limit checks. Behaviour that needs large DDs or memory pressure is not exercised: timeouts, `maxLive`, real `limit` enforcement.
-- **Identity variable order** except where a check shuffles explicitly. Reordering is not specified.
+- **Identity variable order** except where a check shuffles explicitly. Reordering is specified only by its documented effects (`order`): functions preserved, a valid permutation, groups and counters. The quality of the order found is not checked.
 - **Quality claims are not enforced.** Relations accept every result the doc allows, so claims such as "small" or "tries to" are only measured, as informative rows.
-- **Rust adapters are complete** for every category. ZDD reordering is not specified (see the identity-order limitation).
+- **Rust adapters are complete** for every category.
