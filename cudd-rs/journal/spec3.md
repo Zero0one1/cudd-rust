@@ -1,7 +1,7 @@
 # SPEC3 journal (branch trans-v2-spec3)
 
-**Now:** priority 5, the uncovered public functions (about 2 h box). I'm writing the new spec module `spec/src/extra.rs` and the new conformance category `extra`.
-**Up to:** step 1 (the DumpBlif core fix) and step 2 (REPORT.md) are committed (b4aa101, d72286a) and reported to the coordinator.
+**Now:** P5 is done. The `extra` category is committed (a30cb2c, 0e84020) and REPORT.md is updated. Final report to the coordinator is next.
+**Up to:** all three follow-ups are done; nothing is pushed.
 
 Entries are append-only, newest at the bottom.
 
@@ -44,3 +44,27 @@ Plan for P5:
   - HeaderLoadCnf.
 - Category `extra`: ops_extra.rs (C), rimpl_extra.rs (Rust), tests/extra.rs, and a rust_port entry.
 - Early C observations: the SMV store omits `;` after DEFINE lines. zddPrintCover prints '@' when T == E (a redundant cover). Both are to be confirmed by the checks.
+
+## 2026-12-14T02:05Z — P5 done (extra category)
+
+- Commits:
+  - a30cb2c: spec::extra and the conformance category `extra` (C and Rust), with tests/extra.rs, a rust_port entry and X-1..X-9.
+  - 0e84020: Cudd_addHarwell and Cudd_PrintGroupedOrder, with X-10 and X-11.
+- Totals: 23 names, 4 542 cases. C and Rust fail the same 4 names.
+- Findings (C bugs, all kept by the port):
+  - zddPrintCover prints '@' when a ZDD node has equal children (a redundant cover).
+  - Mtr_PrintGroupedOrder misses the ',' after a group followed by exactly one level (mtrGroup.c:658).
+  - The SMV store is not valid SMV: no ';' on DEFINE lines.
+  - ArrayStoreCnf writes .nsuppvars as the sum of the supports, so HeaderLoadCnf reads garbage ids.
+  - ArrayLoadCnf with several roots has an off-by-one clause range (dddmpLoadCnf.c:987). It returns wrong roots, then C segfaults and the port panics. This runs as a child-process crash check.
+- Passing on both sides:
+  - addRead, bddRead, addHarwell;
+  - DumpDaVinci;
+  - the reordering reports and hooks;
+  - the prefix and BLIF stores;
+  - Text2Bin/Bin2Text;
+  - one-root ArrayLoadCnf.
+- Dead end / lesson: the first conversion check made fresh file names per call (pid + counter) and left about 9 000 files in target/spec-vs-c-files. The names are now per thread and tag, so the set is bounded. A clean-up script is queued as .temp/review_queue/spec3-scratch-files.py.
+- Lesson: when a C check segfaults, run the probe under gdb, then write each generated input to a file before the call. The last file written is the reproducer. This found the ArrayLoadCnf off-by-one within minutes.
+- Lesson: "hook" printers (PrintGroupedOrder) and format writers (SMV) are where the C code is least tested. A strict parser for the documented shape found two bugs that a lenient read-back misses. So keep the lenient semantic check and the syntax check as separate items.
+- Not covered, and why: PrintLinear, zddPrintSubtable and PrintVersion have no documented content. LdblCountMinterm returns long double, which Rust FFI can't represent. DisplayBinary, Read/Set/FreeZddTree and the OOM callbacks were not in the P5 list.
