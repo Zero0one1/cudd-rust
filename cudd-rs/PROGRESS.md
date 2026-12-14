@@ -1548,6 +1548,13 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   0 (uninitialised in C); non-UTF-8 bytes are replaced in the returned `String`. Regression
   `audit7_cstringstream_matches_c` (support-difftest/tests/audit7_support.rs, fails before
   the fix) and the unit test.
+- V-audit7 core-fix (`util_file_search` modes): the library is built without `UNIX`, so C's
+  `check_file` tries `fopen(filename, mode)`. The port opened every mode other than "w"/"a"
+  read-only: "r+" succeeded on a read-only file, "w+"/"wb" neither created nor truncated, an
+  invalid mode ("q", "") succeeded. Now the mode is read like glibc's `fopen` (r/w/a, then `+`
+  and `x`) (util/strings.rs). CUDD does not call it. Regression
+  `audit7_util_file_search_modes_match_c` (support-difftest/tests/audit7_support.rs, fails
+  before the fix).
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let

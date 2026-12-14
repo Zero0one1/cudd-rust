@@ -323,3 +323,57 @@ fn audit7_cstringstream_matches_c() {
     }
     eprintln!("cstringstream: {steps} steps");
 }
+
+extern "C" {
+    fn util_file_search(file: *const c_char, path: *mut c_char, mode: *const c_char) -> *mut c_char;
+}
+
+/// `util_file_search` with `fopen` modes other than r/w/x/a (C's non-UNIX
+/// `check_file` opens the file with `mode`): on an existing file, a
+/// read-only file and a missing file (fresh names per side, since "w"
+/// creates it). Files live under `CARGO_TARGET_TMPDIR`.
+#[test]
+fn audit7_util_file_search_modes_match_c() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = format!("{}/audit7_fs_{}", env!("CARGO_TARGET_TMPDIR"), std::process::id());
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(format!("{dir}/plain"), "x").unwrap();
+    std::fs::write(format!("{dir}/ro"), "x").unwrap();
+    std::fs::set_permissions(format!("{dir}/ro"), std::fs::Permissions::from_mode(0o444)).unwrap();
+    // Running as root makes every file writable: skip the read-only cases.
+    let root = std::fs::OpenOptions::new().write(true).open(format!("{dir}/ro")).is_ok();
+    let path = std::ffi::CString::new(format!("/nonexistent:{dir}")).unwrap();
+    let mut n = 0;
+    for (k, mode) in ["r", "rb", "r+", "w", "w+", "wb", "a", "a+", "x", "q", "", "rw", "wx", "r+b"].iter().enumerate() {
+        for file in ["plain", "ro", "missing"] {
+            if file == "ro" && root {
+                continue;
+            }
+            let (cfile, rfile) = if file == "missing" {
+                (format!("missing_c{k}"), format!("missing_r{k}"))
+            } else {
+                (file.to_string(), file.to_string())
+            };
+            let cf = std::ffi::CString::new(cfile.clone()).unwrap();
+            let cm = std::ffi::CString::new(*mode).unwrap();
+            // SAFETY: valid C strings; the result is malloc'ed or NULL.
+            let c = unsafe {
+                let p = util_file_search(cf.as_ptr(), path.as_ptr() as *mut c_char, cm.as_ptr());
+                if p.is_null() {
+                    None
+                } else {
+                    let s = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+                    free(p as *mut c_void);
+                    Some(s)
+                }
+            };
+            let r = cudd::util::util_file_search(&rfile, Some(&format!("/nonexistent:{dir}")), mode);
+            let norm = |s: Option<String>, f: &str| s.map(|s| s.replace(f, "FILE"));
+            assert_eq!(norm(c, &cfile), norm(r, &rfile), "mode {mode:?} file {file}");
+            let created = |f: &str| std::path::Path::new(&format!("{dir}/{f}")).exists();
+            assert_eq!(created(&cfile), created(&rfile), "mode {mode:?} file {file}: created");
+            n += 1;
+        }
+    }
+    eprintln!("util_file_search modes: {n} cases");
+}
