@@ -51,6 +51,12 @@ do I continue" page. History is in `MANAGER.md` (events, lessons, usage), per-ag
 
 Also: VERIFICATION.md / EXPERIMENT.md / README "pending" markers resolved (merge 76f04a5).
 
+Later on 2026-12-14: reports made readable (PRIMER.md, "In plain words"), checked against and retargeted to
+cuddorg/cudd 4.0.0 d1857bf and cuddorg/dddmp main (see `upstream_reports/README.md` "Decisions for the reviewer").
+A landing README for C CUDD users is merged (691720c). **Pending user answers:** remove the 2025 files from
+trans-v2's root; default branch (make trans-v2 default, or rename main→attempt-2025 and trans-v2→main); repo
+description/topics; drop the README sentence on upstream counts; the report decisions.
+
 ## 3. Follow-ups (not started)
 
 - Run the 172 unrun round-2 mutants: `verif/data/round2/new_mutants.json` with

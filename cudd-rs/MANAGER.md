@@ -645,6 +645,11 @@ rules, gates, hazards, conflict-avoidance).
 - 09:40 UPSTREAM-C merged (9b9ae45): 47 reports. Stopped its leftover background `cc -x c -` (hung on a heredoc stdin; TaskStop of its task id worked from the manager).
 - 09:53 UPSTREAM-B had 49 files and 0 commits after 55 min; nudged. 09:58 merged: 50 reports; all 49 of its diffs together pass `make check` 30/30. Index `upstream_reports/README.md` (2abc250): 146 reports, 15 high / 46 medium / 85 low; 125 patch-tested.
 - Lesson: "commit every ~10" in a brief is not enough; the tick must check commit counts, not just file counts. A subagent's leftover background shell can be stopped by the manager with TaskStop on the subagent's task id.
+- 10:25 User: make the reports understandable to undergraduates; upstream = cuddorg/cudd (src_c is its 774ee84 = 3.0.0; active line branch 4.0.0). Launched PRIMER, PLAIN-A/B/C, UPCHECK, CATFIX. All merged by 10:55: PRIMER.md (34 anchors, all links valid), "In plain words" in every report, catalogue 160 defects (CD-152..163 new).
+- 11:00 UPCHECK: on 4.0.0 d1857bf 123 present, 2 fixed (CD-013/018), 21 changed; upstream's partial CD-075 fix crashes; dddmp moved to cuddorg/dddmp. User approved: retarget to 4.0.0, drop CD-013/018, trim CD-014, clone cuddorg/dddmp.
+- 11:13 Launched RT-A/B/C/DDDMP and README (landing page for C CUDD users). README draft merged 691720c (awaiting the user's review; default-branch switch and root cleanup pending the user's answers).
+- 12:15 All four RT agents merged (rt-dddmp b05cfb7, rt-c 8106bd8, rt-a 368029c, rt-b 765af2f): 147 report files (127 cudd, 20 dddmp), every diff applies to 4.0.0, ctest 1955/1955 per batch with all diffs applied; index rewritten (6fd5414). Cleanups reviewed and run (~4 GB).
+- Lesson: LD_PRELOAD=libstdbuf.so in this environment stops ASan binaries; run them with `env -u LD_PRELOAD` (added to COMMON.md).
 
 ## Lessons (verification)
 
