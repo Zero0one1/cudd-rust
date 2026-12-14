@@ -9,8 +9,10 @@ nanotrav application. A separate crate, `cudd-capi`, exports the C API
 
 The port is faithful: it follows the C sources function by function. The
 same operations in the same variable order give the same graphs as C, with
-the same node counts, variable orders after reordering, and printed output.
-Differential tests against the C library check this.
+the same node counts, variable orders after reordering, and printed output
+(apart from address-dependent output such as node names in dumps and cache
+statistics). Differential tests against the C library check this on random
+operation sequences; the documented deviations are listed in `PROGRESS.md`.
 
 The library crate is `cudd` (directory `cudd/`). Its API documentation
 (`cargo doc -p cudd --open`) starts with an overview of the API, the naming
@@ -128,17 +130,17 @@ differential tests against the C library pass (see `PROGRESS.md`).
 
 | Package | C files | Ported | Status |
 |---------|---------|-------:|--------|
-| Core | cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI, cuddBddIte, cuddUtil (part), cuddLCache | 256/256 | verified |
+| Core | cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI, cuddBddIte, cuddUtil (part) | 256/256 | verified |
 | Support | st, mtr, epd, util, cuddApa | 130/139 | verified. Not ported: C allocation helpers, `util_pipefork` |
-| BDD operations | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil | 198/206 | verified. The 8 missing rows are C memory and `st` callback helpers that owned Rust values replace |
+| BDD operations | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (part) | 198/206 | verified. The 8 missing rows are C memory and `st` callback helpers that owned Rust values replace |
 | BDD reordering | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddInteract, cuddLevelQ | 142/142 | verified (all 21 methods) |
 | ADDs | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | 77/77 | verified |
 | ZDDs | algebra: cuddZddSetop, cuddZddFuncs, cuddZddCount, cuddZddIsop, cuddZddPort, cuddZddMisc, cuddZddUtil; reordering: cuddZddReord, cuddZddGroup, cuddZddLin, cuddZddSymm | 140/140 | verified (algebra and reordering) |
-| Approximation, export | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddExport | 103/105 | verified. The 2 missing rows are local-cache list helpers that a `Vec` replaces |
+| Approximation, export | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddExport, cuddLCache, cuddRead | 103/105 | verified. The 2 missing rows are local-cache list helpers that a `Vec` replaces |
 | dddmp | dddmp/*.c | 111/111 | testdddmp ported, and written files are byte-identical to C |
 | C++ wrapper | cuddObj.hh, cuddObj.cc | 449/496 | 490 counting the 41 constructors and overloads whose C++ names (with spaces) rustdoc cannot alias. Not ported on purpose: the empty DDs and `DD::operator bool` (6 rows). Plus Rust conveniences such as dddmp store/load (`cudd/src/obj/DESIGN_OBJ.md`). testobj: all 602 filtered lines equal to the C++ binary; testmulti equals `multi.out` |
 | Applications | nanotrav, testcudd, testextra | | done. nanotrav (`nanotrav/`): 13/13 golden configurations. testcudd and testextra (`ctests/`): 319/319 and 31/31 golden lines, and testcudd output identical to C for every reordering method |
-| C ABI | `cudd.h` (crate `cudd-capi`, `capi/`; `unsafe` only there) | 468/468 functions | C test programs give the same output linked against the port as against the C library (`capi/ctests/run_diff.sh`); so do testextra, testmulti and the full testobj (`run_upstream.sh`) |
+| C ABI | `cudd.h` (crate `cudd-capi`, `capi/`; `unsafe` only there) | 468/468 functions | 7 project-written C test programs give the same output linked against the port as against the C library (`capi/ctests/run_diff.sh`); so do CUDD's testextra, testmulti and the full testobj (`run_upstream.sh`). Tested, not proven memory-safe: the crate's FFI code is `unsafe` |
 
 ## Verification
 
@@ -148,9 +150,13 @@ differential tests against the C library pass (see `PROGRESS.md`).
   with C.
 - **Differential tests** (`difftest/`, `support-difftest/`) run random
   operation sequences in lockstep in the C library (through FFI) and in the
-  port. After each step they compare truth tables, `Cudd_DagSize`, the
-  manager counters (keys, dead nodes, slots, GC count, peak nodes), variable
-  orders and printed output.
+  port. After each step they compare truth tables, `Cudd_DagSize`, variable
+  orders and printed output strictly. The manager counters (keys, dead nodes,
+  slots, GC count, peak nodes) are compared strictly until C's
+  address-hashed computed table makes a cache hit on one side a miss on the
+  other; from then on the live state (`Cudd_CheckZeroRef`, size, order,
+  `Cudd_DebugCheck`) is compared instead (the soft-counter rule,
+  `check_counters_soft` in `difftest/src/lib.rs`).
 - **Oracle tests** (`cudd/tests/oracle_*.rs`) compare each function with its
   truth-table meaning on small variable counts. They assert canonicity and
   run `Cudd_DebugCheck`/`Cudd_CheckKeys` after every test.
@@ -163,8 +169,9 @@ differential tests against the C library pass (see `PROGRESS.md`).
   where the documentation is unclear.
 - **Performance** (`bench/`, report in `bench/RESULTS.md`): it runs the same
   workloads on C and Rust. The geometric mean of the Rust/C time ratio over 52
-  workloads is 0.93, with peak memory about 40% below C, and results and
-  counters equal to C.
+  workloads is 0.93, with peak memory about 40% below C (geometric mean), and
+  results equal to C. The hard counters are equal too, except on one
+  cache-dependent workload (`image:40:gc`) where C itself varies between runs.
 - **`VERIFICATION.md`** brings all methods together: differential testing,
   oracles, golden outputs, the C ABI, the executable spec, sanitizers on C,
   mutation testing (`verif/MUTATION_REPORT.md`), fault injection and Kani
@@ -198,8 +205,10 @@ The differential tests use fixed seeds by default. Set
 `CUDD_DIFFTEST_SALT=<n>` for new random sequences and
 `CUDD_DIFFTEST_SCALE=<n>` for longer runs (see `PROGRESS.md`, "Re-running the
 differential tests"). With a debug build, `cargo test --workspace` took about
-5–6 minutes when it had 242 tests (it has 345 now), and `cargo test -p cudd`
-under a minute (timings from the X-docs work package).
+5–6 minutes when it had 242 tests (the integrator's last full run, at the
+spec3 merge, passed 359 with 60 ignored: mostly strict `spec-vs-c` tests that
+fail on C by design), and `cargo test -p cudd` under a minute (timings from
+the X-docs work package).
 
 ## License
 
