@@ -45,3 +45,10 @@ Gates running; then PROGRESS log line, cargo clean.
 ## 2026-12-14 04:42 UTC
 Round 2 DONE. Gates: build 0 warnings, doc 0 warnings, test --workspace 378 passed / 0 failed / 60 ignored.
 PROGRESS log line added. cargo clean next.
+
+## 2026-12-14 05:12 UTC  (round 3/4: obj contract)
+Trial merge of trans-v2-panic onto usable = 6499cda (PANIC's checks as base, usable features on top; iterator
+drop workaround removed since e0db32f fixes deref_node). Trial gates: build 0 warn, doc 0 warn, test --workspace
+399 passed / 0 failed / 60 ignored. Plan change: PANIC dropped from stack 2; I own the combined obj contract on
+branch trans-v2-objcontract (from 6499cda). Waiting for origin/trans-v2 to move past 4cec0b9, then merge it, fix
+obj_audit6 cross_manager test + 4 obj_cov *_match_the_c_style_calls tests (investigate leaked-ref 0 vs 14).
