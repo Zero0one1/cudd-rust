@@ -630,6 +630,12 @@ fn minus_of_zero<D: Dd>() -> Repro {
 #[test]
 fn c_bug_add_minus_negate_reordering() {
     let c = minus_of_zero::<CDd>();
+    if cfg!(debug_assertions) {
+        // The dead counter underflow is an overflow panic in a debug build.
+        let p = std::panic::catch_unwind(minus_of_zero::<RDd>);
+        assert!(p.is_err(), "debug build: expected the overflow panic in cudd_reclaim");
+        return;
+    }
     let r = minus_of_zero::<RDd>();
     assert_eq!(c, r);
     eprintln!("{:?}", r);

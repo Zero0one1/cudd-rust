@@ -665,6 +665,15 @@ fn c_bug_gc_veto_inside_reordering() {
         let _keep = script(&mut r);
         let before = r.state();
         r.0.add_hook(r_veto, CuddHookType::PreGcHook);
+        if cfg!(debug_assertions) {
+            // C's `assert(table->dead == 0)` (cuddWindow.c:332, DD_DEBUG
+            // only) is a `debug_assert!` in the port (window.rs): a debug
+            // build stops there instead of corrupting the counts.
+            let p = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| r.0.reduce_heap(CuddReorderingType::Window3, 0)));
+            assert!(p.is_err(), "debug build: expected the dead == 0 assertion");
+            std::mem::forget(r);
+            return;
+        }
         let res = r.0.reduce_heap(CuddReorderingType::Window3, 0);
         r.0.remove_hook(r_veto, CuddHookType::PreGcHook);
         let check = r.0.check_keys();
