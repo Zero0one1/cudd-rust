@@ -5,7 +5,7 @@
 //! generated `config.h`), so `util_tilde_expand` does not expand anything and
 //! `util_file_search` checks files by opening them. Both behaviours are kept.
 
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 
 /// Returns a copy of a string.
 ///
@@ -66,19 +66,42 @@ pub fn util_file_search(file: &str, path: Option<&str>, mode: &str) -> Option<St
 /// Checks user permissions for a file (non-`UNIX` branch: try to `fopen` it
 /// with `mode`, with `"x"` treated as `"r"`).
 ///
-/// C origin: static `check_file` (same name).
+/// C origin: static `check_file` (same name). `mode` is interpreted like
+/// glibc's `fopen`: `r`, `w` or `a` first (anything else fails with
+/// `EINVAL`), then modifiers among which `+` (read and write) and `x`
+/// (exclusive creation, with `w`/`a`) matter; `b` and the others are
+/// ignored.
 fn check_file(filename: &str, mode: &str) -> bool {
     let mode = if mode == "x" { "r" } else { mode };
-    match mode {
-        "w" => OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(filename)
-            .is_ok(),
-        "a" => OpenOptions::new().append(true).create(true).open(filename).is_ok(),
-        _ => File::open(filename).is_ok(),
+    let mut chars = mode.chars();
+    let mut o = OpenOptions::new();
+    let first = chars.next();
+    let rest: String = chars.take(6).collect();
+    let plus = rest.contains('+');
+    let excl = rest.contains('x');
+    match first {
+        Some('r') => {
+            o.read(true).write(plus);
+        }
+        Some('w') => {
+            o.write(true).read(plus).truncate(true);
+            if excl {
+                o.create_new(true);
+            } else {
+                o.create(true);
+            }
+        }
+        Some('a') => {
+            o.append(true).read(plus);
+            if excl {
+                o.create_new(true);
+            } else {
+                o.create(true);
+            }
+        }
+        _ => return false,
     }
+    o.open(filename).is_ok()
 }
 
 #[cfg(test)]
@@ -99,5 +122,8 @@ mod tests {
         let found = util_file_search("Cargo.toml", Some(&format!("/nonexistent:{}", here)), "r");
         assert_eq!(found, Some(format!("{}/Cargo.toml", here)));
         assert_eq!(util_file_search("no-such-file-xyz", Some(here), "r"), None);
+        // fopen modes: an invalid mode fails, "rb" reads.
+        assert_eq!(util_file_search("Cargo.toml", Some(here), "q"), None);
+        assert_eq!(util_file_search("Cargo.toml", Some(here), "rb"), Some(format!("{}/Cargo.toml", here)));
     }
 }

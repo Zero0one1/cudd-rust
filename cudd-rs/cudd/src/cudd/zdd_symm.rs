@@ -7,6 +7,7 @@
 
 use std::io::Write;
 
+use super::cudd_h::CuddErrorType;
 use super::cudd_int::*;
 use super::reorder::{IndexKey, MoveList, CUDD_SWAP_MOVE};
 use super::zdd_reord::cudd_zdd_unique_compare;
@@ -170,7 +171,9 @@ impl DdManager {
 
         drop(var);
 
-        let (symvars, _symgroups) = self.cudd_zdd_symm_summary(lower, upper);
+        let Some((symvars, _symgroups)) = self.cudd_zdd_symm_summary(lower, upper) else {
+            return 0; /* C loops forever (CD-085) */
+        };
 
         1 + symvars
     }
@@ -278,7 +281,9 @@ impl DdManager {
             } /* for */
         }
 
-        let (symvars, _symgroups) = self.cudd_zdd_symm_summary(lower, upper);
+        let Some((symvars, _symgroups)) = self.cudd_zdd_symm_summary(lower, upper) else {
+            return 0; /* C loops forever (CD-085) */
+        };
 
         drop(var);
 
@@ -798,15 +803,18 @@ impl DdManager {
         let mut moves: MoveList = Vec::new();
 
         let mut y = self.cudd_zdd_next_low(x);
+        let mut stuck = None;
         while y >= x_low {
+            let head = (x, y, limit_size, self.zdd_total_number_swapping);
             let gytop = self.subtable_z[y as usize].next;
             if self.cudd_zdd_symm_check(y, x) != 0 {
                 /* Symmetry found, attach symm groups */
                 self.subtable_z[y as usize].next = x as u32;
-                let mut i = self.subtable_z[x as usize].next;
-                while self.subtable_z[i as usize].next != x as u32 {
-                    i = self.subtable_z[i as usize].next;
-                }
+                /* C loops forever if the ring misses x (CD-085). */
+                let Some(i) = self.zdd_ring_bottom(x) else {
+                    self.cudd_free_moves(moves);
+                    return None;
+                };
                 self.subtable_z[i as usize].next = gytop;
             } else if self.subtable_z[x as usize].next == x as u32 && self.subtable_z[y as usize].next == y as u32 {
                 /* x and y have self symmetry */
@@ -833,6 +841,11 @@ impl DdManager {
             }
             x = gytop as i32;
             y = self.cudd_zdd_next_low(x);
+            let same = head == (x, y, limit_size, self.zdd_total_number_swapping);
+            if self.zdd_sift_loop_stuck(same, &mut stuck) {
+                self.cudd_free_moves(moves);
+                return None;
+            }
         }
 
         Some(moves)
@@ -851,19 +864,23 @@ impl DdManager {
         let mut moves: MoveList = Vec::new();
 
         let mut y = self.cudd_zdd_next_high(x);
+        let mut stuck = None;
         while y <= x_high {
-            let mut gybot = self.subtable_z[y as usize].next;
-            while self.subtable_z[gybot as usize].next != y as u32 {
-                gybot = self.subtable_z[gybot as usize].next;
-            }
+            let head = (x, y, limit_size, self.zdd_total_number_swapping);
+            /* C loops forever if the ring misses y (CD-085). */
+            let Some(gybot) = self.zdd_ring_bottom(y) else {
+                self.cudd_free_moves(moves);
+                return None;
+            };
+            let gybot = gybot as u32;
             if self.cudd_zdd_symm_check(x, y) != 0 {
                 /* Symmetry found, attach symm groups */
                 let gxtop = self.subtable_z[x as usize].next;
                 self.subtable_z[x as usize].next = y as u32;
-                let mut i = self.subtable_z[y as usize].next;
-                while self.subtable_z[i as usize].next != y as u32 {
-                    i = self.subtable_z[i as usize].next;
-                }
+                let Some(i) = self.zdd_ring_bottom(y) else {
+                    self.cudd_free_moves(moves);
+                    return None;
+                };
                 self.subtable_z[i as usize].next = gxtop;
             } else if self.subtable_z[x as usize].next == x as u32 && self.subtable_z[y as usize].next == y as u32 {
                 /* x and y have self symmetry */
@@ -890,6 +907,11 @@ impl DdManager {
             }
             x = gybot as i32;
             y = self.cudd_zdd_next_high(x);
+            let same = head == (x, y, limit_size, self.zdd_total_number_swapping);
+            if self.zdd_sift_loop_stuck(same, &mut stuck) {
+                self.cudd_free_moves(moves);
+                return None;
+            }
         }
 
         Some(moves)
@@ -1084,18 +1106,38 @@ impl DdManager {
     }
 
     /// Port of `cuddZddSymmSummary`: counts numbers of symmetric variables
-    /// and symmetry groups. Returns `(symvars, symgroups)`.
+    /// and symmetry groups. Returns `Some((symvars, symgroups))`.
+    ///
+    /// Deviation (C infinite loop, C_DEFECTS CD-085): after
+    /// `cuddZddSymmSiftingConv` has sifted stale `var[]` entries the `next`
+    /// rings may no longer close, and C's loops never end. The walk is
+    /// read-only and deterministic, so C loops forever exactly when the ring
+    /// walk does not return to `i` within `size_z` steps (a ring has at most
+    /// `size_z` members) or when the outer loop runs more than `size_z`
+    /// times (its only state is `i`, which is always in `0..size_z`, so it
+    /// has revisited a state). The port returns `None` in those two cases
+    /// only (error code `CUDD_INTERNAL_ERROR`; the callers then fail the
+    /// reordering instead of going on with broken rings), so whenever C
+    /// returns, the result is C's.
     #[doc(alias = "cuddZddSymmSummary")]
-    fn cudd_zdd_symm_summary(&self, lower: i32, upper: i32) -> (i32, i32) {
+    fn cudd_zdd_symm_summary(&mut self, lower: i32, upper: i32) -> Option<(i32, i32)> {
         let mut total_symm = 0;
         let mut total_symm_groups = 0;
+        let bound = self.size_z.max(0) as usize;
+        let mut outer = 0usize;
 
         let mut i = lower;
         while i <= upper {
+            outer += 1;
+            if outer > bound {
+                self.error_code = CuddErrorType::InternalError;
+                return None; /* C: infinite loop */
+            }
             if self.subtable_z[i as usize].next != i as u32 {
                 total_symm_groups += 1;
                 let mut x = i;
                 let mut gbot;
+                let mut steps = 0usize;
                 loop {
                     total_symm += 1;
                     gbot = x;
@@ -1103,12 +1145,17 @@ impl DdManager {
                     if x == i {
                         break;
                     }
+                    steps += 1;
+                    if steps >= bound {
+                        self.error_code = CuddErrorType::InternalError;
+                        return None; /* C: infinite loop */
+                    }
                 }
                 i = gbot;
             }
             i += 1;
         }
 
-        (total_symm, total_symm_groups)
+        Some((total_symm, total_symm_groups))
     }
 }

@@ -25,6 +25,36 @@ fn hook_list(dd: &mut DdManager, where_: CuddHookType) -> &mut Vec<DdHfp> {
     }
 }
 
+impl DdManager {
+    /// Calls the functions of the hook list `where_` in order, the way C
+    /// walks its linked list (`hook = hook->next` after each call, in
+    /// `cuddGarbageCollect`, `Cudd_ReduceHeap` and `Cudd_zddReduceHeap`):
+    /// the list is read live, so a hook appended by a running hook is called
+    /// in the same pass and a later hook removed by a running hook is
+    /// skipped. Hooks are unique in a list (`Cudd_AddHook` refuses
+    /// duplicates), so the successor of the hook just called is found by
+    /// its position. Returns 0 as soon as a hook returns 0; 1 otherwise.
+    ///
+    /// A hook that removes itself makes C read `hook->next` from the freed
+    /// entry (undefined behavior; the freed entry typically still holds the
+    /// old successor); here the walk continues with that old successor,
+    /// which now sits at the removed hook's position.
+    pub(crate) fn run_hooks(&mut self, where_: CuddHookType, s: &str, data: usize) -> i32 {
+        let mut i = 0;
+        while let Some(&h) = hook_list(self, where_).get(i) {
+            let res = h(self, s, data);
+            if res == 0 {
+                return 0;
+            }
+            i = match hook_list(self, where_).iter().position(|&g| std::ptr::fn_addr_eq(g, h)) {
+                Some(p) => p + 1,
+                None => i,
+            };
+        }
+        1
+    }
+}
+
 /// Port of `Cudd_StdPreReordHook`: sample hook function to call before
 /// reordering. Prints on the manager's stdout reordering method and initial
 /// size. Returns 1 if successful; 0 otherwise.
@@ -98,7 +128,10 @@ pub fn print_grouped_order(dd: &mut DdManager, str_: &str, _data: usize) -> i32 
     let tree = if is_bdd { dd.tree } else { dd.tree_z };
     let size = if is_bdd { dd.size } else { dd.size_z };
     if let Some(tree) = tree {
+        // Only the existing levels: past `size` C reads stale or
+        // uninitialised entries (CD-072); see `MtrArena::print_grouped_order`.
         let invperm = if is_bdd { &dd.invperm } else { &dd.invperm_z };
+        let invperm = &invperm[..(size.max(0) as usize).min(invperm.len())];
         return dd.mtr.print_grouped_order(tree, invperm, &mut *dd.out);
     }
     for i in 0..size as usize {

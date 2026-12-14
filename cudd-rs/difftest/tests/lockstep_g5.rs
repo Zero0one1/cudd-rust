@@ -5,7 +5,7 @@
 //! `CUDD_DIFFTEST_SCALE` (multiplies the number of steps, default 1).
 
 fn env_u64(name: &str, default: u64) -> u64 {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    difftest::env_parse(name, default)
 }
 
 fn salt() -> u64 {

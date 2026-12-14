@@ -415,21 +415,13 @@ impl DdManager {
 
         self.cudd_clear_death_row();
 
-        let hooks = self.pre_gc_hook.clone();
-        for h in hooks {
-            let res = h(self, "DD", 0);
-            if res == 0 {
-                return 0;
-            }
+        if self.run_hooks(CuddHookType::PreGcHook, "DD", 0) == 0 {
+            return 0;
         }
 
         if self.dead.wrapping_add(self.dead_z) == 0 {
-            let hooks = self.post_gc_hook.clone();
-            for h in hooks {
-                let res = h(self, "DD", 0);
-                if res == 0 {
-                    return 0;
-                }
+            if self.run_hooks(CuddHookType::PostGcHook, "DD", 0) == 0 {
+                return 0;
             }
             return 0;
         }
@@ -550,12 +542,8 @@ impl DdManager {
 
         self.gc_time += util_cpu_time().wrapping_sub(local_time);
 
-        let hooks = self.post_gc_hook.clone();
-        for h in hooks {
-            let res = h(self, "DD", 0);
-            if res == 0 {
-                return 0;
-            }
+        if self.run_hooks(CuddHookType::PostGcHook, "DD", 0) == 0 {
+            return 0;
         }
 
         total_deleted + total_deleted_z

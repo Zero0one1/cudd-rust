@@ -1,0 +1,18 @@
+[package]
+name = "verif-deduct-kani"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Standalone: not a member of the cudd-rs workspace.
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# The st-table harnesses (src/st_map.rs) check the library code itself.
+cudd = { path = "../../cudd" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

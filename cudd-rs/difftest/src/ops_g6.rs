@@ -220,6 +220,10 @@ pub struct DddmpStats {
     /// replicates the assertion as a panic, which is caught and used as
     /// the guard.
     pub display_binary_c_aborts: usize,
+    /// `Op::Tree(1, ..)` steps skipped on both sides during pool
+    /// construction (C would abort at mtrGroup.c:648, see
+    /// [`crate::skip_tree_print`]).
+    pub tree_print_skipped: usize,
 }
 
 /// Whether C can read a CNF file back: its `.nsuppvars` equals the number
@@ -1251,6 +1255,11 @@ pub fn run_dddmp(seed: u64, steps: usize, rounds: usize, dir: &Path) -> Result<D
     };
     for _ in 0..steps {
         let op = gen_op(&mut rng, run.c.pool.len(), nvars, nvars, 24);
+        /* Tree(1): C would abort at mtrGroup.c:648 on an inconsistent tree. */
+        if crate::skip_tree_print(&run.c, &run.r, &op).map_err(|e| run.err(format!("{:?}: {}", op, e)))? {
+            run.stats.tree_print_skipped += 1;
+            continue;
+        }
         let a = describe(run.c.apply(&op));
         let b = describe(run.r.apply(&op));
         if a != b {

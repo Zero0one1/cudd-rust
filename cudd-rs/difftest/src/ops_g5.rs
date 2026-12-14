@@ -170,6 +170,7 @@ extern "C" {
     fn Cudd_SetStderr(dd: *mut CDdManager, fp: *mut FILE);
     fn Cudd_ReadErrorCode(m: *mut CDdManager) -> c_int;
     fn Cudd_ClearErrorCode(m: *mut CDdManager);
+    fn Cudd_ReadNextReordering(dd: *mut CDdManager) -> std::os::raw::c_uint;
     fn open_memstream(ptr: *mut *mut c_char, size: *mut usize) -> *mut FILE;
     fn free(p: *mut c_void);
 }
@@ -853,6 +854,9 @@ impl CSide {
 
     /// Applies a G5 operation; node results are referenced and pushed.
     pub fn apply_g5(&mut self, op: &G5Op) -> G5Result<*mut CDdNode> {
+        if crate::stress::cfg::skip_named(&op.name()) {
+            return G5Result::Scalar("skipped (stress config)".to_string());
+        }
         let size = unsafe { crate::ffi::Cudd_ReadSize(self.dd) } as usize;
         let dag = self.dag_size(self.g5(op.first_operand()));
         if let Some(r) = self.apply_g5_ext(op, size, dag) {
@@ -1061,6 +1065,9 @@ impl RSide {
 
     /// Applies a G5 operation; node results are referenced and pushed.
     pub fn apply_g5(&mut self, op: &G5Op) -> G5Result<DdNode> {
+        if crate::stress::cfg::skip_named(&op.name()) {
+            return G5Result::Scalar("skipped (stress config)".to_string());
+        }
         let size = self.dd.read_size() as usize;
         let operand = self.pool[op.first_operand() % self.pool.len()];
         let dag = self.dd.dag_size(operand);
@@ -1225,6 +1232,22 @@ impl G5Stats {
 /// Lockstep run interleaving core operations and G5 operations. About
 /// `g5_percent`% of the steps are G5 operations.
 pub fn run_g5(cfg: &RunConfig, g5_percent: usize) -> Result<(RunStats, G5Stats), Mismatch> {
+    run_g5_setup(cfg, g5_percent, &mut |_, _| {}, &|op| op, &|op| op)
+}
+
+/// [`run_g5`] with a hook that configures both managers before the first
+/// step (AUDIT5: e.g. automatic dynamic reordering, so that reorderings
+/// happen inside the G5 procedures and exercise their retry loops), and a
+/// map applied to every generated core operation (e.g. to replace
+/// `Op::Tree`) and one applied to every generated G5 operation (the random
+/// sequence is unchanged).
+pub fn run_g5_setup(
+    cfg: &RunConfig,
+    g5_percent: usize,
+    setup: &mut dyn FnMut(&mut CSide, &mut RSide),
+    map_core_op: &dyn Fn(Op) -> Op,
+    map_g5_op: &dyn Fn(G5Op) -> G5Op,
+) -> Result<(RunStats, G5Stats), Mismatch> {
     let mut g5 = G5Stats::default();
     let mut rng = Rng::new(cfg.seed ^ 0x6565_0505);
     let mut c = CSide::with_sizes(cfg.init_vars, cfg.unique_slots, cfg.cache_size);
@@ -1234,6 +1257,7 @@ pub fn run_g5(cfg: &RunConfig, g5_percent: usize) -> Result<(RunStats, G5Stats),
     let seed32 = (cfg.seed % 1000) as i32 + 1;
     c.srandom(seed32);
     r.dd.srandom(seed32);
+    setup(&mut c, &mut r);
     let mut stats = RunStats::default();
     let fail = |step: usize, what: String| Mismatch { seed: cfg.seed, step, op: Op::NewVar, what };
 
@@ -1255,15 +1279,22 @@ pub fn run_g5(cfg: &RunConfig, g5_percent: usize) -> Result<(RunStats, G5Stats),
                         big_size = sz;
                     }
                 }
-                let op = gen_g5(&mut rng, big);
+                let op = map_g5_op(gen_g5(&mut rng, big));
                 if cfg.verbose {
-                    eprintln!("step {} {:?}", step, op);
+                    // SAFETY: plain C calls on the live manager.
+                    let (k, d, nd) = unsafe {
+                        (crate::ffi::Cudd_ReadKeys(c.dd), crate::ffi::Cudd_ReadDead(c.dd), Cudd_ReadNextReordering(c.dd))
+                    };
+                    eprintln!("step {} {:?} (C keys {} dead {} nextDyn {})", step, op, k, d, nd);
                 }
                 let operand = r.pool[op.first_operand() % r.pool.len()];
                 if std::env::var("G5_DAGHIST").is_ok() {
                     eprintln!("DAG {}", r.dd.dag_size(operand));
                 }
                 let co = c.apply_g5(&op);
+                if cfg.verbose {
+                    eprintln!("  (C done)");
+                }
                 let ro = r.apply_g5(&op);
                 let what = |m: String| fail(step, format!("{:?}: {}", op, m));
                 g5.bump(&op, 0, 1);
@@ -1339,13 +1370,18 @@ pub fn run_g5(cfg: &RunConfig, g5_percent: usize) -> Result<(RunStats, G5Stats),
                     (co, ro) => return Err(what(format!("result kinds differ: {:?} / {:?}", co, ro))),
                 }
             } else {
-                let op = gen_op(&mut rng, r.pool.len(), nvars, cfg.max_vars, cfg.pool_max);
+                let op = map_core_op(gen_op(&mut rng, r.pool.len(), nvars, cfg.max_vars, cfg.pool_max));
                 if cfg.verbose {
                     eprintln!("step {} {:?}", step, op);
                 }
-                let co = c.apply(&op);
-                let ro = r.apply(&op);
                 let what = |m: String| fail(step, format!("{:?}: {}", op, m));
+                /* Tree(1): C would abort at mtrGroup.c:648 on an inconsistent tree. */
+                let (co, ro) = if crate::skip_tree_print(&c, &r, &op).map_err(&what)? {
+                    stats.tree_print_skipped += 1;
+                    (OpResult::Unit, OpResult::Unit)
+                } else {
+                    (c.apply(&op), r.apply(&op))
+                };
                 match (co, ro) {
                     (OpResult::Node(None), OpResult::Node(None)) | (OpResult::Unit, OpResult::Unit) => {}
                     (OpResult::Node(Some(cn)), OpResult::Node(Some(rn))) => {

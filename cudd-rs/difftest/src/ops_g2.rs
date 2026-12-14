@@ -175,12 +175,12 @@ fn compare_printouts(c: &CSide, r: &mut RSide, method: CuddReorderingType, what:
 
 /// `CUDD_DIFFTEST_SALT` (default 0): mixed into every seed.
 pub fn salt() -> u64 {
-    std::env::var("CUDD_DIFFTEST_SALT").ok().and_then(|s| s.parse().ok()).unwrap_or(0)
+    crate::env_parse("CUDD_DIFFTEST_SALT", 0)
 }
 
 /// `CUDD_DIFFTEST_SCALE` (default 1): multiplies the number of seeds/rounds.
 pub fn scale() -> usize {
-    std::env::var("CUDD_DIFFTEST_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(1).max(1)
+    crate::env_parse("CUDD_DIFFTEST_SCALE", 1).max(1)
 }
 
 /// A variable group created with `Cudd_MakeTreeNode(low, size, type)`.
@@ -291,6 +291,9 @@ pub struct ReorderStats {
     pub ops: usize,
     /// Printouts (PrintGroupedOrder, SymmProfile, PrintLinear) compared.
     pub printouts: usize,
+    /// `Op::Tree(1, ..)` steps skipped on both sides (C would abort at
+    /// mtrGroup.c:648, see [`crate::skip_tree_print`]).
+    pub tree_print_skipped: usize,
 }
 
 fn apply_params_c(c: &CSide, p: &ReorderParams) {
@@ -640,8 +643,15 @@ pub fn run_reorder(cfg: &ReorderConfig) -> Result<ReorderStats, String> {
     for step in 0..cfg.rounds {
         for k in 0..cfg.ops_per_round {
             let op = gen_op_g2(&mut rng, r.pool.len(), r.dd.read_size() as usize, nv, cfg.pool_max);
-            let co = c.apply(&op);
-            let ro = r.apply(&op);
+            /* Tree(1): C would abort at mtrGroup.c:648 on an inconsistent tree. */
+            let (co, ro) = if crate::skip_tree_print(&c, &r, &op)
+                .map_err(|e| format!("seed {} round {} op {} {:?}: {}", cfg.seed, step, k, op, e))?
+            {
+                stats.tree_print_skipped += 1;
+                (OpResult::Unit, OpResult::Unit)
+            } else {
+                (c.apply(&op), r.apply(&op))
+            };
             stats.ops += 1;
             compare_op(&c, &mut r, co, ro, cfg.seed ^ k as u64)
                 .map_err(|e| format!("seed {} round {} op {} {:?}: {}", cfg.seed, step, k, op, e))?;
@@ -743,8 +753,15 @@ pub fn run_autodyn(cfg: &AutodynConfig) -> Result<ReorderStats, String> {
 
     for step in 1..=cfg.steps {
         let op = gen_op_g2(&mut rng, r.pool.len(), r.dd.read_size() as usize, cfg.max_vars, cfg.pool_max);
-        let co = c.apply(&op);
-        let ro = r.apply(&op);
+        /* Tree(1): C would abort at mtrGroup.c:648 on an inconsistent tree. */
+        let (co, ro) = if crate::skip_tree_print(&c, &r, &op)
+            .map_err(|e| format!("seed {} step {} {:?}: {}", cfg.seed, step, op, e))?
+        {
+            stats.tree_print_skipped += 1;
+            (OpResult::Unit, OpResult::Unit)
+        } else {
+            (c.apply(&op), r.apply(&op))
+        };
         stats.ops += 1;
         compare_op(&c, &mut r, co, ro, cfg.seed ^ step as u64)
             .map_err(|e| format!("seed {} step {} {:?}: {}", cfg.seed, step, op, e))?;

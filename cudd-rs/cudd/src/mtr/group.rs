@@ -391,6 +391,15 @@ impl MtrArena {
 
     /// Prints the variable order as a parenthesized list, using `invperm` to
     /// map levels to variable indices. Returns 1 if successful, 0 otherwise.
+    ///
+    /// Deviation (C undefined behaviour, C_DEFECTS CD-072): a group may
+    /// cover levels past the end of `invperm` (groups made before their
+    /// variables, or a root whose `low` was moved by `bddFixTree` /
+    /// `zddFixTree` after realignment); C then reads `invperm` out of bounds
+    /// and prints garbage. The port prints the level itself for such levels
+    /// (the "position == index" convention of `Cudd_MakeTreeNode` for
+    /// variables that do not exist yet) instead of panicking. Levels inside
+    /// `invperm` print as in C.
     #[doc(alias = "Mtr_PrintGroupedOrder")]
     pub fn print_grouped_order(&self, root: MtrNode, invperm: &[i32], fp: &mut dyn Write) -> i32 {
         match self.print_grouped_order_aux(root, invperm, fp) {
@@ -420,7 +429,7 @@ impl MtrArena {
                 write!(
                     fp,
                     "{}{}",
-                    invperm[level as usize],
+                    invperm.get(level as usize).copied().unwrap_or(level as i32),
                     if level < top.wrapping_sub(1) { "," } else { "" }
                 )?;
                 level += 1;
@@ -438,7 +447,7 @@ impl MtrArena {
             write!(
                 fp,
                 "{}{}",
-                invperm[level as usize],
+                invperm.get(level as usize).copied().unwrap_or(level as i32),
                 if level < top.wrapping_sub(1) { "," } else { "" }
             )?;
             level += 1;
@@ -494,7 +503,13 @@ impl MtrArena {
             if low < 0 || low.wrapping_add(size) > nleaves || size < 1 {
                 self.free_tree(Some(root));
                 return None;
-            } else if attrib.len() > 8 * std::mem::size_of::<MtrHalfWord>() {
+            }
+            // C's string ends at its first NUL (`strlen`, `*c != 0`).
+            let attrib = match attrib.iter().position(|&b| b == 0) {
+                Some(k) => &attrib[..k],
+                None => attrib,
+            };
+            if attrib.len() > 8 * std::mem::size_of::<MtrHalfWord>() {
                 // Not enough bits in the flags word to store these many
                 // attributes.
                 self.free_tree(Some(root));
@@ -560,6 +575,12 @@ enum ScanResult<'a> {
     Triple(i32, i32, &'a [u8]),
 }
 
+/// C `isspace` in the "C" locale (`fscanf` separators): unlike
+/// `u8::is_ascii_whitespace`, it includes `'\v'`.
+fn c_isspace(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
+}
+
 /// Minimal `fscanf` for the `"%d %d %s"` format.
 struct Scanner<'a> {
     buf: &'a [u8],
@@ -568,7 +589,7 @@ struct Scanner<'a> {
 
 impl<'a> Scanner<'a> {
     fn skip_ws(&mut self) {
-        while self.pos < self.buf.len() && self.buf[self.pos].is_ascii_whitespace() {
+        while self.pos < self.buf.len() && c_isspace(self.buf[self.pos]) {
             self.pos += 1;
         }
     }
@@ -606,7 +627,7 @@ impl<'a> Scanner<'a> {
             return Err(true);
         }
         let start = self.pos;
-        while self.pos < self.buf.len() && !self.buf[self.pos].is_ascii_whitespace() {
+        while self.pos < self.buf.len() && !c_isspace(self.buf[self.pos]) {
             self.pos += 1;
         }
         Ok(&self.buf[start..self.pos])

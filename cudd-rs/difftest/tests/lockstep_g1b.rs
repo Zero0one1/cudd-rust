@@ -7,7 +7,7 @@
 use difftest::ops_g1b::{clipping_semantic, closest_cube_semantic, min_hamming_semantic, run_g1b, G1bStats};
 
 fn env_u64(name: &str, default: u64) -> u64 {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    difftest::env_parse(name, default)
 }
 
 fn salt() -> u64 {
@@ -30,6 +30,9 @@ fn report(name: &str, seeds: usize, steps: usize, st: &G1bStats) {
         "  MinHammingDist: {} cache-independent (exact), {} cache-dependent (set), {} of these C != Rust",
         st.mhd_exact, st.mhd_set, st.mhd_differ
     );
+    if st.tree_print_skipped > 0 {
+        eprintln!("  group-tree prints skipped (C assertion mtrGroup.c:648): {}", st.tree_print_skipped);
+    }
     assert!(st.mhd_exact > 0, "{}: no cache-independent MinHammingDist call", name);
 }
 

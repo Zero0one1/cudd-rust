@@ -143,14 +143,24 @@ impl DdManager {
     /// Port of `ddWindowConv2`: sliding window of width 2 to convergence,
     /// event driven. Returns 1 in case of success; 0 otherwise.
     ///
-    /// For `high - low < 1` C calls itself with the same arguments (infinite
-    /// recursion, a crash); the port returns `ddWindow2`'s answer for that
-    /// case, 0. See PROGRESS.md, deviations.
+    /// For `high - low < 1` the C source calls itself with the same
+    /// arguments (infinite recursion without side effects). The reference
+    /// build (gcc -O2) deletes that call and runs the body with `nwin =
+    /// high - low`: for `high == low` (a one-level range, e.g. a group that
+    /// extends past the existing variables) no window is tried and it
+    /// returns 1; the port does the same. (That body also writes `events[0]`
+    /// into a `malloc(0)` block, cuddWindow.c:258, corrupting C's heap.) For
+    /// `high < low` C's
+    /// `ALLOC(int, nwin)` fails (the default out-of-memory handler exits);
+    /// the port returns `ddWindow2`'s answer, 0. See PROGRESS.md, deviations.
     #[doc(alias = "ddWindowConv2")]
     fn dd_window_conv2(&mut self, low: i32, high: i32) -> i32 {
         debug_assert!(low >= 0 && high < self.size);
 
         if high - low < 1 {
+            if high == low {
+                return 1;
+            }
             return self.dd_window2(low, high);
         }
 
@@ -254,7 +264,12 @@ impl DdManager {
             _ => return 0,
         }
 
-        debug_assert!(self.keys.wrapping_sub(self.isolated) == size as u32);
+        /* C has `assert(table->keys - table->isolated == (unsigned) size)`
+        ** here under DD_DEBUG. It is not an invariant: after linear sifting
+        ** (or any change of the isolated projection functions) a -DDD_DEBUG
+        ** build of libcudd 3.0.0 aborts on it too (V-cov: LinearConverge then
+        ** Window3Conv, seed 631755711118 of cov_reorder at scale 10), while
+        ** release C, which the port follows, goes on. So no assertion here. */
 
         best
     }
@@ -419,7 +434,11 @@ impl DdManager {
             _ => return 0,
         }
 
-        debug_assert!(self.keys.wrapping_sub(self.isolated) == size as u32);
+        /* C's DD_DEBUG `assert(table->keys - table->isolated == (unsigned)
+        ** size)` is dropped here for the same reason as in
+        ** dd_permute_window3: a -DDD_DEBUG libcudd 3.0.0 aborts on it too
+        ** after linear sifting (V-cov, cov_reorder
+        ** bdd_window_after_linear_lockstep with Window4/Window4Conv). */
 
         best
     }

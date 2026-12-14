@@ -173,15 +173,15 @@
 //! |---|---|---|
 //! | Core | cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI, cuddBddIte, cuddUtil, cuddLCache | verified; 256/256 |
 //! | Support | st, mtr, epd, util, cuddApa | verified; 130/139 (the rest are C allocation helpers) |
-//! | BDD operations | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr | verified; 196/206. Missing: `Cudd_addRestrict` (+ its recursion); the other 8 are C memory helpers |
+//! | BDD operations | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr | verified; 198/206 (the other 8 are C memory and `st` callback helpers that owned Rust values replace) |
 //! | BDD reordering | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddInteract, cuddLevelQ | verified; all 21 methods, 142/142 |
 //! | ADDs | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge, cuddRead | verified; 77/77 |
-//! | ZDD algebra | cuddZddSetop, cuddZddFuncs, cuddZddCount, cuddZddIsop, cuddZddPort, cuddZddMisc, cuddZddUtil | verified; 92/140 for all ZDD files |
-//! | **ZDD reordering** | cuddZddReord, cuddZddGroup, cuddZddLin, cuddZddSymm | **in progress, not in this version**: [`DdManager::zdd_reduce_heap`] and ZDD auto-reordering keep the order unchanged and report success; `Cudd_zddShuffleHeap`, `Cudd_zddSymmProfile`, `Cudd_MakeZddTreeNode` are missing; `Cudd_zddVarsFromBddVars` fails with `CUDD_INVALID_ARG` when ZDD variables already exist |
+//! | ZDD algebra | cuddZddSetop, cuddZddFuncs, cuddZddCount, cuddZddIsop, cuddZddPort, cuddZddMisc, cuddZddUtil | verified; 140/140 for all ZDD files |
+//! | ZDD reordering | cuddZddReord, cuddZddGroup, cuddZddLin, cuddZddSymm | verified; [`DdManager::zdd_reduce_heap`], ZDD auto-reordering, `Cudd_zddShuffleHeap`, `Cudd_zddSymmProfile`, `Cudd_MakeZddTreeNode`, and `Cudd_zddVarsFromBddVars` with existing ZDD variables |
 //! | Approximation, decomposition, export | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddExport | verified; 103/105 |
 //! | dddmp | dddmp/*.c | ported, verified against C (byte-identical files); 111/111 |
-//! | C++ wrapper | cuddObj.hh, cuddObj.cc | ported, all but the three ZDD reordering members (`zddShuffleHeap`, `zddSymmProfile`, `MakeZddTreeNode`); plus Rust conveniences (dddmp store/load, `from_referenced`, `Zdd::count_u64`, ...) |
-//! | Applications | nanotrav, testcudd | in progress, not in this version |
+//! | C++ wrapper | cuddObj.hh, cuddObj.cc | ported: 490/496 (449 matched by `coverage.py`, plus 41 constructors and overloads whose C++ names rustdoc cannot alias); not ported on purpose: the empty DDs and `DD::operator bool`; plus Rust conveniences (dddmp store/load, `from_referenced`, `Zdd::count_u64`, ...). testobj matches the C++ binary on all 602 filtered lines |
+//! | Applications | nanotrav, testcudd, testextra | done, in the workspace crates `nanotrav` (13/13 golden configurations) and `ctests` (testcudd 319/319, testextra 31/31 golden lines) |
 //!
 //! # Deviations from C
 //!

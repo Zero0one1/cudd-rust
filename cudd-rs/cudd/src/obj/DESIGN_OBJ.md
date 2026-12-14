@@ -217,6 +217,12 @@ Default arguments become explicit parameters, plus a short form for the common c
 - `Cudd::Hamming(vector<ADD>, vector<ADD>)` passes ADD projection functions to
   `Cudd_addHamming`, which treats them as BDDs; C crashes. Rust passes the BDD
   variables of the same indices (other ADDs give `Err(InvalidArg)`).
+- `Cudd::Read` (ADD and BDD) and `Cudd::Harwell` leak references. C returns the new
+  row/column variables and `E` referenced; C++ wraps each new variable with one more
+  reference and never drops C's, and when C fails on a bad entry line (after building
+  the variables and `E`) C++ throws without releasing them. `add_read`, `bdd_read`
+  and `harwell` leave each node with exactly its wrapper's reference, and release
+  everything on failure (AUDIT6; `tests/obj_audit6.rs`, `*_read_*balanced`).
 
 - `ZDD::operator<=` (`Cudd_zddDiffConst` discarded after a cache revival) can abort the
   next garbage collection in C. `Zdd::leq` and `<=` reference and release the result (see
@@ -336,12 +342,12 @@ unchanged, quirks included.
 ## Coverage
 
 `python3 -I api/coverage.py --wp X-cpp` counts a row as covered when some item carries
-`#[doc(alias = "<c_name>")]`. It reports 446/496. Of the 50 rows it misses:
+`#[doc(alias = "<c_name>")]`. It reports 449/496. Of the 47 rows it misses:
 
 - 41 are ported but cannot be matched, because their api_map name contains spaces
   (overloads such as `Cudd::SharingSize(DD *, int)`, `DD::DD(Capsule *, DdNode *)`,
   `DD::checkReturnValue(int, int)`), and rustdoc rejects whitespace in an alias;
-- 3 are pending (above);
 - 6 are not ported on purpose (above).
 
-So 487 of 496 rows are ported.
+So 490 of 496 rows are ported; none is pending (the three ZDD reordering members came with
+the G4b merge).

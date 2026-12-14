@@ -14,7 +14,10 @@ use std::rc::Rc;
 use cudd::obj::{Add, Bdd, Cudd, CuddError, Zdd};
 
 fn env_u64(name: &str, default: u64) -> u64 {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    match std::env::var(name) {
+        Err(_) => default,
+        Ok(v) => v.trim().parse().unwrap_or_else(|_| panic!("environment variable {}={v:?} does not parse", name)),
+    }
 }
 
 /// xorshift64*: a small deterministic generator for the test.

@@ -65,7 +65,9 @@ impl DdManager {
         */
         let level = if low < self.size as u32 { self.perm[low as usize] as u32 } else { low };
 
-        if level.wrapping_add(size).wrapping_sub(1) as i32 > crate::mtr::MTR_MAXHIGH as i32 {
+        // C: `level + size - 1 > (int) MTR_MAXHIGH` is an unsigned
+        // comparison (`size == 0` wraps to UINT_MAX and is rejected).
+        if level.wrapping_add(size).wrapping_sub(1) > crate::mtr::MTR_MAXHIGH {
             return None;
         }
 
