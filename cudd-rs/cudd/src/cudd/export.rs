@@ -18,7 +18,10 @@
 //!
 //! Names: C takes `char const * const *` arrays; here `Option<&[&str]>`.
 //! `Cudd_DumpDot` and `Cudd_DumpDDcal` also accept a NULL entry in
-//! `inames`; a `&str` cannot be NULL, so that case is not reachable here.
+//! `inames` (printed as the variable index); that case is reachable
+//! through [`DdManager::dump_dot_nullable`] and
+//! [`DdManager::dump_ddcal_nullable`], which take `Option<&str>` entries.
+//! Elsewhere a NULL name reaches glibc's `%s`, which prints `(null)`.
 //! A missing name (`names` too short) panics where C reads out of bounds.
 
 use std::io::Write;
@@ -219,6 +222,22 @@ impl DdManager {
         onames: Option<&[&str]>,
         fp: &mut dyn Write,
     ) -> i32 {
+        let inames: Option<Vec<Option<&str>>> = inames.map(|nm| nm.iter().map(|s| Some(*s)).collect());
+        self.dump_dot_nullable(n, f, inames.as_deref(), onames, fp)
+    }
+
+    /// [`dump_dot`](Self::dump_dot) with C's per-entry NULL input names:
+    /// a `None` entry is printed as the variable index, as in
+    /// `Cudd_DumpDot` when `inames[i] == NULL`.
+    #[doc(alias = "Cudd_DumpDot")]
+    pub fn dump_dot_nullable(
+        &mut self,
+        n: i32,
+        f: &[DdNode],
+        inames: Option<&[Option<&str>]>,
+        onames: Option<&[&str]>,
+        fp: &mut dyn Write,
+    ) -> i32 {
         let nvars = self.size;
 
         /* Build a bit array with the support of f. */
@@ -270,9 +289,9 @@ impl DdManager {
         for i in 0..nvars as usize {
             let v = self.invperm[i] as usize;
             if sorted[v] != 0 {
-                match inames {
+                match inames.and_then(|names| names[v]) {
                     None => out!(fp, "\" {} \" -> ", v),
-                    Some(names) => out!(fp, "\" {} \" -> ", names[v]),
+                    Some(name) => out!(fp, "\" {} \" -> ", name),
                 }
             }
         }
@@ -297,9 +316,9 @@ impl DdManager {
             let v = self.invperm[i] as usize;
             if sorted[v] != 0 {
                 out!(fp, "{{ rank = same; ");
-                match inames {
+                match inames.and_then(|names| names[v]) {
                     None => out!(fp, "\" {} \";\n", v),
-                    Some(names) => out!(fp, "\" {} \";\n", names[v]),
+                    Some(name) => out!(fp, "\" {} \";\n", name),
                 }
                 let slots = self.subtables[i].slots as usize;
                 for j in 0..slots {
@@ -453,6 +472,23 @@ impl DdManager {
         onames: Option<&[&str]>,
         fp: &mut dyn Write,
     ) -> i32 {
+        let inames: Option<Vec<Option<&str>>> = inames.map(|nm| nm.iter().map(|s| Some(*s)).collect());
+        self.dump_ddcal_nullable(n, f, inames.as_deref(), onames, fp)
+    }
+
+    /// [`dump_ddcal`](Self::dump_ddcal) with C's per-entry NULL input
+    /// names: a `None` entry is printed as `v<index>` in the header, as in
+    /// `Cudd_DumpDDcal` when `inames[i] == NULL`, and as `(null)` (glibc's
+    /// `%s` of NULL) in the node lines.
+    #[doc(alias = "Cudd_DumpDDcal")]
+    pub fn dump_ddcal_nullable(
+        &mut self,
+        n: i32,
+        f: &[DdNode],
+        inames: Option<&[Option<&str>]>,
+        onames: Option<&[&str]>,
+        fp: &mut dyn Write,
+    ) -> i32 {
         let nvars = self.size;
 
         /* Initialize symbol table for visited nodes. */
@@ -490,9 +526,9 @@ impl DdManager {
         for i in 0..nvars as usize {
             let v = self.invperm[i] as usize;
             if sorted[v] != 0 {
-                match inames {
+                match inames.and_then(|names| names[v]) {
                     None => out!(fp, "v{}", v),
-                    Some(names) => out!(fp, "{}", names[v]),
+                    Some(name) => out!(fp, "{}", name),
                 }
             }
             out!(fp, "{}", if i == nvars as usize - 1 { "\n" } else { " * " });
@@ -780,7 +816,7 @@ impl DdManager {
         f: DdNode,
         fp: &mut dyn Write,
         visited: &mut StTable<DdNode, ()>,
-        names: Option<&[&str]>,
+        names: Option<&[Option<&str>]>,
         mask: u64,
     ) -> i32 {
         let id = masked_id(f, mask);
@@ -827,7 +863,7 @@ impl DdManager {
         let compl = if fe.is_complement() { "'" } else { "" };
         match names {
             Some(nm) => {
-                let name = nm[index as usize];
+                let name = nm[index as usize].unwrap_or("(null)");
                 out!(
                     fp,
                     "n{} = {} * n{} + {}' * n{}{}\n",
