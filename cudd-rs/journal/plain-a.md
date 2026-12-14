@@ -13,3 +13,8 @@ Brief: `.temp/briefs/PLAIN.md`. Progress: see latest entry below. Insertion is d
 ## 2026-12-14 10:45 UTC
 - CD-001..CD-010 done (sections drafted in `.temp/scratch-plain-a/sec/`, inserted with insert.py).
   No errors found in these reports.
+
+## 2026-12-14 11:00 UTC
+- CD-011..CD-020 done. Checked callers in src_c: Cudd_Prime only via C++ wrapper; Mtr_FindGroup only
+  in testmtr; Mtr_MakeGroup also via Cudd_MakeTreeNode / Cudd_MakeZddTreeNode; EpdGetString used by
+  CUDD only for Cudd_EpdPrintMinterm. No errors found in these reports.
