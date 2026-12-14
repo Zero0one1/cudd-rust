@@ -63,6 +63,9 @@ C_FUNCS = [
     ("dddmp_str_array_write", "DddmpStrArrayWrite: no caller in C"),
     ("dddmp_int_array_write", "DddmpIntArrayWrite: no caller in C"),
     ("dddmp_str_array_free", "DddmpStrArrayFree: no-op in Rust (drop)"),
+    ("cudd_heap_profile", "cuddHeapProfile: no caller in C (debug statistics)"),
+    ("cudd_print_node(", "cuddPrintNode: only called on a DebugCheck failure"),
+    ("cudd_print_var_groups(", "cuddPrintVarGroups: only under DD_DEBUG in C"),
     ("testcudd_clear_cache_data", "testcudd-only helper (#[doc(hidden)])"),
     ("fn fmt(", "Debug/Display impl (no C counterpart)"),
 ]
