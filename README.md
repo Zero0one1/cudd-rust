@@ -39,6 +39,11 @@ observe how far an agent can get on a long-running task. A working library was *
 If you need decision diagrams in Rust today, use the original C CUDD through FFI or an established Rust BDD crate. Alternatively,
 follow the `trans-v2` branch.
 
+## License
+
+BSD 3-Clause; see [LICENSE](LICENSE). The original CUDD C sources in `src_c/` are copyright the Regents of the University of
+Colorado, and their license is kept unchanged in `src_c/LICENSE`. The Rust code is translated from those sources and keeps that notice.
+
 ---
 
 *Original agent-written README follows, unchanged.*
