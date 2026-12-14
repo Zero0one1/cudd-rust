@@ -3,7 +3,9 @@
 This is the catalogue of defects in the C sources of CUDD 3.0.0 (`src_c/`) that the cudd-rs project found while porting
 CUDD to safe Rust and verifying the port. Each defect has a stable ID. Each entry gives the C location and what goes wrong.
 112 of them have a standalone C reproducer, re-run against the reference library on 2026-12-14 (111 show the defect; CD-111's is skipped as not observable). A second round (CD-122 to CD-151, from the late audits) is summarised in the [addendum](#addendum); its entries and reproducers are in `C_DEFECTS_R2.md` (trans-v2-defects2). Nothing here has been
-reported upstream yet. The entries are written so that they can be filed as they are.
+reported upstream yet. The entries are written so that they can be filed as they are. Upstream-ready drafts of 146 of
+them (not sent) are in [`upstream_reports/`](upstream_reports/README.md); each entry links to its draft. See the
+[changelog](#changelog) for the corrections those drafts brought back into this catalogue.
 
 ## Sources
 
@@ -117,7 +119,7 @@ Re-verifying the defects changed some earlier claims:
 - **CD-061:** `cuddZddGetCofactors2`'s dead-count drift ends in a `cuddGarbageCollect` "dead count != deleted" abort
   after about 40 divisions, not only in a `Cudd_DebugCheck` failure.
 - **CD-084:** BDD `cuddSwapping` has the same missing `+ lower` as the ZDD version (`cuddReorder.c:605`). Noted, but
-  not reproduced separately.
+  not reproduced separately. *(Reproduced since, 2026-12-14: the upstream report's BDD case, seed 344; see CD-084.)*
 - **CD-109:** the spec3 "node mode is wrong when the order is not the identity" is in fact a collision between the CNF
   id 1 of the constant and a variable whose CNF id is 1.
 - **CD-043:** the suspected `Cudd_Complement` slip in `cuddEstimateCofactor` is real. A copy with a toggle gives the

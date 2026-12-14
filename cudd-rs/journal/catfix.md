@@ -20,3 +20,15 @@ not reported" as CD-152 onwards. Brief: `.temp/briefs/CATFIX.md`. Branch trans-v
   CD-046 nested read :1571 = CD-046 missed site.
 - Plan: two forks reproduce CD-152..157 and CD-158..163 (entries into scratch, repros into c_defects/repro);
   I edit the catalogue entries meanwhile.
+
+## 2026-12-14 10:58 UTC corrections applied (commits ec58024..), F1 done
+- Upstream-report line added to all 151 entries (146 links; 042/111/148/150 not reproduced, 131 duplicate).
+- Entries corrected: A (002 003 004 011 013 014 017 023 027 029 032 039 044 046), B (052 056 060 064 070 071 072
+  073 075 084 087 088 089 091 096 098), C (103 117 118 120 121 127 136 140 143 151); tables follow.
+- Status: 071 088 089 103 118 140(memset) -> VERIFIED (reproducers named in the upstream reports, not copied to
+  c_defects/repro). Severity: 027 low->medium, 029 medium->high, 044 low->medium, 103 low->medium. Category:
+  027 UB->wrong result, 032 doc mismatch->wrong result. Totals before new ids: 150 = 144 V / 2 SO / 4 NR;
+  16 high / 46 medium / 88 low (scratch-catfix/count.py).
+- Inconsistency kept: upstream README index still lists CD-029 medium and CD-044 low (its reports suggest the
+  raise), so README says 15/46/85 while the catalogue now has 16 high.
+- F1: CD-152..157 all VERIFIED, 6 reproducers PASS (re-run by me: 6/6).
