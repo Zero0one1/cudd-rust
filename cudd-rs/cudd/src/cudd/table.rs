@@ -1652,6 +1652,14 @@ impl DdManager {
             ** subtables up to index included.
             */
             let newsize = if index < 0 { amount + oldsize } else { index + amount };
+            /* C allocates the new arrays first and fails with
+            ** CUDD_MEMORY_OUT, leaving the table unchanged, when one
+            ** allocation fails. Reserve them all before changing anything:
+            ** an infallible allocation would abort the process. */
+            if !self.reserve_tables(newsize as usize) {
+                self.error_code = CuddErrorType::MemoryOut;
+                return false;
+            }
             if self.map.is_some() {
                 self.memused += (newsize - self.max_size) as usize * SIZEOF_INT;
             }
@@ -1736,6 +1744,21 @@ impl DdManager {
         }
 
         true
+    }
+
+    /// Reserves room for `newsize` subtables in the per-variable arrays (and
+    /// the stack), as the `ALLOC`s of `ddResizeTable` do. Returns false if
+    /// an allocation fails.
+    fn reserve_tables(&mut self, newsize: usize) -> bool {
+        fn more<T>(v: &mut Vec<T>, n: usize) -> bool {
+            v.try_reserve_exact(n.saturating_sub(v.len())).is_ok()
+        }
+        more(&mut self.subtables, newsize)
+            && more(&mut self.vars, newsize)
+            && more(&mut self.perm, newsize)
+            && more(&mut self.invperm, newsize)
+            && self.map.as_mut().is_none_or(|m| more(m, newsize))
+            && (newsize <= self.max_size_z as usize || more(&mut Vec::<DdNode>::new(), newsize + 1))
     }
 
     /// Port of `cuddFindParent`: searches the subtables above node for a
