@@ -364,7 +364,27 @@ fn termination_callback_at_every_poll() {
 #[test]
 fn one_level_partial_group() {
     let hang = [R::Random, R::RandomPivot, R::Annealing, R::Genetic];
-    for m in ALL_METHODS.iter().copied().chain([R::Exact]).filter(|m| !hang.contains(m)) {
+    // WINDOW{2,3,4}_CONV reach ddWindowConv2(low, low). In the reference
+    // build the self-recursion is deleted and the body runs with nwin = 0,
+    // returning 1 without a swap, but it first writes `events[0]` into a
+    // malloc(0) block (cuddWindow.c:252/258, valgrind: invalid write of
+    // size 4), corrupting C's heap: later C calls in this process crashed
+    // (SIGSEGV with some CUDD_DIFFTEST_SALT values). C is not run for these
+    // methods; the port is checked against the reference control flow
+    // (return 1, order and keys unchanged).
+    let conv = [R::Window2Conv, R::Window3Conv, R::Window4Conv];
+    for m in conv {
+        let mut dd = cudd::DdManager::init(4, 0, 256, 262144, 0).unwrap();
+        let (x0, x3) = (dd.bdd_ith_var(0).unwrap(), dd.bdd_ith_var(3).unwrap());
+        let a = dd.bdd_and(x0, x3).unwrap();
+        dd.ref_(a);
+        assert!(dd.make_tree_node(3, 2, 0).is_some());
+        let before = format!("keys={} perm3={}", dd.read_keys(), dd.read_perm(3));
+        let rret = dd.reduce_heap(m, 0);
+        let after = format!("keys={} perm3={}", dd.read_keys(), dd.read_perm(3));
+        assert_eq!((rret, after), (1, before), "{:?}", m);
+    }
+    for m in ALL_METHODS.iter().copied().chain([R::Exact]).filter(|m| !hang.contains(m) && !conv.contains(m)) {
         let (cret, cstate) = unsafe {
             let dd = ffi::Cudd_Init(4, 0, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0);
             let a = ffi::Cudd_bddAnd(dd, ffi::Cudd_bddIthVar(dd, 0), ffi::Cudd_bddIthVar(dd, 3));
@@ -464,6 +484,23 @@ fn grouped_bound_extreme_all_methods() {
                 cfg.params.population = Some(cfg.nvars as i32 + 3);
             }
             cfg.shuffle = seed % 2 == 0;
+            // Linear sifting runs only on free leaf groups of two or more
+            // variables: internal tree nodes are reordered with GROUP_SIFT
+            // (cuddGroup.c:317-320) and fixed groups not at all. Without such
+            // a leaf the linear matrix is never created, and the harness's
+            // Cudd_ReadLinear comparison (ops_g2 compare_after_reorder) would
+            // trip C's `table->size == table->linearSize` assertion
+            // (cuddLinear.c:156; the matrix pointer is NULL). Skip those.
+            if matches!(m, R::Linear | R::LinearConverge) {
+                let gs = &cfg.params.groups;
+                let contains = |a: &Group, b: &Group| {
+                    a.low <= b.low && b.low + b.size <= a.low + a.size && (a.low, a.size) != (b.low, b.size)
+                };
+                let free_leaf = gs.iter().any(|g| !g.fixed && g.size >= 2 && !gs.iter().any(|h| contains(g, h)));
+                if !free_leaf {
+                    continue;
+                }
+            }
             if std::env::var("AUDITR_TRACE").is_ok() {
                 eprintln!("{:?} seed {} nvars {} {:?}", m, seed, cfg.nvars, cfg.params);
             }

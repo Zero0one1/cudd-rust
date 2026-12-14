@@ -1470,6 +1470,13 @@ documented here:
   the reference libcudd.a (objdump), which then runs the body with `nwin = 0` and returns 1. The
   port now returns 1 too (supersedes the G2 entry above, which said Rust returns 0); `high < low`
   still returns 0 (C: `ALLOC(int, negative)` fails and the default handler exits).
+- (V-auditr follow-up) The reference build's `ddWindowConv2(low, low)` body writes `events[0]` into
+  a `malloc(0)` block (cuddWindow.c:252/258, valgrind: invalid write of size 4) before returning 1:
+  C heap corruption, which crashed later C calls in `audit_reorder` with some salts. The test no
+  longer runs C on WINDOW*_CONV one-level ranges (Rust-only check: returns 1, order unchanged).
+  Also excluded from the grouped sweep: LINEAR/LINEAR_CONVERGE configs without a free leaf group
+  (linear sifting never runs, so the harness's `Cudd_ReadLinear` trips cuddLinear.c:156
+  `size == linearSize`; seen at CUDD_DIFFTEST_SALT=85002).
 - One-level ranges also make RANDOM, ANNEALING and GENETIC loop forever, in C and Rust alike
   (they draw two distinct positions). RANDOM_PIVOT then swaps level `upper` with the
   non-existent level `upper + 1` (C reads garbage; UB).
@@ -2252,3 +2259,4 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   The Kani step proof timed out (30 min, CBMC FP division).
   Finding: `Cudd_Srandom(+-2147483563)` is equivalent to seed 1 (C too, checked on libcudd.a).
   No port bug; library unchanged. Journal: `journal/deduct.md`.
+- 2026-12-14 V-auditr follow-up: audit_reorder failure at SALT=85002 was the harness reading the linear matrix before it exists (C assert cuddLinear.c:156; config skipped), and salts 31337/4096 exposed a C heap overflow in ddWindowConv2(low,low) (cuddWindow.c:258; C no longer run there). audit_reorder 7/7 at salts 85002, 31337, 770011, 4096, 123457, 600613 (one thread) and 85002 (parallel); valgrind on one_level_partial_group: 0 errors.

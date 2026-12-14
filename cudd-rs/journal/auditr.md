@@ -36,3 +36,14 @@ Next: Mtr_ReadGroups '\v'/NUL lockstep; then PROGRESS.md comparison.
   Newly documented: one-level hangs, RANDOM_PIVOT BDD quirk, popsize cap 120 => UB at >120 vars,
   exact cols*rows int overflow, Mtr asserts vs debug_assert!, SetTree(dd->tree) UAF.
 - Coordinator FYI: COV edits window.rs:257 (different hunk from my 9e50f77, at ~150) - merge should be clean.
+
+## 2026-12-14T03:47Z follow-up: integrator failure at SALT=85002
+- 85002: C assert cuddLinear.c:156 (Cudd_ReadLinear size==linearSize) from the shared harness, in
+  grouped_bound_extreme for LINEAR* with only fixed leaf groups (linear sifting never runs; internal
+  nodes use GROUP_SIFT, cuddGroup.c:317). Config skipped in the test, with comment.
+- 31337/4096: SIGSEGV in one_level_partial_group, only after other tests (heap-dependent). valgrind:
+  ddWindowConv2(low,low) in libcudd.a writes events[0] into malloc(0) (cuddWindow.c:252/258).
+  C no longer run for WINDOW*_CONV there; Rust-only check (ret 1, unchanged). Fix 9e50f77 kept
+  (matches the reference control flow); doc comment notes the heap write.
+- Verified: 85002, 31337, 770011, 4096, 123457, 600613 single-thread + 85002 parallel: 7/7.
+  valgrind one_level: 0 errors.
