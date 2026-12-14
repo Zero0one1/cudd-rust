@@ -410,6 +410,28 @@ impl Mgr for CMgr {
 /* Rust                                                                     */
 /* ------------------------------------------------------------------------ */
 
+/// The counters of a Rust manager (also used by the `obj` side, through
+/// `Cudd::manager`).
+pub fn rust_stats(dd: &mut cudd::DdManager) -> Stats {
+    let mut buf: Vec<u8> = Vec::new();
+    dd.print_info(&mut buf);
+    let info = String::from_utf8_lossy(&buf).into_owned();
+    Stats {
+        keys: dd.read_keys() as u64,
+        dead: dd.read_dead() as u64,
+        slots: dd.read_slots() as u64,
+        min_dead: dd.read_min_dead() as u64,
+        gcs: dd.read_garbage_collections() as i64,
+        node_count: dd.read_node_count(),
+        peak_nodes: dd.read_peak_node_count(),
+        allocated: info_value(&info, "Total number of nodes allocated"),
+        reclaimed: info_value(&info, "Total number of nodes reclaimed"),
+        cache_slots: dd.read_cache_slots() as u64,
+        lookups: dd.read_cache_look_ups(),
+        hits: dd.read_cache_hits(),
+    }
+}
+
 pub struct RMgr {
     dd: cudd::DdManager,
 }
@@ -505,24 +527,7 @@ impl Mgr for RMgr {
         self.dd.count_minterm(n, nvars)
     }
     fn stats(&mut self) -> Stats {
-        let mut buf: Vec<u8> = Vec::new();
-        self.dd.print_info(&mut buf);
-        let info = String::from_utf8_lossy(&buf).into_owned();
-        let dd = &mut self.dd;
-        Stats {
-            keys: dd.read_keys() as u64,
-            dead: dd.read_dead() as u64,
-            slots: dd.read_slots() as u64,
-            min_dead: dd.read_min_dead() as u64,
-            gcs: dd.read_garbage_collections() as i64,
-            node_count: dd.read_node_count(),
-            peak_nodes: dd.read_peak_node_count(),
-            allocated: info_value(&info, "Total number of nodes allocated"),
-            reclaimed: info_value(&info, "Total number of nodes reclaimed"),
-            cache_slots: dd.read_cache_slots() as u64,
-            lookups: dd.read_cache_look_ups(),
-            hits: dd.read_cache_hits(),
-        }
+        rust_stats(&mut self.dd)
     }
 
     fn reduce_heap(&mut self, method: i32) -> i32 {
