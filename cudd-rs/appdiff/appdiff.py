@@ -132,7 +132,9 @@ def run_one(argv, cwd, tag):
     with open(err, "rb") as f:
         errb = f.read()
     limit = None
-    if rc in (-signal.SIGXCPU, -signal.SIGKILL) and cpu >= LIMITS["cpu"] - 0.5:
+    # SIGXCPU comes only from RLIMIT_CPU (the measured CPU time can be a
+    # little below the limit: 59.04 s for a 60 s limit, testcudd-2-1755).
+    if rc == -signal.SIGXCPU or (rc == -signal.SIGKILL and cpu >= LIMITS["cpu"] - 0.5):
         limit = "timeout"
     elif rc == -signal.SIGXFSZ:
         limit = "fsize"
