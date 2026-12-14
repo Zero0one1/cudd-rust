@@ -24,3 +24,10 @@ New findings beyond review.md:
 - CLAIMS_REVIEW: 70 rows, 23 supported / 24 overclaim / 16 stale / 6 wrong / 1 unsupported; numbers from
   scripts held, quantifiers and adjectives did not.
 Next: write FAILURE_ANALYSIS.md.
+
+## 2026-12-14 04:30 UTC
+Draft complete: cudd-rs/FAILURE_ANALYSIS.md (~440 lines), sections 1-5 plus scope/summary. Verified citations
+against git (plan line numbers, 682fd8c bodies, CLAIMS_REVIEW counts 23/24/16/6/1, holds, P-ids). Softened
+claims that over-reached (holds "real problem", spec-only catch rate, budget = ~50 points not 55%).
+Not verified (quoted): 2025 oracle rates (review.md probe not re-run); post-02:20 audit bug counts (MANAGER
+summaries); whether 2025 web sessions had the C source (inferred from tree). Status: done, awaiting author review.

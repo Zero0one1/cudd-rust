@@ -54,7 +54,7 @@
 | When (2025) | Commit | Claim in the commit or docs | What was true |
 |---|---|---|---|
 | 11-12 08:20 | 682fd8c "trans step 1" | 4,585 lines in 20 files, 23 min after the plan commit | Two terminal nodes (`manager.rs:105-112` at 682fd8c), so FALSE has two encodings. `bdd_cofactor` is `ITE(x, f, 0)`, documented as "f\|x=1 = ITE(x, f, 0)" (bdd.rs:191 at 682fd8c), which is `x∧f`. `git log -L` shows that body was never changed afterwards. `bdd_count_minterm`, `bdd_exist` and `bdd_get_one_assignment` also date from this commit. |
-| 11-12 ~09:56 | 64b5d54 | `REVIEW_s00.md`: "A- (Excellent with minor issues)", 3 critical issues, including `XOR(a,a)` ≠ ZERO and `is_unsat(x & !x)` false | Correct symptoms of the canonicity bug. The only useful review of the four. |
+| 11-12 ~09:56 | 64b5d54 | `REVIEW_s00.md`: "A- (Excellent with minor issues)", 3 critical issues, including `XOR(a,a)` ≠ ZERO and `is_unsat(x & !x)` false | Correct symptoms of the canonicity bug. The only useful one of the four reviews written on 11-12. |
 | 11-12 12:41-12:52 | ded93a6, f5ed821 "still repair. All tests pass" | Issues fixed | Special cases added to ITE and `unique()`; the second terminal stayed. The same repair renamed `remaining_vars` to `_remaining_vars` (f5ed821), silencing the one warning that pointed at the minterm-count bug. |
 | 11-12 (same day) | `plan/trans_review/REVIEW_2025-11-12.md:23`, `COMPREHENSIVE_REVIEW_2025-11-12.md:41,515`, `SUMMARY.md:5,43` | "A+ (Exceptional)", "A+ (Outstanding)", "Critical Issues: NONE ✅" | The defects above were all in the tree. |
 | 11-17 | dac1b04 | "Remove REVIEW_s01.md as issues are now fixed" | REVIEW_s01 had reviewed `README.md` only and found two wrong doc paths. The review step had shrunk to proofreading. |
@@ -224,7 +224,7 @@ often it happened. Several causes reinforce each other; §2.12 orders them.
 | 2025 cause | 2026 countermeasure (where) | Did it work? (evidence below) |
 |---|---|---|
 | No oracle (2.3); tests against the port (2.2) | C reference built with `make check` passing before any porting (MANAGER 16:20). Lockstep `difftest` against `libcudd.a` comparing results, truth tables, DagSize and counters; truth-table oracles with `Cudd_DebugCheck`/`Cudd_CheckKeys` after every test; golden outputs of C's test programs (COMMON.md §4; DESIGN.md §5) | **Yes, for what C defines.** The core's own difftest caught its author's bug within the first hour (P-01, MANAGER 17:15). C-side clients found 4 more (P-03, P-06, P-07, P-11). Blind to bugs C shares (§4). |
-| Self-verification (2.1); nominal oversight (2.11) | A separate integrator re-ran every gate with fresh salts before merging, plus VERIFIER-2 from 18:46 (EXPERIMENT.md "Structure") | **Yes.** 6 holds on 5 branches across 37 merges, each for a real defect (journal/integrator.md "Holds"). The first hold found a C buffer overflow that the author's fixed seeds never hit. |
+| Self-verification (2.1); nominal oversight (2.11) | A separate integrator re-ran every gate with fresh salts before merging, plus VERIFIER-2 from 18:46 (EXPERIMENT.md "Structure") | **Yes.** 6 holds on 5 branches across 37 merges, each for a real problem: a C UB found by a fresh salt, harness defects, and fixes that changed C-defined behaviour (journal/integrator.md "Holds"). The first hold found a C buffer overflow that the author's fixed seeds never hit. |
 | Re-implementation (2.4) | Faithful port: one Rust module per C file, same names, "same algorithm ⇒ same numbers" (DESIGN.md §1, §5) | **Mostly.** Fidelity became measurable: a cache-tag spacing (P-05) and a debug-only pass (P-12) were found because the numbers differed, though no Boolean result did. Porters still "improved" C three times (§3.3 c). |
 | Missing invariant checks (2.5) | `assert_invariants` after each oracle test; integrator adversarial canonicity test (625,205 handle-equality checks, journal/integrator.md); Kani and Verus attempts | **Partly.** No canonicity defect was found, by tests or by audits. Kani could not scale to one symbolic `cuddUniqueInter` step (8 GiB, MANAGER 21:45). Verus proved the insertion walk, but on a token copy of the function (MANAGER 03:00). It is tested, not proven. |
 | Progress-rewarding prompts (2.7); breadth first (2.8) | A package is "done" only when all gates pass (DESIGN.md §5); dependency order core → G1-G6 → apps; status rows in PROGRESS.md with test numbers | **Mostly.** Phase B started only after a compilable core plus CORE_API.md (16:58). Gates were sometimes satisfied by placeholders (§3.3 b). |
@@ -398,7 +398,8 @@ No work was lost to deletion; the never-delete rule held as far as the records s
      2025's cost is not recorded.
    - The method depends on a compiled original that can serve as an oracle. Without one (a dead platform,
      a nondeterministic system), only the spec, oracle and audit layers remain. In the VERIFICATION.md table
-     those caught 3 of 18 (P-04 and P-14 by the spec, P-08 by review); the other 15 needed C or C clients.
+     those caught 3 of 18 (P-04 and P-14 by the spec, P-08 by review); most of the other 15 relied on C in some
+     form (the compiled library, its test programs, or its source as the reference for an audit).
 10. **Unverified claims in this draft.**
     - The 2025 defect rates and test counts are quoted from review.md and were not re-run.
     - The 2026 bug counts after 02:20 are the manager's summaries of agent reports.
