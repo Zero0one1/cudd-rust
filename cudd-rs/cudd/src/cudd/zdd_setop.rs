@@ -215,6 +215,13 @@ impl DdManager {
 
     /// Port of `Cudd_zddChange`: substitutes a variable with its complement
     /// in a ZDD.
+    ///
+    /// On families of sets: toggles element `var` in every set of `p`
+    /// (adds it where absent, removes it where present). Returns `None` on
+    /// failure; for `var` negative or not below `CUDD_MAXINDEX - 1`, C
+    /// returns `NULL` without setting an error code. The result is not
+    /// referenced; release it with [`DdManager::recursive_deref_zdd`] once
+    /// referenced.
     #[doc(alias = "Cudd_zddChange")]
     pub fn zdd_change(&mut self, p: DdNode, var: i32) -> Option<DdNode> {
         if var as u32 >= CUDD_MAXINDEX - 1 {

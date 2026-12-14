@@ -196,6 +196,16 @@ impl DdManager {
     /// 0 otherwise. In the case of symmetric sifting (with and without
     /// convergence) returns 1 plus the number of symmetric variables.
     ///
+    /// `heuristic` is a [`CuddReorderingType`]; `CUDD_REORDER_SAME` means the
+    /// method of [`DdManager::autodyn_enable`] and `CUDD_REORDER_NONE` returns
+    /// 1 at once. Nothing is done (and 1 is returned) when the number of live
+    /// nodes (`keys - dead`) is below `minsize`. Side effects, as in C: the
+    /// variable order of every diagram changes (referenced handles stay valid
+    /// and keep their functions), dead nodes are collected, the computed table
+    /// is cleared, and the pre/post reordering hooks run (a pre-reordering
+    /// hook that returns 0 makes the call return 0). Unreferenced nodes must
+    /// not be used afterwards.
+    ///
     /// # Examples
     ///
     /// ```
