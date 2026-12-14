@@ -78,10 +78,11 @@ fn parse_int_all(s: &str) -> Option<i32> {
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    /* %d overflow is undefined in C; saturate. */
-    Some(t.parse::<i64>().map(|v| v.clamp(i32::MIN as i64, i32::MAX as i64) as i32).unwrap_or(
-        if t.starts_with('-') { i32::MIN } else { i32::MAX },
-    ))
+    /* %d overflow is undefined in ISO C. glibc converts with strtol, which
+    ** saturates at the `long` range, and stores the result truncated to
+    ** `int` (so "4294967296" gives 0). */
+    let l: i64 = t.parse::<i64>().unwrap_or(if t.starts_with('-') { i64::MIN } else { i64::MAX });
+    Some(l as i32)
 }
 
 /// Basic BDD test. Returns 0 if successful; -1 otherwise.
