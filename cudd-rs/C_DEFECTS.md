@@ -184,7 +184,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 | [CD-001](#cd-001) | Cudd_bddIsVar reads through a complemented pointer | `src_c/cudd/cuddAPI.c:241` | UB | low | VERIFIED | defined behaviour for UB |
 | [CD-002](#cd-002) | Cudd_bddVarIsDependent reads var->index through a complemented pointer | `src_c/cudd/cuddBddAbs.c:321` | memory safety | low | VERIFIED | defined behaviour for UB |
 | [CD-003](#cd-003) | Failed allocation in cuddUniqueConst / cuddUniqueInterZdd leaves the key counters one too high | `src_c/cudd/cuddTable.c:1570-1573` | accounting | medium | VERIFIED | kept faithful |
-| [CD-004](#cd-004) | Cudd_CountMinterm on an ADD pollutes the constant table (constant canonicity lost) | `src_c/cudd/cuddUtil.c:604-607 and :3531` | wrong result | high | VERIFIED | kept faithful |
+| [CD-004](#cd-004) | Cudd_CountMinterm pollutes the constant table (constant canonicity lost), for BDD and ADD arguments | `src_c/cudd/cuddUtil.c:604-607 and :3531` | wrong result | high | VERIFIED | kept faithful |
 | [CD-005](#cd-005) | cuddDestroySubtables releases projection functions before it has checked the whole range | `src_c/cudd/cuddTable.c:2205-2225` | memory safety | low | VERIFIED | kept faithful |
 | [CD-006](#cd-006) | *Limit functions: limit near UINT_MAX wraps maxLive and makes the call fail | `src_c/cudd/cuddBddIte.c:147, 356, 426, 593` | wrong result | medium | VERIFIED | kept faithful |
 | [CD-007](#cd-007) | Node limits are enforced only when the free list is empty | `src_c/cudd/cuddTable.c:234-249` | doc mismatch | low | VERIFIED | kept faithful |
@@ -207,12 +207,12 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 | [CD-024](#cd-024) | bddAndAbstract / SolveEqn read the cube index through a complemented cube pointer (crash) | `src_c/cudd/cuddAndAbs.c:228` | crash | medium | VERIFIED | defined behaviour for UB |
 | [CD-025](#cd-025) | Cudd_Inequality with N = 0 returns the complement of the documented constant | `src_c/cudd/cuddPriority.c:730-733` | wrong result | medium | VERIFIED | kept faithful |
 | [CD-026](#cd-026) | Cudd_Inequality / Cudd_Disequality evaluate undefined shifts (1 << -1, left shift of negative values) | `src_c/cudd/cuddPriority.c:724` | UB | low | VERIFIED | defined behaviour for UB |
-| [CD-027](#cd-027) | Cudd_Inequality with N = 31 overflows `1 << N` and returns 0 for x - y >= INT_MIN | `src_c/cudd/cuddPriority.c:737-738` | UB | low | VERIFIED | defined behaviour for UB |
+| [CD-027](#cd-027) | Cudd_Inequality / Cudd_Disequality with N = 31 overflow `1 << N` and return a wrong constant | `src_c/cudd/cuddPriority.c:737-738` | wrong result | medium | VERIFIED | defined behaviour for UB |
 | [CD-028](#cd-028) | Cudd_bddClosestCube on an empty argument converts 2^31 to int (float-cast overflow) | `src_c/cudd/cuddPriority.c:1363` | UB | low | VERIFIED | defined behaviour for UB |
-| [CD-029](#cd-029) | Cudd_FindTwoLiteralClauses reads past the clause arrays when variable 0 is not on top | `src_c/cudd/cuddEssent.c:793` | memory safety | medium | VERIFIED | fixed in the port |
+| [CD-029](#cd-029) | Cudd_FindTwoLiteralClauses reads past the clause arrays when variable 0 is not on top | `src_c/cudd/cuddEssent.c:793-813` | memory safety | high | VERIFIED | fixed in the port |
 | [CD-030](#cd-030) | Cudd_FindTwoLiteralClauses misses implied clauses under a non-identity variable order | `src_c/cudd/cuddEssent.c:775-900` | wrong result | low | VERIFIED | kept faithful |
 | [CD-031](#cd-031) | Cudd_CofMinterm on a constant reads past its one-element result array | `src_c/cudd/cuddSign.c:137` | memory safety | medium | VERIFIED | fixed in the port |
-| [CD-032](#cd-032) | Cudd_bddNPAnd is not non-polluting; NPAnd(f, f) returns 1 | `src_c/cudd/cuddGenCof.c:1087` | doc mismatch | medium | VERIFIED | kept faithful |
+| [CD-032](#cd-032) | Cudd_bddNPAnd is not non-polluting; NPAnd(f, f) returns 1 | `src_c/cudd/cuddGenCof.c:1087` | wrong result | medium | VERIFIED | kept faithful |
 | [CD-033](#cd-033) | Cudd_SubsetWithMaskVars reads mask-variable weights by variable index but stores them by mask position | `src_c/cudd/cuddUtil.c:1719-1725` | wrong result | medium | VERIFIED | kept faithful |
 | [CD-034](#cd-034) | Cudd_bddCharToVect components can be larger than f; NULL in a manager with no variables | `src_c/cudd/cuddGenCof.c:461-470` | doc mismatch | low | VERIFIED | kept faithful |
 | [CD-035](#cd-035) | Cudd_bddCharToVect releases the wrong slots after a reordering (uninitialised pointer dereference) | `src_c/cudd/cuddGenCof.c:501-504` | memory safety | medium | VERIFIED | defined behaviour for UB |
@@ -224,7 +224,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 | [CD-041](#cd-041) | Cudd_MinHammingDist can return less than the true minimum distance | `src_c/cudd/cuddPriority.c:1850` | wrong result | medium | VERIFIED | kept faithful |
 | [CD-042](#cd-042) | ClippingAnd / ClippingAndAbstract / ClosestCube results depend on computed-table contents (addresses) | `src_c/cudd/cuddClip.c` | nondeterminism | low | NOT REPRODUCED | kept faithful |
 | [CD-043](#cd-043) | cuddEstimateCofactor sets the complement bit where it must toggle it (missed recombinations) | `src_c/cudd/cuddUtil.c:3354` | wrong result | low | VERIFIED | kept faithful |
-| [CD-044](#cd-044) | Failure paths with missing or wrong NULL checks (class entry) | `several (see entry)` | crash | low | VERIFIED (2 sites, round 2); others SOURCE-ONLY | fixed in the port |
+| [CD-044](#cd-044) | Failure paths with missing or wrong NULL checks (class entry) | `several (see entry)` | crash | medium | VERIFIED (4 sites); others SOURCE-ONLY | fixed in the port |
 | [CD-045](#cd-045) | addApply operators: a failed terminal case is read as "not terminal" (Minus with reordering, constant ops out of memory) -> SIGSEGV | `src_c/cudd/cuddAddApply.c:318` | crash | high | VERIFIED | fixed in the port |
 | [CD-046](#cd-046) | cuddAddNonSimComposeRecur writes past its cofactor vectors (heap buffer overflow) | `src_c/cudd/cuddCompose.c:1547` | memory safety | high | VERIFIED | fixed in the port |
 | [CD-047](#cd-047) | Cudd_addNonSimCompose: both cofactors share one cache key, so the else branch can reuse the then result | `src_c/cudd/cuddCompose.c:1494` | wrong result | medium | VERIFIED | kept faithful |
@@ -240,7 +240,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 | [CD-057](#cd-057) | Cudd_addRead / Cudd_bddRead accept negative dimensions; INT_MIN - 1 overflows | `src_c/cudd/cuddRead.c:170` | UB | low | VERIFIED | defined behaviour for UB |
 | [CD-058](#cd-058) | cuddAddPermuteRecur leaks T and E when cuddUniqueInter fails (Cudd_addPermute, Cudd_addSwapVariables) | `src_c/cudd/cuddCompose.c:1077` | ref leak | medium | VERIFIED | kept faithful |
 | [CD-059](#cd-059) | Cudd_addTimesPlus leaks the partial cube when Cudd_addIte fails | `src_c/cudd/cuddMatMult.c:181` | ref leak | low | VERIFIED | kept faithful |
-| [CD-060](#cd-060) | NaN leaves are never shared (constant canonicity lost); 0 * inf = 0 | `src_c/cudd/cuddTable.c:1554` | accounting | low | VERIFIED | kept faithful |
+| [CD-060](#cd-060) | NaN leaves are never shared (constant canonicity lost); 0 * inf = 0 | `src_c/cudd/cuddTable.c:1557-1558` | accounting | low | VERIFIED | kept faithful |
 | [CD-061](#cd-061) | cuddZddGetCofactors2 leaves *f1 unreferenced while computing *f0: ZDD dead counts drift, GC aborts (zddDivide, zddDivideF, zddUnateProduct) | `src_c/cudd/cuddZddFuncs.c:1444` | accounting | high | VERIFIED | fixed in the port |
 | [CD-062](#cd-062) | Cudd_zddDiffConst caches DD_NON_CONSTANT under the cuddZddDiff tag; the next lookup dereferences NULL | `src_c/cudd/cuddCache.c:558` | crash | high | VERIFIED | fixed in the port |
 | [CD-063](#cd-063) | Cudd_zddDiffConst revives a dead cached cuddZddDiff result that nobody owns: next GC aborts | `src_c/cudd/cuddCache.c:558` | crash | high | VERIFIED | kept faithful; fixed in the obj layer only |
@@ -251,7 +251,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 | [CD-068](#cd-068) | Cudd_zddDagSize does not count terminals although documented as duplicating Cudd_DagSize | `src_c/cudd/cuddZddMisc.c:224` | doc mismatch | low | VERIFIED | kept faithful |
 | [CD-069](#cd-069) | Cudd_zddVarsFromBddVars(m > 1) without BDD variables reads an empty invpermZ and crashes | `src_c/cudd/cuddAPI.c:474` | memory safety | low | VERIFIED | defined behaviour for UB |
 | [CD-070](#cd-070) | ZDD cover operations assume literal pairs (2i, 2i+1) on levels (2k, 2k+1) with 2i on top; adjacent but swapped pairs give illegal ZDDs | `src_c/cudd/cuddZddFuncs.c:1328` | wrong result | medium | VERIFIED | kept faithful |
-| [CD-071](#cd-071) | cuddZddDivide / cuddZddDivideF leak r when the second recursive division fails | `src_c/cudd/cuddZddFuncs.c:1168` | ref leak | low | SOURCE-ONLY | kept faithful |
+| [CD-071](#cd-071) | cuddZddDivide / cuddZddDivideF leak r when the second recursive division fails | `src_c/cudd/cuddZddFuncs.c:1168` | ref leak | low | VERIFIED | kept faithful |
 | [CD-072](#cd-072) | Groups past the last variable: reordering reads perm/invperm out of range | `src_c/cudd/cuddGroup.c:157-167` | memory safety | medium | VERIFIED | defined behaviour for UB: levels past `size` use `Cudd_MakeTreeNode`'s own convention |
 | [CD-073](#cd-073) | ddWindowConv2 recurses forever on a one-level window | `src_c/cudd/cuddWindow.c:249` | crash | low | VERIFIED | defined behaviour: returns `ddWindow2`'s answer |
 | [CD-074](#cd-074) | Genetic reordering's roulette reads past the fitness wheel when population < number of variables | `src_c/cudd/cuddGenetic.c:882` | memory safety | medium | VERIFIED | defined behaviour for UB: reads `wheel[numvars-1]` when it exists |
@@ -268,8 +268,8 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 | [CD-085](#cd-085) | ZDD symmetric sifting to convergence sifts stale entries without the range test | `src_c/cudd/cuddZddSymm.c:481-494` | crash | medium | VERIFIED | kept faithful |
 | [CD-086](#cd-086) | Cudd_CheckZeroRef reports leaks after linear sifting | `src_c/cudd/cuddRef.c:447-463` | accounting | low | VERIFIED | kept faithful |
 | [CD-087](#cd-087) | Reordering after the time limit expired works on a table with dead nodes and corrupts it | `src_c/cudd/cuddTable.c:760-763` | memory safety | medium | VERIFIED | kept faithful in release builds |
-| [CD-088](#cd-088) | cuddSwapInPlace / cuddLinearInPlace leave the subtables half swapped when they run out of memory | `src_c/cudd/cuddReorder.c:1164` | wrong result | low | SOURCE-ONLY | kept faithful |
-| [CD-089](#cd-089) | Mtr_MakeGroup on the manager's tree leaves the new group's index unset | `src_c/mtr/mtrGroup.c:137` | crash | low | NOT REPRODUCED | harness only: G2 runs filter Op::Tree |
+| [CD-088](#cd-088) | cuddSwapInPlace / cuddLinearInPlace leave the subtables half swapped when they run out of memory | `src_c/cudd/cuddReorder.c:1164` | wrong result | low | VERIFIED | kept faithful |
+| [CD-089](#cd-089) | Mtr_MakeGroup on the manager's tree leaves the new group's index unset | `src_c/mtr/mtrGroup.c:137` | crash | low | VERIFIED | harness only: G2 runs filter Op::Tree |
 | [CD-090](#cd-090) | SubsetShortPaths / SupersetShortPaths: hardlimit = 1 does not bound the result size | `src_c/cudd/cuddSubsetSP.c:1515-1533` | wrong result | medium | VERIFIED | kept faithful |
 | [CD-091](#cd-091) | ShortPaths / Compress fail with CUDD_INTERNAL_ERROR for thresholds below the shortest path | `src_c/cudd/cuddSubsetSP.c:383-387` | wrong result | low | VERIFIED | kept faithful |
 | [CD-092](#cd-092) | cuddSubsetHB StoreNodes tests Cudd_IsConstantInt on the manager pointer | `src_c/cudd/cuddSubsetHB.c:1094` | other | low | SOURCE-ONLY | fixed in the port |
@@ -283,7 +283,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 | [CD-100](#cd-100) | DDDMP_VAR_MATCHAUXIDS works only when the reading variable has the stored variable's index | `src_c/dddmp/dddmpLoad.c:764-766` | wrong result | medium | VERIFIED | kept faithful |
 | [CD-101](#cd-101) | Dddmp_cuddBddArrayStoreCnf writes .nsuppvars larger than the support lists | `src_c/dddmp/dddmpStoreCnf.c:370-386` | memory safety | low | VERIFIED | kept faithful |
 | [CD-102](#cd-102) | Dddmp_cuddBddDisplayBinary aborts (assert) on a binary file the library wrote | `src_c/dddmp/dddmpDbg.c:98-106` | crash | low | VERIFIED | kept faithful |
-| [CD-103](#cd-103) | dddmp binary byte I/O errors are never detected; a failed store leaves nodes unlinked from the unique table | `src_c/dddmp/dddmpBinary.c:134, :180-185, :217` | wrong result | low | SOURCE-ONLY | kept faithful |
+| [CD-103](#cd-103) | dddmp binary byte I/O errors are never detected; a failed store leaves nodes unlinked from the unique table | `src_c/dddmp/dddmpBinary.c:134, :180-185, :217` | wrong result | medium | VERIFIED | kept faithful |
 | [CD-104](#cd-104) | Text store with varinfo AUXIDS/NAMES but NULL auxids/varnames writes a file the library cannot load (loader crashes) | `src_c/dddmp/dddmpStoreBdd.c:364-369` | crash | low | VERIFIED | kept faithful |
 | [CD-105](#cd-105) | Dddmp_cuddBddArrayStore/AddArrayStore with a NULL root name write ROOT<i> through rootnames[ids[i]] | `src_c/dddmp/dddmpStoreBdd.c:557-566` | memory safety | medium | VERIFIED | fixed in the port |
 | [CD-106](#cd-106) | Dddmp_cuddBddLoadCnf with several roots dereferences *rootsPtrPtr[i] (out of bounds) | `src_c/dddmp/dddmpLoadCnf.c:123` | memory safety | medium | VERIFIED | fixed in the port |
@@ -297,8 +297,8 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 | [CD-114](#cd-114) | C++ Cudd::Read(vector<BDD>& x, vector<BDD>& y) copies y with x's length | `src_c/cplusplus/cuddObj.cc:4968-4969` | memory safety | low | VERIFIED | fixed in the port |
 | [CD-115](#cd-115) | C++ Cudd::Hamming(vector<ADD>) passes ADD projections to Cudd_addHamming, which needs BDDs (crash) | `src_c/cplusplus/cuddObj.cc:4843-4855` | crash | low | VERIFIED | fixed in the port |
 | [CD-116](#cd-116) | C++ two-way decompositions report 'Unexpected error.' for a valid one-piece result | `src_c/cplusplus/cuddObj.cc:3909` | wrong result | low | VERIFIED | fixed in the port |
-| [CD-117](#cd-117) | nanotrav dereferences NULL results (e.g. -cofest -dumpfile on a constant output) | `src_c/nanotrav/ntrBddTest.c:1566` | crash | low | VERIFIED | fixed in the port |
-| [CD-118](#cd-118) | Ntr_maximum01Flow writes neW[MAXLAYER] out of bounds | `src_c/nanotrav/ntrMflow.c:197` | memory safety | low | SOURCE-ONLY | fixed in the port |
+| [CD-117](#cd-117) | nanotrav dereferences NULL results (e.g. -cofest -dumpfile on a constant output) | `src_c/nanotrav/ntrBddTest.c:1566, :1616` | crash | low | VERIFIED | fixed in the port |
+| [CD-118](#cd-118) | Ntr_maximum01Flow writes neW[MAXLAYER] out of bounds | `src_c/nanotrav/ntrMflow.c:197, :331` | memory safety | low | VERIFIED | fixed in the port |
 | [CD-119](#cd-119) | nanotrav reads argv[argc] when an option value or the first network is missing (crash) | `src_c/nanotrav/main.c:629-1022` | crash | low | VERIFIED | fixed in the port |
 | [CD-120](#cd-120) | nanotrav ntrPartCompare sorts parts by DdNode address (clustering order depends on the heap) | `src_c/nanotrav/ntr.c:2535` | nondeterminism | low | SOURCE-ONLY | kept |
 | [CD-121](#cd-121) | test_obj.test.in: invalid sed filter makes the C++ test comparison pass vacuously | `src_c/cplusplus/test_obj.test.in:11` | other | low | VERIFIED | fixed in the port's test |
@@ -2194,10 +2194,10 @@ Round-2 verdicts:
 | CD-137 | nanotrav Ntr_getStateCube uses uninitialised sink-state characters for an empty or short sink file | `src_c/nanotrav/ntr.c:1469-1474` | memory safety / low | VERIFIED | defined behaviour for UB |
 | CD-138 | nanotrav Bellman-Ford shortest paths stop one round early and report a spurious "Negative cycle" | `src_c/nanotrav/ntrShort.c:303-305` | wrong result / low | VERIFIED | kept faithful |
 | CD-139 | nanotrav Bnet_bddDump writes past its outputs array when a latch input is also a primary output | `src_c/nanotrav/bnet.c:856-860` | memory safety / low | VERIFIED | defined behaviour for UB |
-| CD-140 | nanotrav Bnet_ReadNetwork: read of the freed savestring (refuted); memset before the NULL check (source-only) | `src_c/nanotrav/bnet.c:405` | memory safety / low | REFUTED (use after free); SOURCE-ONLY (memset of a NULL ALLOC) | n/a for the refuted part |
+| CD-140 | nanotrav Bnet_ReadNetwork: read of the freed savestring (refuted); memset before the NULL check (verified by malloc injection) | `src_c/nanotrav/bnet.c:405` | memory safety / low | REFUTED (use after free); VERIFIED (memset of a NULL ALLOC, 2026-12-14 upstream report) | n/a for the refuted part |
 | CD-141 | nanotrav -f <options file> leaves argv[0] of the new argument vector uninitialised and prints it | `src_c/nanotrav/main.c:1066-1067` | UB / low | VERIFIED | defined behaviour for UB |
 | CD-142 | testcudd: -d - closes stdout; uninitialised m/n after a failed read; Cudd_Ref(NULL) in testHamming (testXor item not reproduced) | `src_c/cudd/testcudd.c:609-611` | crash / low | VERIFIED (a, b, c); NOT REPRODUCED (d) | Rust testcudd: |
-| CD-143 | testdddmp "bc": unchecked sscanf("%d-%d") leaves vi0/vi1 uninitialised and sizes an allocation with them | `src_c/dddmp/testdddmp.c:572-573` | UB / low | VERIFIED | the testdddmp port |
+| CD-143 | testdddmp "bc": unchecked sscanf("%d-%d") leaves vi0/vi1 uninitialised and sizes an allocation with them | `src_c/dddmp/testdddmp.c:571-572` | UB / low | VERIFIED | the testdddmp port |
 | CD-144 | Cudd_bddConstrainDecomp leaks the components already computed when the decomposition fails | `src_c/cudd/cuddGenCof.c:362-368` | ref leak / low | VERIFIED | kept faithful |
 | CD-145 | Cudd_addNonSimCompose leaks the cube when building the replacement relation fails | `src_c/cudd/cuddCompose.c:698-711` | ref leak / low | VERIFIED | kept faithful |
 | CD-146 | cuddAddIteRecur takes cuddT/cuddE of a constant condition that is not 0 or 1 | `src_c/cudd/cuddAddIte.c:484-486` | memory safety / low | VERIFIED | defined behaviour for UB |

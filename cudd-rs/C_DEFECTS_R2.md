@@ -98,10 +98,10 @@ Other entries cite existing tests: on trans-v2 by path, on unmerged branches mar
 | [CD-137](#cd-137) | nanotrav Ntr_getStateCube uses uninitialised sink-state characters for an empty or short sink file | `src_c/nanotrav/ntr.c:1469-1474` | memory safety | low | VERIFIED | defined behaviour for UB | `cd137_nanotrav_getstatecube_uninit.c` |
 | [CD-138](#cd-138) | nanotrav Bellman-Ford shortest paths stop one round early and report a spurious "Negative cycle" | `src_c/nanotrav/ntrShort.c:303-305` | wrong result | low | VERIFIED | kept faithful | `cd138_nanotrav_bellman_bound.c` |
 | [CD-139](#cd-139) | nanotrav Bnet_bddDump writes past its outputs array when a latch input is also a primary output | `src_c/nanotrav/bnet.c:856-860` | memory safety | low | VERIFIED | defined behaviour for UB | `cd139_nanotrav_bdddump_outputs_overflow.c` |
-| [CD-140](#cd-140) | nanotrav Bnet_ReadNetwork: read of the freed savestring (refuted); memset before the NULL check (source-only) | `src_c/nanotrav/bnet.c:405` | memory safety | low | REFUTED (use after free); SOURCE-ONLY (memset of a NULL ALLOC) | n/a for the refuted part | `cd140_nanotrav_readnetwork_savestring.c` |
+| [CD-140](#cd-140) | nanotrav Bnet_ReadNetwork: read of the freed savestring (refuted); memset before the NULL check (verified by malloc injection) | `src_c/nanotrav/bnet.c:405` | memory safety | low | REFUTED (use after free); VERIFIED (memset of a NULL ALLOC, 2026-12-14 upstream report) | n/a for the refuted part | `cd140_nanotrav_readnetwork_savestring.c` |
 | [CD-141](#cd-141) | nanotrav -f <options file> leaves argv[0] of the new argument vector uninitialised and prints it | `src_c/nanotrav/main.c:1066-1067` | UB | low | VERIFIED | defined behaviour for UB | `cd141_nanotrav_optfile_argv0.c` |
 | [CD-142](#cd-142) | testcudd: -d - closes stdout; uninitialised m/n after a failed read; Cudd_Ref(NULL) in testHamming (testXor item not reproduced) | `src_c/cudd/testcudd.c:609-611` | crash | low | VERIFIED (a, b, c); NOT REPRODUCED (d) | Rust testcudd: | `cd142_testcudd_defects.c` |
-| [CD-143](#cd-143) | testdddmp "bc": unchecked sscanf("%d-%d") leaves vi0/vi1 uninitialised and sizes an allocation with them | `src_c/dddmp/testdddmp.c:572-573` | UB | low | VERIFIED | the testdddmp port | `cd143_testdddmp_sscanf_uninit.c` |
+| [CD-143](#cd-143) | testdddmp "bc": unchecked sscanf("%d-%d") leaves vi0/vi1 uninitialised and sizes an allocation with them | `src_c/dddmp/testdddmp.c:571-572` | UB | low | VERIFIED | the testdddmp port | `cd143_testdddmp_sscanf_uninit.c` |
 | [CD-144](#cd-144) | Cudd_bddConstrainDecomp leaks the components already computed when the decomposition fails | `src_c/cudd/cuddGenCof.c:362-368` | ref leak | low | VERIFIED | kept faithful | `cd144_constraindecomp_failure_leak.c` |
 | [CD-145](#cd-145) | Cudd_addNonSimCompose leaks the cube when building the replacement relation fails | `src_c/cudd/cuddCompose.c:698-711` | ref leak | low | VERIFIED | kept faithful | `cd145_nonsimcompose_failure_leak.c` |
 | [CD-146](#cd-146) | cuddAddIteRecur takes cuddT/cuddE of a constant condition that is not 0 or 1 | `src_c/cudd/cuddAddIte.c:484-486` | memory safety | low | VERIFIED | defined behaviour for UB | `cd146_addite_nonbinary_condition.c` |
@@ -468,7 +468,7 @@ double deref kept; `difftest/tests/fault_injection.rs` (trans-v2).
 
 <a id="cd-140"></a>
 
-### CD-140: nanotrav Bnet_ReadNetwork: read of the freed savestring (refuted); memset before the NULL check (source-only)
+### CD-140: nanotrav Bnet_ReadNetwork: read of the freed savestring (refuted); memset before the NULL check (verified by malloc injection)
 
 - **C location:** `src_c/nanotrav/bnet.c:405` (`if ((!savestring) || savestring[0] != '.')`), `src_c/util/util.h:172` (`#define FREE(obj) (free(obj), (obj) = 0)`); memset-before-check at `bnet.c:219-220` and `:321-322` only (corrected 2026-12-14 from the upstream report: at `:205-206` and `:280-281` the NULL test comes first)
 - **Category / severity:** memory safety / low
