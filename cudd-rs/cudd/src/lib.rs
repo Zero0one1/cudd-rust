@@ -1,6 +1,10 @@
 //! A faithful, 100% safe Rust port of CUDD 3.0, the Colorado University
 //! Decision Diagram package.
 //!
+//! This crate is 100% safe Rust (`#![forbid(unsafe_code)]`). The separate
+//! C-ABI crate `cudd-capi` necessarily uses `unsafe`. That crate is tested,
+//! not proven, to be memory-safe.
+//!
 //! CUDD manipulates three kinds of decision diagrams:
 //!
 //! - **BDDs** (binary decision diagrams): Boolean functions, with complement
