@@ -21,3 +21,14 @@ Candidates:
 - Sub-reviewer Lin/Group: no normal-path divergence; UndoMoves OOM unchecked in C (crash) vs Rust continues; zddFindNodeHiLo permZ past sizeZ (already a documented deviation in code); sizeZ==0 treeZ index invpermZ[0] uninit.
 - difftest/tests/auditz_zdd.rs: lockstep probes for ZDD ops on index >= sizeZ (easy and reallocating resize after shuffle), PortFromBdd with sizeZ<size, PortToBdd with sizeZ>size, VarsFromBddVars with sizeZ>size*mult, Diff after DiffConst (Rust only; C crashes).
 - FOUND: addMultiplicityGroups vmask/lmask (dd->size entries) indexed up to sizeZ/mult -> ASan heap-buffer-overflow in C (cuddAPI.c:4756); Rust panicked. Trigger: Cudd_Init(3,9,..)+Cudd_zddVarsFromBddVars(dd,2), or BDD tree past size. C result heap-dependent (fresh process: groups extra vars, reads invpermZ garbage e.g. index 97; in difftest process: skips them). Fix: deterministic, vmask past end = grouped, lmask past end = free + grow.
+
+## Mon Dec 14 02:13:04 UTC 2026 fix 2 + PROGRESS comparison
+- FOUND+FIXED (4baf3f1): hook lists ran on a clone() snapshot (zdd_reord, reorder, table GC x3). C walks the live list. Lockstep test hooks::hook_list_mutation: C a=2 b=1 c=0 g=2, Rust was a=1 c=1 g=1. New DdManager::cudd_run_hooks (api.rs) emulates hook=hook->next via fn address.
+- PROGRESS already documents: DiffConst NON_CONSTANT guard, GetCofactors2 ref, Isop exit->panic, division by empty, FindNodeHiLo permZ past sizeZ, generic OOB->panic (G4b), Divide leak on OOM.
+- NOT documented before: hook walk (fixed), multiplicity vmask overflow for sizeZ>m*size with size>=1 (fixed; spec only has size==0), Symm re-sift ZDD_MV_OOM unchecked (C crash, Rust continues), Lin UndoMoves OOM unchecked (same), MakeZddTreeNode with sizeZ==0 reads invpermZ[0] uninit (Rust 0), odd sizeZ cover ops read permZ[sizeZ] (C uninit, Rust 0), WeakDiv/WeakDivF intersect with q after deref (latent C UAF, kept), zddCount int overflow (C signed UB, Rust wraps).
+- Next: full workspace test (running), fresh-salt difftest, PROGRESS row/deviations/log, commit.
+
+## Mon Dec 14 02:22:37 UTC 2026 gates + wrap-up
+- cargo test --workspace (default salt): 351 passed, 0 failed, no warnings. difftest with CUDD_DIFFTEST_SALT=24291713: 67 passed. (A first try with a hex salt parsed as 0, so it was the default salt again; salt() only takes decimal.) cargo doc: 0 warnings.
+- Coordinator: 4baf3f1 (hook walk) is the third independent find; stress e56faad and audit b7bfb69 have the same fix, not merged yet. Kept as is for the integrator. e03fea3 is not in PENDING_FIXES.md (new).
+- PROGRESS: V-auditz row, deviations subsection, design-issue bullets, log line.
