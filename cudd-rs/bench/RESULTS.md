@@ -260,3 +260,196 @@ those numbers include them.
   available (`perf_event_paranoid` = 4).
 - **Build.** The `perf` profile: release with `lto = "fat"` and
   `codegen-units = 1`.
+
+# Pass 2
+
+**Summary.** Pass 2 added 24 workloads that pass 1 did not cover:
+reordering methods, dynamic reordering during construction, ZDDs and
+dddmp. Rust is faster than C on most of them already, with **about 40%
+less peak memory** everywhere. The weak spots were the small-table
+reordering methods (exact, annealing, genetic: 1.20 to 1.23x C). There
+the time goes almost entirely to `cuddSwapInPlace`.
+
+Six optimisation commits followed, all in safe Rust:
+
+- Rust instructions fell by up to 23% (reord-exact:6). On twelve profiled
+  workloads the Rust/C instruction ratio went from 1.49 to 1.32 (geomean).
+- In a direct before/after run of the Rust binaries, pass-2 wall time is
+  **3.7% lower** (geomean). Exact, annealing and genetic are 9 to 10% faster.
+- Pass-1 workloads are unchanged in wall time (geomean -0.6%, within noise).
+- Over all 52 workloads, the Rust/C wall-time geomean is **0.93** (0.96
+  before, same machine and session type).
+
+The new workloads also exposed a **behaviour bug**: WINDOW3_CONV and
+WINDOW4_CONV gave a different unique-table size than C. It is fixed in
+5b9fde0 and has a regression test. Every other result and hard counter
+matched C.
+
+## New workloads
+
+| name | what it does |
+|---|---|
+| `reord-<m>:n` | `mult-bad:n` outputs (the n low bits of an n x n multiplier, a's before b's), then `Cudd_ReduceHeap(m)`; reports sizes before and after, minterms, final order |
+| `reordadd-<m>:n` | the same on the n+1 outputs of an n-bit adder in the bad order (symmetric pairs a_i/b_i) |
+| `autodyn-<m>:n` | `Cudd_AutodynEnable(m)`, then builds `mult-bad:n`; reports the number of reorderings, sizes and order |
+| `zisop:n` | ISOP covers (`Cudd_zddIsop(f, f)`, `Cudd_zddVarsFromBddVars(2)`) of the outputs of `mult-good:n` and an n-bit adder |
+| `zcover:n` | the `zisop` covers, then 500 seeded random products, unate products, weak divisions, unions and differences (results over 5000 nodes dropped) |
+| `zsetops:n` | 20000 seeded random ZDD unions, intersections, differences, `Cudd_zddChange` and `Cudd_zddIte` on families over n variables |
+| `zreord-<m>:n` | the `zisop` covers, then `Cudd_zddReduceHeap(m)` |
+| `dddmp-text:n` / `dddmp-bin:n` | middle bit of `mult-good:n` (80k nodes at n = 13), built in a second manager; 3 x `Dddmp_cuddBddStore` to memory, 3 x `Dddmp_cuddBddLoad` into the measured manager, one store back, which must be byte-identical (C uses `open_memstream`/`fmemopen`) |
+
+Method names `m`: `sift`, `sift-conv`, `symm`, `symm-conv`, `win2..4`,
+`win2..4-conv`, `group`, `group-conv`, `linear`, `linear-conv`, `lazy`,
+`exact`, `anneal`, `genetic` and `random`. `cudd-bench list pass2` and
+`cudd-bench suite 5 pass2` select the new list.
+
+Two workloads are excluded on purpose:
+
+- **Weak division by the empty family.** `Cudd_zddWeakDiv(f, 0)` makes C
+  read `permZ[CUDD_MAXINDEX]` and crash. The port panics at the same
+  point. `zcover` never divides by zero.
+- **nanotrav circuits.** nanotrav is on its own branch
+  (`trans-v2-nanotrav`), not on `trans-v2`, so the bench cannot drive it
+  without a merge.
+
+## Wall time and memory (C vs Rust)
+
+"Before" is `trans-v2` plus the bench and the window fix (`5b9fde0`).
+"After" is this branch.
+
+- The suite takes the min of 5 runs per side, with C and Rust alternated.
+- The two suites ran about 1.5 h apart on the shared machine, with a load
+  of 5 to 14.
+- RSS is the after run.
+
+| workload | Rust/C before | Rust/C after | Rust after/before (direct) | C RSS (MiB) | Rust RSS (MiB) | match |
+|---|---:|---:|---:|---:|---:|:---:|
+| reord-sift-conv:12 | 1.04 | 0.98 | 0.95 | 29.9 | 18.0 | yes |
+| reord-symm:12 | 0.98 | 0.94 | 0.97 | 29.9 | 17.9 | yes |
+| reordadd-symm:16 | 1.07 | 0.94 | 0.95 | 48.5 | 28.9 | yes |
+| reord-group:12 | 0.98 | 0.98 | 0.96 | 29.9 | 18.1 | yes |
+| reordadd-group:16 | 0.96 | 1.14 * | 0.98 | 48.9 | 28.5 | yes |
+| reord-win3:12 | 0.93 | 0.95 | 0.97 | 29.8 | 17.3 | yes |
+| reord-win4-conv:11 | 1.10 | 1.04 | 0.94 | 23.4 | 13.8 | yes |
+| reord-linear:12 | 1.00 | 0.99 | 1.00 | 30.0 | 18.3 | yes |
+| reord-exact:6 | 1.20 | 1.09 | 0.90 | 19.2 | 11.4 | yes |
+| reord-anneal:8 | 1.20 | 1.08 | 0.90 | 19.2 | 11.2 | yes |
+| reord-genetic:8 | 1.23 | 1.06 | 0.92 | 19.2 | 11.2 | yes |
+| autodyn-sift:12 | 1.01 | 0.98 | 0.95 | 18.8 | 12.5 | yes |
+| autodyn-symm:12 | 1.03 | 0.99 | 0.97 | 18.9 | 13.0 | yes |
+| autodyn-group:12 | 0.93 | 1.00 * | 0.95 | 18.9 | 13.4 | yes |
+| autodyn-linear:12 | 0.89 | 1.01 * | 0.98 | 18.4 | 13.6 | yes |
+| autodyn-win3:12 | 0.97 | 0.96 | 0.96 | 18.8 | 15.5 | yes |
+| zisop:9 | 0.90 | 0.83 | 1.01 ** | 46.6 | 26.3 | yes |
+| zcover:5 | 0.90 | 0.95 * | 0.93 | 23.3 | 13.9 | yes |
+| zsetops:30 | 0.86 | 0.91 * | 1.04 ** | 20.8 | 12.0 | yes |
+| zreord-sift:9 | 0.97 | 0.96 | 0.97 | 46.2 | 26.1 | yes |
+| zreord-symm:9 | 1.00 | 0.94 | 0.98 | 46.4 | 26.1 | yes |
+| zreord-linear:9 | 1.00 | 0.95 | 0.96 | 46.6 | 25.7 | yes |
+| dddmp-text:13 | 0.89 | 0.87 | 0.99 | 99.0 | 54.0 | yes |
+| dddmp-bin:13 | 0.85 | 0.82 | 1.00 | 99.1 | 54.0 | yes |
+| **geomean** | **0.99** | **0.97** | **0.963** | | | all results match |
+
+Over all 52 workloads (pass 1 and pass 2), the Rust/C geomean is 0.96
+before and **0.93** after. The pass-1 subset is 0.93 before and 0.90 after.
+
+The direct before/after column needs no C. It runs the two Rust binaries
+alternately, 7 times each, and takes the min. It is the more reliable
+number for this pass.
+
+\* These suite ratios moved against the direct measurement and against the
+instruction counts. Every one of them executes fewer instructions after
+(group sifting goes through `cuddSwapInPlace`). They are noise from the
+machine load, which changed between the two suites.
+
+\*\* `zisop:9` and `zsetops:30` execute 5.6% and 0.6% fewer instructions.
+A second direct run gave +5% and +1% wall time, which is within the ±5%
+run-to-run noise of this machine.
+
+On the pass-1 workloads, the direct before/after geomean is 0.994. The
+spread is 0.87 to 1.03, plus queens:11 at 1.12 in the first run and 1.01
+in a recheck. None of the changes touches the code of the pass-1 hot
+loops, except the inlined deref fast path.
+
+## Instructions (callgrind), C vs Rust
+
+Counts are in millions, for the whole process.
+
+| workload | C | Rust before | Rust after | before/C | after/C | Rust change |
+|---|---:|---:|---:|---:|---:|---:|
+| queens:9 | 265.3 | 324.0 | 323.8 | 1.22 | 1.22 | -0.1% |
+| random:32 | 287.6 | 365.5 | 365.3 | 1.27 | 1.27 | -0.1% |
+| image:60 | 398.8 | 553.0 | 519.2 | 1.39 | 1.30 | -6.1% |
+| reord-exact:6 | 561.9 | 955.8 | 734.7 | 1.70 | 1.31 | -23.1% |
+| reord-genetic:7 | 363.4 | 655.9 | 515.6 | 1.80 | 1.42 | -21.4% |
+| reord-anneal:7 | 659.6 | 1184.0 | 914.4 | 1.80 | 1.39 | -22.8% |
+| reord-linear:11 | 266.3 | 460.1 | 405.7 | 1.73 | 1.52 | -11.8% |
+| reord-symm:11 | 181.3 | 283.4 | 256.8 | 1.56 | 1.42 | -9.4% |
+| autodyn-sift:11 | 201.7 | 361.9 | 311.4 | 1.79 | 1.54 | -14.0% |
+| zreord-sift:8 | 344.0 | 464.8 | 412.6 | 1.35 | 1.20 | -11.2% |
+| zcover:5 | 8151.8 | 11837.8 | 10525.8 | 1.45 | 1.29 | -11.1% |
+| dddmp-text:12 | 669.9 | 700.4 | 698.2 | 1.05 | 1.04 | -0.3% |
+
+## Commits and their measured effect
+
+Each optimisation commit passed `verify.sh` first (see "Method" below).
+
+| commit | change | Rust instructions | Rust wall (direct, min of 5..7) |
+|---|---|---|---|
+| 0c38921 | bench: the 24 pass-2 workloads | | |
+| 5b9fde0 | **fix(G2)**: WINDOW3_CONV/WINDOW4_CONV no longer run C's `#ifdef DD_DEBUG` re-check (`ddWindow3`/`ddWindow4` after the convergent pass). The extra swaps grew the unique table: C 9472 slots, Rust 10240 on the 11-bit multiplier. New test `difftest/tests/window_conv_mult.rs` | one fewer window pass | reord-win4-conv:11 0.149 -> ~0.11 s |
+| 5a90281 | inline the non-dying fast path of `Cudd_RecursiveDeref`, `Cudd_IterDerefBdd` and `Cudd_RecursiveDerefZdd`. The loop runs out of line only when the node dies | zcover:5 -9.6%, image:60 -5.2%, zreord -3.3% | zcover:5 -8.6% |
+| 4b37f2a | `cuddSwapInPlace`: bucket walks with a "last node" instead of the `Link` enum; one copy of each node; `chain_find`/`chain_link` return C's `*previousP` target directly; one struct store per new node; free-list pop of `cuddDynamicAllocNode` inlined, new-chunk branch `#[cold]` | exact -23%, autodyn-sift -14%, symm -9%, linear -8% | exact -11%, anneal -11%, win4-conv -8%, autodyn-sift -8%, sift:13 -5% |
+| 92f46e8 | `cuddLinearInPlace`: same loops; shared `gc_reorder_layer` | reord-linear:11 -4% | within noise |
+| 2f26fdf | `cuddZddSwapInPlace`: same loops; cuddRef on the node already borrowed for the compare | zreord-* -6% | zreord-linear:9 -5%, symm -1% |
+| e861e02 | 24-byte `DdHashItem` with the one-pointer key inline (was 32 bytes plus a key in another Vec); insert1/lookup1 `#[inline]` | image:60 -0.9% | within noise |
+| 45ef10d | `cuddUniqueInterZdd`: slow paths (periodic check, resize, GC/rehash, autodyn) in `#[cold]` helpers | zcover:5 -1.6% | zcover:5 -8% (noisy) |
+
+Tried and reverted:
+
+- **Skipping empty buckets in `cuddSwapInPlace`.** C rewrites each empty
+  bucket with itself. Skipping them made reord-exact:6 1.5% better but
+  autodyn-sift +1.0% and symm +0.7% worse.
+- **Sharing `gc_reorder_layer` with `cuddSwapInPlace`.** It cost +0.8%
+  instructions on exact:6, so the swap keeps its own inline copy of the
+  loop.
+
+## Hotspots after pass 2 (Rust vs C, instructions)
+
+| function | C | Rust | ratio | why |
+|---|---:|---:|---:|---|
+| `cuddSwapInPlace` + `cuddDynamicAllocNode` (genetic:7) | 344.1 | 495.8 | 1.44 | for small tables, most of the time is the walk over 256 mostly empty buckets per layer. Each step costs an `idx()` shift and a bounds check, plus iterator bookkeeping, against C's pointer walk. On bigger tables (exact:6) the ratio is 1.31 |
+| `cuddLinearInPlace` (linear:11) | 78.1 | 150.2 | 1.92 | same structure; the x-layer gather loop and the double chain walk |
+| `cuddZddSwapInPlace` (zreord-sift:8) | 82.1 | 133.7 | 1.63 | same |
+| `cuddUniqueInterZdd` (zcover:5) | 1646 | 2296 | 1.39 | bounds checks on `perm_z`, `subtable_z`, `nodelist` and `nodes`; prologue and epilogue (26M calls) |
+| `cuddBddPermuteRecur` + `cuddHashTableLookup1`/`Insert1` (image:60) | 78.1 | 133.1 | 1.70 | lookup1 is not inlined into the recursion; 80 instructions per call against C's 47. The chains are long because of C's rehash quirk for one-pointer keys, which must be kept |
+| `Cudd_DagSize` (random:32) | 21.9 | 42.2 | 1.93 | unchanged: two explicit-stack walks with `Vec` push/pop |
+| `Cudd_RecursiveDerefZdd` (zcover:5) | 866 | 1060 | 1.22 | was 2.68x. The non-dying case is now inline at the call site |
+
+All of these come down to bounds-checked arena indexing behind a shifted
+handle. That cannot be removed without `unsafe`. Restructuring the loops
+only reduces how often it happens.
+
+## Method (pass 2)
+
+- **Gate.** `.temp/scratch-perf2/verify.sh` ran before every commit:
+  - 0 warnings in `cudd` and `difftest` (all targets);
+  - `cargo test -p cudd --release`;
+  - `cargo test -p difftest --release`, with the default salt and with
+    `CUDD_DIFFTEST_SALT=90417`;
+  - `difftest 1 2000 300`, `difftest 5001 2000 200 12 64 64 1024` and
+    `difftest_g3 1 1000 200`;
+  - `difftest_g4a 1 2000 20` and `difftest_g4b 1 40 400`, each with both
+    salts;
+  - a bit-identical Rust fingerprint (every counter, including the soft
+    ones, plus the result checksum) of all 52 workloads.
+  The fingerprint baseline was taken at 5b9fde0, after the window fix,
+  which changes the slots of the two `*-conv` window runs.
+  For the reordering commits, `oracle_g2` and `oracle_g4b` also ran in
+  debug (`debug_assert`s).
+- **Final gates.**
+  - `cargo build --workspace --all-targets`: 0 warnings, in release and
+    in debug.
+  - `cargo test --workspace --release`: 313 passed, 0 failed.
+- **Timing and profiling.** As in pass 1: min over repetitions with the
+  sides alternated, and callgrind instruction counts.

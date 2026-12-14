@@ -19,7 +19,7 @@
 use super::cudd_h::*;
 use super::cudd_int::*;
 use super::port_util::util_cpu_time;
-use super::reorder::{link_set, IndexKey, Link, MoveList, CUDD_SWAP_MOVE};
+use super::reorder::{gc_reorder_layer, IndexKey, MoveList, CUDD_SWAP_MOVE};
 use crate::mtr::MtrNode;
 use crate::util::util_qsort;
 
@@ -249,19 +249,23 @@ impl DdManager {
         let mut g = DdNode::NULL;
         let mut last: Option<DdNode> = None; /* lastP = &g */
         {
-            let nodes = &mut self.nodes;
-            for i in 0..xslots as usize {
-                let mut previous_p = Link::Slot(i);
-                let mut f = xlist[i];
+            /* `lastx` is the node C's previousP points into (NULL: the
+            ** bucket itself). */
+            let nodes = &mut self.nodes[..];
+            for head in xlist[..xslots as usize].iter_mut() {
+                let mut lastx = DdNode::NULL;
+                let mut f = *head;
                 while !f.is_null() {
-                    let next = nodes[f.idx()].next;
-                    let f1 = nodes[f.idx()].t;
-                    let f0 = nodes[f.idx()].e;
-                    if nodes[f1.idx()].index != yidx && nodes[f0.idx()].index != yidx {
+                    let fd = nodes[f.idx()];
+                    if nodes[fd.t.idx()].index != yidx && nodes[fd.e.idx()].index != yidx {
                         /* stays */
                         newxkeys += 1;
-                        link_set(&mut xlist, nodes, previous_p, f);
-                        previous_p = Link::Node(f);
+                        if lastx.is_null() {
+                            *head = f;
+                        } else {
+                            nodes[lastx.idx()].next = f;
+                        }
+                        lastx = f;
                     } else {
                         nodes[f.idx()].index = yidx;
                         match last {
@@ -270,9 +274,13 @@ impl DdManager {
                         }
                         last = Some(f);
                     }
-                    f = next;
+                    f = fd.next;
                 } /* while there are elements in the collision chain */
-                link_set(&mut xlist, nodes, previous_p, DdNode::NULL);
+                if lastx.is_null() {
+                    *head = DdNode::NULL;
+                } else {
+                    nodes[lastx.idx()].next = DdNode::NULL;
+                }
             } /* for each slot of the x subtable */
             match last {
                 None => g = DdNode::NULL,
@@ -284,29 +292,19 @@ impl DdManager {
         ** They form a linked list pointed by g. Their index has been
         ** changed to yindex already.
         */
+        let xidx = xindex as u32;
         let mut newf1 = DdNode::NULL;
         let mut f = g;
         while !f.is_null() {
-            let next = self.nodes[f.idx()].next;
+            let fd = self.nodes[f.idx()];
+            let next = fd.next;
             /* Find f1, f0, f11, f10, f01, f00. */
-            let f1 = self.nodes[f.idx()].t;
-            let (f11, f10);
-            if self.nodes[f1.idx()].index == yidx {
-                f11 = self.nodes[f1.idx()].t;
-                f10 = self.nodes[f1.idx()].e;
-            } else {
-                f11 = empty;
-                f10 = f1;
-            }
-            let f0 = self.nodes[f.idx()].e;
-            let (f01, f00);
-            if self.nodes[f0.idx()].index == yidx {
-                f01 = self.nodes[f0.idx()].t;
-                f00 = self.nodes[f0.idx()].e;
-            } else {
-                f01 = empty;
-                f00 = f0;
-            }
+            let f1 = fd.t;
+            let n1 = self.nodes[f1.idx()];
+            let (f11, f10) = if n1.index == yidx { (n1.t, n1.e) } else { (empty, f1) };
+            let f0 = fd.e;
+            let n0 = self.nodes[f0.idx()];
+            let (f01, f00) = if n0.index == yidx { (n0.t, n0.e) } else { (empty, f0) };
 
             /* Decrease ref count of f1. */
             self.cudd_deref(f1);
@@ -325,11 +323,12 @@ impl DdManager {
                 /* For each element newf1 in collision list xlist[posn]. */
                 newf1 = xlist[posn];
                 while !newf1.is_null() {
-                    if self.nodes[newf1.idx()].t == f11 && self.nodes[newf1.idx()].e == f01 {
-                        self.cudd_ref(newf1);
+                    let c = &mut self.nodes[newf1.idx()];
+                    if c.t == f11 && c.e == f01 {
+                        c.ref_ = c.ref_.wrapping_add(1); /* cuddRef(newf1) */
                         break; /* match */
                     }
-                    newf1 = self.nodes[newf1.idx()].next;
+                    newf1 = c.next;
                 } /* while newf1 */
                 if newf1.is_null() {
                     /* no match */
@@ -337,24 +336,16 @@ impl DdManager {
                         Some(n) => n,
                         None => return self.zdd_swap_out_of_mem(xu, yu, xlist, ylist),
                     };
-                    {
-                        let n = &mut self.nodes[newf1.idx()];
-                        n.index = xindex as u32;
-                        n.ref_ = 1;
-                        n.t = f11;
-                        n.e = f01;
-                    }
                     /* Insert newf1 in the collision list xlist[pos];
                     ** increase the ref counts of f11 and f01
                     */
                     newxkeys += 1;
-                    self.nodes[newf1.idx()].next = xlist[posn];
+                    self.nodes[newf1.idx()] = DdNodeData { index: xidx, ref_: 1, next: xlist[posn], t: f11, e: f01 };
                     xlist[posn] = newf1;
                     self.cudd_ref(f11);
                     self.cudd_ref(f01);
                 }
             }
-            self.nodes[f.idx()].t = newf1;
 
             /* Do the same for f0. */
             /* Decrease ref count of f0. */
@@ -370,36 +361,33 @@ impl DdManager {
                 /* For each element newf0 in collision list xlist[posn]. */
                 newf0 = xlist[posn];
                 while !newf0.is_null() {
-                    if self.nodes[newf0.idx()].t == f10 && self.nodes[newf0.idx()].e == f00 {
-                        self.cudd_ref(newf0);
+                    let c = &mut self.nodes[newf0.idx()];
+                    if c.t == f10 && c.e == f00 {
+                        c.ref_ = c.ref_.wrapping_add(1); /* cuddRef(newf0) */
                         break; /* match */
                     }
-                    newf0 = self.nodes[newf0.idx()].next;
+                    newf0 = c.next;
                 } /* while newf0 */
                 if newf0.is_null() {
                     /* no match */
                     newf0 = match self.cudd_dynamic_alloc_node() {
                         Some(n) => n,
-                        None => return self.zdd_swap_out_of_mem(xu, yu, xlist, ylist),
+                        None => {
+                            /* C has already set f->T = newf1. */
+                            self.nodes[f.idx()].t = newf1;
+                            return self.zdd_swap_out_of_mem(xu, yu, xlist, ylist);
+                        }
                     };
-                    {
-                        let n = &mut self.nodes[newf0.idx()];
-                        n.index = xindex as u32;
-                        n.ref_ = 1;
-                        n.t = f10;
-                        n.e = f00;
-                    }
                     /* Insert newf0 in the collision list xlist[posn];
                     ** increase the ref counts of f10 and f00.
                     */
                     newxkeys += 1;
-                    self.nodes[newf0.idx()].next = xlist[posn];
+                    self.nodes[newf0.idx()] = DdNodeData { index: xidx, ref_: 1, next: xlist[posn], t: f10, e: f00 };
                     xlist[posn] = newf0;
                     self.cudd_ref(f10);
                     self.cudd_ref(f00);
                 }
             }
-            self.nodes[f.idx()].e = newf0;
 
             /* Insert the modified f in ylist.
             ** The modified f does not already exists in ylist.
@@ -407,7 +395,12 @@ impl DdManager {
             */
             let posn = dd_hash(uptr(newf1.ptr()), uptr(newf0.ptr()), yshift) as usize;
             newykeys += 1;
-            self.nodes[f.idx()].next = ylist[posn];
+            {
+                let fm = &mut self.nodes[f.idx()];
+                fm.t = newf1;
+                fm.e = newf0;
+                fm.next = ylist[posn];
+            }
             ylist[posn] = f;
             f = next;
         } /* while f != NULL */
@@ -415,25 +408,10 @@ impl DdManager {
         /* GC the y layer. */
 
         /* For each node f in ylist. */
-        for i in 0..yslots as usize {
-            let mut previous_p = Link::Slot(i);
-            let mut f = ylist[i];
-            while !f.is_null() {
-                let next = self.nodes[f.idx()].next;
-                if self.nodes[f.idx()].ref_ == 0 {
-                    let (t, e) = (self.nodes[f.idx()].t, self.nodes[f.idx()].e);
-                    self.cudd_deref(t);
-                    self.cudd_deref(e);
-                    self.cudd_dealloc_node(f);
-                    newykeys -= 1;
-                } else {
-                    link_set(&mut ylist, &mut self.nodes, previous_p, f);
-                    previous_p = Link::Node(f);
-                }
-                f = next;
-            } /* while f */
-            link_set(&mut ylist, &mut self.nodes, previous_p, DdNode::NULL);
-        } /* for i */
+        {
+            let DdManager { nodes, next_free, .. } = self;
+            newykeys -= gc_reorder_layer(&mut nodes[..], next_free, &mut ylist[..yslots as usize]);
+        }
 
         /* Set the appropriate fields in table. */
         {

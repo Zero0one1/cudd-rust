@@ -533,6 +533,327 @@ pub fn sift<M: Mgr>(m: &mut M, n: usize) -> String {
 }
 
 /* ------------------------------------------------------------------------ */
+/* Pass 2: reordering, autodyn, ZDDs, dddmp                                 */
+/* ------------------------------------------------------------------------ */
+
+/// Reordering method name -> C `Cudd_ReorderingType` value.
+pub fn method(name: &str) -> Option<i32> {
+    Some(match name {
+        "random" => 2,
+        "sift" => 4,
+        "sift-conv" => 5,
+        "symm" => 6,
+        "symm-conv" => 7,
+        "win2" => 8,
+        "win3" => 9,
+        "win4" => 10,
+        "win2-conv" => 11,
+        "win3-conv" => 12,
+        "win4-conv" => 13,
+        "group" => 14,
+        "group-conv" => 15,
+        "anneal" => 16,
+        "genetic" => 17,
+        "linear" => 18,
+        "linear-conv" => 19,
+        "lazy" => 20,
+        "exact" => 21,
+        _ => return None,
+    })
+}
+
+/// The n low output bits (mod 2^n) of an n x n multiplier, referenced.
+fn mult_outputs<M: Mgr>(m: &mut M, n: usize, good: bool) -> Vec<M::N> {
+    let a: Vec<M::N> = (0..n).map(|i| m.var(operand_var(i, 0, n, good))).collect();
+    let b: Vec<M::N> = (0..n).map(|i| m.var(operand_var(i, 1, n, good))).collect();
+    let zero = m.zero();
+    let mut acc: Vec<M::N> = (0..n)
+        .map(|_| {
+            m.r(zero);
+            zero
+        })
+        .collect();
+    for i in 0..n {
+        let row: Vec<M::N> = (0..n)
+            .map(|p| {
+                if p >= i {
+                    m.and(a[p - i], b[i])
+                } else {
+                    m.r(zero);
+                    zero
+                }
+            })
+            .collect();
+        let sum = add_vectors(m, &acc, &row, false);
+        for f in acc.into_iter().chain(row) {
+            m.d(f);
+        }
+        acc = sum;
+    }
+    acc
+}
+
+/// The n+1 outputs of an n-bit adder, referenced.
+fn adder_outputs<M: Mgr>(m: &mut M, n: usize, good: bool) -> Vec<M::N> {
+    let a: Vec<M::N> = (0..n).map(|i| m.var(operand_var(i, 0, n, good))).collect();
+    let b: Vec<M::N> = (0..n).map(|i| m.var(operand_var(i, 1, n, good))).collect();
+    add_vectors(m, &a, &b, true)
+}
+
+fn order_string<M: Mgr>(m: &mut M, nvars: usize) -> String {
+    let order: Vec<String> = (0..nvars as i32).map(|i| m.perm(i).to_string()).collect();
+    order.join(",")
+}
+
+/// `Cudd_ReduceHeap(method)` on the outputs of a multiplier (`adder` false)
+/// or adder (`adder` true) built in the bad order. Reports the shared size
+/// before and after and the final order.
+pub fn reorder<M: Mgr>(m: &mut M, n: usize, meth: i32, adder: bool) -> String {
+    let outs = if adder { adder_outputs(m, n, false) } else { mult_outputs(m, n, false) };
+    let before: i64 = outs.iter().map(|&f| m.dag(f) as i64).sum();
+    let ok = m.reduce_heap(meth);
+    let after: i64 = outs.iter().map(|&f| m.dag(f) as i64).sum();
+    let order = order_string(m, 2 * n);
+    let mut mt = 0.0;
+    for &f in &outs {
+        mt += m.minterm(f, (2 * n) as i32);
+    }
+    for f in outs {
+        m.d(f);
+    }
+    format!("ok={} before={} after={} minterms={} perm={}", ok, before, after, mt, order)
+}
+
+/// Dynamic reordering (`Cudd_AutodynEnable(method)`) while the outputs of a
+/// multiplier in the bad order are built.
+pub fn autodyn<M: Mgr>(m: &mut M, n: usize, meth: i32) -> String {
+    m.autodyn(meth);
+    let outs = mult_outputs(m, n, false);
+    let sizes: Vec<String> = outs.iter().map(|&f| m.dag(f).to_string()).collect();
+    let mut mt = 0.0;
+    for &f in &outs {
+        mt += m.minterm(f, (2 * n) as i32);
+    }
+    let order = order_string(m, 2 * n);
+    let reorderings = m.reorderings();
+    for f in outs {
+        m.d(f);
+    }
+    format!("reorderings={} minterms={} sizes={} perm={}", reorderings, mt, sizes.join(","), order)
+}
+
+/// ZDD covers (`Cudd_zddIsop(f, f)`) of the outputs of an n x n multiplier
+/// (good order) and an n-bit adder (adder on the first variables). Returns
+/// the referenced covers and a checksum.
+fn isop_covers<M: Mgr>(m: &mut M, n: usize) -> (Vec<M::N>, String) {
+    let mut outs = mult_outputs(m, n, true);
+    outs.extend(adder_outputs(m, n, true));
+    m.zdd_vars_from_bdd(2);
+    let mut covers = Vec::new();
+    let (mut cubes, mut zsize) = (0.0, 0i64);
+    for f in outs {
+        let (b, z) = m.zdd_isop(f, f);
+        assert!(b == f, "ISOP(f, f) must be f");
+        m.d(b);
+        m.d(f);
+        cubes += m.zcount(z);
+        zsize += m.zdag(z) as i64;
+        covers.push(z);
+    }
+    (covers, format!("cubes={} zdag={}", cubes, zsize))
+}
+
+/// ISOP covers of multiplier and adder outputs.
+pub fn zisop<M: Mgr>(m: &mut M, n: usize) -> String {
+    let (covers, sum) = isop_covers(m, n);
+    let zn = m.znode_count();
+    for z in covers {
+        m.zd(z);
+    }
+    format!("{} znodes={}", sum, zn)
+}
+
+/// `Cudd_zddReduceHeap(method)` on the ISOP covers of [`zisop`].
+pub fn zreorder<M: Mgr>(m: &mut M, n: usize, meth: i32) -> String {
+    let (covers, sum) = isop_covers(m, n);
+    let before: i64 = covers.iter().map(|&z| m.zdag(z) as i64).sum();
+    let ok = m.zreduce_heap(meth);
+    let after: i64 = covers.iter().map(|&z| m.zdag(z) as i64).sum();
+    let mut cubes = 0.0;
+    for &z in &covers {
+        cubes += m.zcount(z);
+    }
+    let order: Vec<String> = (0..4 * n as i32).map(|i| m.zperm(i).to_string()).collect();
+    for z in covers {
+        m.zd(z);
+    }
+    format!("{} ok={} before={} after={} cubes={} zperm={}", sum, ok, before, after, cubes, order.join(","))
+}
+
+/// A seeded stream of random ZDD set operations (union, intersection,
+/// difference, change, ITE) on families over `nvars` ZDD variables. Results
+/// above 5000 nodes are dropped.
+pub fn zsetops<M: Mgr>(m: &mut M, seed: u64, nvars: usize, steps: usize, pool_max: usize) -> String {
+    const CAP: i32 = 5000;
+    let mut rng = Rng::new(seed);
+    /* One ZDD variable per BDD variable (the manager has nvars BDD variables). */
+    m.zdd_vars_from_bdd(1);
+    let mut pool: Vec<M::N> = Vec::new();
+    for i in 0..nvars {
+        pool.push(m.zdd_var(i as i32));
+    }
+    let base = pool.len();
+    /* Small families: single sets {i, j}. */
+    for _ in 0..nvars {
+        let i = rng.below(nvars as u64) as i32;
+        let j = rng.below(nvars as u64) as i32;
+        /* Cudd_ReadZddOne(nvars) is DD_ONE, the family {{}}. */
+        let e = m.zdd_one(nvars as i32);
+        let a = m.zchange(e, i);
+        m.zd(e);
+        let s = m.zchange(a, j);
+        m.zd(a);
+        pool.push(s);
+    }
+    let mut checksum: i64 = 0;
+    let mut dropped = 0;
+    for _ in 0..steps {
+        let f = pool[rng.below(pool.len() as u64) as usize];
+        let g = pool[rng.below(pool.len() as u64) as usize];
+        let res = match rng.below(10) {
+            0..=2 => m.zunion(f, g),
+            3..=4 => m.zinter(f, g),
+            5..=6 => m.zdiff(f, g),
+            7..=8 => {
+                let v = rng.below(nvars as u64) as i32;
+                m.zchange(f, v)
+            }
+            _ => {
+                let h = pool[rng.below(pool.len() as u64) as usize];
+                m.zite(f, g, h)
+            }
+        };
+        let size = m.zdag(res);
+        checksum = checksum.wrapping_mul(31).wrapping_add(size as i64);
+        if size > CAP {
+            m.zd(res);
+            dropped += 1;
+            continue;
+        }
+        if pool.len() < pool_max {
+            pool.push(res);
+        } else {
+            let k = base + rng.below((pool.len() - base) as u64) as usize;
+            let old = std::mem::replace(&mut pool[k], res);
+            m.zd(old);
+        }
+    }
+    let mut total: i64 = 0;
+    let mut count = 0.0;
+    for &f in &pool {
+        total += m.zdag(f) as i64;
+        count += m.zcount(f);
+    }
+    for f in pool {
+        m.zd(f);
+    }
+    format!("checksum={} pooldag={} count={} dropped={}", checksum, total, count, dropped)
+}
+
+/// Cover algebra on the ISOP covers of [`zisop`] (two ZDD variables per BDD
+/// variable, as `Cudd_zddProduct`/`Cudd_zddWeakDiv` expect): a seeded stream
+/// of products, unate products, weak divisions, unions and differences.
+/// Results above 5000 nodes are dropped.
+pub fn zcover<M: Mgr>(m: &mut M, n: usize, seed: u64, steps: usize) -> String {
+    const CAP: i32 = 5000;
+    let (mut pool, sum) = isop_covers(m, n);
+    let base = pool.len();
+    let pool_max = 2 * base + 16;
+    let mut rng = Rng::new(seed);
+    let mut checksum: i64 = 0;
+    let mut dropped = 0;
+    for _ in 0..steps {
+        let f = pool[rng.below(pool.len() as u64) as usize];
+        let g = pool[rng.below(pool.len() as u64) as usize];
+        let res = match rng.below(8) {
+            0..=1 => m.zproduct(f, g),
+            2 => m.zunate(f, g),
+            /* C's cuddZddWeakDiv reads permZ[CUDD_MAXINDEX] when g is the
+             * empty family (zero); the port faithfully panics. Avoid it. */
+            3..=4 if g != m.add_zero() => m.zweakdiv(f, g),
+            3..=4 => m.zunion(f, g),
+            5..=6 => m.zunion(f, g),
+            _ => m.zdiff(f, g),
+        };
+        let size = m.zdag(res);
+        checksum = checksum.wrapping_mul(31).wrapping_add(size as i64);
+        if size > CAP {
+            m.zd(res);
+            dropped += 1;
+            continue;
+        }
+        if pool.len() < pool_max {
+            pool.push(res);
+        } else {
+            let k = base + rng.below((pool.len() - base) as u64) as usize;
+            let old = std::mem::replace(&mut pool[k], res);
+            m.zd(old);
+        }
+    }
+    let mut total: i64 = 0;
+    for &f in &pool {
+        total += m.zdag(f) as i64;
+    }
+    for f in pool {
+        m.zd(f);
+    }
+    format!("{} checksum={} pooldag={} dropped={}", sum, checksum, total, dropped)
+}
+
+/// FNV-1a of a byte string.
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
+}
+
+/// dddmp: the outputs of an n x n multiplier (good order) are built in a
+/// separate manager, the largest one is stored (text or binary, in memory)
+/// `reps` times, loaded into the measured manager and stored again from it.
+pub fn dddmp<M: Mgr>(m: &mut M, n: usize, binary: bool, reps: usize) -> String {
+    let nvars = (2 * n) as u32;
+    let mut src = M::new(nvars, DEFAULT.slots, DEFAULT.cache, DEFAULT.maxmem);
+    let outs = mult_outputs(&mut src, n, true);
+    let f = outs[n - 1];
+    let size = src.dag(f);
+    let mut dump = Vec::new();
+    for _ in 0..reps {
+        dump = src.dddmp_store(f, binary);
+    }
+    for g in outs {
+        src.d(g);
+    }
+    drop(src);
+    let mut loaded = Vec::new();
+    for _ in 0..reps {
+        loaded.push(m.dddmp_load(&dump, binary));
+    }
+    let g = loaded[0];
+    assert!(loaded.iter().all(|&h| h == g));
+    let lsize = m.dag(g);
+    let again = m.dddmp_store(g, binary);
+    for h in loaded {
+        m.d(h);
+    }
+    format!(
+        "dag={} loaded={} bytes={} hash={:016x} restore_same={}",
+        size,
+        lsize,
+        dump.len(),
+        fnv(&dump),
+        again == dump
+    )
+}
+
+/* ------------------------------------------------------------------------ */
 
 /// Runs the workload `kind:param[:gc]` on manager `M` (`:gc` selects the
 /// GC-heavy configuration). Returns (checksum, counters, seconds); the time
@@ -550,8 +871,19 @@ pub fn dispatch<M: Mgr>(name: &str) -> (String, crate::mgr::Stats, f64) {
         "image" => (2 * p) as u32,
         "addmm" => (3 * p) as u32,
         "sift" => (2 * p) as u32,
+        "zisop" | "zcover" => (2 * p) as u32,
+        "zsetops" => p as u32,
+        "dddmp-text" | "dddmp-bin" => 0,
+        k if k.starts_with("reord-")
+            || k.starts_with("reordadd-")
+            || k.starts_with("autodyn-")
+            || k.starts_with("zreord-") =>
+        {
+            (2 * p) as u32
+        }
         _ => panic!("unknown workload {}", kind),
     };
+    let meth = |prefix: &str| method(&kind[prefix.len()..]).unwrap_or_else(|| panic!("unknown method in {}", kind));
     let mut m = M::new(nvars, cfg.slots, cfg.cache, cfg.maxmem);
     let t0 = std::time::Instant::now();
     let sum = match kind {
@@ -564,6 +896,15 @@ pub fn dispatch<M: Mgr>(name: &str) -> (String, crate::mgr::Stats, f64) {
         "image" => image(&mut m, p, 1000),
         "addmm" => add_mm(&mut m, p, 400, 777),
         "sift" => sift(&mut m, p),
+        "zisop" => zisop(&mut m, p),
+        "zsetops" => zsetops(&mut m, 4242, p, 20000, 64),
+        "zcover" => zcover(&mut m, p, 4243, 500),
+        "dddmp-text" => dddmp(&mut m, p, false, 3),
+        "dddmp-bin" => dddmp(&mut m, p, true, 3),
+        k if k.starts_with("reord-") => reorder(&mut m, p, meth("reord-"), false),
+        k if k.starts_with("reordadd-") => reorder(&mut m, p, meth("reordadd-"), true),
+        k if k.starts_with("autodyn-") => autodyn(&mut m, p, meth("autodyn-")),
+        k if k.starts_with("zreord-") => zreorder(&mut m, p, meth("zreord-")),
         _ => unreachable!(),
     };
     let secs = t0.elapsed().as_secs_f64();

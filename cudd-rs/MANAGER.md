@@ -77,11 +77,21 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | review | old-attempt review.md (text) | .temp/wt/review (read-only) | 20:56 | | | |
 | stress | stress/robustness regimes | .temp/wt/stress | 20:57 | | | |
 | g5 (flakefix) | soft counters for g1b/g5 lockstep | .temp/wt/flakefix | 20:48 | | | |
+| appdiff | app-level differential campaign | .temp/wt/appdiff | 22:50 | | | |
+| audit | unanchored core audit | .temp/wt/audit | 22:50 | | | |
+| cov | coverage + gap tests | .temp/wt/cov | 01:32 | | | |
+| deduct | deductive verification feasibility | .temp/wt/deduct | 01:32 | | | |
+| defects | C defect catalogue | .temp/wt/defects | 01:32 | | | |
+| audit2 | audit G1/G3 algorithm files (audit agent reused) | .temp/wt/audit2 | 02:00 | | | |
+| auditz | audit ZDD files | .temp/wt/auditz | 02:00 | | | |
 
 The phase-B agents branch from trans-v2-core and follow `.temp/briefs/COMMON.md` (the shared brief:
 rules, gates, hazards, conflict-avoidance).
 
 ## Lessons (process)
+
+- Agent memory lived only in transcripts and final reports. Make each agent keep a committed journal file from the start; it allows resuming and auditing.
+- Wait loops of the form `while pgrep -f X` match their own command line and never exit. Wait on a PID or a done file instead.
 
 - From the 2025 attempt: the agent's self-reports and self-reviews ("A+, no critical issues", 100%
   tests passing) hid a broken core invariant, wrong results and an infinite loop (see ../review.md). Never accept a package
@@ -430,8 +440,39 @@ rules, gates, hazards, conflict-avoidance).
   Rust/C geomean over 52 workloads 0.96 → 0.93; instructions 1.49 → 1.32 of C; peak RAM still about 40% below C.
   **Found a G2 port bug** (5b9fde0): WINDOW*_CONV ran C's DD_DEBUG-only second pass. Results were the same, but the unique table
   grew. The reorder_g2 sweeps were too small to see it; bench-scale workloads found it. Queued.
+- 22:50 Usage 34%. Launched APPDIFF (app-level C-vs-Rust campaign: random BLIF/.mat + option sets, wt/appdiff) and AUDIT (unanchored line-by-line audit of core rare paths, wt/audit).
+- 23:00–01:25 (no manager ticks recorded: the context was compacted). **perf2 merged** 7f44416 (trans-v2 883d10c, 330 tests; all gates pass with integrator salts 80417–80420).
+  **GAPS done** (197k): fault-injection lockstep (2319 OOM points, C≡Rust), memory_in_use_wo_cache is now a hard counter, per-call clipping ref balance, cache contract; mutation study 237/255 killed, with 18 equivalent survivors; 6 new C defects (addApply const-OOM SIGSEGV, UniqueInterZdd/UniqueConst key count, TimesPlus/zddDivide OOM leaks, swap OOM with no rollback, DestroySubtables).
+  **PANIC done** (268k): inventory, 7 core-fixes to error paths, obj panic contract, 4 fuzzers. **SPEC3 done** (354k): 138 new items in order/mgr/dddmp/io; 13 new C-vs-doc deviations;
+  **1 port bug**: DumpBlif names collide (arena index vs inputs/constant). SAN finished (leftover wait loops only).
+- 01:30 User online: usage 37% (about 1.2%/h since 22:50, low, the ticks were lost). 4.5 h left to 85–95% means about 11%/h, so scale up. Queued gaps then panic to the integrator.
+  SPEC3 resumed: fix dump_blif, write REPORT.md, then P5 (uncovered functions). Launched COV (llvm-cov coverage and closing gaps, wt/cov),
+  DEDUCT (Verus/Creusot feasibility on APA, handles, hashes; wt/deduct) and DEFECTS (re-verified C_DEFECTS.md catalogue with reproducers, wt/defects).
+- 01:50 User asked for: periodic hang/dead checks, a timer that survives, and per-agent records. Hang scan (python over /proc cwd) found no
+  leftovers, only active gates and the usage helper. Added COMMON.md rules: an append-only `cudd-rs/journal/<agent>.md` per agent, and every long
+  command gets a timeout with no self-matching pgrep wait loops (SAN and GAPS each left one running for hours). Told all 7 running agents.
+  Re-created the cron tick (fc8cfdb5) with a hang-check step. The final synthesis agent will also back-fill journals for finished agents
+  from PROGRESS, MANAGER and git logs.
+- 01:58 **STRESS done** (321k, about 4.8 h): 6 regimes C-vs-Rust: memory pressure, autodyn inside operations (19 methods × 20 salts), timeouts,
+  large problems (20 runs, Rust faster on 16/20, 20–50% less RSS), hooks/veto, threads. 1 port bug fixed (e56faad: C walks the live hook list),
+  13 C defects (GC veto during reordering corrupts dead counts, SolveEqn/addResidue/PermuteRecur leaks, CharToVect uninitialised free,
+  local-cache resize hash mismatch, …). The branch predates G4b (ZDD reordering was a stub there), so it was sent back to merge trans-v2,
+  extend run_hooks to the ZDD reordering code, and add a ZDD stress regime. Ran stress-scratch-targets.py (450 MB).
+- 02:00 **gaps merged** (08e76c6 + cd6ac49 integrator fix; trans-v2 ea3b3de, 345 tests). The panic gates are almost done (363/363, fingerprint identical).
+  **AUDIT done** (178k): about 177 core functions audited. It found the SAME hook-list bug as STRESS, independently (b7bfb69 vs e56faad). Two methods, code reading
+  and fuzzing, agree. 9 newly documented divergences (ZDD key-count drift, universe NULL on resize, partial-create free-list, expired
+  timeout reordering with dead nodes, …). APPDIFF independently rediscovered the WINDOW_CONV DD_DEBUG bug (its 8af86f0 duplicates 5b9fde0)
+  and was told to merge trans-v2. Integrator queue: panic → spec3 → stress (after its round 2) → audit (keep one run_hooks).
+  Usage 41% (9%/h since 01:30; projecting about 77%). Added AUDIT2 (the same agent, G1/G3 algorithm files, wt/audit2) and AUDITZ (new, ZDD files, wt/auditz).
+  Disk: 103G free. Freed about 18 GB of finished worktree targets (manager-clean-finished-targets-3.py) and 9120 spec3 scratch files, leaving 121G.
+- 02:10 **DEFECTS done** (240k): C_DEFECTS.md lists 121 deduplicated C defects (111 verified by standalone reproducers, 3 not reproduced, 7 source-only); run_all.sh gives
+  111 pass. By category: 36 wrong result, 23 crash, 21 memory safety, 14 doc, 9 UB, 7 accounting, 6 leak, 3 nondeterminism. Severity: 15 high, 39 medium, 67 low.
+  It corrected 5 earlier claims (e.g. the Inequality c±1 overflow is port-only; the real C defect is 1<<31). Queued after spec3.
 
 ## Lessons (verification)
+
+- Independent rediscovery is strong evidence. The hook-list bug was found by both a stress fuzzer and an unanchored code audit, and the WINDOW_CONV bug by both bench
+  workloads and an app-level differential run. Line-by-line audits against C pay off on rare paths that random tests seldom reach.
 - Bigger, realistic workloads catch what small random lockstep sweeps miss (WINDOW_CONV debug pass: identical results, different
   table growth). Run hard-counter fingerprints on bench-scale workloads too.
 - Kani/CBMC: pure kernels prove in seconds, division doesn't scale, and the full manager is the wall (Vec heap +
@@ -480,6 +521,9 @@ rules, gates, hazards, conflict-avoidance).
 | 21:30 | 28% | 3%/h recently, 4.9%/h average; projecting about 70%. Added PERF2 and GAPS. |
 | 21:50 | 30% | 6%/h; projecting about 79%. 6 agents active. Plan a final synthesis agent around 01:00 if still under. |
 | 22:10 | 32% | 6%/h; projecting about 79%. Added PANIC. |
+| 01:57 | 41% | ~9%/h → ~77%. Added AUDIT2, AUDITZ. |
+| 01:30 | 37% (user) | ~1.2%/h since 22:50; need ~11%/h to reach 85% by 06:00. Added COV, DEDUCT, DEFECTS; SPEC3 resumed. |
+| 22:50 | 34% | ~3%/h; added APPDIFF, AUDIT. |
 | 22:30 | 33% | about 4%/h; projecting about 72%. Added SPEC3. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |

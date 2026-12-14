@@ -9,3 +9,7 @@ publish = false
 
 [dependencies]
 cudd = { path = "../cudd" }
+
+[dev-dependencies]
+# V-gaps: the fault-injection tests need DdManager::fault_* (test builds only).
+cudd = { path = "../cudd", features = ["fault-injection"] }

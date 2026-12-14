@@ -94,19 +94,21 @@ impl DdManager {
     /// Returns 1 in case of success; 0 otherwise.
     #[doc(alias = "cuddWindowReorder")]
     pub(crate) fn cudd_window_reorder(&mut self, low: i32, high: i32, submethod: CuddReorderingType) -> i32 {
-        // The C library is built without `DD_DEBUG`: the convergent variants
-        // return the result of `ddWindowConv3`/`ddWindowConv4` directly
-        // (the `DD_DEBUG` block runs an extra `ddWindow3`/`ddWindow4` pass
-        // to check convergence; its swaps may resize subtables).
+        let res;
         match submethod {
-            CuddReorderingType::Window2 => self.dd_window2(low, high),
-            CuddReorderingType::Window3 => self.dd_window3(low, high),
-            CuddReorderingType::Window4 => self.dd_window4(low, high),
-            CuddReorderingType::Window2Conv => self.dd_window_conv2(low, high),
-            CuddReorderingType::Window3Conv => self.dd_window_conv3(low, high),
-            CuddReorderingType::Window4Conv => self.dd_window_conv4(low, high),
-            _ => 0,
+            CuddReorderingType::Window2 => res = self.dd_window2(low, high),
+            CuddReorderingType::Window3 => res = self.dd_window3(low, high),
+            CuddReorderingType::Window4 => res = self.dd_window4(low, high),
+            CuddReorderingType::Window2Conv => res = self.dd_window_conv2(low, high),
+            /* C re-runs ddWindow3/ddWindow4 after the convergent variants and
+             * compares the sizes only under DD_DEBUG, which the reference
+             * build does not define. */
+            CuddReorderingType::Window3Conv => res = self.dd_window_conv3(low, high),
+            CuddReorderingType::Window4Conv => res = self.dd_window_conv4(low, high),
+            _ => return 0,
         }
+
+        res
     }
 
     /// Port of `ddWindow2`: reorders by applying a sliding window of width

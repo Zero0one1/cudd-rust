@@ -516,6 +516,50 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   - `difftest_g3` seeds 793001-793200 × 3000 steps: 200/200 ok.
   - `oracle_g3_reorder` and `oracle_mutation_gaps` 5/5 on the merged tree.
   - Workspace at salt 79321: 0 warnings, rustdoc 0, 329/329.
+- 2026-12-13 perf2 4f2a99a MERGED (7f44416).
+  - No `unsafe` under `cudd/`. The new `unsafe` blocks are only C FFI, in `bench/src/mgr.rs` and
+    `difftest/tests/window_conv_mult.rs`.
+  - G2 fix 5b9fde0 checked against cuddWindow.c. C re-runs ddWindow3/ddWindow4 after the conv
+    variants only under `#ifdef DD_DEBUG`.
+  - `window_conv_mult` fails on 0c38921 (before the fix) and passes after it.
+  - reord-win3-conv:11 and reord-win4-conv:11: slots and the other hard counters equal C's.
+  - Bench counter fingerprint, 52 workloads: identical at 5b9fde0, 4f2a99a and the merged tree.
+  - Agent's gate (verify.sh) on the trial merge with salt 80417: VERIFY OK.
+    - difftest 300/300, GC pressure 200/200, g3 200/200.
+    - g4a/g4b pass at the default salt and at 80417.
+  - reorder_g2 17/17, reorder_g4b 4/4 and window_conv_mult 1/1 at salt 80419, with overflow
+    checks on.
+  - spec `rust_port` 7/7 at SPEC_SEED=80420, 200 cases.
+  - capi run_diff 7/7 identical.
+  - Timing spot check (min of 5, machine load about 5):
+
+    | Workload | Rust/C | RESULTS.md |
+    |---|---|---|
+    | queens:10 | 0.73 | – |
+    | reord-sift-conv:12 | 1.03 | 0.98 |
+    | reord-exact:6 | 1.02 | 1.09 |
+
+  - Workspace at salt 80418: 0 warnings, rustdoc 0, 330/330 (31 ignored).
+- 2026-12-14 gaps 37d81d9 MERGED (08e76c6), plus the integration fix cd6ac49.
+  - Semantic conflict with g3fix. `minus_termination_g3` (merged after gaps' last sync at 94704fb)
+    builds `Counters` from the C child's state line and did not compile. cd6ac49 carries
+    `memory_in_use_wo_cache` through that line, so the counter is compared as hard there too.
+    It passes at salts 79003 and 81006 ×20, and in the workspace.
+  - `fault.rs` is compiled only under `cfg(any(test, feature = "fault-injection"))`.
+    `cargo tree -e normal,build` shows no `fault-injection` for any package, or for the workspace.
+    The perf bench fingerprint (52 workloads) is identical to perf2's.
+  - No `unsafe` under `cudd/`.
+  - fault_shim.c is built against the config.h of the C build tree. That tree's libcudd.a is
+    byte-identical to the linked cinstall copy, so `sizeof(DdCache)` matches.
+  - Leak mutant: `cuddBddAndRecur` skips the deref of `t` when `e` fails. `fault_injection` catches
+    it (2 tests fail). Every other difftest suite passes, so this was a real gap.
+  - Agent's gate (verify.sh) at salt 81005: VERIFY OK.
+    - difftest 300/300, GC pressure 200/200, g3 200/200; g4a/g4b at the default salt and at 81005.
+    - Fingerprint identical.
+  - In release with overflow checks, at salt 81003, all pass: fault_injection 3/3, lockstep_g1b 6/6,
+    print_info, add_inf_leaves, destroy_subtables, reorder_g2 17/17 and reorder_g4b 4/4.
+  - spec `rust_port` 7/7 at SPEC_SEED=81004. capi run_diff 7/7 identical.
+  - Workspace at salt 81002: 0 warnings, rustdoc 0, 345/345 (31 ignored).
 
 ## Work packages
 
@@ -544,6 +588,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | PERF | (no C files; `bench/`) | done | Branch `trans-v2-perf`. `cudd-bench` crate (C vs Rust on identical workloads, FFI to libcudd.a; `cargo build -p cudd-bench --profile perf`). Rust/C wall time geomean 1.04 -> 0.91 over 28 workloads, peak RSS about 40% below C, instructions 1.59x -> 1.31x C. Behaviour gated by bit-identical bench fingerprints (all counters) plus tests and difftest. Details: `bench/RESULTS.md` |
 | X-docs | (no C files; docs, examples, metadata) | done | Branch `trans-v2-docs` (merges trans-v2 incl. PERF). No library behaviour changed. `cargo doc --workspace --no-deps`: 0 warnings (was 14 on f437e2a, plus 3 from the PERF merge). Crate docs in `cudd/src/lib.rs` (layers, C-name -> Rust-name rules, ref counting, errors, status, deviations); `cudd/src/cudd/mod.rs` overview. Examples `cudd/examples/{n_queens,circuit_equiv,reorder_sift,add_matrix,zdd_sets,dddmp_roundtrip,c_style_api}.rs` (new or now asserting; plus the existing reachability/add_arithmetic), each < 2 s in debug. 26 doc-tests in `cudd` (was 1). `#[doc(alias)]` on the cuddLCache ports in `lcache.rs` (coverage G5-approx 80 -> 103/105). Publishing metadata in `cudd/Cargo.toml`, `LICENSE` (upstream CUDD notice; `cudd/LICENSE` is a symlink). `cargo publish --dry-run -p cudd` packages and verifies, but the name `cudd` is taken on crates.io (see Design issues). README rewritten |
 | X-capi | C ABI drop-in layer: cudd.h over the Rust port (no C files; `capi/`) | done (awaiting integrator; `trans-v2-capi2`) | Branch `trans-v2-capi`. Crate `cudd-capi` (cdylib + staticlib, `libcudd_capi.{so,a}`); `unsafe` only there. **All 468 cudd.h functions exported** (`nm` = cudd.h prototypes; the 10 macros work on the fake pointers): 376 generated by `capi/gen/gen_capi.py` from api_map `signature` + the aliased Rust signatures, 92 hand-written (`manual.rs`: out-parameters, generators, hooks/callbacks, APA, MtrNode*, DdTlcInfo*, FILE* readers, x87 `long double`), **0 stubs**; per-function list in `capi/gen/coverage.txt`. Also `EpdGetString` (for cuddObj.cc). `DdNode *` = `0xdd00..|slot<<32|raw()` (bit 0 = complement, works with both handle layouts; slot finds the manager for `Cudd_Ref`/`Cudd_T`/`Cudd_DagSize`..., several managers/threads OK). Differential (same C program linked to libcudd and to the shim, outputs diffed): `capi/ctests/run_diff.sh` t_bdd 281, t_add 942, t_zdd 88, t_reorder 90 (all 20 `CUDD_REORDER_*` methods, shuffle, autodyn, C hooks), t_misc (dumps, decomp, APA/EPD, approx, solve, picks, bddTransfer, streams), t_extra 49 lines, t_zddreord 100 lines (G4b: sift, symm sift, group sift with `Cudd_MakeZddTreeNode`, `Cudd_zddShuffleHeap`, `Cudd_zddSymmProfile`): **identical**. `run_upstream.sh`: testextra = extra.out; testmulti = C = multi.out; **full testobj identical to C (603 filtered lines, testZdd2 included)**; both C and Rust differ from test.out only at line 82 (C's missing newline, see X-cpp). `capi/tests/encoding.rs`. Deviations/blockers under X-capi |
+| V-gaps | (no C files; tests for the mutation-study gaps) | done (awaiting integrator) | Branch `trans-v2-gaps` (merges trans-v2-mut, then trans-v2 94704fb). Tests: `difftest/tests/fault_injection.rs` (C and Rust in lockstep, allocation failure at every point of 60 operations: 2319 out-of-nodes cases + 177 max-memory cases; plus reordering out of memory (15 methods, Rust only); ref leaks via CheckZeroRef, DebugCheck/CheckKeys, error codes), `print_info.rs` (Cudd_PrintInfo text), `destroy_subtables.rs`, `add_inf_leaves.rs`, `cudd/tests/oracle_v_gaps.rs` (cache contract for 39 more ops plus operand normalisation/sharing/resize, ZDD set-family oracle, hooks, cuddDestroySubtables, addTimes with infinite leaves), clipping AND/AndAbstract ref balance per call (`ops_g1b::clipping_semantic`, `oracle_g1b`). `memory_in_use_wo_cache` is now a hard difftest counter. Test-only hook `cudd/src/cudd/fault.rs` behind feature `fault-injection` (+ C shim `difftest/csrc/fault_shim.c`). Mutation re-run (`verif/harness/rerun.py`): of the 50 survivors, 17 already die at the merge base, 14 more with V-gaps, 18 survive (all equivalent), 1 cannot be relocated (M170). Total 237/255 killed. C defects under "V-gaps: C defects kept". |
 
 ## Golden tests (G7-tests)
 
@@ -992,6 +1037,38 @@ These were found by the retry-after-reordering tests (`cudd/tests/oracle_mutatio
   - The port does the same: 28 references leaked in 12 calls after forced reorderings. The result
     after the retry is correct.
 
+### V-gaps: C defects kept (fault injection and internal APIs)
+
+Found by `difftest/tests/fault_injection.rs` (allocation failure at every point of 60
+operations, C and Rust in lockstep) and `difftest/tests/destroy_subtables.rs`. The port does
+the same as C in each case, and the tests compare C and Rust on it.
+- `cuddAddApplyRecur` / `cuddAddMonadicApplyRecur`: when `cuddUniqueConst` fails inside an
+  operator's terminal case (e.g. `Cudd_addPlus` of two constants), the NULL is read as "no
+  terminal case" and the recursion goes into the constants' children. C gives SIGSEGV
+  (`verif/apply_const_oom.c`, free list cut + `Cudd_SetMaxLive(0)`), the port overflows its
+  stack. The fault test creates the constants an operation needs before it cuts the free list.
+- `cuddUniqueInterZdd` and `cuddUniqueConst` add to `keys` before `cuddAllocNode`, and do not
+  undo it when the allocation fails. After a failed ZDD operation, `Cudd_DebugCheck` and
+  `Cudd_CheckKeys` report a keys mismatch in C and in the port.
+- References leaked on allocation failure: `Cudd_addTimesPlus` leaks the partial cube when
+  `Cudd_addIte` fails; `cuddZddDivide` leaks `r` when `q` or the intersection fails;
+  `cuddAddPermuteRecur` (already listed under VERIF-2). `Cudd_CheckZeroRef` gives the same
+  count in C and Rust.
+- `cuddSwapInPlace` / `cuddLinearInPlace` out of memory: the subtables are left half swapped
+  (no rollback). After "cuddSwapInPlace out of memory", only the return value and error code
+  are meaningful. Rust-only test: C's `cuddDynamicAllocNode` fails only when `malloc` does.
+- `cuddDestroySubtables` dereferences each projection function as soon as its variable passes
+  the check. If a later variable of the range is still in use, it returns 0 with the earlier
+  projection functions already dead. The next GC frees them while `vars[]` still points to
+  them.
+- `Cudd_addApply(Cudd_addPlus)` of +inf and -inf gives NaN, and every NaN is a new constant
+  (NaN != NaN in `cuddUniqueConst`). `Cudd_addTimes` returns 0 when either operand is 0, so
+  0 * inf is 0, never NaN (`difftest/tests/add_inf_leaves.rs`).
+- Existing port deviation (no change made): the port's `cuddZddGetCofactors2` holds a
+  reference on `f1` while it computes `f0`; C does not. When `f0` fails, C dereferences an
+  unreferenced `f1`, so after a failed `Cudd_zddDivide` C counts one fewer referenced node. Under max-memory, C later aborts in GC with "dead count
+  != deleted". The fault test compares only success/failure and sizes for a failed ZDivide.
+
 ### G1b (cuddSat rest, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil rest)
 
 Only where C has undefined behaviour, or where safe Rust has no equivalent type:
@@ -1281,6 +1358,12 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
 
 ## Design issues
 
+- PERF2 fix in G2's `cudd/src/cudd/window.rs` (`5b9fde0`): `cuddWindowReorder` ran the `#ifdef DD_DEBUG`
+  re-check (`ddWindow3`/`ddWindow4` after `ddWindowConv3`/`ddWindowConv4`, plus the "Convergence failed!"
+  print) unconditionally and returned its result; the reference C build has no `DD_DEBUG`. Same final order
+  and sizes, but extra swaps grew the unique table (11-bit multiplier: C 9472 slots, port 10240). Regression
+  test `difftest/tests/window_conv_mult.rs` (windows 2/3/4 and convergent variants on 9..11-bit multipliers,
+  C vs Rust keys/dead/slots/minDead/order); `reorder_g2`'s random sweeps are too small to show it.
 - X-capi core-fix (`2c2dc6d`): `DdNode::from_raw(u32)`, the public inverse of `raw()`, in the new
   file `cudd/src/cudd/raw_handle.rs` (so it merges cleanly with the perf layout). The C layer needs it
   to turn a `DdNode *` back into a handle. Safe: an invalid value is just an invalid handle.
@@ -1399,6 +1482,16 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   too high (C defect, ported faithfully; `Cudd_DebugCheck` then reports the constant table).
   A sane-behaviour fix would move the two increments after the allocation, as in
   `cuddUniqueInter`; it would change the hard counters only on that failure path.
+- V-gaps (no core fix): the fault-injection hooks (`fault_free_list_len`,
+  `fault_truncate_free_list`, `fault_constant_values`, `fault_limit_arena`) are an extra
+  `impl DdManager` block in `cudd/src/cudd/fault.rs`, compiled only with
+  `#[cfg(any(test, feature = "fault-injection"))]`. The feature is off by default. The cudd crate
+  turns it on for its own integration tests through a self dev-dependency, and difftest turns it
+  on through its dev-dependency, so normal builds and dependents do not change. mod.rs gets one
+  added line, and the two Cargo.toml files only get additions.
+  Mutant M170 (`memused` in `cuddDynamicAllocNode`) can no longer be placed: trans-v2 merged that
+  code into the shared `slice_new_chunk`. The same accounting is now checked through the hard
+  `memory_in_use_wo_cache` counter.
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
@@ -1920,3 +2013,41 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   segfaults). Workspace: 0 warnings, `cargo test --workspace` 71 suites / 328 tests.
   Correction to the line above: salt 79003 x50 was run 12 times (1 + 5 + 6), case 1509 accepted
   under the soft rule in 4 runs and equal in 8.
+- 2026-12-13 (PERF2, branch `trans-v2-perf2`): 24 new bench workloads (reordering methods, autodyn, ZDD
+  ISOP/cover algebra/set ops/ZDD reordering, dddmp store/load); they found the G2 window-conv bug above
+  (fixed, `5b9fde0`). 6 optimisation commits (inline deref fast paths, cuddSwapInPlace/cuddLinearInPlace/
+  cuddZddSwapInPlace loops, 24-byte DdHashItem, cuddUniqueInterZdd cold paths): Rust instructions -23%
+  on exact/anneal/genetic, -11% on ZDD workloads; pass-2 wall -3.7% (direct A/B), Rust/C geomean over 52
+  workloads 0.96 -> 0.93, all results equal to C. Every commit: bit-identical fingerprint of 52 workloads,
+  cudd + difftest tests, difftests at default salt and salt 90417 (difftest 300+200 seeds, g3 200, g4a/g4b).
+  Final: workspace 0 warnings (release + debug), `cargo test --workspace --release` 313 passed / 0 failed.
+  `bench/RESULTS.md` "Pass 2".
+
+- 2026-12-13 (V-gaps, branch `trans-v2-gaps`; merged trans-v2-mut, then trans-v2 94704fb): tests for
+  the gaps left by the mutation study.
+  Fault injection (`difftest/tests/fault_injection.rs`): the free list is cut and
+  `Cudd_SetMaxLive(0)` set, or a post-GC hook is used with `Cudd_SetMaxMemory`. Results:
+  2319 out-of-nodes cases and 177 max-memory cases (133 failed), C == Rust on outcome, error
+  code, keys/dead, CheckZeroRef, DebugCheck and CheckKeys. Reordering out of memory, 15 methods:
+  every failure is inside `cuddSwapInPlace`.
+  memory_in_use minus the cache share is identical in all difftest suites, so it is now a
+  hard counter.
+  Cache contract: 39 more ops, plus operand order, shared operands and cache resize.
+  ZDD set-family oracle with 51 GCs. Cudd_PrintInfo text vs C (36 of 48 lines exact).
+  Clipping AND/AndAbstract: CheckZeroRef balance per call plus check_counters_soft vs C. 4
+  injected missing derefs (`.temp/scratch-gaps/clip_leak.py`) are now caught per call by both
+  lockstep_g1b and oracle_g1b. Before, lockstep_g1b caught none, and oracle_g1b caught them only
+  through its final CheckZeroRef or a value check.
+  C defects: see "V-gaps: C defects kept".
+  Mutation re-run (`verif/harness/rerun.py`, profile mut, all cudd and difftest test targets
+  including lib unit tests):
+  - Merge base: 17 of the 50 survivors are already killed (trans-v2-mut tests).
+  - With V-gaps, 14 more are killed: M018 M034 M038 M041 M059 M060 M066 M086 M103 M112 M120
+    M129 M191 M251.
+  - 18 survive, all equivalent: M006 M014 M019 M024 M032 M045 M058 M071 M083 M104 M117 M143 M156
+    M200 M201 M211 M231 M248.
+  - M170 cannot be placed in the current code.
+  - Study total: 237 killed of 255 placeable mutants (was 206/256).
+  New tests take about 14 s in debug (fault_injection 7 s, the rest under 1 s; lockstep_g1b
+  unchanged at 6 s). `cargo build --workspace --all-targets`: 0 warnings;
+  `cargo test --workspace`: all pass.
