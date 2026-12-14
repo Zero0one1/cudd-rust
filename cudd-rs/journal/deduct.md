@@ -1,6 +1,6 @@
 # Journal: V-deduct (deductive verification feasibility study)
 
-**Now:** DONE (round 2). qsort, cache keys and Cudd_Prime are proved. The st table has exhaustive bounded tests only; Kani did not finish. The report went to the manager as text.
+**Now:** DONE (round 3). ITE canonical form and terminal cases proved; then-edge laws proved. REPORT.md has a Round 3 section.
 
 Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:41 from the session log and commit times.
 
@@ -142,3 +142,11 @@ Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:
 - PROGRESS row and log added (a3a6066).
 - cargo clean: worktree 0 files; kani 0 files; scratch kani-target 92.5 MiB.
 - Library unchanged since 883d10c.
+
+## 2026-12-14 04:30 UTC: round 3 (BDD core logic)
+- 41634bd: bddVarToCanonical and bddVarToCanonicalSimple. Semantics are preserved, and f and g come out regular.
+- 9477031: terminal prefixes of ite/and/xor are semantically correct. check_sync gained the kinds `prefix` and closure-annotation erasure.
+- b7075a8: then-edge regular at the cuddUniqueInter calls (ITE under A2; AND/XOR push).
+- 93c26c3: `--num-threads 4`. The full crate made by(compute) panic with EAGAIN under ulimit -v.
+- 1454eb6: REPORT Round 3 section.
+- 287 VCs, 0 errors; check_sync 101 items, 5357 mutations; 4 manual semantic mutations caught.
