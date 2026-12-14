@@ -13,3 +13,6 @@ path = "src/lib.rs"
 [dependencies]
 # The st-table harnesses (src/st_map.rs) check the library code itself.
 cudd = { path = "../../cudd" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

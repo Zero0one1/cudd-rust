@@ -18,7 +18,7 @@ pub const NK: usize = 4;
 /// One step: 0 insert, 1 lookup, 2 delete, 3 find_or_add, 4 find (and
 /// overwrite through the returned reference).
 #[cfg(any(kani, test))]
-pub fn step(t: &mut StTable<u8, u8>, m: &mut [Option<u8>; NK], op: u8, k: u8, v: u8) {
+pub fn step<const N: usize>(t: &mut StTable<u8, u8>, m: &mut [Option<u8>; N], op: u8, k: u8, v: u8) {
     let ki = k as usize;
     match op {
         0 => {
@@ -55,15 +55,15 @@ pub fn step(t: &mut StTable<u8, u8>, m: &mut [Option<u8>; NK], op: u8, k: u8, v:
 }
 
 #[cfg(any(kani, test))]
-pub fn check_final(t: &StTable<u8, u8>, m: &[Option<u8>; NK]) {
-    for k in 0..NK as u8 {
+pub fn check_final<const N: usize>(t: &StTable<u8, u8>, m: &[Option<u8>; N]) {
+    for k in 0..N as u8 {
         assert_eq!(t.lookup(&k).copied(), m[k as usize]);
     }
-    let mut seen = [false; NK];
+    let mut seen = [false; N];
     let mut n = 0;
     for (&k, &v) in t.iter() {
         let ki = k as usize;
-        assert!(ki < NK && !seen[ki]);
+        assert!(ki < N && !seen[ki]);
         seen[ki] = true;
         assert_eq!(Some(v), m[ki]);
         n += 1;
@@ -87,11 +87,11 @@ pub fn new_table(reorder: bool) -> StTable<u8, u8> {
 mod harness {
     use super::*;
 
-    fn run<const N: usize>() {
+    fn run<const S: usize>() {
         let reorder: bool = kani::any();
         let mut t = new_table(reorder);
         let mut m = [None; NK];
-        for _ in 0..N {
+        for _ in 0..S {
             let op: u8 = kani::any();
             let k: u8 = kani::any();
             let v: u8 = kani::any();
@@ -162,22 +162,30 @@ mod tests {
         }
     }
 
-    /// Random sequences of 64 steps over 4 keys (many resizes are not
-    /// reachable with 4 keys; this exercises long chains of updates).
+    /// Random sequences of 400 steps over 64 keys, so the table grows
+    /// 1 -> 3 -> 7 -> 15 -> 31 -> 63 -> 127 bins; insert-heavy mix.
     #[test]
     fn st_refines_map_random_long() {
         let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
-        for _ in 0..20_000 {
+        for _ in 0..2_000 {
             for reorder in [false, true] {
                 let mut t = new_table(reorder);
-                let mut m = [None; NK];
-                for _ in 0..64 {
+                let mut m = [None; 64];
+                for _ in 0..400 {
                     seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
                     let r = (seed >> 33) as u32;
-                    step(&mut t, &mut m, (r % 5) as u8, ((r / 5) % 4) as u8, ((r / 20) % 256) as u8);
+                    let op = [0u8, 0, 0, 1, 2, 3, 4][(r % 7) as usize];
+                    step(&mut t, &mut m, op, ((r / 7) % 64) as u8, ((r / 448) % 256) as u8);
                 }
                 check_final(&t, &m);
             }
         }
+        let mut t = new_table(false);
+        let mut m = [None; 64];
+        for k in 0..64u8 {
+            step(&mut t, &mut m, 0, k, k);
+        }
+        assert_eq!(t.num_bins(), 127);
+        check_final(&t, &m);
     }
 }
