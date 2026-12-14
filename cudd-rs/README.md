@@ -142,6 +142,17 @@ differential tests against the C library pass (see `PROGRESS.md`).
 | Applications | nanotrav, testcudd, testextra | | done. nanotrav (`nanotrav/`): 13/13 golden configurations. testcudd and testextra (`ctests/`): 319/319 and 31/31 golden lines, and testcudd output identical to C for every reordering method |
 | C ABI | `cudd.h` (crate `cudd-capi`, `capi/`; `unsafe` only there) | 468/468 functions | 7 project-written C test programs give the same output linked against the port as against the C library (`capi/ctests/run_diff.sh`); so do CUDD's testextra, testmulti and the full testobj (`run_upstream.sh`). Tested, not proven memory-safe: the crate's FFI code is `unsafe`. Valgrind found a heap overflow in the matrix readers that the output diffs had missed. It is fixed, and `run_valgrind.sh` was added as a gate on the unmerged trans-v2-audit6 branch |
 
+### Caveat: linear sifting changes what the variables mean
+
+`CUDD_REORDER_LINEAR` and `CUDD_REORDER_LINEAR_CONVERGE` (`CuddReorderingType::Linear` and `LinearConverge`) are not
+plain reorderings. As in C, they apply XOR transformations to the variables. Afterwards a node's index denotes a
+linear combination of the original variables, and the projection functions (`Cudd_bddIthVar`) are rewritten to
+match. So `Cudd_Eval` with an assignment to the *original* variables can give a different answer from the function
+you built: 164 of 5,760 points in one test, identical in C and the port. Functions built from the projection
+functions after the reordering are consistent. Avoid the linear methods if you evaluate or interpret functions in
+terms of the original variables. Other consequences, shared with C, are listed in `C_DEFECTS.md` (CD-086: leak
+reports from `Cudd_CheckZeroRef`, and functions that expect `Cudd_bddIthVar` to be a single variable).
+
 ## Verification
 
 - **`PROGRESS.md`** has the status of each package, the integration log, and
