@@ -73,9 +73,15 @@ the maintainers may prefer another listed option.
   pre-GC hook still returns 0).
 - **Fix design:** CD-012, 024, 045, 047, 050 (internal signature change), 130 (exact only while groups stay
   contiguous), 136.
-- **Not yet written:** the combined dddmp build/packaging report (installs the `cuddTargets` export instead of
-  `dddmpTargets`, needs cudd's uninstalled `cuddInt.h`, stale test expectations, unused `DDDMP_BUILD_TESTS`);
-  new C defects CD-152..CD-163 (catalogued, not written up as reports).
+- **dddmp build/packaging:** [DDDMP-BUILD.md](DDDMP-BUILD.md), one combined report (wrong install export, the
+  uninstalled `cuddInt.h`, stale test expectations, unused `DDDMP_BUILD_TESTS`), each item tested on cuddorg/dddmp
+  `main`. Owner to choose: item 2's option (A also needs a cuddorg/cudd change), the cudd pin (d1857bf or a new
+  upstream tag), item 3 (a) update the expected files or (b) restore the version string.
+- **CD-107** starts with a draft comment for cuddorg/dddmp issue #1 (covers the issue's bugs 1, 4 and 5).
+- **Not yet written:** new C defects CD-152..CD-163 (catalogued); found on 2026-12-14 while testing dddmp:
+  cudd `4.0.0` no longer links libm for static users (since 99ed7ee); a dddmp heap overflow writing `"DUMMY%d"`
+  into a 10-byte buffer for variable index ≥ 10000 (`dddmpStoreBdd.c:428-431`, same in `dddmpStoreAdd.c`); a header
+  reader overflow when `.orderedvarnames` precedes `.nvars` (`dddmpLoad.c:446`, possibly the issue's bug 2).
 
 ## Index
 | Id | Title | Repo | Severity | On current upstream | Patch tested |
