@@ -17,7 +17,7 @@ Erasure rules (the copy must follow these conventions):
   * a named return `-> (name: T)` becomes `-> T`;
   * a ghost iterator binding `for x in it: e` becomes `for x in e`.
 
-Usage: python3 -I check_sync.py   (exit status 0 iff all items match)
+Usage: python3 -I check_sync.py [--selftest]   (exit status 0 iff all items match)
 """
 import os
 import re
@@ -36,6 +36,13 @@ ITEMS = [
     ("apa.rs", "apa.rs", "fn", "dd_lsdigit"),
     ("apa.rs", "apa.rs", "fn", "dd_msdigit"),
     ("apa.rs", "apa.rs", "fn", "apa_add"),
+    ("apa.rs", "apa.rs", "fn", "apa_subtract"),
+    ("apa.rs", "apa.rs", "fn", "apa_short_division"),
+    ("apa.rs", "apa.rs", "fn", "apa_shift_right"),
+    ("apa.rs", "apa.rs", "fn", "apa_set_to_literal"),
+    ("apa.rs", "apa.rs", "fn", "apa_compare"),
+    ("apa.rs", "apa.rs", "fn", "c_double_to_uint"),
+    ("apa.rs", "apa.rs", "fn", "apa_int_division"),
 ]
 
 TOKEN_RE = re.compile(
@@ -190,8 +197,33 @@ def erase(toks):
     return out
 
 
+GHOST_WORDS = {"proof", "ghost", "tracked", "spec", "final", "old"} | CLAUSES
+
+
+def selftest(pairs):
+    """Every single-token mutation of a port item must be detected, and no
+    Verus keyword may survive erasure."""
+    bad = 0
+    for name, c, p in pairs:
+        left = GHOST_WORDS.intersection(c)
+        if left:
+            print(f"SELFTEST {name}: ghost tokens survive erasure: {sorted(left)}")
+            bad += 1
+        for k in range(len(p)):
+            m = list(p)
+            m[k] = m[k] + "_mut"
+            if m == c:
+                print(f"SELFTEST {name}: mutation at token {k} not detected")
+                bad += 1
+        if p and p[:-1] == c:
+            bad += 1
+    print(f"selftest: {sum(len(p) for _, _, p in pairs)} single-token mutations, {bad} undetected")
+    return bad == 0
+
+
 def main():
     ok = True
+    pairs = []
     cache = {}
 
     def load(path):
@@ -205,6 +237,7 @@ def main():
         ppath = os.path.join(PORT, port_file)
         c = erase(find_item(load(cpath), kind, name, cpath))
         p = find_item(load(ppath), kind, name, ppath)
+        pairs.append((name, c, p))
         if c == p:
             print(f"ok       {kind} {name}  ({copy_file} == cudd/src/cudd/{port_file})")
         else:
@@ -214,6 +247,8 @@ def main():
             print("   copy:", " ".join(c[max(0, k - 8) : k + 12]))
             print("   port:", " ".join(p[max(0, k - 8) : k + 12]))
     print("all copies in sync" if ok else "COPIES OUT OF SYNC")
+    if "--selftest" in sys.argv:
+        ok = selftest(pairs) and ok
     return 0 if ok else 1
 
 
