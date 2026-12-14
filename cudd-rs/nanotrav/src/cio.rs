@@ -80,11 +80,126 @@ pub fn atoi(s: &str) -> i32 {
     val as i32
 }
 
-/// C `atof` (`strtod(s, NULL)`) for decimal input: skips white space and
-/// converts the longest prefix that forms a floating-point number
-/// (`[sign] digits [. digits] [e [sign] digits]`, or `inf`, `infinity`,
-/// `nan`). Returns 0.0 if there is no such prefix. Hexadecimal floats are
-/// converted as their leading `0`, which is what a decimal-only parser gives.
+/// `2^k` as an `f64` (exact for `-1074 <= k <= 1023`).
+fn pow2(k: i64) -> f64 {
+    if k > 1023 {
+        f64::INFINITY
+    } else if k >= -1022 {
+        f64::from_bits(((k + 1023) as u64) << 52)
+    } else if k >= -1074 {
+        f64::from_bits(1u64 << (k + 1074))
+    } else {
+        0.0
+    }
+}
+
+/// The hexadecimal form accepted by glibc `strtod` (without sign):
+/// `0x` or `0X`, hex digits with an optional point (at least one digit), and
+/// an optional binary exponent `p[sign]digits`. The value is rounded to
+/// nearest, ties to even, including in the subnormal range. Returns `None`
+/// if `b` does not start with such a number (then `strtod` converts just the
+/// leading `0`).
+fn hex_float(b: &[u8]) -> Option<f64> {
+    if b.len() < 2 || b[0] != b'0' || (b[1] != b'x' && b[1] != b'X') {
+        return None;
+    }
+    const LIMIT: u128 = 1 << 120;
+    let mut j = 2;
+    let mut mant: u128 = 0;
+    let mut exp: i64 = 0;
+    let mut ndigits = 0;
+    let mut sticky = false;
+    while j < b.len() && b[j].is_ascii_hexdigit() {
+        let d = (b[j] as char).to_digit(16).unwrap_or(0) as u128;
+        if mant < LIMIT {
+            mant = mant * 16 + d;
+        } else {
+            sticky |= d != 0;
+            exp += 4;
+        }
+        j += 1;
+        ndigits += 1;
+    }
+    if j < b.len() && b[j] == b'.' {
+        j += 1;
+        while j < b.len() && b[j].is_ascii_hexdigit() {
+            let d = (b[j] as char).to_digit(16).unwrap_or(0) as u128;
+            if mant < LIMIT {
+                mant = mant * 16 + d;
+                exp -= 4;
+            } else {
+                sticky |= d != 0;
+            }
+            j += 1;
+            ndigits += 1;
+        }
+    }
+    if ndigits == 0 {
+        return None;
+    }
+    if j < b.len() && (b[j] == b'p' || b[j] == b'P') {
+        let mut k = j + 1;
+        let mut eneg = false;
+        if k < b.len() && (b[k] == b'+' || b[k] == b'-') {
+            eneg = b[k] == b'-';
+            k += 1;
+        }
+        let mut e: i64 = 0;
+        let start = k;
+        while k < b.len() && b[k].is_ascii_digit() {
+            e = (e * 10 + i64::from(b[k] - b'0')).min(1 << 40);
+            k += 1;
+        }
+        if k > start {
+            exp += if eneg { -e } else { e };
+        }
+    }
+    if mant == 0 {
+        return Some(0.0);
+    }
+    if sticky {
+        // More than 120 significant bits: the dropped digits only matter as
+        // a sticky bit far below the 53 kept bits.
+        mant = (mant << 1) | 1;
+        exp -= 1;
+    }
+    // Round mant * 2^exp to the precision available at its exponent.
+    let n = 128 - i64::from(mant.leading_zeros());
+    let lead = exp + n - 1;
+    let prec = if lead >= -1022 { 53 } else { 53 - (-1022 - lead) };
+    let shift = n - prec;
+    let q: u128 = if shift <= 0 {
+        mant
+    } else if shift > 127 {
+        0
+    } else {
+        let q = mant >> shift;
+        let rem = mant & ((1u128 << shift) - 1);
+        let half = 1u128 << (shift - 1);
+        if rem > half || (rem == half && q & 1 == 1) {
+            q + 1
+        } else {
+            q
+        }
+    };
+    let scale = exp + shift.max(0);
+    let qf = q as f64; // q < 2^54: exact
+    // Split the scaling so that every intermediate product is exact (or
+    // overflows to infinity, as strtod does).
+    Some(if scale < -1022 {
+        qf * pow2(-1022) * pow2(scale + 1022)
+    } else if scale > 1023 {
+        qf * pow2(1023) * pow2((scale - 1023).min(1100))
+    } else {
+        qf * pow2(scale)
+    })
+}
+
+/// C `atof` (`strtod(s, NULL)`): skips white space and converts the longest
+/// prefix that forms a floating-point number (`[sign] digits [. digits]
+/// [e [sign] digits]`, the hexadecimal form `[sign] 0x hexdigits [.
+/// hexdigits] [p [sign] digits]`, or `inf`, `infinity`, `nan`). Returns 0.0
+/// if there is no such prefix.
 pub fn atof(s: &str) -> f64 {
     let b = s.as_bytes();
     let mut i = 0;
@@ -103,6 +218,9 @@ pub fn atof(s: &str) -> f64 {
     }
     if lower.starts_with("nan") {
         return if neg { -f64::NAN } else { f64::NAN };
+    }
+    if let Some(v) = hex_float(&b[i..]) {
+        return if neg { -v } else { v };
     }
     let mut ndigits = 0;
     while i < b.len() && b[i].is_ascii_digit() {
@@ -222,6 +340,36 @@ mod tests {
         assert_eq!(atof("x"), 0.0);
         assert_eq!(atof("inf"), f64::INFINITY);
         assert_eq!(atof("1e+"), 1.0);
+    }
+
+    /// Hexadecimal floats, with the values glibc's atof gives (recorded with
+    /// a C program printing `%a`).
+    #[test]
+    fn atof_hex_like_glibc() {
+        let h = |s: &str| f64::from_bits(u64::from_str_radix(s, 16).unwrap());
+        assert_eq!(atof("0x1.8p0"), 1.5);
+        assert_eq!(atof("0x1p-2"), 0.25);
+        assert_eq!(atof("0x"), 0.0);
+        assert_eq!(atof("0xg"), 0.0);
+        assert_eq!(atof("-0x10"), -16.0);
+        assert_eq!(atof("0x1p"), 1.0);
+        assert_eq!(atof(" 0X.8"), 0.5);
+        assert_eq!(atof("0x1p-1074"), h("1"));
+        assert_eq!(atof("0x1p-1075"), 0.0);
+        assert_eq!(atof("0x3p-1076"), h("1"));
+        assert_eq!(atof("0x1p1024"), f64::INFINITY);
+        assert_eq!(atof("0x1.fffffffffffff8p0"), 2.0);
+        assert_eq!(atof("0x1.fffffffffffff7p0"), h("3fffffffffffffff"));
+        assert_eq!(atof("0x1.00000000000008p0"), 1.0);
+        assert_eq!(atof("0x1.000000000000081p0"), h("3ff0000000000001"));
+        assert_eq!(atof("0x0.00000000000000000000000000000000000000001p0"), 2f64.powi(-164));
+        assert_eq!(atof("0x123456789abcdef0123456789abcdef0123p-100"), h("42323456789abcdf"));
+        assert_eq!(atof("0x1.8p-1070"), h("18"));
+        assert_eq!(atof("0x1.4p-1074"), h("1"));
+        assert_eq!(atof("0x1.8000000000001p-1074"), h("2"));
+        assert_eq!(atof("0xffp+"), 255.0);
+        assert_eq!(atof("0x1P+3x"), 8.0);
+        assert_eq!(atof("0x.p1"), 0.0);
     }
 
     #[test]

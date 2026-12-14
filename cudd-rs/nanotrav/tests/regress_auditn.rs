@@ -134,3 +134,13 @@ fn sink_state_file_directory_reads_as_eof() {
     let args: Vec<String> = args.chain([data(""), src_c_nanotrav("s27.blif")]).collect();
     run_case("sink_dir", &args);
 }
+
+/// Option values go through C `atof`, i.e. `strtod`, which also accepts
+/// hexadecimal floats: `-clip 0x1p-2` is 0.25. The port's `atof` used to
+/// convert only the leading `0`, which disables the clipping test.
+#[test]
+fn option_values_accept_hex_floats_like_strtod() {
+    let c17 = src_c_nanotrav("C17.blif");
+    let args: Vec<String> = ["-p", "1", "-clip", "0x1p-2", &c17, &c17].iter().map(|s| s.to_string()).collect();
+    run_case("clip_hex", &args);
+}
