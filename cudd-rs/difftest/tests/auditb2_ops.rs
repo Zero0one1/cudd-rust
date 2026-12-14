@@ -80,9 +80,27 @@ extern "C" {
     fn Cudd_bddClippingAndAbstract(dd: *mut CMgr, f: *mut CNode, g: *mut CNode, c: *mut CNode, d: c_int, dir: c_int) -> *mut CNode;
     fn Cudd_FindEssential(dd: *mut CMgr, f: *mut CNode) -> *mut CNode;
     fn Cudd_bddIsVarEssential(dd: *mut CMgr, f: *mut CNode, id: c_int, phase: c_int) -> c_int;
+
+    fn Cudd_addConst(dd: *mut CMgr, c: f64) -> *mut CNode;
+    fn Cudd_BddToAdd(dd: *mut CMgr, f: *mut CNode) -> *mut CNode;
+    fn Cudd_addApply(dd: *mut CMgr, op: CAop, f: *mut CNode, g: *mut CNode) -> *mut CNode;
+    fn Cudd_addPlus(dd: *mut CMgr, f: *mut *mut CNode, g: *mut *mut CNode) -> *mut CNode;
+    fn Cudd_addCompose(dd: *mut CMgr, f: *mut CNode, g: *mut CNode, v: c_int) -> *mut CNode;
+    fn Cudd_addPermute(dd: *mut CMgr, f: *mut CNode, p: *mut c_int) -> *mut CNode;
+    fn Cudd_addSwapVariables(dd: *mut CMgr, f: *mut CNode, x: *mut *mut CNode, y: *mut *mut CNode, n: c_int) -> *mut CNode;
+    fn Cudd_addVectorCompose(dd: *mut CMgr, f: *mut CNode, v: *mut *mut CNode) -> *mut CNode;
+    fn Cudd_addGeneralVectorCompose(dd: *mut CMgr, f: *mut CNode, on: *mut *mut CNode, off: *mut *mut CNode) -> *mut CNode;
+    fn Cudd_addConstrain(dd: *mut CMgr, f: *mut CNode, c: *mut CNode) -> *mut CNode;
+    fn Cudd_addRestrict(dd: *mut CMgr, f: *mut CNode, c: *mut CNode) -> *mut CNode;
 }
 
+type CAop = unsafe extern "C" fn(*mut CMgr, *mut *mut CNode, *mut *mut CNode) -> *mut CNode;
+
 const NV: usize = 14;
+
+/// Run the ADD ops (37..=43) with automatic reordering on. Off by default:
+/// see `auditb2_add_ops_autodyn_open`.
+static ADD_DYN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Truth tables are compared on this many fixed pseudo-random assignments.
 const TT_ROWS: usize = 1024;
 
@@ -94,7 +112,7 @@ fn row(m: usize, i: usize) -> i32 {
     ((x >> i) & 1) as i32
 }
 const POOL: usize = 36;
-const NOPS: usize = 40;
+const NOPS: usize = 47;
 
 fn env_u64(name: &str, default: u64) -> u64 {
     std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
@@ -123,6 +141,8 @@ enum Out<N> {
     Int(i64),
     Nodes(Option<Vec<N>>),
     NodeLen(Option<N>, i32, Vec<i32>),
+    /// ADD result (compared by value table), never stored in the pool.
+    Add(Option<N>),
 }
 
 struct CSide {
@@ -131,6 +151,7 @@ struct CSide {
     term: Box<Cell<i64>>,
     /// Free-list cut to (re)apply right before the operation proper.
     cut: Option<usize>,
+    snap: std::cell::RefCell<Vec<i64>>,
 }
 
 struct RSide {
@@ -138,10 +159,18 @@ struct RSide {
     pool: Vec<DdNode>,
     term: Rc<Cell<i64>>,
     cut: Option<usize>,
+    snap: Vec<i64>,
 }
 
 impl CSide {
     fn arm(&self) {
+        unsafe {
+            let mut v: Vec<i64> = (0..NV).map(|i| ffi::Cudd_ReadPerm(self.dd, i as c_int) as i64).collect();
+            v.push(ffi::Cudd_ReadKeys(self.dd) as i64);
+            v.push(ffi::Cudd_ReadDead(self.dd) as i64);
+            v.push(ffi::Cudd_ReadReorderings(self.dd) as i64);
+            *self.snap.borrow_mut() = v;
+        }
         if let Some(k) = self.cut {
             unsafe {
                 fault_truncate_free_list(self.dd, k);
@@ -162,6 +191,24 @@ impl CSide {
                 unsafe { ffi::Cudd_Eval(self.dd, f, a.as_mut_ptr()) == one }
             })
             .collect()
+    }
+    fn vt(&self, f: *mut CNode) -> Vec<f64> {
+        (0..TT_ROWS)
+            .map(|m| {
+                let mut a: Vec<c_int> = (0..NV).map(|i| row(m, i)).collect();
+                unsafe { ffi::Cudd_V(ffi::Cudd_Eval(self.dd, f, a.as_mut_ptr())) }
+            })
+            .collect()
+    }
+    /// 0-1 ADD of pool BDD `j`, referenced; NULL on failure.
+    fn add01(&self, j: usize) -> *mut CNode {
+        unsafe {
+            let r = Cudd_BddToAdd(self.dd, self.pool[j]);
+            if !r.is_null() {
+                ffi::Cudd_Ref(r);
+            }
+            r
+        }
     }
     fn rref(&self, f: *mut CNode) {
         unsafe { ffi::Cudd_Ref(f) }
@@ -196,6 +243,11 @@ impl CSide {
 
 impl RSide {
     fn arm(&mut self) {
+        let mut v: Vec<i64> = (0..NV).map(|i| self.dd.read_perm(i as i32) as i64).collect();
+        v.push(self.dd.read_keys() as i64);
+        v.push(self.dd.read_dead() as i64);
+        v.push(self.dd.read_reorderings() as i64);
+        self.snap = v;
         if let Some(k) = self.cut {
             self.dd.fault_truncate_free_list(k);
             if self.term.get() == i64::MAX {
@@ -214,6 +266,21 @@ impl RSide {
                 self.dd.eval(f, &a) == one
             })
             .collect()
+    }
+    fn vt(&self, f: DdNode) -> Vec<f64> {
+        (0..TT_ROWS)
+            .map(|m| {
+                let a: Vec<i32> = (0..NV).map(|i| row(m, i)).collect();
+                self.dd.v(self.dd.eval(f, &a))
+            })
+            .collect()
+    }
+    fn add01(&mut self, j: usize) -> Option<DdNode> {
+        let r = self.dd.bdd_to_add(self.pool[j]);
+        if let Some(r) = r {
+            self.dd.ref_(r);
+        }
+        r
     }
     fn cube(&mut self, vars: &[usize], phase: &[bool]) -> DdNode {
         let ml = self.dd.read_max_live();
@@ -257,7 +324,17 @@ struct Params {
 }
 
 fn draw(rng: &mut Rng, pool_len: usize) -> Params {
-    let kind = rng.below(NOPS);
+    let mut kind = rng.below(NOPS);
+    // addSwapVariables leaves DebugCheck = 1 on both sides (open, see
+    // auditb2_add_ops_autodyn_open): only in the ignored probe.
+    if kind == 39 && !ADD_DYN.load(std::sync::atomic::Ordering::SeqCst) {
+        kind = NOPS - 1;
+    }
+    if let Ok(skip) = std::env::var("AUDITB2_SKIP") {
+        if skip.split(',').any(|x| x.parse() == Ok(kind)) {
+            kind = NOPS - 1;
+        }
+    }
     let mut cube_vars: Vec<usize> = (0..NV).filter(|_| rng.below(3) == 0).collect();
     if cube_vars.is_empty() {
         cube_vars.push(rng.below(NV));
@@ -431,6 +508,88 @@ fn c_apply(s: &mut CSide, p: &Params) -> Out<*mut CNode> {
             34 => with_cube(s, &pos, &mut |cb| node(Cudd_bddClippingAndAbstract(dd, a, b, cb, p.depth, p.dir))),
             35 => node(Cudd_FindEssential(dd, a)),
             36 => Out::Int(Cudd_bddIsVarEssential(dd, a, p.v as c_int, p.dir) as i64),
+            37..=43 => {
+                // F = add(a) + add(b): a multi-valued ADD.
+                let fa = s.add01(p.a);
+                let fb = s.add01(p.b);
+                let g = s.add01(p.c);
+                let mut held: Vec<*mut CNode> = vec![fa, fb, g];
+                let f = if fa.is_null() || fb.is_null() { std::ptr::null_mut() } else { Cudd_addApply(dd, Cudd_addPlus, fa, fb) };
+                if !f.is_null() {
+                    ffi::Cudd_Ref(f);
+                }
+                held.push(f);
+                let mut vecs: Vec<*mut CNode> = vec![];
+                let mut ok = !f.is_null() && !g.is_null();
+                if ok && (p.kind == 40 || p.kind == 43) {
+                    for i in 0..NV {
+                        let x = match p.vec_src[i] {
+                            Some(j) => s.add01(j),
+                            None => {
+                                let x = ffi::Cudd_addIthVar(dd, i as c_int);
+                                if !x.is_null() {
+                                    ffi::Cudd_Ref(x);
+                                }
+                                x
+                            }
+                        };
+                        ok &= !x.is_null();
+                        vecs.push(x);
+                    }
+                }
+                let out = if !ok {
+                    Out::Int(-3)
+                } else {
+                    s.arm();
+                    let r = match p.kind {
+                        37 => Cudd_addCompose(dd, f, g, p.v as c_int),
+                        38 => {
+                            let mut pm = p.perm.clone();
+                            Cudd_addPermute(dd, f, pm.as_mut_ptr())
+                        }
+                        39 => {
+                            // ADD projection functions are not permanent: reference them.
+                            let mk = |i: usize| {
+                                let n = ffi::Cudd_addIthVar(dd, i as c_int);
+                                if !n.is_null() {
+                                    ffi::Cudd_Ref(n);
+                                }
+                                n
+                            };
+                            let mut x: Vec<*mut CNode> = (0..p.k).map(|i| mk(i)).collect();
+                            let mut y: Vec<*mut CNode> = (0..p.k).map(|i| mk(NV - p.k + i)).collect();
+                            let r = if x.iter().chain(y.iter()).any(|n| n.is_null()) {
+                                std::ptr::null_mut()
+                            } else {
+                                Cudd_addSwapVariables(dd, f, x.as_mut_ptr(), y.as_mut_ptr(), p.k as c_int)
+                            };
+                            for n in x.into_iter().chain(y) {
+                                if !n.is_null() {
+                                    s.deref(n);
+                                }
+                            }
+                            r
+                        }
+                        40 => Cudd_addVectorCompose(dd, f, vecs.as_mut_ptr()),
+                        41 => Cudd_addConstrain(dd, f, g),
+                        42 => Cudd_addRestrict(dd, f, g),
+                        _ => {
+                            let mut off: Vec<*mut CNode> = vecs.iter().rev().cloned().collect();
+                            Cudd_addGeneralVectorCompose(dd, f, vecs.as_mut_ptr(), off.as_mut_ptr())
+                        }
+                    };
+                    if !r.is_null() {
+                        ffi::Cudd_Ref(r);
+                    }
+                    Out::Add((!r.is_null()).then_some(r))
+                };
+                for x in held.into_iter().chain(vecs) {
+                    if !x.is_null() {
+                        s.deref(x);
+                    }
+                }
+                out
+            }
             _ => {
                 // Grow the pool: ite(a, b, c).
                 node(ffi::Cudd_bddIte(dd, a, b, c))
@@ -575,6 +734,86 @@ fn r_apply(s: &mut RSide, p: &Params) -> Out<DdNode> {
         34 => with_cube!(&pos, |cb| { let r = s.dd.bdd_clipping_and_abstract(a, b, cb, p.depth, p.dir); node(&mut s.dd, r) }),
         35 => { let r = s.dd.find_essential(a); node(&mut s.dd, r) }
         36 => Out::Int(s.dd.bdd_is_var_essential(a, p.v as i32, p.dir) as i64),
+        37..=43 => {
+            let fa = s.add01(p.a);
+            let fb = s.add01(p.b);
+            let g = s.add01(p.c);
+            let mut held: Vec<Option<DdNode>> = vec![fa, fb, g];
+            let f = match (fa, fb) {
+                (Some(x), Some(y)) => s.dd.add_apply(cudd::DdAop::Plus, x, y),
+                _ => None,
+            };
+            if let Some(f) = f {
+                s.dd.ref_(f);
+            }
+            held.push(f);
+            let mut vecs: Vec<Option<DdNode>> = vec![];
+            let mut ok = f.is_some() && g.is_some();
+            if ok && (p.kind == 40 || p.kind == 43) {
+                for i in 0..NV {
+                    let x = match p.vec_src[i] {
+                        Some(j) => s.add01(j),
+                        None => {
+                            let x = s.dd.add_ith_var(i as i32);
+                            if let Some(x) = x {
+                                s.dd.ref_(x);
+                            }
+                            x
+                        }
+                    };
+                    ok &= x.is_some();
+                    vecs.push(x);
+                }
+            }
+            let out = if !ok {
+                Out::Int(-3)
+            } else {
+                let (f, g) = (f.unwrap(), g.unwrap());
+                let vv: Vec<DdNode> = vecs.iter().map(|x| x.unwrap()).collect();
+                s.arm();
+                let r = match p.kind {
+                    37 => s.dd.add_compose(f, g, p.v as i32),
+                    38 => s.dd.add_permute(f, &p.perm),
+                    39 => {
+                        let mut mk = |i: usize| {
+                            let n = s.dd.add_ith_var(i as i32);
+                            if let Some(n) = n {
+                                s.dd.ref_(n);
+                            }
+                            n
+                        };
+                        let x: Vec<Option<DdNode>> = (0..p.k).map(&mut mk).collect();
+                        let y: Vec<Option<DdNode>> = (0..p.k).map(|i| mk(NV - p.k + i)).collect();
+                        let r = if x.iter().chain(y.iter()).any(|n| n.is_none()) {
+                            None
+                        } else {
+                            let xs: Vec<DdNode> = x.iter().map(|n| n.unwrap()).collect();
+                            let ys: Vec<DdNode> = y.iter().map(|n| n.unwrap()).collect();
+                            s.dd.add_swap_variables(f, &xs, &ys, p.k as i32)
+                        };
+                        for n in x.into_iter().chain(y).flatten() {
+                            s.dd.recursive_deref(n);
+                        }
+                        r
+                    }
+                    40 => s.dd.add_vector_compose(f, &vv),
+                    41 => s.dd.add_constrain(f, g),
+                    42 => s.dd.add_restrict(f, g),
+                    _ => {
+                        let off: Vec<DdNode> = vv.iter().rev().cloned().collect();
+                        s.dd.add_general_vector_compose(f, &vv, &off)
+                    }
+                };
+                if let Some(r) = r {
+                    s.dd.ref_(r);
+                }
+                Out::Add(r)
+            };
+            for x in held.into_iter().chain(vecs).flatten() {
+                s.dd.recursive_deref(x);
+            }
+            out
+        }
         _ => { let r = s.dd.bdd_ite(a, b, c); node(&mut s.dd, r) }
     }
 }
@@ -586,7 +825,9 @@ const NAMES: [&str; NOPS] = [
     "LICompaction", "Squeeze", "Minimize", "Interpolate", "CharToVect", "ConstrainDecomp",
     "ShortestPath", "LargestCube", "MakePrime", "MaximallyExpand", "LargestPrimeUnate",
     "Decreasing", "Increasing", "EquivDC", "LeqUnless", "LiteralSetIntersection",
-    "ClippingAnd", "ClippingAndAbstract", "FindEssential", "IsVarEssential", "Ite", "Ite", "Ite",
+    "ClippingAnd", "ClippingAndAbstract", "FindEssential", "IsVarEssential",
+    "addCompose", "addPermute", "addSwapVariables", "addVectorCompose", "addConstrain", "addRestrict",
+    "addGeneralVectorCompose", "Ite", "Ite", "Ite",
 ];
 
 #[derive(Default, Debug)]
@@ -619,13 +860,15 @@ fn r_err(dd: &DdManager) -> i32 {
 /// Runs one seed. Returns the stats or a mismatch description.
 fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), String> {
     let mut rng = Rng::new(seed);
-    let cdd = unsafe { ffi::Cudd_Init(NV as u32, 0, ffi::CUDD_UNIQUE_SLOTS, 4096, 0) };
-    let mut cs = CSide { dd: cdd, pool: vec![], term: Box::new(Cell::new(i64::MAX)), cut: None };
+    let cache = env_u64("AUDITB2_CACHE", 4096) as u32;
+    let cdd = unsafe { ffi::Cudd_Init(NV as u32, 0, ffi::CUDD_UNIQUE_SLOTS, cache, 0) };
+    let mut cs = CSide { dd: cdd, pool: vec![], term: Box::new(Cell::new(i64::MAX)), cut: None, snap: Default::default() };
     let mut rs = RSide {
-        dd: DdManager::init(NV as u32, 0, CUDD_UNIQUE_SLOTS, 4096, 0).unwrap(),
+        dd: DdManager::init(NV as u32, 0, CUDD_UNIQUE_SLOTS, cache, 0).unwrap(),
         pool: vec![],
         term: Rc::new(Cell::new(i64::MAX)),
         cut: None,
+        snap: vec![],
     };
     let _ = CUDD_CACHE_SLOTS;
     // Initial pool: random 3-literal ites and conjunctions.
@@ -679,12 +922,34 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
         let b = rs.dd.set_var_map(&rx, &ry, NV as i32);
         assert_eq!(a, b);
     }
+    // Hold the ADD constants the ADD ops can produce (0..8), so that no
+    // constant is created under an allocation cut: a failed cuddUniqueConst
+    // corrupts the C constant table (C_DEFECTS CD-003).
+    let c_consts: Vec<*mut CNode> = (0..=8)
+        .map(|v| unsafe {
+            let c = Cudd_addConst(cdd, v as f64);
+            ffi::Cudd_Ref(c);
+            c
+        })
+        .collect();
+    let r_consts: Vec<DdNode> = (0..=8)
+        .map(|v| {
+            let c = rs.dd.add_const(v as f64).unwrap();
+            rs.dd.ref_(c);
+            c
+        })
+        .collect();
+    let no_dyn = std::env::var("AUDITB2_NO_AUTODYN").is_ok();
     unsafe {
-        Cudd_AutodynEnable(cdd, CuddReorderingType::Sift as c_int);
+        if !no_dyn {
+            Cudd_AutodynEnable(cdd, CuddReorderingType::Sift as c_int);
+        }
         let n = ffi::Cudd_ReadKeys(cdd) - ffi::Cudd_ReadDead(cdd);
         Cudd_SetNextReordering(cdd, n + 20);
     }
-    rs.dd.autodyn_enable(CuddReorderingType::Sift);
+    if !no_dyn {
+        rs.dd.autodyn_enable(CuddReorderingType::Sift);
+    }
     let n = rs.dd.read_keys() - rs.dd.read_dead();
     rs.dd.set_next_reordering(n + 20);
     if mode == Mode::Terminate {
@@ -713,7 +978,12 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
         // ConstrainDecomp leaks the components already stored when it fails
         // (mirrored C leak, PROGRESS.md "cuddGenCof" notes): keep it unlimited
         // so the final CheckZeroRef == 0 stays strict for every other op.
-        let limited = limited && p.kind != 22;
+        // GeneralVectorCompose can create new ADD constants (CD-003 under
+        // a cut corrupts C's constant table), so it also runs unlimited.
+        // The ADD ops (37..=43) also run unlimited unless ADD_DYN is set:
+        // see auditb2_add_ops_autodyn_open.
+        let add_open = ADD_DYN.load(std::sync::atomic::Ordering::SeqCst);
+        let limited = limited && p.kind != 22 && p.kind != 43 && (add_open || !(37..=43).contains(&p.kind));
         let budget = if rng.below(2) == 0 { rng.below(3) } else { rng.below(12) } as u32;
         // CharToVect runs with autodyn off (C_DEFECTS CD-035: C crashes).
         if rng.below(3) == 0 {
@@ -754,13 +1024,14 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
         if std::env::var("AUDITB2_TRACE").is_ok() {
             eprintln!("seed {} mode {:?} step {} op {} limited {} budget {} {:?}", seed, mode, step, NAMES[p.kind], limited, budget, p);
         }
-        if p.kind == 21 {
+        let dyn_off = p.kind == 21 || ((37..=43).contains(&p.kind) && !ADD_DYN.load(std::sync::atomic::Ordering::SeqCst));
+        if dyn_off && !no_dyn {
             unsafe { Cudd_AutodynDisable(cdd) };
             rs.dd.autodyn_disable();
         }
         let co = c_apply(&mut cs, &p);
         let ro = r_apply(&mut rs, &p);
-        if p.kind == 21 {
+        if dyn_off && !no_dyn {
             unsafe { Cudd_AutodynEnable(cdd, CuddReorderingType::Sift as c_int) };
             rs.dd.autodyn_enable(CuddReorderingType::Sift);
         }
@@ -777,7 +1048,16 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
         let cperm: Vec<i32> = (0..NV).map(|i| unsafe { ffi::Cudd_ReadPerm(cdd, i as c_int) }).collect();
         let rperm: Vec<i32> = (0..NV).map(|i| rs.dd.read_perm(i as i32)).collect();
         if cperm != rperm && fail.is_none() {
-            fail = Some(ctx(format!("perm C {:?} R {:?}", cperm, rperm)));
+            let post = unsafe { (ffi::Cudd_ReadKeys(cdd), ffi::Cudd_ReadDead(cdd), ffi::Cudd_ReadReorderings(cdd)) };
+            let rpost = (rs.dd.read_keys(), rs.dd.read_dead(), rs.dd.read_reorderings());
+            fail = Some(ctx(format!("perm C {:?} R {:?}; before op proper C {:?} R {:?}; after (keys, dead, reorderings) C {:?} R {:?}", cperm, rperm, cs.snap.borrow(), rs.snap, post, rpost)));
+        }
+        if std::env::var("AUDITB2_KEYS").is_ok() && fail.is_none() {
+            let c = unsafe { (ffi::Cudd_ReadKeys(cdd), ffi::Cudd_ReadDead(cdd)) };
+            let r = (rs.dd.read_keys(), rs.dd.read_dead());
+            if c != r {
+                fail = Some(ctx(format!("(keys, dead) C {:?} R {:?}; before op proper C {:?} R {:?}", c, r, cs.snap.borrow(), rs.snap)));
+            }
         }
         // Compare and collect results to store or drop.
         let mut c_res: Vec<*mut CNode> = vec![];
@@ -906,6 +1186,37 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
                     }
                 }
             }
+            (Out::Add(cn), Out::Add(rn)) => match (cn, rn) {
+                (Some(c), Some(r)) => {
+                    st.ok[p.kind] += 1;
+                    let (vc, vr) = (cs.vt(*c), rs.vt(*r));
+                    let (dc, dr) = (unsafe { ffi::Cudd_DagSize(*c) }, rs.dd.dag_size(*r));
+                    if (vc != vr || dc != dr) && fail.is_none() {
+                        fail = Some(ctx(format!("ADD differs: dag C {} R {}, values equal {}", dc, dr, vc == vr)));
+                    }
+                    c_res.push(*c);
+                    r_res.push(*r);
+                }
+                (None, None) => {
+                    st.null_both[p.kind] += 1;
+                    if ce != re && fail.is_none() {
+                        fail = Some(ctx(format!("error code C {} R {}", ce, re)));
+                    }
+                }
+                _ => {
+                    if let Some(c) = cn {
+                        c_res.push(*c);
+                    }
+                    if let Some(r) = rn {
+                        r_res.push(*r);
+                    }
+                    if limited {
+                        st.null_soft[p.kind] += 1;
+                    } else if fail.is_none() {
+                        fail = Some(ctx("NULL-ness (ADD)".into()));
+                    }
+                }
+            },
             _ => {
                 if fail.is_none() {
                     fail = Some(ctx(format!("shape C {:?} R {:?}", std::mem::discriminant(&co), std::mem::discriminant(&ro))));
@@ -927,7 +1238,7 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
                 rs.dd.recursive_deref(r);
             }
         }
-        if step % 25 == 0 || step + 1 == steps {
+        if step % 25 == 0 || step + 1 == steps || std::env::var("AUDITB2_CHECK_EVERY").is_ok() {
             let (dc, kc) = unsafe { (ffi::Cudd_DebugCheck(cdd), Cudd_CheckKeys(cdd)) };
             let (dr, kr) = (rs.dd.debug_check(), rs.dd.check_keys());
             if (dc != 0 || kc != 0 || dr != 0 || kr != 0) && fail.is_none() {
@@ -953,6 +1264,12 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
     }
     for r in rs.pool.drain(..) {
         rs.dd.recursive_deref(r);
+    }
+    for c in c_consts {
+        cs.deref(c);
+    }
+    for c in r_consts {
+        rs.dd.recursive_deref(c);
     }
     let zc = unsafe { ffi::Cudd_CheckZeroRef(cdd) };
     let zr = rs.dd.check_zero_ref();
@@ -993,6 +1310,23 @@ fn run_modes(seeds: std::ops::Range<u64>, steps: usize) {
 
 #[test]
 fn auditb2_ops_lockstep() {
+    run_modes(1..61, 300);
+}
+
+/// OPEN (AUDITB2): with sifting inside the ADD operations, C and Rust
+/// diverge. (1) Cudd_addVectorCompose (and addGeneralVectorCompose): the
+/// state before the call is identical (perm, keys, dead, reorderings) but
+/// the call ends with different variable orders and reordering counts
+/// (e.g. C 49 -> 93, Rust 49 -> 108 reorderings in one call); without
+/// autodyn, keys/dead match after every call. (2) Cudd_addSwapVariables
+/// leaves DebugCheck = 1 ("wrong number of dead", difference 1) on BOTH
+/// sides at the same steps, even without autodyn or limits (mirrored; cause
+/// not isolated: C defect around ADD projection functions or a harness
+/// artefact; CD-058's leak is a separate effect). Run with `--ignored`.
+#[test]
+#[ignore]
+fn auditb2_add_ops_autodyn_open() {
+    ADD_DYN.store(true, std::sync::atomic::Ordering::SeqCst);
     run_modes(1..61, 300);
 }
 
