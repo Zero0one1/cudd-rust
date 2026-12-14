@@ -463,19 +463,13 @@ fn bdd_scenario<S: Side>(s: &mut S, seed: u64) -> Vec<String> {
         s.sift_limits(ms, mv);
         log.push(format!("limits {} {}", ms, mv));
     }
-    let mut linear_done = false;
     for round in 0..3 {
         let p = rng.perm(n);
         let sh = s.shuffle(&p);
-        let mut m = METHODS[rng.below(METHODS.len())];
-        if linear_done && matches!(m, R::Window2Conv | R::Window3Conv | R::Window4Conv) {
-            // After linear sifting, ddPermuteWindow3's DD_DEBUG assertion
-            // `keys - isolated == size` can fail in C too (checked against a
-            // -DDD_DEBUG libcudd); the port keeps it as a debug_assert!, so a
-            // debug build panics. See verif-cov/REPORT.md.
-            m = R::Sift;
-        }
-        linear_done |= m == R::LinearConverge;
+        // Window methods after linear sifting included: ddPermuteWindow3's
+        // DD_DEBUG assertion fails there in C too, the port no longer has it
+        // (see bdd_window_after_linear_lockstep).
+        let m = METHODS[rng.below(METHODS.len())];
         let r = s.reduce(m);
         snapshot(s, &pool, &format!("r{} shuffle {} {:?} -> {}", round, sh, m, r), &mut log);
     }
@@ -616,6 +610,55 @@ fn zdd_symmetric_reordering_lockstep() {
         assert!(c.last().unwrap().starts_with("checks (0, "), "seed {}: checks {:?}", seed, c.last());
     }
     eprintln!("zdd: {} log lines compared", lines);
+}
+
+/* ------- window permutations after linear sifting ------- */
+
+/// LinearConverge, then a window method. C's DD_DEBUG assertion
+/// `keys - isolated == size` in ddPermuteWindow3/4 does not hold here (a
+/// -DDD_DEBUG libcudd aborts on it as well); release C goes on and the port
+/// must match it, also in debug builds.
+fn linear_then_window<S: Side>(s: &mut S, seed: u64, m: R) -> Vec<String> {
+    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let n = s.size() as usize;
+    let mut log = Vec::new();
+    let pool = build(s, n, &mut rng);
+    snapshot(s, &pool, "built", &mut log);
+    let p = rng.perm(n);
+    let sh = s.shuffle(&p);
+    let r = s.reduce(R::LinearConverge);
+    snapshot(s, &pool, &format!("shuffle {} linear -> {}", sh, r), &mut log);
+    let r = s.reduce(m);
+    snapshot(s, &pool, &format!("{:?} -> {}", m, r), &mut log);
+    for f in pool {
+        s.deref(f);
+    }
+    log.push(format!("checks {:?}", s.checks()));
+    log
+}
+
+#[test]
+fn bdd_window_after_linear_lockstep() {
+    // The cov_reorder seed (scale 10) on which the port's debug_assert!
+    // fired in ddPermuteWindow3 (LinearConverge, then Window3Conv).
+    let seed = 631_755_711_118u64;
+    let n = 7 + (seed % 6) as u32;
+    let mk = || Rs(DdManager::init(n, 0, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).unwrap());
+    let c = bdd_scenario(&mut C::new(n), seed);
+    assert!(c.iter().any(|l| l.contains("Window3Conv")), "the seed no longer reaches Window3Conv");
+    compare(c, bdd_scenario(&mut mk(), seed), "bdd (window after linear)", seed);
+    let mut lines = 0;
+    for seed in seeds(30) {
+        for m in [R::Window3Conv, R::Window4Conv, R::Window3, R::Window4] {
+            let n = 7 + (seed % 6) as u32;
+            let c = linear_then_window(&mut C::new(n), seed, m);
+            let r = linear_then_window(&mut Rs(DdManager::init(n, 0, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).unwrap()), seed, m);
+            lines += c.len();
+            assert!(c.last().unwrap().starts_with("checks (0, "), "seed {}: checks {:?}", seed, c.last());
+            compare(c, r, "linear then window", seed);
+        }
+    }
+    eprintln!("linear then window: {} log lines compared", lines);
 }
 
 /* ------- ZDD SYMM_SIFT_CONV inside ZDD group trees (CD-085) ------- */
