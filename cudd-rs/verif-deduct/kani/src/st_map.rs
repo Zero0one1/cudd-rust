@@ -9,6 +9,14 @@
 //! after the last step every key looks up to its map value and the generator
 //! yields each map entry exactly once. Both `reorder_flag` values are covered
 //! (move-to-front lookups, and the port's fix of C's stale-pointer delete).
+//!
+//! Status: the exhaustive tests are the evidence. With 4 keys, 5 steps
+//! reach every table shape with up to 4 entries and bins 1, 3, 7. The Kani
+//! harnesses do not finish within the 6 GB / 30 min limits:
+//! `st_resize_then_delete` was still in symbolic execution at 30 min, and
+//! `st_refines_map_small` (2 keys, 3 steps) ran out of memory in CBMC's SAT
+//! encoding after about 4 min. The likely cost is Rc<dyn Fn>, the Vec slab and
+//! the f64 grow factor.
 
 #[cfg(any(kani, test))]
 use cudd::st::{st_numcmp, st_numhash, StTable};
@@ -113,7 +121,25 @@ mod harness {
         run::<6>();
     }
 
-    /// Five inserts of distinct keys then deletes: forces both resizes
+    /// Small scope: 2 keys, 3 symbolic steps (every op, key, value and both
+    /// reorder flags); two inserts of distinct keys trigger rehash 1 -> 3.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn st_refines_map_small() {
+        let reorder: bool = kani::any();
+        let mut t = new_table(reorder);
+        let mut m = [None; 2];
+        for _ in 0..3 {
+            let op: u8 = kani::any();
+            let k: u8 = kani::any();
+            let v: u8 = kani::any();
+            kani::assume(op < 5 && k < 2);
+            step(&mut t, &mut m, op, k, v);
+        }
+        check_final(&t, &m);
+    }
+
+    /// Four inserts of distinct keys, then two lookups/deletes: forces both resizes
     /// (1 -> 3 -> 7 bins) with symbolic keys, values and reorder flag.
     #[kani::proof]
     #[kani::unwind(10)]
@@ -142,17 +168,13 @@ mod harness {
 mod tests {
     use super::*;
 
-    /// Exhaustive over all sequences of 4 steps (5 ops x 4 keys x 2 values
-    /// per step, both reorder flags): 2 * 40^4 = 5,120,000 replays.
-    #[test]
-    fn st_refines_map_exhaustive_len4() {
-        const L: u32 = 4;
+    fn exhaustive(l: u32) {
         for reorder in [false, true] {
-            for code in 0..40u32.pow(L) {
+            for code in 0..40u64.pow(l) {
                 let mut t = new_table(reorder);
                 let mut m = [None; NK];
                 let mut c = code;
-                for _ in 0..L {
+                for _ in 0..l {
                     let s = c % 40;
                     c /= 40;
                     step(&mut t, &mut m, (s / 8) as u8, ((s / 2) % 4) as u8, (s % 2) as u8);
@@ -160,6 +182,22 @@ mod tests {
                 check_final(&t, &m);
             }
         }
+    }
+
+    /// Exhaustive over all sequences of 4 steps (5 ops x 4 keys x 2 values
+    /// per step, both reorder flags): 2 * 40^4 = 5,120,000 replays. Values
+    /// are opaque to the table, so two values suffice to see a wrong record.
+    #[test]
+    fn st_refines_map_exhaustive_len4() {
+        exhaustive(4);
+    }
+
+    /// Same with 5 steps: 2 * 40^5 = 204,800,000 replays; every reachable
+    /// shape with up to 4 entries (bins 1, 3, 7) and every op on it.
+    #[test]
+    #[ignore = "exhaustive; run with --release -- --ignored (about 2 min)"]
+    fn st_refines_map_exhaustive_len5() {
+        exhaustive(5);
     }
 
     /// Random sequences of 400 steps over 64 keys, so the table grows
