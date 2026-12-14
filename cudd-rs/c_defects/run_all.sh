@@ -7,8 +7,9 @@
 #   NAME  run only reproducers whose file name contains one of the substrings (e.g. cd013)
 #
 # Header directives of a reproducer (lines starting with "//@ "):
-#   build: plain | san | cxx       plain: libcudd.a (-O1); san: ASan+UBSan build of libcudd.a and
-#                                  of the reproducer; cxx: C++ (cuddObj) against libcudd.a
+#   build: plain | san | cxx | debug   plain: libcudd.a (-O1); san: ASan+UBSan build of libcudd.a and
+#                                  of the reproducer; cxx: C++ (cuddObj) against libcudd.a; debug: the -DDD_DEBUG
+#                                  library of build-c-debug.sh (CUDD_DEBUG_PREFIX; SKIP when unset)
 #   args: ...                      command-line arguments
 #   env: VAR=value                 extra environment (repeatable)
 #   timeout: N                     seconds (default 120)
@@ -20,6 +21,7 @@
 #   CUDD_SAN_PREFIX  sanitizer install (/utils/trans_proj/.temp/cinstall-san)
 #   CUDD_CBUILD      configured build tree, for config.h (/utils/trans_proj/.temp/cbuild)
 #   CUDD_SRC         C sources, for internal headers (<repo>/src_c)
+#   CUDD_DEBUG_PREFIX  -DDD_DEBUG install from build-c-debug.sh (unset: debug reproducers are skipped)
 #   CD_OUT           build and run directory (/utils/trans_proj/.temp/scratch-defects/run)
 set -u
 
@@ -63,10 +65,14 @@ for src in "$HERE"/repro/cd*.c "$HERE"/repro/cd*.cc; do
   if [ -n "$skipr" ]; then
     echo "SKIP  $name ($skipr)"; skip=$((skip+1)); continue
   fi
+  if [ "$build" = debug ] && [ -z "${CUDD_DEBUG_PREFIX:-}" ]; then
+    echo "SKIP  $name (needs CUDD_DEBUG_PREFIX: a -DDD_DEBUG libcudd from c_defects/build-c-debug.sh)"; skip=$((skip+1)); continue
+  fi
   dir="$OUT/$name"; mkdir -p "$dir"; bin="$dir/$name"; log="$dir/output.txt"
   case "$build" in
     plain) cmd=("$CC" -std=gnu11 -O1 -g -w -Werror=implicit-function-declaration "${INC[@]}" "$src" "$PREFIX/lib/libcudd.a" -lm -o "$bin") ;;
     san)   cmd=("$CC" -std=gnu11 -O1 -g -w -Werror=implicit-function-declaration "${SANFLAGS[@]}" "${INC[@]}" "$src" "$SAN_PREFIX/lib/libcudd.a" -lm -o "$bin") ;;
+    debug) cmd=("$CC" -std=gnu11 -O1 -g -w -Werror=implicit-function-declaration -DDD_DEBUG "${INC[@]}" "$src" "${CUDD_DEBUG_PREFIX:-}/lib/libcudd.a" -lm -o "$bin") ;;
     cxx)   cmd=("$CXX" -O1 -g -w -Werror=implicit-function-declaration "${INC[@]}" "$src" "$PREFIX/lib/libcudd.a" -lm -o "$bin") ;;
     *) echo "FAIL  $name (unknown build '$build')"; fail=$((fail+1)); failed+=("$name"); continue ;;
   esac
