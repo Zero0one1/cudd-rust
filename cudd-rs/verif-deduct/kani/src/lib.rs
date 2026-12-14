@@ -4,6 +4,10 @@
 //! (`../check_sync.py` checks them).
 #![allow(dead_code)]
 
+pub mod st_map;
+pub mod prime_wrap;
+pub mod qsort_diff;
+
 pub type DdApaDigit = u32;
 pub type DdApaDoubleDigit = u64;
 pub const DD_APA_BITS: i32 = 32;

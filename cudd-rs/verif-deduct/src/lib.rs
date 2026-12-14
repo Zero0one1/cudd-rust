@@ -9,3 +9,7 @@ pub mod handles;
 pub mod hashes;
 pub mod random;
 pub mod unique;
+pub mod qsort;
+pub mod cache_keys;
+pub mod prime;
+pub mod ite;

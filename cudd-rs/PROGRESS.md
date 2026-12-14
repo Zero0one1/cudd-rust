@@ -722,6 +722,8 @@ output as C. Loading a missing file prints dddmp's fatal error in both; C then c
 (SIGSEGV), Rust exits with status 2.
 | VERIF-1 | (no C files; `cudd/src/verif_kani.rs`, `verif/`) | partial (L1, L2, L6 proven; L3-L5 intractable with Kani, see notes) | Branch `trans-v2-verif`. Kani 0.68 / CBMC 6.11 bounded proofs. Proven for all inputs: handle algebra and the `index<<4` pseudo-pointer encoding (5 harnesses), unique-table and cache hashes stay in bounds for every valid shift plus the rehash split law (4), cache keys of 3-operand tags are injective and never equal 2-/1-operand keys, tags distinct (3); C-vs-Rust (CBMC, real C macros/sources via `-Z c-ffi`): `ddHash`, unique-table slot, both cache slots, `Cudd_ApaAdd/Subtract/Compare/ShiftRight/PowerOfTwo` (2-digit numbers) equal on all inputs, `Cudd_Prime` for p < 2^8; `Cudd_ApaShortDivision`/`IntDivision` equivalence timed out (20 min, divider circuits). Manager-level harnesses (unique-table canonicity, ite/and truth tables, GC safety) are written but out of reach: a concrete `Cudd_Init` alone costs 213 s / 3.7 GB, one symbolic `cuddUniqueInter` exceeds 8 GB. Two C defects kept (Deviations). Kani-only hook `DD_MEM_CHUNK = 16` (Design issues). Write-up: `verif/REPORT.md` |
 | V-deduct | (no C files; `verif-deduct/`) | done (feasibility study): all targets proved, except ApaIntDivision correctness (bounded/tests only) | Branch `trans-v2-deduct`. Verus 0.2026.12.06.d8ac11a (Z3 4.16.0, rustc 1.100.1 in `.temp/tools/rustup`). Unbounded deductive proofs on token-identical copies of the port (`check_sync.py`: 63 items in sync, its self-test detects 2593/2593 single-token mutations); 183 VCs, 0 errors, ~5 s. Proved for all inputs and all lengths: (a) APA add/subtract/short-division/shift-right (and in-place variants), compare, set-to-literal, power-of-two against big-integer semantics; (b) handle encoding laws (Not involution, Regular/Complement idempotent, NotCond, index/complement round trip under the 2^28 cap, ptr round trip); (c) ddHash/ddCHash/ddCHash2 < 2^(32-s) for s in 0..=31, rehash split, floor-log2 and slot bound; (d) Cudd_Random/Srandom: output range, invariant, no i32 overflow, exact Lehmer steps; find_insertion_point (the cuddUniqueInter walk): termination, sorted insertion, canonicity. ApaIntDivision: memory-safe for all inputs; exact iff divisor <= 2^21 (paper proof + 6M-step tests; reproducer at 2^21+1); the Kani step proof timed out at 30 min. Finding: Srandom(+-2147483563) is silently Srandom(1) (C too). No port bug. TCB: wrapping_neg spec, f64 helper external_body, DdNode Eq/Ord stated as manual impls. Write-up: REPORT.md (returned to the manager as text) |
+| V-deduct r2 | (no C files; `verif-deduct/`) | done: qsort, cache keys and Cudd_Prime proved; st table checked by exhaustive bounded tests (not deductive) | Branch `trans-v2-deduct`, on top of 128613b. 261 VCs, 0 errors; check_sync 91 items (3931/3931 mutations). util_qsort: permutation and sortedness proved; tie order = C by a differential test against ucbqsort.c (49524 inputs). Cache keys: 3-op key injective, disjoint from 1/2-op keys, 2-op key injective, 21 tags well-shaped, slot < 2^(32-shift), resize geometry; `check_arity.py`: each of 78 CacheOps has one arity. Cudd_Prime: exact for p <= 4294836197; exhaustive test above that (correct to 4294967279, then returns 1). st: refinement vs a map on the library code, exhaustive 5-step (204.8M), random 400-step up to 127 bins; Kani OOM/timeout. No port bug |
+| V-deduct r3 | (no C files; `verif-deduct/src/ite.rs`) | done: ITE normalisation and AND/XOR/ITE terminal cases proved semantically; then-edge regularity proved as model laws | Branch `trans-v2-deduct`. 287 VCs, 0 errors; check_sync 101 items (5357/5357 mutations). Boolean handle model: uninterpreted `rsem` on the regular part, complement = negation, ONE regular = true. bddVarToCanonical(Simple) copies preserve ITE semantics up to the returned complement and make f, g regular. Terminal prefixes of cuddBddIteRecur/AndRecur/XorRecur (new check_sync kind `prefix`) are correct, with non-terminal remainders assumed. ITE combine passes a regular then-edge to cuddUniqueInter (no push needed) under the canonical-form assumption A2; the AND/XOR complement push is correct. Not token-tied: item 3. No port bug |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -2686,3 +2688,32 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   --workspace --exclude difftest`: 284 passed; `cargo test --release -p difftest`: 78 passed at
   default salt and with `CUDD_DIFFTEST_SALT=5150`; `cargo doc -p difftest`: 0 warnings.
 - 2026-12-14 (V-auditn, branch `trans-v2-auditn`): side-by-side audit of nanotrav and the ported C test programs. Fixes: `ntr-fix` 687a13f (getStateCube: \v is white space, NUL accepted like strchr), a19008a (`-sink <dir>` reads as EOF), ae79eac (option atof accepts hex floats like strtod), 910fe1f (testcudd atoi saturation, `-g` outside 0..9 -> CUDD_GROUP_CHECK, perror text; testextra %d truncation). New tests: nanotrav/tests/regress_auditn.rs (4, golden pairs from the C binary in tests/data), cio unit test atof_hex_like_glibc, ctests/tests/regress_auditn.rs (4). Documented C UB / proposed new CDs (not fixed): ntr.c:1470, ntrShort.c:291, bnet.c:864-877, bnet.c:405, testcudd.c:563/279/976/917, testdddmp.c:584; see journal/auditn.md. Gates: `cargo test --workspace` 368 passed / 0 failed / 60 ignored; `cargo build --workspace --all-targets` 0 warnings; nanotrav golden 13/13; ctests golden pass. No library change.
+- 2026-12-14 (V-deduct round 2, branch `trans-v2-deduct`):
+  - util_qsort/qst: the verbatim copy is proved to give no panic, a permutation, and a sorted result for
+    deterministic asymmetric comparators. Recursion termination is asserted (a Verus limitation with a `mut`
+    param). Tie order equals C's: `verif-deduct/qsort_diff_driver.c` against `kani/src/qsort_diff.rs`,
+    49524 inputs, of which 26841 of the exhaustive ones are unstable.
+  - Cache keys (`src/cache_keys.rs`):
+    - injectivity of the 3-op key for well-shaped tags and valid handles;
+    - 3-op keys differ from 2-op/1-op keys in `f`;
+    - 2-op keys are injective;
+    - all 21 tags are distinct and well-shaped;
+    - ddCHash2 < 2^(32-shift), and resize keeps slots = 2^(32-shift).
+    `check_arity.py`: no CacheOp is used with two arities (this matters because lookup1 ignores `g`).
+  - Cudd_Prime (`src/prime.rs`): proved for p <= 4294836197, the largest prime < 65535^2, with no wrap. The
+    result is the smallest odd prime >= p for p >= 2, and 1 for p <= 1. Above that bound, an exhaustive library
+    test gives correct results up to 4294967279; 4294967291 is rejected, so all larger p return 1.
+  - st table: map refinement of `cudd::st::StTable` itself (`kani/src/st_map.rs`). All 5-step sequences
+    (204.8M) and random 400-step runs with up to 127 bins pass, for both reorder flags. Kani could not finish
+    (timeout, CBMC OOM). Verus cannot take a verbatim copy (Cell, Rc<dyn Fn>, f64).
+  - No port bug; library unchanged.
+- 2026-12-14 (V-deduct round 3, branch `trans-v2-deduct`): BDD core logic in Verus (`verif-deduct/src/ite.rs`).
+  Model: a handle denotes `sem = rsem(regular bits) xor complement`, with `rsem` uninterpreted and ONE regular = true.
+  - bddVarToCanonical and bddVarToCanonicalSimple (verbatim copies): proved semantics-preserving up to the returned
+    complement flag; f and g come out regular; all indexing is in bounds.
+  - Terminal cases of cuddBddIteRecur/AndRecur/XorRecur: verbatim prefixes (new check_sync kind `prefix`, plus
+    closure-annotation erasure). Every terminal return is proved correct; the non-terminal remainders are assumed.
+  - cuddUniqueInter then-edge: the ITE combine step gets a regular `t` under A2 (regular handles are true at all-ones);
+    the AND/XOR complement push is proved correct. These are model laws, not token-checked.
+  - Mutation check: 4 semantic mutations each break verification. `run_verus.sh` now uses `--num-threads 4`.
+  - 287 VCs, 0 errors. No port bug; library unchanged.
