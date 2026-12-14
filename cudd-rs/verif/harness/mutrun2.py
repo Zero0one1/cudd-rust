@@ -28,7 +28,9 @@ previous ones:
 All cargo builds use profile `mut` and `--features cudd/fault-injection`, so the
 cudd library is compiled once per mutant. Within a mutant, targets run in this
 order: the mutant's `prior` killer (if given in the mutant record), then by stage,
-then by baseline time. A mutant is killed by the first target that fails,
+then by baseline time. Env MUT_STAGES (default cudd,difftest,other) restricts the
+stages; explicit ids run in the given order; a file STOP next to OUT.jsonl ends the
+run after the current mutant. A mutant is killed by the first target that fails,
 crashes or times out (timeout = max(60, 6 x baseline), at most 600 s).
 """
 import glob
@@ -227,6 +229,29 @@ def one_target_args(name):
     return ["-p", pkg, "--test", tgt]
 
 
+def relocate_by_line(old, cur, m):
+    """Fallback: the whole source line of the mutant (stripped) occurs in the current
+    file; take the occurrence nearest to the old line number."""
+    ls = old.rfind("\n", 0, m["start"]) + 1
+    le = old.find("\n", m["end"])
+    le = len(old) if le < 0 else le
+    line = old[ls:le]
+    if len(line.strip()) < 12:
+        return None
+    oldno = old.count("\n", 0, ls)
+    best, i = None, cur.find(line)
+    while i >= 0:
+        if i == 0 or cur[i - 1] == "\n":
+            d = abs(cur.count("\n", 0, i) - oldno)
+            if best is None or d < best[0]:
+                best = (d, i)
+        i = cur.find(line, i + 1)
+    if best is None:
+        return None
+    off = best[1] + (m["start"] - ls)
+    return off, off + (m["end"] - m["start"])
+
+
 def stage_of(name):
     if name.startswith("cudd:"):
         return "cudd"
@@ -256,9 +281,9 @@ def baseline(repo, outdir):
     json.dump(res, open(os.path.join(outdir, "baseline.json"), "w"), indent=1)
 
 
-def order(base, prior):
+def order(base, prior, stages):
     tg = base["targets"]
-    names = [n for n in tg if tg[n]["status"] == "pass"]
+    names = [n for n in tg if tg[n]["status"] == "pass" and stage_of(n) in stages]
     rank = {"cudd": 0, "difftest": 1, "other": 2}
     names.sort(key=lambda n: (rank[stage_of(n)], tg[n]["secs"], n))
     if prior and prior in names:
@@ -286,8 +311,15 @@ def main_run(argv):
     if os.path.exists(outp):
         done = {json.loads(ln)["id"] for ln in open(outp)}
     olds = {}
-    for k, m in enumerate(muts):
-        if k % nworkers != worker or m["id"] in done or (only and m["id"] not in only):
+    byid = {m["id"]: m for m in muts}
+    # with explicit ids: run them in the given order (worker k takes every n-th)
+    queue = [byid[i] for i in only] if only else muts
+    stages = os.environ.get("MUT_STAGES", "cudd,difftest,other").split(",")
+    stop = os.path.join(os.path.dirname(os.path.abspath(outp)), "STOP")
+    for k, m in enumerate(queue):
+        if os.path.exists(stop):
+            break
+        if k % nworkers != worker or m["id"] in done:
             continue
         rel = "cudd-rs/" + m["file"]
         if rel not in olds:
@@ -298,7 +330,10 @@ def main_run(argv):
         cur = open(path).read()
         rec = {"id": m["id"], "file": m["file"], "op": m["op"], "line": m["line"], "group": m.get("group", "")}
         t0 = time.time()
-        loc = rerun.relocate(old, cur, m)
+        loc = (m["start"], m["end"]) if old == cur else rerun.relocate(old, cur, m)
+        if loc is None:
+            loc = relocate_by_line(old, cur, m)
+            rec["relocated_by_line"] = loc is not None
         if loc is None:
             rec["outcome"] = "unlocated"
         else:
@@ -310,7 +345,7 @@ def main_run(argv):
                 rec["outcome"] = "survived"
                 exes, built, ran = {}, set(), []
                 first = True
-                for name in order(base, m.get("prior")):
+                for name in order(base, m.get("prior"), stages):
                     st = stage_of(name)
                     one = one_target_args(name) if first else None
                     first = False
@@ -346,6 +381,7 @@ def main_run(argv):
                         rec["info"] = r["info"][:300]
                         break
                 rec["ran"] = len(ran)
+                rec["stages"] = stages
             finally:
                 open(path, "w").write(cur)
         rec["secs"] = round(time.time() - t0, 1)
