@@ -29,3 +29,13 @@ Findings so far:
 - Exact refcount invariant must flush the death row (Cudd_DelayedDerefBdd) first: a first
   version "found" a leak in AndAbstract that was the death row.
 Next: termination-callback re-entrancy (soundness), SolveEqn lockstep in t_audit6, Cudd members.
+
+## 2026-12-14 03:34 UTC
+Status: DONE. Gates: workspace 0 warnings, 378 passed/0 failed/63 ignored; doc 0 warnings;
+run_diff 8/8 identical; run_upstream as baseline (testobj golden quirk only); run_valgrind 8/8.
+Also: t_audit6 SolveEqn lockstep (C 70 = Rust 70); capi lib.rs documents termination-callback
+re-entrancy (formal aliasing UB) and the container-of offset in hook trampolines.
+Not done: C++ lockstep of the random obj sequence (Rust-only exact invariant instead);
+Harwell reader tested only through the shared read_matrix path; generated.rs reviewed by
+pattern (generator templates) not function by function.
+Lesson: run_diff (output equality) cannot see heap corruption; valgrind found the realloc bug at once.
