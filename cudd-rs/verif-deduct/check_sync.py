@@ -119,6 +119,9 @@ ITEMS = [
     ("ite.rs", "cudd_int.rs", "fn", "dd_one"),
     ("ite.rs", "bdd_ite.rs", "fn", "bdd_var_to_canonical"),
     ("ite.rs", "bdd_ite.rs", "fn", "bdd_var_to_canonical_simple"),
+    ("ite.rs", "bdd_ite.rs", "prefix", 'cudd_bdd_ite_recur|let (comple, topf, topg, toph) = self.bdd_var_to_canonical_simple(&mut f, &mut g, &mut h);'),
+    ("ite.rs", "bdd_ite.rs", "prefix", 'cudd_bdd_and_recur|if f > g {'),
+    ("ite.rs", "bdd_ite.rs", "prefix", 'cudd_bdd_xor_recur|if let Some(r) = self.cudd_cache_lookup2(CacheOp::BddXor, f, g) {'),
     ("cache_keys.rs", "cache.rs", "fn", "h"),
     ("cache_keys.rs", "cache.rs", "snippet", "let uf = uptr(f.ptr()) | (op & 0xe) as u32;"),
     ("cache_keys.rs", "cache.rs", "snippet", "let ug = uptr(g.ptr()) | (op >> 4) as u32;"),
@@ -238,6 +241,23 @@ def erase(toks):
     n = len(toks)
     while i < n:
         t = toks[i]
+        # annotated closure  |x: T| -> (o: T) ensures ... { body }  ==>  |x| body
+        if t == "|" and i + 3 < n and re.match(r"[A-Za-z_]", toks[i + 1]) and toks[i + 2] == ":":
+            j = toks.index("|", i + 1)
+            if j + 2 < n and toks[j + 1] == "->" and toks[j + 2] == "(":
+                k = match_close(toks, j + 2) + 1
+                depth = 0
+                while not (toks[k] == "{" and depth == 0):
+                    if toks[k] in ("(", "["):
+                        depth += 1
+                    elif toks[k] in (")", "]"):
+                        depth -= 1
+                    k += 1
+                close = match_close(toks, k)
+                out.extend(["|", toks[i + 1], "|"])
+                out.extend(erase(toks[k + 1 : close]))
+                i = close + 1
+                continue
         # proof { ... }
         if t == "proof" and i + 1 < n and toks[i + 1] == "{":
             i = match_close(toks, i + 1) + 1
@@ -337,6 +357,27 @@ def main():
             else:
                 ok = False
                 print(f"MISSING  snippet `{name}`  (copy x{hc}, port x{hp})")
+            continue
+        if kind == "prefix":
+            # copy fn = port fn up to the end snippet, then `self.<name>_rest(..)`
+            fname, endsn = name.split("|", 1)
+            c = erase(find_item(load(cpath), "fn", fname, cpath))
+            p = find_item(load(ppath), "fn", fname, ppath)
+            rest = ["self", ".", fname + "_rest", "("]
+            kc = count_occ(c, rest)
+            ck = next((k for k in range(len(c)) if c[k : k + 4] == rest), len(c))
+            sn = tokenize(endsn)
+            pk = next((k for k in range(len(p)) if p[k : k + len(sn)] == sn), None)
+            c, p = c[:ck], (p[:pk] if pk is not None else p)
+            pairs.append((fname + " prefix", c, p))
+            if kc == 1 and pk is not None and c == p:
+                print(f"ok       prefix {fname}  ({len(p)} tokens, up to `{endsn}`)")
+            else:
+                ok = False
+                k = next((k for k in range(min(len(c), len(p))) if c[k] != p[k]), min(len(c), len(p)))
+                print(f"MISMATCH prefix {fname} at token {k} (rest calls {kc}, end found {pk is not None}):")
+                print("   copy:", " ".join(c[max(0, k - 8) : k + 12]))
+                print("   port:", " ".join(p[max(0, k - 8) : k + 12]))
             continue
         c = erase(find_item(load(cpath), kind, name, cpath))
         p = find_item(load(ppath), kind, name, ppath)

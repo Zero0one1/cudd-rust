@@ -11,6 +11,7 @@
 //! keep their meaning during the call (no slot reuse of live nodes).
 use vstd::prelude::*;
 use crate::handles::*;
+use crate::cache_keys::CacheOp;
 
 verus! {
 
@@ -286,6 +287,229 @@ impl DdManager {
         let toph = self.perm[self.index_of(h.regular()) as usize];
 
         (comple, topf, topg, toph)
+    }
+}
+
+pub open spec fn ite_spec(f: DdNode, g: DdNode, h: DdNode, r: Option<DdNode>) -> bool {
+    r.is_some() ==> forall|env: Seq<bool>| #[trigger] sem(r.unwrap(), env) == ite_sem(f, g, h, env)
+}
+
+pub open spec fn and_spec(f: DdNode, g: DdNode, r: Option<DdNode>) -> bool {
+    r.is_some() ==> forall|env: Seq<bool>| #[trigger] sem(r.unwrap(), env) == (sem(f, env) && sem(g, env))
+}
+
+pub open spec fn xor_spec(f: DdNode, g: DdNode, r: Option<DdNode>) -> bool {
+    r.is_some() ==> forall|env: Seq<bool>| #[trigger] sem(r.unwrap(), env) == (sem(f, env) != sem(g, env))
+}
+
+/// Terminal cases of cuddBddIteRecur / cuddBddAndRecur / cuddBddXorRecur:
+/// each function below is the port function up to its first non-terminal
+/// statement (`check_sync.py` kind `prefix`), followed by a call to the
+/// unverified remainder.
+impl DdManager {
+    pub(crate) fn cudd_bdd_ite_recur(&mut self, f: DdNode, g: DdNode, h: DdNode) -> (r: Option<DdNode>)
+        requires
+            one_ok(old(self)),
+        ensures
+            ite_spec(f, g, h, r),
+    {
+        proof {
+            broadcast use group_bits;
+        }
+        let (mut f, mut g, mut h) = (f, g, h);
+
+        /* Terminal cases. */
+
+        /* One variable cases. */
+        let one = self.dd_one();
+        if f == one {
+            /* ITE(1,G,H) = G */
+            return Some(g);
+        }
+
+        let zero = one.not();
+        if f == zero {
+            /* ITE(0,G,H) = H */
+            return Some(h);
+        }
+
+        /* From now on, f is known not to be a constant. */
+        if g == one || f == g {
+            /* ITE(F,F,H) = ITE(F,1,H) = F + H */
+            if h == zero {
+                /* ITE(F,1,0) = F */
+                return Some(f);
+            } else {
+                let res = self.cudd_bdd_and_recur(f.not(), h.not());
+                return res.map(
+                |r: DdNode| -> (o: DdNode)
+                    ensures
+                        o.bits() == r.bits() ^ 1u32,
+                        forall|env: Seq<bool>| #[trigger] sem(o, env) == !sem(r, env),
+                {
+                    proof {
+                        broadcast use group_bits;
+                    }
+                    r.not()
+                }
+            );
+            }
+        } else if g == zero || f == g.not() {
+            /* ITE(F,!F,H) = ITE(F,0,H) = !F * H */
+            if h == one {
+                /* ITE(F,0,1) = !F */
+                return Some(f.not());
+            } else {
+                return self.cudd_bdd_and_recur(f.not(), h);
+            }
+        }
+        if h == zero || f == h {
+            /* ITE(F,G,F) = ITE(F,G,0) = F * G */
+            return self.cudd_bdd_and_recur(f, g);
+        } else if h == one || f == h.not() {
+            /* ITE(F,G,!F) = ITE(F,G,1) = !F + G */
+            let res = self.cudd_bdd_and_recur(f, g.not());
+            return res.map(
+                |r: DdNode| -> (o: DdNode)
+                    ensures
+                        o.bits() == r.bits() ^ 1u32,
+                        forall|env: Seq<bool>| #[trigger] sem(o, env) == !sem(r, env),
+                {
+                    proof {
+                        broadcast use group_bits;
+                    }
+                    r.not()
+                }
+            );
+        }
+
+        /* Check remaining one variable case. */
+        if g == h {
+            /* ITE(F,G,G) = G */
+            return Some(g);
+        } else if g == h.not() {
+            /* ITE(F,G,!G) = F <-> G */
+            return self.cudd_bdd_xor_recur(f, h);
+        }
+
+        /* From here, there are no constants. */
+
+        self.cudd_bdd_ite_recur_rest(f, g, h)
+    }
+
+    pub(crate) fn cudd_bdd_and_recur(&mut self, f: DdNode, g: DdNode) -> (r: Option<DdNode>)
+        requires
+            one_ok(old(self)),
+        ensures
+            and_spec(f, g, r),
+    {
+        proof {
+            broadcast use group_bits;
+        }
+        let (mut f, mut g) = (f, g);
+        let one = self.dd_one();
+
+        /* Terminal cases. */
+        let mut ff = f.regular();
+        let mut gg = g.regular();
+        if ff == gg {
+            if f == g {
+                return Some(f);
+            } else {
+                return Some(one.not());
+            }
+        }
+        if ff == one {
+            if f == one {
+                return Some(g);
+            } else {
+                return Some(f);
+            }
+        }
+        if gg == one {
+            if g == one {
+                return Some(f);
+            } else {
+                return Some(g);
+            }
+        }
+
+        /* At this point f and g are not constant. */
+
+        self.cudd_bdd_and_recur_rest(f, g)
+    }
+
+    pub(crate) fn cudd_bdd_xor_recur(&mut self, f: DdNode, g: DdNode) -> (r: Option<DdNode>)
+        requires
+            one_ok(old(self)),
+        ensures
+            xor_spec(f, g, r),
+    {
+        proof {
+            broadcast use group_bits;
+        }
+        let (mut f, mut g) = (f, g);
+        let one = self.dd_one();
+        let zero = one.not();
+
+        /* Terminal cases. */
+        if f == g {
+            return Some(zero);
+        }
+        if f == g.not() {
+            return Some(one);
+        }
+        if f > g {
+            /* Try to increase cache efficiency and simplify tests. */
+            std::mem::swap(&mut f, &mut g);
+        }
+        if g == zero {
+            return Some(f);
+        }
+        if g == one {
+            return Some(f.not());
+        }
+        if f.is_complement() {
+            f = f.not();
+            g = g.not();
+        }
+        /* Now the first argument is regular. */
+        if f == one {
+            return Some(g.not());
+        }
+
+        /* At this point f and g are not constant. */
+
+        /* Check cache. */
+
+        self.cudd_bdd_xor_recur_rest(f, g)
+    }
+
+    /* The non-terminal remainder of each function (cofactors, cache,
+    ** recursion, unique table) is NOT verified: it is assumed to meet the
+    ** same specification (inductive hypothesis). */
+    #[verifier::external_body]
+    fn cudd_bdd_ite_recur_rest(&mut self, f: DdNode, g: DdNode, h: DdNode) -> (r: Option<DdNode>)
+        ensures
+            ite_spec(f, g, h, r),
+    {
+        unimplemented!()
+    }
+
+    #[verifier::external_body]
+    fn cudd_bdd_and_recur_rest(&mut self, f: DdNode, g: DdNode) -> (r: Option<DdNode>)
+        ensures
+            and_spec(f, g, r),
+    {
+        unimplemented!()
+    }
+
+    #[verifier::external_body]
+    fn cudd_bdd_xor_recur_rest(&mut self, f: DdNode, g: DdNode) -> (r: Option<DdNode>)
+        ensures
+            xor_spec(f, g, r),
+    {
+        unimplemented!()
     }
 }
 
