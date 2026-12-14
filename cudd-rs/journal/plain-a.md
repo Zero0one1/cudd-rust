@@ -22,3 +22,8 @@ Brief: `.temp/briefs/PLAIN.md`. Progress: see latest entry below. Insertion is d
 ## 2026-12-14 11:20 UTC
 - CD-021..CD-030 done. No errors found in these reports. Linked clause reports (029/030) to the
   primer's `cnf` anchor for "clause".
+
+## 2026-12-14 11:45 UTC
+- CD-031..CD-040 done. Checked the documentation of Cudd_CofMinterm, Cudd_bddNPAnd,
+  Cudd_SubsetWithMaskVars and Cudd_bddCharToVect in src_c to describe them correctly.
+  No errors found in these reports.
