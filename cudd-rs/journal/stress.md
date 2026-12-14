@@ -1,9 +1,8 @@
 # V-stress journal (branch trans-v2-stress, worktree .temp/wt/stress)
 
-**Current status (2026-12-14 05:25 UTC, stress2):** the salt-86002 termination_callback failure is
-diagnosed (C computed-table collision, not a port bug) and the oracle fix is committed (791f397) on
-trans-v2-stress2 (.temp/wt/stress2). Workspace tests are running; then commit PROGRESS + journal,
-report, and `cargo clean`.
+**Current status (2026-12-14 05:37 UTC, stress2 done):** the salt-86002 failure is diagnosed: a C computed-table
+collision, not a port bug. The oracle is made tolerant (791f397) on trans-v2-stress2, and
+trans-v2 3f614f3 is merged in. Reported; `cargo clean` done. Nothing pushed.
 
 Resume notes:
 - Triage tools are in `.temp/scratch-stress/`: the instrumented C library `cinstr/`, logs, and
@@ -225,3 +224,14 @@ ZDD regimes (9a2661f):
 - Lesson: a C-vs-C check with spacer managers shifts all addresses uniformly. Hash differences
   depend only on address differences, so that check does not show layout dependence.
   Multi-threaded runs (different malloc arenas) do.
+
+## 2026-12-14 05:37 UTC — stress2: reproduced on trans-v2 3f614f3, merged
+
+- Reproduced on 3f614f3 (detached checkout in stress2): the same trace line 220, C e5 vs port e0.
+- Merged 3f614f3 into trans-v2-stress2 with no conflicts. The diff to 3f614f3 is harness and docs
+  only; the library is identical.
+- Gates:
+  - Workspace builds with 0 warnings; `cargo doc --workspace --no-deps` has 0 warnings.
+  - stress_limits passes at salts 86002, 86035 and 0.
+  - Before the merge: `cargo test --workspace` (debug) 420 passed, 0 failed, and every stress
+    test at 86002 passed (37/0).
