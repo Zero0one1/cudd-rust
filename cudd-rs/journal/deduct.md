@@ -1,6 +1,6 @@
 # Journal: V-deduct (deductive verification feasibility study)
 
-**Now:** DONE. 183 VCs proved. The Kani FP-division harnesses timed out, so ApaIntDivision exactness (D <= 2^21, tight) rests on a paper proof plus tests. The final report went to the manager; REPORT.md text is in that reply.
+**Now:** Round 2. qsort and cache keys done; now working on the st table as a map (target 3). Cudd_Prime is next.
 
 Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:41 from the session log and commit times.
 
@@ -105,3 +105,15 @@ Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:
   - PROGRESS row and log added.
   - Library unchanged (`git diff 883d10c -- cudd-rs/cudd` is empty).
   - REPORT.md is returned to the manager as text, because subagent report files are blocked.
+
+## 2026-12-14 03:07 UTC: round 2 progress
+- Round 2 is on top of 128613b (the manager's REPORT commit).
+- 48ac716: `util_qsort`/`qst` verbatim copy (src/qsort.rs).
+  - Proved: no panic, loop termination, permutation (multiset), and sorted output for deterministic asymmetric comparators.
+  - Recursion termination is asserted, not checked by Verus. A Verus limitation: a `mut` param reassigned in a loop breaks the decreases check; repro in scratch probe8.rs.
+  - Tie order equal to C: not proved yet.
+- b6b0eaf: cache keys (src/cache_keys.rs).
+  - Copies of the 21 tags, the CacheOp enum and `h`; the 3-op key `let` lines are snippet-checked.
+  - Proved: 3-op key injective; 3-op keys disjoint from 2-op/1-op keys in `f`; 2-op key injective; tags well-shaped and distinct; slot < 2^(32-shift); resize keeps slots = 2^(32-shift).
+  - 237 VCs in total, 0 errors. check_sync: 90 items, 3829 mutations.
+- The two leftover round-1 wait loops ended once a marker line was appended to kani_onedigit.log. Nothing was killed.
