@@ -35,3 +35,11 @@ Worktree .temp/wt/synth, branch trans-v2-synth (from trans-v2 ab10b4b). Docs onl
 - 04:30 plan: git log trans-v2 for new merges; replace "pending" markers whose branch merged, re-quote
   numbers from the merged PROGRESS/C_DEFECTS/REPORTs; add C defects from stress/cov/audits if catalogued;
   update EXPERIMENT timeline/usage samples from MANAGER; root README.md links + headline numbers.
+
+## 2026-12-14 02:33 UTC README fix (coordinator request)
+- Fixed cudd-rs/README.md status claims against PROGRESS/git and a fresh coverage.py run (G1 198/206,
+  G4 140/140, X-cpp 449/496 = 490 with the 41 unmatchable rows + 6 on purpose); applications done; C ABI
+  row; VERIFICATION.md linked; perf 0.93 over 52 workloads. Committed separately.
+- Not fixed (library crate docs, outside docs-only scope): cudd/src/lib.rs status table (lines ~151-159:
+  addRestrict missing, ZDD reordering "in progress", applications "in progress") and
+  cudd/src/obj/DESIGN_OBJ.md coverage paragraph (446/496, "3 pending"). Reported to the coordinator.
