@@ -2058,6 +2058,13 @@ made final:
 | CD-143 | testdddmp: an `sscanf("%d-%d")` mismatch leaves `vi0` / `vi1` uninitialised | `src_c/dddmp/testdddmp.c:584` | AUDITN (trans-v2-auditn) | source review | defined | none found |
 | CD-144 | `Cudd_bddConstrainDecomp` frees the referenced entries of `decomp` without dereferencing them when `cuddBddConstrainDecomp` fails (up to 21 nodes leaked per failure) | `src_c/cudd/cuddGenCof.c:334` (Cudd_bddConstrainDecomp) | AUDIT2 (trans-v2-audit2) | lockstep `audit2_out_of_nodes_at_every_allocation` (same count) | kept faithful | none found |
 | CD-145 | `Cudd_addNonSimCompose` leaks references on several build failures of key/cube (3 to 6 per failure) | `src_c/cudd/cuddCompose.c` (Cudd_addNonSimCompose) | AUDIT2 (trans-v2-audit2) | same test | kept faithful | CD-046/CD-047 are different bugs |
+| CD-146 | `cuddAddIteRecur` takes `cuddT` of a constant used as an ITE condition when it is not 0/1, reading its value as a child pointer (reached through `Cudd_addXeqy`, `Cudd_addWalsh`, `Cudd_addComputeCube` with non-0/1 ADD arguments) | `src_c/cudd/cuddAddIte.c:484` | PANIC (trans-v2-panic 74c0ec6) | fuzzer, C UB | panics on the handle (defined); fuzzer marks it UB | none found |
+| CD-147 | `Cudd_bddSetPairIndex` checks `index` but not `pairIndex`; lazy sifting then reads `perm[pairIndex]` | `src_c/cudd/cuddGroup.c:1630` | PANIC (trans-v2-panic 74c0ec6) | fuzzer, C UB | panics on the index (defined) | none found |
+
+PANIC also found ANNEALING and GENETIC spinning forever on a one-variable leaf group of a partial tree
+(cuddAnneal.c:173, cuddGenetic.c:776), a second route to CD-132. AUDITC2 (trans-v2-auditc2) found a second trigger for
+CD-087: a pre-GC hook that returns 0 skips the garbage collection, so the swap sees dead nodes. C's result is then
+address-dependent (472 vs 496 keys over two runs).
 
 STRESS (trans-v2-stress 874aba1) lists 14 C-side items in its journal, 13 of them C defects. Most were already in
 this catalogue or overlap the rows above. This mapping is SYNTH's reading, not yet checked by the defect agent:
@@ -2076,5 +2083,5 @@ this catalogue or overlap the rows above. This mapping is SYNTH's reading, not y
   - LCache one-key resize hash (cuddLCache.c:1346, address dependence);
   - linear-sifting preconditions.
 
-Pending: AUDITC2 (trans-v2-auditc2), PANIC round 3 (trans-v2-panic), META and SWEEP may add more candidates. The
+Pending: META and SWEEP may add more candidates. The
 final pass will add them here.
