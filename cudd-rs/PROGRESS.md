@@ -1503,6 +1503,19 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   expired (`cuddGarbageCollect` returns at once, `cuddSwapInPlace` then sees dead nodes: debug builds
   stop at its DD_DEBUG assertion, release builds behave like C); ADD dddmp loads with forced ids
   (dead counts, item (2) above); `Cudd_DebugCheck` fails after CNF loads of the valid C dumps.
+- V-panic HOLD fixes (integrator, fresh salts 82005-82012): core-fix `b0e6cb5` failed allocations
+  call the MMoutOfMemory handler first, as C's MMalloc does (`api::mm_alloc_failed`), and
+  `cuddInitInteract` plus the CNF loader tables (cnf_table, clause, rel, roots) are fallible (C:
+  handler, default exit(1); the port aborted on a 62 GB interaction matrix / 29 GB clause table).
+  core-fix `fc1972e` dddmp permsupport numbering sorts the support by permid instead of C's
+  n_vars x nsupp double loop (same numbering; `.nvars 99999999999` took minutes).
+  C defects kept (fuzzers do not run them / mark them ub): annealing and genetic reordering never
+  end on a range of one variable (cuddAnneal.c:173 `while (x == y)`, cuddGenetic.c:776
+  `while (cut1 == cut2)`), which a partly existing leaf group of a tree reaches (ddFindNodeHiLo
+  clamps upper); `Cudd_bddSetPairIndex` with an out-of-range pair index then lazy sifting reads
+  perm[pairIndex]; `Cudd_addIte` with a condition that is not a 0-1 ADD takes cuddT of a constant
+  (cuddAddIte.c:484; reached through addXeqy/addWalsh/addComputeCube); odd ZDD size in
+  zddProduct/WeakDiv (obj now Err(InvalidArg), `82e7aeb`).
 - (G3 fix, for the core owner) `cuddUniqueConst` counts the new key before `cuddAllocNode`; a
   failed allocation (termination / timeout / memory) leaves `keys` and `constants.keys` one
   too high (C defect, ported faithfully; `Cudd_DebugCheck` then reports the constant table).
@@ -1962,6 +1975,17 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   warnings, `cargo test --workspace` 73 suites ok, difftest at the default salt and salt 271828 ok,
   CI fuzzers 11 s / 2 s / 7 s / <1 s.
 - 2026-12-14 (V-panic, correction): `tests/panic_regress.rs` has 13 tests (the V-panic row says 14).
+- 2026-12-14 (V-panic HOLD, branch `trans-v2-panic`, head `54e4b42`): merged origin/trans-v2
+  (`77033b0`), core-fixes `b0e6cb5` (MMoutOfMemory + fallible interact/CNF tables) and `fc1972e`
+  (dddmp permsupport numbering), obj cover ops need an even ZDD size (`82e7aeb`), fuzzers run in a
+  child (ulimit -v 4 GB, -t 600 s) with Cudd_OutOfMemSilent and reclassified (`ecf14f5`, `3d8b33a`,
+  `54e4b42`; see Design issues). `tests/panic_regress.rs` now has 14 tests. Fresh salts
+  92001-92010 and 93001-93010, and the integrator salts 82005-82012 / 91003 / 91007:
+  fuzz_api / fuzz_obj / fuzz_files / fuzz_blif all ok (load ~45:
+  fuzz_api 18-49 s, obj 4-10 s, files 15-36 s, blif <1.1 s). Gates: workspace build 0 warnings,
+  `cargo test --workspace` 84 suites ok, difftest default salt ok and salt 93100 24 suites ok.
+  Note for the integrator: difftest salt 91234 aborts in C (lockstep_g1a, mtrGroup.c:648 assertion
+  in Mtr_PrintGroupedOrder): a C-side assert hit by the generator, independent of this branch.
 - 2026-12-13 flakefix (`trans-v2-flakefix`): `lockstep_g1b_small_tables` and
   `lockstep_g5_16_vars_small_tables` failed ~3/5 runs at salt 70909 x3 (C's keys/dead vary from run
   to run because C's computed table hashes heap addresses; Rust is deterministic). Both harnesses now
