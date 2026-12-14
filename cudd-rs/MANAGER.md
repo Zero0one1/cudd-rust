@@ -643,7 +643,7 @@ rules, gates, hazards, conflict-avoidance).
 - 09:12 FANALYSIS merged (2720c14): §4 causes by dimension (validation and task design primary, workflow amplifier, harness contributed).
 - 09:25 VREFRESH merged (76f04a5). UPSTREAM-A merged (a76638a): 49 reports, 13 catalogue errors.
 - 09:40 UPSTREAM-C merged (9b9ae45): 47 reports. Stopped its leftover background `cc -x c -` (hung on a heredoc stdin; TaskStop of its task id worked from the manager).
-- 09:53 UPSTREAM-B had 49 files and 0 commits after 55 min; nudged. 10:05 merged: 50 reports; all 49 of its diffs together pass `make check` 30/30. Index `upstream_reports/README.md` (2abc250): 146 reports, 15 high / 46 medium / 85 low; 125 patch-tested.
+- 09:53 UPSTREAM-B had 49 files and 0 commits after 55 min; nudged. 09:58 merged: 50 reports; all 49 of its diffs together pass `make check` 30/30. Index `upstream_reports/README.md` (2abc250): 146 reports, 15 high / 46 medium / 85 low; 125 patch-tested.
 - Lesson: "commit every ~10" in a brief is not enough; the tick must check commit counts, not just file counts. A subagent's leftover background shell can be stopped by the manager with TaskStop on the subagent's task id.
 
 ## Lessons (verification)
