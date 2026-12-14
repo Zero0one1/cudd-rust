@@ -148,7 +148,9 @@ impl DdManager {
     /// build (gcc -O2) deletes that call and runs the body with `nwin =
     /// high - low`: for `high == low` (a one-level range, e.g. a group that
     /// extends past the existing variables) no window is tried and it
-    /// returns 1; the port does the same. For `high < low` C's
+    /// returns 1; the port does the same. (That body also writes `events[0]`
+    /// into a `malloc(0)` block, cuddWindow.c:258, corrupting C's heap.) For
+    /// `high < low` C's
     /// `ALLOC(int, nwin)` fails (the default out-of-memory handler exits);
     /// the port returns `ddWindow2`'s answer, 0. See PROGRESS.md, deviations.
     #[doc(alias = "ddWindowConv2")]

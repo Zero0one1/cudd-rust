@@ -1369,6 +1369,13 @@ documented here:
   the reference libcudd.a (objdump), which then runs the body with `nwin = 0` and returns 1. The
   port now returns 1 too (supersedes the G2 entry above, which said Rust returns 0); `high < low`
   still returns 0 (C: `ALLOC(int, negative)` fails and the default handler exits).
+- (V-auditr follow-up) The reference build's `ddWindowConv2(low, low)` body writes `events[0]` into
+  a `malloc(0)` block (cuddWindow.c:252/258, valgrind: invalid write of size 4) before returning 1:
+  C heap corruption, which crashed later C calls in `audit_reorder` with some salts. The test no
+  longer runs C on WINDOW*_CONV one-level ranges (Rust-only check: returns 1, order unchanged).
+  Also excluded from the grouped sweep: LINEAR/LINEAR_CONVERGE configs without a free leaf group
+  (linear sifting never runs, so the harness's `Cudd_ReadLinear` trips cuddLinear.c:156
+  `size == linearSize`; seen at CUDD_DIFFTEST_SALT=85002).
 - One-level ranges also make RANDOM, ANNEALING and GENETIC loop forever, in C and Rust alike
   (they draw two distinct positions). RANDOM_PIVOT then swaps level `upper` with the
   non-existent level `upper + 1` (C reads garbage; UB).
@@ -2092,3 +2099,4 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   unchanged at 6 s). `cargo build --workspace --all-targets`: 0 warnings;
   `cargo test --workspace`: all pass.
 - 2026-12-14 V-auditr: reordering audit, 144 C functions (symmetry 13, linear 14, group 24, window 9, exact 15, genetic 11, anneal 10, reorder non-core 20, interact 7, mtr 21; plus the lazy-sifting/tree API helpers). 3 core-fix commits (7f1ae3d, 9e50f77, 393fb74). New tests: audit_reorder.rs 8 (incl. 295 termination-callback runs, 19 methods x extreme parameters, autodyn 150 reorderings, linear with 62-70 vars), audit_mtr.rs 1. `cargo test --workspace`: 353 passed, 0 failed (31 ignored), 0 warnings; difftest + support-difftest with CUDD_DIFFTEST_SALT=914273: 83 passed, 0 failed; `cargo doc --workspace --no-deps`: 0 warnings.
+- 2026-12-14 V-auditr follow-up: audit_reorder failure at SALT=85002 was the harness reading the linear matrix before it exists (C assert cuddLinear.c:156; config skipped), and salts 31337/4096 exposed a C heap overflow in ddWindowConv2(low,low) (cuddWindow.c:258; C no longer run there). audit_reorder 7/7 at salts 85002, 31337, 770011, 4096, 123457, 600613 (one thread) and 85002 (parallel); valgrind on one_level_partial_group: 0 errors.
