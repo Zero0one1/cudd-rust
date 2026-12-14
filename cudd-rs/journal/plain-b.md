@@ -16,3 +16,5 @@ Correction in CD-063 (Summary + Analysis): the report said the reclaim takes the
 reference count 1". cuddReclaimZdd (cuddRef.c:591-626) ends with cuddSatDec(n->ref), so the root keeps ref 0 and is only
 taken off the dead counts; reworded to that. Conclusion (abort at GC) unchanged.
 
+## 2026-12-14T10:30:59Z CD-071..080 done
+
