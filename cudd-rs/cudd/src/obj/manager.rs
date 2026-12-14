@@ -1604,16 +1604,45 @@ impl Cudd {
             let mut f = CFile::new(fp);
             call(dd, &mut f, &mut e, &mut xa, &mut ya, &mut xna, &mut yna, &mut nx, &mut ny, &mut m, &mut n)
         });
-        self.mgr_check_int(r != 0)?;
-        for i in x.len()..nx as usize {
+        // C returns the new variables (x[i], xn[i], y[j], yn[j] past the
+        // inputs) and E referenced, also when it fails after building them
+        // (a bad entry line). C++ wraps them with one more reference and never
+        // releases C's (and on failure throws without releasing anything), so
+        // every read leaked. Here each node ends with exactly its wrapper's
+        // reference, and a failure releases them all (AUDIT6).
+        let (x0, y0) = (x.len(), y.len());
+        let new_nodes = |nx: i32, ny: i32| -> Vec<DdNode> {
+            let mut v = Vec::new();
+            for i in x0..nx.max(0) as usize {
+                v.extend([xa[i], xna[i]]);
+            }
+            for j in y0..ny.max(0) as usize {
+                v.extend([ya[j], yna[j]]);
+            }
+            v
+        };
+        if r == 0 {
+            let err = self.mgr_error();
+            let mut release = new_nodes(nx, ny);
+            if e != DdNode::NULL {
+                release.push(e);
+            }
+            self.with(|dd| release.iter().for_each(|&f| dd.recursive_deref(f)));
+            return Err(err);
+        }
+        for i in x0..nx as usize {
             x.push(Add::wrap(self, xa[i]));
             xn.push(Add::wrap(self, xna[i]));
         }
-        for j in y.len()..ny as usize {
+        for j in y0..ny as usize {
             y.push(Add::wrap(self, ya[j]));
             yn_.push(Add::wrap(self, yna[j]));
         }
-        self.with(|dd| dd.deref(e));
+        let created = new_nodes(nx, ny);
+        self.with(|dd| {
+            created.iter().for_each(|&f| dd.deref(f));
+            dd.deref(e)
+        });
         Ok((Add::wrap(self, e), m, n))
     }
 
@@ -1639,15 +1668,34 @@ impl Cudd {
             let mut f = CFile::new(fp);
             dd.bdd_read(&mut f, &mut e, &mut xa, &mut ya, &mut nx, &mut ny, &mut m, &mut n, bx, sx, by, sy)
         });
-        self.mgr_check_int(r != 0)?;
+        // As in `read_matrix`: C references the new variables and E (also on
+        // a late failure); release C's references (AUDIT6).
         let (x0, y0) = (x.len(), y.len());
+        let created: Vec<DdNode> = xa[x0..(nx.max(0) as usize).max(x0)]
+            .iter()
+            .chain(&ya[y0..(ny.max(0) as usize).max(y0)])
+            .copied()
+            .collect();
+        if r == 0 {
+            let err = self.mgr_error();
+            self.with(|dd| {
+                created.iter().for_each(|&f| dd.recursive_deref(f));
+                if e != DdNode::NULL {
+                    dd.recursive_deref(e);
+                }
+            });
+            return Err(err);
+        }
         for &n in &xa[x0..nx as usize] {
             x.push(Bdd::wrap(self, n));
         }
         for &n in &ya[y0..ny as usize] {
             y.push(Bdd::wrap(self, n));
         }
-        self.with(|dd| dd.deref(e));
+        self.with(|dd| {
+            created.iter().for_each(|&f| dd.deref(f));
+            dd.deref(e)
+        });
         Ok((Bdd::wrap(self, e), m, n))
     }
 }

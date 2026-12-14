@@ -652,6 +652,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | V-auditz | cuddZddReord/Symm/Lin/Group/Setop/Funcs/Isop/Port/Util/Count/Misc.c, ZDD parts of cuddTable.c, addMultiplicityGroups/zddVarsFromBddVars (cuddAPI.c) | done (awaiting integrator) | Branch `trans-v2-auditz`. Line-by-line C vs Rust audit of about 150 ZDD functions (cache tags, constants, permZ/invpermZ, counters, error paths). Two core-fixes: 4baf3f1 hook lists walked like C (same bug as stress e56faad / audit b7bfb69, found independently), e03fea3 addMultiplicityGroups past `dd->size` (C heap overflow, Rust panic). Lockstep probes in `difftest/tests/auditz_zdd.rs` (6 tests). New deviations under "V-auditz (ZDD audit, C vs Rust)". |
 | V-auditz-2 | (no C files; ZDD reordering coverage, harness) | done (awaiting integrator) | Branch `trans-v2-auditz`. `difftest::env_parse`: malformed `CUDD_DIFFTEST_SALT`/`SCALE`/`G4A_CACHE`/test env values panic instead of silently using the default (521b770; a hex salt used to mean 0). `ops_g4b::run_script` plus `difftest/tests/auditz_zdd_reorder.rs` (7 lockstep tests): nested/fixed/partial ZDD trees x 10 methods, RANDOM/RANDOM_PIVOT with trees, symmetry groups of 3 and 4 plus SymmSiftConv convergence, early stops (siftMaxVar, siftMaxSwap, expired time limit, termination callback with call counts), realignment with multiplicity 2/3 plus BDD-derived trees, cover ops with odd sizeZ. No C/Rust divergence. C defects under "V-auditz" (round 2). |
 | V-audit7 | (no C files; review of st, mtr, epd, util, cuddUtil (rest), cuddApa, cuddRead, cuddHarwell, cuddLevelQ, cuddInit, cuddExport; cuddPriority and the cuddZddUtil prints were already covered by G1b / AUDITZ) | done (awaiting integrator) | Branch `trans-v2-audit7` (from trans-v2 29083ec). Side-by-side reading by three helper agents plus C probes. Four core-fixes (Design issues): `Mtr_ReadGroups` separators, `%lf` hex floats and dangling exponents in the readers, `cstringstream` capacity and C strings, `util_file_search` fopen modes. Tests: `difftest/tests/audit7_util.rs` (C lockstep of 20 cuddUtil entry points no difftest reached, Srandom extreme seeds, out-of-nodes sweep of the cube/support/pick functions), `difftest/tests/audit7_readers.rs` (`%lf` tokens vs glibc), `support-difftest/tests/audit7_support.rs` (ReadGroups separators, APA exponential carry, cstringstream, util_file_search). Findings under Deviations/V-audit7. Journal `journal/audit7.md` |
+| V-audit6 | (no C files; audit of `cudd::obj` vs cuddObj.cc and of `capi/` unsafe) | done (awaiting integrator) | Branch `trans-v2-audit6`. obj: 244 DD-level members + the `Cudd` members with non-trivial bodies read against cuddObj.cc (arguments, out-parameters, references, `checkReturnValue`, operators, cross-manager checks); **core-fix a771db5**: `Cudd::add_read`/`bdd_read`/`harwell` leaked references (C++ bug: new variables kept C's reference, failures released nothing). `tests/obj_audit6.rs`: exact reference-count invariant after every step of random obj sequences (reorder 6 methods, shuffle, autodyn, GC, transfers, queued clones/drops), member checks, reader tests. capi: every `unsafe` in ffi.rs/manual.rs and the generator patterns reviewed; **capi-fix 237267a** heap overflow in `Cudd_addRead`/`bddRead`/`addHarwell` (`vars_out` realloc'd half the pointer array; found by valgrind); **capi-fix 7bda356** per-manager shim state survived `Cudd_Quit`, `Cudd_UnregisterOutOfMemoryCallback` lost `Cudd_OutOfMemSilent`, `Cudd_ReadTimeoutHandler` was NULL inside the handler. New `capi/ctests/t_audit6.c` (callbacks re-entering the library, generators with GC, malloc'ed results, NULL args, SolveEqn leak lockstep) and `run_valgrind.sh` (8/8 clean). Two new C defects (below, Design issues) |
 
 ## Golden tests (G7-tests)
 
@@ -1961,6 +1962,27 @@ from CUDD's own call paths with valid input unless noted:
   and `x`) (util/strings.rs). CUDD does not call it. Regression
   `audit7_util_file_search_modes_match_c` (support-difftest/tests/audit7_support.rs, fails
   before the fix).
+- V-audit6 (branch `trans-v2-audit6`):
+  - core-fix a771db5 (`cudd/src/obj/manager.rs`): obj matrix readers release C's references
+    to the new variables and, on failure, the variables and `E` (C++ leaks them). DESIGN_OBJ.md
+    "Fixed C++ bugs" updated.
+  - New C defect candidates for C_DEFECTS.md (not there yet): (1) `Cudd_SolveEqn` leaks the
+    partial solutions `G[j]` (j > i) when `cuddSolveEqnRecur` fails at level i (cuddSolve.c,
+    failure returns after line 276); with automatic reordering the retry loop overwrites them:
+    60 calls leave CheckZeroRef = 70 in libcudd and in the port (0 without reordering;
+    `capi/ctests/t_audit6.c` last section, `tests/obj_audit6.rs`
+    `solve_eqn_under_autodyn_leaks_partial_solutions`, ignored). (2) `Cudd_Init`/`cuddInitTable`
+    never initialise `dd->hooks`, so `Cudd_ReadApplicationHook` on a fresh manager reads
+    uninitialised memory (valgrind on t_audit6 built with libcudd); the capi returns NULL.
+  - Rediscovered (already fixed on trans-v2-panic, unmerged): obj `deref_node` before a queued
+    `Cudd_Ref` (e0db32f), `Bdd::solve_eqn` with n > |Y| aborts (stack overflow).
+  - capi soundness notes (documented in `capi/src/lib.rs`): a C termination callback that calls
+    back into the library uses the root `DdManager *` while a protected `&mut DdManager` is live
+    (formal aliasing UB; works in practice), and (un)registering the callback inside it drops the
+    running closure; hook trampolines reach `CMgr` fields by a container-of offset outside the
+    `&mut DdManager` range. `Cudd_InstallOutOfMemoryHandler` returns `Cudd_OutOfMem` first where
+    C returns `MMout_of_memory` (util); OOM callbacks are never called by the port.
+
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
@@ -2599,3 +2621,4 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   ReadGroups inputs, 1773 APA cases, 6093 cstringstream steps, 42 file-search cases. Gates:
   build and rustdoc 0 warnings; `cargo test --workspace` 368 passed; `cargo test -p difftest
   -p support-difftest` at fresh salt 717171: 84 passed.
+- 2026-12-14 (V-audit6, branch `trans-v2-audit6`): audit of `cudd::obj` and `capi/`. Fixes: capi-fix 237267a (heap overflow in `Cudd_addRead`/`bddRead`/`addHarwell` variable arrays), capi-fix 7bda356 (shim state across `Cudd_Quit`, `Cudd_UnregisterOutOfMemoryCallback`, timeout handler read-back), core-fix a771db5 (obj matrix readers leaked references). New tests: `cudd/tests/obj_audit6.rs` (16 pass, 3 ignored documenting a new C defect and two trans-v2-panic fixes; exact refcount invariant over 24 seeds x 150 steps, salts 1000/5000/9000 x scale 3 also clean), `capi/tests/audit6.rs` (3, all fail before the fixes), `capi/ctests/t_audit6.c`, `capi/ctests/run_valgrind.sh` (8/8 clean; t_extra had 22 errors before 237267a). Gates: `cargo test --workspace --no-run` 0 warnings; `cargo test --workspace` 378 passed, 0 failed, 63 ignored; `cargo doc --workspace --no-deps` 0 warnings; capi run_diff 8/8 identical (7 + t_audit6); run_upstream: testextra = golden, testmulti = golden = C, testobj C = Rust (603 lines; both differ from test.out by the known 3-line newline quirk), testobj_noz2 C = Rust.
