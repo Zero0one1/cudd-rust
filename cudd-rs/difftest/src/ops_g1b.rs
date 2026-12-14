@@ -1357,6 +1357,10 @@ pub struct G1bStats {
     pub mhd_set: usize,
     /// Of `mhd_set`, the calls where C and Rust actually differed.
     pub mhd_differ: usize,
+    /// Core `Op::Tree(1, ..)` (print) steps skipped on both sides because
+    /// the group tree fails the assertions of `Mtr_PrintGroupedOrder`
+    /// (see [`crate::skip_tree_print`]).
+    pub tree_print_skipped: usize,
 }
 
 impl G1bStats {
@@ -1381,6 +1385,7 @@ impl G1bStats {
         self.mhd_exact += other.mhd_exact;
         self.mhd_set += other.mhd_set;
         self.mhd_differ += other.mhd_differ;
+        self.tree_print_skipped += other.tree_print_skipped;
     }
 }
 
@@ -1782,8 +1787,13 @@ pub fn run_g1b(cfg: &RunConfig, g1b_percent: usize) -> Result<(RunStats, G1bStat
             if verbose {
                 eprintln!("seed {} step {} {:?}", cfg.seed, step, op);
             }
-            let co = c.apply(&op);
-            let ro = r.apply(&op);
+            /* Tree(1): C would abort at mtrGroup.c:648 on an inconsistent tree. */
+            let (co, ro) = if crate::skip_tree_print(&c, &r, &op).map_err(|m| fail(step, format!("{}: {}", last, m)))? {
+                st.tree_print_skipped += 1;
+                (OpResult::Unit, OpResult::Unit)
+            } else {
+                (c.apply(&op), r.apply(&op))
+            };
             let what = |m: String| fail(step, format!("{:?}: {}", op, m));
             match (co, ro) {
                 (OpResult::Node(None), OpResult::Node(None)) | (OpResult::Unit, OpResult::Unit) => {}

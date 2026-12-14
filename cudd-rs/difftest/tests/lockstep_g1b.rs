@@ -30,6 +30,9 @@ fn report(name: &str, seeds: usize, steps: usize, st: &G1bStats) {
         "  MinHammingDist: {} cache-independent (exact), {} cache-dependent (set), {} of these C != Rust",
         st.mhd_exact, st.mhd_set, st.mhd_differ
     );
+    if st.tree_print_skipped > 0 {
+        eprintln!("  group-tree prints skipped (C assertion mtrGroup.c:648): {}", st.tree_print_skipped);
+    }
     assert!(st.mhd_exact > 0, "{}: no cache-independent MinHammingDist call", name);
 }
 
