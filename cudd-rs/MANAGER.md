@@ -510,6 +510,18 @@ rules, gates, hazards, conflict-avoidance).
   The integrator found that two worktrees sharing one CARGO_TARGET_DIR gave stale test binaries; it now uses one trial worktree (cleanup3 ran).
 - 03:37 Usage 53% (about 6%/h; projecting about 67%). Launched AUDITC2 (a second, unanchored audit of the core against invariants: table/ref/cache/ite/swap), META (oracle-free metamorphic algebraic-law tests at scale under reordering) and USABLE (a new-user usability trial from the docs only). Reports due about 05:15.
 
+- 03:43 **AUDIT5 done** (108k): G5 (93 functions: approx/subset HB+SP/decomp/split/export/priority/apa/zddutil) and dddmp (about 75). **No port bugs.** C defects reproduced faithfully: BuildConjuncts double deref when h2 is NULL (refcount underflow under reordering; CD-044 wrongly says unreachable), a group-sifting infinite loop with raw Mtr_MakeGroup (CD-089 wrongly says not reproduced), dddmp MATCHPERMIDS invconvertids[-1] on a valid file (new), and the SubsetSP pathLengthArray overflow (new). Queued after audit6. The C_DEFECTS corrections go to SYNTH's update round.
+- 03:45 **AUDITN done** (56k): a line-by-line review of nanotrav (bnet/main/ntr/BddTest/Mflow/Short/Heap/ZddTest) and testcudd/testextra/testobj/testmulti/testdddmp, plus about 150 C-vs-Rust reproducer runs. **8 port divergences fixed** in 4 commits, all in app and test-program I/O parsing (isspace \v, the strchr NUL, a directory read as EOF, hex atof, atoi saturation, %d truncation, -g range, perror text). No core bugs. Proposed new C defects: getStateCube reads uninitialised data, the ntrShort Bellman bound gives a spurious negative cycle, the Bnet_bddDump outputs overflow, testcudd -d - closes stdout, and others. Queued after audit5.
+- 03:47 **DEDUCT round 2 done** (147k): 261 Verus VCs with 0 errors, check_sync 91 items with 3931/3931 mutations caught.
+  - **util_qsort:** permutation, sorted, terminates and no OOB, proved for all inputs; the tie order equals C, tested on 49.5k inputs.
+  - **Cache keys:** proved injective across 3-/2-/1-op keys; slot range and resize proved; the arity discipline is script-checked (check_arity.py).
+  - **st table:** bounded only (204.8M exhaustive replays plus random runs); Verus can't copy it (Cell, Rc dyn, f64) and Kani ran out of memory.
+  - **Cudd_Prime:** proved for p <= 4294836197; returns 1 for p > 4294967279 (as in C, where it is UB).
+  - Tool limits found: Verus termination with mut params plus recursion; Kani on StTable.
+  - No port bug. The manager saved REPORT round 2 (aef702a); deduct-r2 is queued after auditn.
+- 03:48 **AUDITR triage of 85002**: the C assert was Cudd_ReadLinear (cuddLinear.c:156). For fixed-leaf groups, C uses GROUP_SIFT and never builds the linear matrix, but the harness reads it. The test now skips those configs. Valgrind also showed that C's ddWindowConv2(low, low) writes events[0] into a 0-byte malloc (cuddWindow.c:252/258), corrupting the heap and segfaulting later tests at salts 31337/4096. The test now runs Rust only there. New head c857c58; integrator told. New C defect for SYNTH.
+- 03:56 Usage 55% (about 6%/h; projecting about 67%). All agents are committing (META hasn't committed yet, 20 min in). No hung processes: only APPDIFF's campaign2 (49 min) and the helper claude. Disk 99G. The review queue is empty. Launched REVIEW2 (an adversarial check of every published claim in README/VERIFICATION/EXPERIMENT/C_DEFECTS/RESULTS against the evidence, based on trans-v2-synth; report by 04:50) and PERF3 (bench re-measure after the fixes, drop-in capi speed with the C nanotrav/testcudd, and obj-layer overhead; report by 05:00).
+
 ## Lessons (verification)
 
 - Independent rediscovery is strong evidence. The hook-list bug was found by both a stress fuzzer and an unanchored code audit, and the WINDOW_CONV bug by both bench
@@ -563,6 +575,7 @@ rules, gates, hazards, conflict-avoidance).
 | 21:50 | 30% | 6%/h; projecting about 79%. 6 agents active. Plan a final synthesis agent around 01:00 if still under. |
 | 22:10 | 32% | 6%/h; projecting about 79%. Added PANIC. |
 | 03:17 | 51% | ~9%/h → ~75%. Added AUDITN, MUT2. |
+| 03:56 | 55% | ~6%/h → ~67%. Added REVIEW2, PERF3. |
 | 03:37 | 53% | ~6%/h → ~67%. Added AUDITC2, META, USABLE. |
 | 02:17 | 43% | ~6%/h → ~65%. Added AUDITR, AUDIT5, SYNTH. |
 | 01:57 | 41% | ~9%/h → ~77%. Added AUDIT2, AUDITZ. |
