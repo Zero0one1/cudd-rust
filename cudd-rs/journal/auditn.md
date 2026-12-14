@@ -51,3 +51,8 @@ zddtest, bddtest) and ctests (testcudd, testextra) + obj tests. Scratch: .temp/s
   uninitialised. CD-121 (test_obj sed) already catalogued.
 - Lexer state across the two networks (-second after '.end .model' on the same line): same.
 - nanotrav golden 13/13 (release). Running `cargo test --workspace` (debug) for the gates.
+
+## 2026-12-14 03:44 UTC
+- testcudd -H -m (multiple Harwell matrices) and -m without -H: C vs Rust SAME under the ctests filter (Average distance / Cache used slots lines are address-dependent and already filtered). Closes the ctests fork's "-m not tested" gap.
+- More BLIF cases (offset cover, mixed phases, 5-token latch, short/bad cube chars, bad output char, duplicate definition/input/output, .names with no cover): stdout/stderr/rc SAME; blif/mv/daVinci/ddcal dumps SAME after address canonicalisation, fact dumps byte-identical.
+- Gates: cargo test --workspace (debug) 84 binaries, 368 passed, 0 failed, 60 ignored, exit 0; cargo build --workspace --all-targets 0 warnings; release build 0 warnings; nanotrav golden 13/13.
