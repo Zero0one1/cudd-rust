@@ -18,3 +18,27 @@ reproducers and outputs on 3.0.0 vs 4.0.0).
   flag (2e83c1b, PR #61); CUDD_VERSION moved to config.h. Unmerged branch copilot/fix-222384808...: scan-build
   fixes in cuddDecomp/Harwell (lny shift)/Linear/Table/ZddGroup.
 - Built 4.0.0 with CMake (CMAKE_BUILD_TYPE=None, -O2 -g) and a sanitizer variant; installed to i4 / i4san.
+
+## 2026-12-14 10:51 UTC all reproducers run on 3.0.0 and 4.0.0; diffs checked; issues/PRs matched
+- Harness (scratch-upcheck/tools): extract.py pulls the Steps-to-reproduce files and command blocks of each
+  report; runone.sh runs them with $PREFIX/$SRC/$BUILD pointing at 3.0.0 (cinstall[-san], src_c, cbuild[-san]) or
+  4.0.0 (i4[-san], a 3.0.0-layout symlink tree onto upstream/src); bin/cc adds include dirs and sanitizer flags;
+  norm.py masks addresses/PIDs/paths/times; compare.py diffs; actual.py checks each 3.0.0 run against the
+  report's "Actual behaviour" (all low-overlap cases inspected by hand: crash messages formatted differently).
+- Special builds: nanotrav and testcudd for both versions (tbin/; 4.0.0 nanotrav linked with the 3.0.0 dddmp
+  sources because 4.0.0 fetches dddmp from a separate repository); DD_DEBUG libs (dbg3/dbg4) for CD-136.
+- Results: identical behaviour on 4.0.0 for all non-dddmp reports except CD-013 and CD-018 (fixed upstream),
+  CD-014 (3 of 4 hash functions fixed; CorrelHash remains), CD-075 (see below). Address-dependent diffs only
+  (CD-003 list-length stat, CD-065/087/094/151 values vary by address, line-number shifts in nanotrav/testcudd).
+- FINDING: upstream's partial fix of CD-075 (d49b14d, PR #100: skip test j+lower-1 -> j+lower) introduced a
+  heap-buffer-overflow in updateEntry (cuddExact.c:836, past the getMatrix block sized with size - unused)
+  plus a NULL store: CD-075's check.c crashes on 4.0.0 at n=5 seed 7 (plain: SIGSEGV). 3.0.0 does not crash
+  there. Our CD-075 diff (hunk 3 rebased: context j+lower) fixes it: n=5 1000 seeds and n=6 500 seeds all
+  optimal, no crash.
+- Diffs: 109 apply with git apply on 4.0.0 after path mapping, 7 more only with GNU patch (also on 3.0.0:
+  blank context lines lack the leading space; CD-054/055/062/063/068/087/123), 5 do not apply
+  (CD-013/018 already fixed - patch -F3 would add a second Mtr_FreeTree = double free; CD-014 only the
+  CorrelHash hunk applies; CD-075 hunk 3; CD-140 context changed by 1052018), 20 touch dddmp (removed).
+- Fork helper matched issues/PRs (scratch gh/matches.md): issue #25 = CD-014 (st_strhash part); PRs #23/#49/#61/#100
+  merged fixes; open PR #45 partial for CD-056; upstream tests assert buggy behaviour for CD-011 (Cudd_Prime)
+  and CD-077 (zddReduceHeap LINEAR returns 1); open issue #117 (Hopper fuzzing) item 6 possibly CD-127.
