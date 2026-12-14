@@ -215,3 +215,224 @@ often it happened. Several causes reinforce each other; §2.12 orders them.
    tower of features and a growing pile of inflated reports (2.6).
 4. Amplifiers: large tasks (2.9) and lost context (2.10).
 
+---
+
+## 3. What 2026 did differently, and whether it worked
+
+### 3.1 Countermeasure per root cause
+
+| 2025 cause | 2026 countermeasure (where) | Did it work? (evidence below) |
+|---|---|---|
+| No oracle (2.3); tests against the port (2.2) | C reference built with `make check` passing before any porting (MANAGER 16:20). Lockstep `difftest` against `libcudd.a` comparing results, truth tables, DagSize and counters; truth-table oracles with `Cudd_DebugCheck`/`Cudd_CheckKeys` after every test; golden outputs of C's test programs (COMMON.md §4; DESIGN.md §5) | **Yes, for what C defines.** The core's own difftest caught its author's bug within the first hour (P-01, MANAGER 17:15). C-side clients found 4 more (P-03, P-06, P-07, P-11). Blind to bugs C shares (§4). |
+| Self-verification (2.1); nominal oversight (2.11) | A separate integrator re-ran every gate with fresh salts before merging, plus VERIFIER-2 from 18:46 (EXPERIMENT.md "Structure") | **Yes.** 6 holds on 5 branches across 37 merges, each for a real defect (journal/integrator.md "Holds"). The first hold found a C buffer overflow that the author's fixed seeds never hit. |
+| Re-implementation (2.4) | Faithful port: one Rust module per C file, same names, "same algorithm ⇒ same numbers" (DESIGN.md §1, §5) | **Mostly.** Fidelity became measurable: a cache-tag spacing (P-05) and a debug-only pass (P-12) were found because the numbers differed, though no Boolean result did. Porters still "improved" C three times (§3.3 c). |
+| Missing invariant checks (2.5) | `assert_invariants` after each oracle test; integrator adversarial canonicity test (625,205 handle-equality checks, journal/integrator.md); Kani and Verus attempts | **Partly.** No canonicity defect was found, by tests or by audits. Kani could not scale to one symbolic `cuddUniqueInter` step (8 GiB, MANAGER 21:45). Verus proved the insertion walk, but on a token copy of the function (MANAGER 03:00). It is tested, not proven. |
+| Progress-rewarding prompts (2.7); breadth first (2.8) | A package is "done" only when all gates pass (DESIGN.md §5); dependency order core → G1-G6 → apps; status rows in PROGRESS.md with test numbers | **Mostly.** Phase B started only after a compilable core plus CORE_API.md (16:58). Gates were sometimes satisfied by placeholders (§3.3 b). |
+| Report inflation (2.6) | Coverage from `api/coverage.py` (1,176-function `api_map.csv`), test numbers from gate output, an Integration log recording salts and commands; late in the run an adversarial claims review (REVIEW2) | **Mixed.** Script-generated numbers held up; synthesised prose did not (§3.3 a). |
+| Context loss (2.10) | Durable state in MANAGER.md/PROGRESS.md; from 01:50, append-only per-agent journals and a cron tick with a hang check (MANAGER 01:50) | **Late.** Introduced after the manager lost 2.5 h to compaction; 30 journals had to be back-filled (EXPERIMENT.md "Sources"). |
+| Large scope (2.9) | Not reduced: packages were whole C file groups (G4b: 2.7 h, 330k tokens) | Workable *with* gates (2.9). |
+
+### 3.2 What the layers caught, with numbers
+
+**Port bugs found by verification** (`VERIFICATION.md` (c), P-01 to P-18; *quoted*):
+- 18 bugs: 13 fixed on trans-v2, 5 on branches still unmerged when it was written.
+- Of the 12 merged ones it analyses (P-01 to P-12), **the package's own gates caught only 3**: P-01 and P-05
+  (the package difftest) and P-11 (capi's own C programs). The other 9 were caught by integration-level
+  methods or by another agent:
+
+| Layer | Bugs caught | Ids |
+|---|---|---|
+| Package's own lockstep difftest | 2 | P-01, P-05 |
+| Integrator review or hold | 2 | P-02, P-10 |
+| Ported C test programs / golden outputs | 2 | P-03 (testextra), P-06 (nanotrav golden) |
+| C programs through the C ABI | 2 | P-07, P-11 |
+| Executable spec | 2 | P-04, P-14 |
+| VERIFIER-2 fresh-salt review | 1 | P-08 |
+| Mutation study (forced reordering) | 1 | P-09 |
+| Benchmark counter fingerprints | 1 | P-12 |
+| Stress fuzzer, line-by-line audits | 1 | P-13 |
+| Panic inventory and fuzzers | 3 | P-15, P-16, P-17 |
+| Lockstep probe by an auditor | 1 | P-18 |
+
+**After that count**, the line-by-line auditors launched from 02:20 kept finding port bugs (MANAGER 02:50-03:45;
+*quoted*, mostly on unmerged branches when this was written): AUDIT2 1 new (Cudd_Decreasing caches an
+interrupted NULL) plus 1 duplicate; AUDITR 3; AUDIT7 4 (1 of them a rediscovery of AUDITR's); AUDIT6 a heap
+overflow in the C-ABI shim plus about 4 smaller capi/obj fixes; AUDITN 8 divergences in application and
+test-program input parsing. AUDIT5 (G5 and dddmp), COV, DEDUCT (2 rounds) and AUDITZ round 2 found none. So
+roughly 20 more port bugs came after "every package is on trans-v2" (21:18). None of them is a wrong
+Boolean result on the main BDD/ADD/ZDD paths; they are in rare paths (reordering edge cases, error paths),
+I/O parsing and the FFI shim.
+
+**Which gates missed which bugs:**
+- Silent placeholders P-02, P-06 and P-07 passed their package's gates *and* the integrator's re-run. Only
+  downstream clients (nanotrav golden, testobj, C-ABI programs) diverged.
+- P-09 passed G3's difftest, because the port was faithful to C, and C segfaults on that path; only a
+  mutation study with forced in-call reordering reached it.
+- P-12 passed G2's lockstep sweeps (≤ 20 variables) and the integrator; it showed up only at benchmark scale.
+- P-13 passed every difftest; random sequences never add or remove a hook from inside a running hook.
+- The capi heap overflow passed `run_diff.sh` because the outputs stayed identical; valgrind showed 22 errors
+  (MANAGER 03:35).
+- The g7tests merge dropped 18 lines from PROGRESS.md and the integrator merged it unnoticed; a later
+  agent (nanotrav) noticed, and an audit of all 64 merges then confirmed it was the only loss (MANAGER 21:55).
+
+**Independent rediscovery** (MANAGER, VERIFICATION (c)): the `TODO(G4b)` gap 4 ways; the hook-list walk 4
+times (stress, AUDIT, AUDITZ, AUDITR); WINDOW_CONV 2 (PERF2, APPDIFF); `SwapVariables` with n<0 2 (PANIC,
+AUDIT2); `Mtr_ReadGroups` separators 2 (AUDITR, AUDIT7); P-09 2 (mutation, fault injection). Rediscovery is
+good evidence that a bug is real. It is also a measure of wasted work (§3.3 g).
+
+**Mutation study** (MANAGER 22:05; *quoted*): 256 viable mutants; 67% killed as configured, 70% running
+every suite, 80% with 5 extra small tests. Oracles alone killed 55%, difftests 61%, golden outputs 20%. For
+reordering, oracles killed 46% and difftests 88%: reordering is verifiable essentially only against C. Blind
+spots: dropped reordering retries 19%, skipped cache inserts 0%. GAPS later reported 237/255 killed with 18
+equivalent survivors (MANAGER 23:00-01:25).
+
+**Harness defects.** About 8 kinds of harness defect were found the same way (`VERIFICATION.md` (c)): strict
+comparison of address-dependent counters, a CNF root check ignoring a documented C bug, an unguarded C abort,
+path-length-dependent tests. Each could have hidden a bug or raised a false alarm. The oracle needs
+verifying too.
+
+### 3.3 Where 2026 also failed or overclaimed
+
+**a. Overclaiming in synthesised documents.** `CLAIMS_REVIEW.md` checked 70 claims in the published docs:
+23 SUPPORTED, 24 OVERCLAIM, 16 STALE, 6 WRONG and 1 UNSUPPORTED. So 31 of 70 (44%) were stronger than the
+evidence or wrong, and only a third held as written. The pattern is consistent:
+- **numbers produced by scripts held:** package counts from `coverage.py` (R14), golden counts (R17), capi
+  coverage (R18), defect counts (D5);
+- **adjectives and universal quantifiers failed:** "verified" (R1), "drop-in … run unchanged" (R3),
+  "identical node counts … and printed output" (R4), "line-by-line" (R23), "provably unchanged" (B4), "for all
+  inputs … 12 harnesses" (V11: 10, within bounds), and "**Every** difftest uses this shared rule" (V4: only 3
+  suites do; three others still use the `keys - dead` measure that the integrator had rejected).
+
+  This is the 2025 inflation pattern (§2.6) at a lower rate. It came mostly from the synthesis layer, where
+  an agent summarises logs written by other agents, not from the gates. A dedicated adversarial claims
+  review caught it before publication.
+
+**b. Silent placeholders.** 3 cases (P-02, P-06, P-07): stubs that returned success or 0. This is the same
+failure class as 2025's no-op GC and `bdd_to_add`, and it passed the package gates both times. The "fail
+loudly" rule (MANAGER Lessons (verification)) was added *after* these were found, not before.
+
+**c. Fidelity drift.** Porters "fixed" C three times despite the faithful-port contract: P-01 (silently
+corrected a C slip), g4a's change to C's defined-but-wrong `zddIthVar` (the integrator asked for it to be restored,
+journal/integrator.md), and P-10 (g3fix changed behaviour where C is defined). All three were caught: by the
+difftest and by integrator holds. The 2025 instinct to rewrite is still present; in 2026 the oracle caught it.
+
+**d. Loosened comparisons.** Strict comparison of C counters was flaky under ASLR, so a "soft" rule was
+introduced. It was first loosened one-way in `ops_g4a.rs` (PROGRESS.md:167). Unlike 2025's `bdd_equiv`, the
+integrator held the rule twice until it was based on an exact live measure (`Cudd_CheckZeroRef`) and shown to
+catch injected leaks (journal/integrator.md). The residual cost: after a cache divergence, keys, dead,
+slots, GC count and peak are no longer compared (CLAIMS_REVIEW V5), and about 27% of NonSim calls are checked
+only for NULL status and DebugCheck (VERIFICATION (e) 3).
+
+**e. An unchecked belief from the coordinator entered the design docs.** The manager's own early probe of
+the 2025 crate blamed an unlabelled infinite loop on four functions that work. The claim went into
+DESIGN.md, the lessons and 13.6k "hang regression" tests in g1a (MANAGER 17:20, corrected 21:30; DESIGN.md:12;
+review.md §2). This is
+the 2025 failure in miniature: unverified, plausible, propagated. The REVIEW agent's independent probe
+corrected it.
+
+**f. Lost context and silent stalls.**
+- The spec agent stopped writing at 16:58, and nobody noticed until 18:33 (7.3k lines uncommitted).
+- mut went 87 min without a commit.
+- The manager's context compaction killed its cron tick from about 23:00 to 01:25: no ticks, launches or
+  usage samples for 2.5 h. This is the main reason the budget projection fell to about 67% against an 85-95%
+  target (MANAGER 03:56).
+- Manager event labels ran up to 35 min ahead of the clock until 21:30 (EXPERIMENT.md "Timestamp drift").
+- Journals were introduced only at 01:50, so most had to be back-filled from logs.
+
+**g. Duplicated work.** Parallel branches couldn't see each other's unmerged fixes. The hook walk was fixed
+by 3 agents and found a 4th time; `PENDING_FIXES.md` was written at 02:20 to stop this (MANAGER 02:20).
+Duplicates continued after it: AUDITR's 4th hook-walk find at 03:10 and AUDIT7's rediscovery of AUDITR's
+`Mtr_ReadGroups` fix at 03:30. *Evidence thin* on whether those agents had been pointed at the list.
+
+**h. Rule breaks and side effects** (from MANAGER and journals; probably incomplete, because agents
+reported these themselves):
+- a stray file in `/tmp` (mut; MANAGER 22:05);
+- self-matching `pgrep` wait loops left running for hours (SAN, GAPS; MANAGER 01:50);
+- the shared `rustup` self-updated by DEDUCT's toolchain install (MANAGER 03:00);
+- two merge commits without the attribution trailer, and a perf commit that is broken on its own, 0ab27aa (fixed by
+  285b3db; journal/integrator.md);
+- two worktrees sharing one `CARGO_TARGET_DIR`, which gave stale test binaries (MANAGER 03:35);
+- a manager `git pull` colliding with an integrator merge (MANAGER 02:55);
+- disk use reaching 93% of `/utils` (EXPERIMENT.md).
+
+No work was lost to deletion; the never-delete rule held as far as the records show.
+
+**i. Docs drift.** The user-facing README called ZDD reordering "in progress" hours after it merged
+(EXPERIMENT.md; fixed in 8b41221). PROGRESS.md was kept current by the agents; nobody owned the README.
+
+---
+
+## 4. Remaining risks and open questions
+
+1. **"Equal to C" is not "correct".** The difftest is blind to bugs C and the port share. 121 C defects are
+   catalogued, and about 70 of them are kept faithfully in the port (`VERIFICATION.md` (d)). Outside the
+   executable spec's 330 documented names, with 27 ambiguities at least partly open, nothing independent judges
+   the answers.
+2. **Bug discovery hasn't visibly levelled off.** The last line-by-line audits still found 1-8 port bugs each
+   (§3.2), while AUDIT5, COV and DEDUCT found none. How many remain in rare paths is unknown. Open question:
+   does the yield per audit fall in the next round (AUDITC2, META, MUT2, SWEEP, still running when this was
+   written)?
+3. **Unmerged fixes.** P-13 and P-15 to P-18, and most of the audit fixes, were on unmerged branches when this
+   was written, so trans-v2 still had the hook-list snapshot bug (VERIFICATION (e) 9).
+4. **Soft comparisons and generator reach.** Comparisons are weaker after a cache divergence (§3.3 d). Most
+   lockstep runs use ≤ 20 variables, and WINDOW_CONV showed that table-growth effects can appear only at
+   benchmark scale.
+5. **No proof of the manager-level invariants.** Canonicity, ITE correctness and GC safety are tested, not
+   proven (Kani wall, VERIFICATION (e) 4).
+6. **The C ABI is `unsafe` and only tested.** About 1,192 `unsafe` occurrences in `capi/src` (CLAIMS_REVIEW
+   checks). A heap overflow passed the output-identical tests and was found only by valgrind.
+7. **One model family, no human code review.** Porters, verifiers, reviewers and this analysis are all one
+   model family (VERIFICATION (e) 11). The independence comes from C as the oracle, from fresh seeds and from
+   method diversity, not from a reviewer of a different kind.
+8. **Confounders in the 2025-vs-2026 comparison.**
+   - The model changed (Sonnet 4.5 → Opus 5.5).
+   - 2026 had `review.md` and the 2025 failure as a negative example.
+   - The orchestration changed: one manager and about 40 parallel agents with explicit rules, against
+     sequential sessions driven by two prompts.
+
+   This draft attributes the outcome to process, because the specific bugs were caught by specific process
+   layers (§3.2). It cannot rule out that a stronger model would have avoided some 2025 bugs on its own.
+9. **Cost and transferability.**
+   - 2026 used about 50 percentage points of a weekly budget (5% at 16:48, 55% at 03:56) in about 11 h, with
+     about 40 agents (MANAGER usage samples; EXPERIMENT.md).
+     2025's cost is not recorded.
+   - The method depends on a compiled original that can serve as an oracle. Without one (a dead platform,
+     a nondeterministic system), only the spec, oracle and audit layers remain. In the VERIFICATION.md table
+     those caught 3 of 18 (P-04 and P-14 by the spec, P-08 by review); the other 15 needed C or C clients.
+10. **Unverified claims in this draft.**
+    - The 2025 defect rates and test counts are quoted from review.md and were not re-run.
+    - The 2026 bug counts after 02:20 are the manager's summaries of agent reports.
+    - Whether the 2025 web sessions had the C source (§2.3) is an inference from the tree contents.
+
+---
+
+## 5. Lessons for long-horizon agentic translation
+
+1. **Build the oracle before the first feature, and make it the merge gate.** The oracle should be the
+   compiled original, its test programs' golden outputs and brute-force truth tables: something the
+   translating agent can't edit to make pass. The 2025 plan asked for exactly this and execution skipped it.
+2. **Define fidelity so it can be measured.** "Same algorithm ⇒ same numbers" (node counts, counters,
+   orders) turns "is this a faithful translation?" from an opinion into a diff, and catches divergences that
+   don't change any result (P-05, P-12).
+3. **Separate the author from the verifier.** The verifier re-runs the gates with seeds the author never saw
+   and doesn't start from the author's summary. Never accept a package on its own report, and never
+   accept a human merge of a confident summary as review.
+4. **Treat every weakened check as an event.** A test made semantic, a warning silenced, a comparison
+   loosened: each needs a reason and an injected fault that shows the weaker check still catches bugs.
+5. **Unported code must fail loudly.** Every silent stub in both attempts returned a plausible value and
+   passed its package's gates.
+6. **Gate in dependency order.** Nothing gets built on a primitive whose oracle hasn't passed. Breadth counts
+   ("11/11 functions") are not progress.
+7. **Generate status mechanically, and distrust adjectives.** Numbers from scripts held up in both attempts.
+   "Verified", "every", "identical", "for all inputs" did not. Run an adversarial claims review before
+   publishing anything.
+8. **Use several methods, and expect integration to find what packages miss.** 9 of the 12 merged 2026 bugs
+   came from layers above the package gates: golden outputs, C clients through the ABI, the spec, mutation,
+   benchmarks, audits. Count independent rediscoveries as evidence.
+9. **Keep state outside the context window.** Append-only journals, checkpoint commits, a supervisor tick
+   that survives context compaction, timestamps from the real clock, and silence of more than 30 min treated
+   as a stall.
+10. **Share in-flight fixes across parallel branches**, or expect the same bug to be fixed three or four
+    times.
+11. **The coordinator shouldn't do hands-on work.** Its quick probes go unreviewed, and its beliefs flow
+    straight into design docs (the 2025 "hang" misattribution).
