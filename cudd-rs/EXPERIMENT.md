@@ -102,6 +102,11 @@ git time is used (see "timestamp drift" below).
 | ~04:40-05:10 | defects round 2 re-verifies the 26 late candidates (24 verified, 1 duplicate, 1 refuted) plus STRESS's items; deduct round 3 (287 VCs) |
 | ~04:50 onwards | the integrator merges the late stack: audit, audit2, auditr and the first synth and deduct rounds were in trans-v2 at 05:12 (4cec0b9); the rest was still queued |
 | ~05:30 | stack 2 pushed (trans-v2 3f614f3): stress, auditz, audit5/6/7, auditn, auditc2, cov, deduct rounds 2-3, spec4, g1b-assert. Panic was dropped from it (its obj `Err` contract conflicted with earlier tests) and returns with usable as obj-contract. Stack 3 (analysis, perf3, meta, defects2, sweep, synth) queued next |
+| 05:43 | stack 3 pushed (trans-v2 ca8bc69): analysis, perf3, meta, defects2, sweep, synth |
+| 05:57-06:02 | stack 4 pushed (5cf873d): appdiff (13,753 cases, 0 open mismatches, port fix P-31) and stress2 (two salt-specific gate failures diagnosed: a C cache collision and a dump-filter harness bug) |
+| 06:12-06:22 | stack 5 pushed (a346164): meta2, defects3, docs2, auditb2 (0 port bugs). obj-contract (panic + usable) held once more for a fuzzer panic at salt 89002, a C-UB input the fuzzer did not tag; fixed as objfix |
+| 06:19 | mut2 done: original mutant set saturated at 93%; new set 66/78 killed, 71/78 with new tests |
+| 06:22-06:33 | stack 6 pushed (1f637f2): objfix (obj-contract with panic's port fixes P-15/16/17/30) and mut2. Every agent branch is merged; nothing is held (MANAGER 06:33) |
 
 ## Agents and tokens
 
@@ -138,7 +143,11 @@ How the rate moved:
 - **After 01:30**: back to 6-9%/h.
 
 The 02:17 projection was about 65%. Later projections ranged from 67% to 75%: 75% at 03:17, 67% at
-03:56. So the budget stayed under the 85-95% target, mostly because of the lost ticks. The last recorded sample in MANAGER.md is 55% at 03:56; the final figure is the manager's to add.
+03:56. So the budget stayed under the 85-95% target, mostly because of the lost ticks. The later
+samples (MANAGER "Usage samples") were 57% at 04:16, 59% at 04:36, 61% at 04:56, 62% at 05:16, 63%
+at 05:37 and **64% at 05:56**, the final figure before the 06:00 reset (MANAGER 05:56, 06:35). The
+late rate stayed near 6%/h with 10-12 agents, and late agents added merge load that the single
+integrator could not absorb (MANAGER 04:56).
 
 ## What went wrong
 
@@ -174,7 +183,9 @@ The 02:17 projection was about 65%. Later projections ranged from 67% to 75%: 75
   - WINDOW_CONV twice (perf2, appdiff).
 
   A leftover duplicate SAN campaign kept running after its report. `.temp/briefs/PENDING_FIXES.md`
-  (02:20) now lists the unmerged fixes. The duplicates did have value as independent rediscovery.
+  (02:20) then listed the unmerged fixes; its final snapshot is `process/PENDING_FIXES_2026-12-14.md`,
+  and everything in it is merged (HANDOFF §4). The duplicates did have value as independent
+  rediscovery.
 - **Disk pressure.** `.temp` grew from 36 to 54 GB in 80 min, and `/utils` reached 93% used. Sources
   of growth:
   - per-worktree `target/` directories;
