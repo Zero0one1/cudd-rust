@@ -23,3 +23,16 @@ Not reading PROGRESS.md until the review is done.
 - Lesson: one-level ranges hang RANDOM/ANNEALING/GENETIC in C too; a test with them ran into the
   1500 s timeout (background, left to expire).
 Next: Mtr_ReadGroups '\v'/NUL lockstep; then PROGRESS.md comparison.
+
+## 2026-12-14T02:55Z done (status: finished; nothing pending)
+- 3rd fix: Mtr_ReadGroups C isspace ('\v') + NUL-terminated flags (393fb74).
+- More sweeps: autodyn extreme params (150 reorderings), group trees + bindVar for 18 methods.
+  RANDOM_PIVOT excluded from grouped sweep: C's missing '+ lower' (cuddReorder.c:605) breaks groups,
+  C asserts mtrGroup.c:648 (same assert g1b-assert skips in its harness).
+- Gates: workspace 353 passed / 0 failed / 31 ignored, 0 warnings; difftest+support-difftest with
+  SALT=914273: 83 passed; cargo doc 0 warnings.
+- PROGRESS.md (after the review): G2 Deviations already had ddWindowConv2 (wrong: said C recurses;
+  reference build returns 1), genetic wheel (user popsize only), exact subtables[-1]/matrix overflow.
+  Newly documented: one-level hangs, RANDOM_PIVOT BDD quirk, popsize cap 120 => UB at >120 vars,
+  exact cols*rows int overflow, Mtr asserts vs debug_assert!, SetTree(dd->tree) UAF.
+- Coordinator FYI: COV edits window.rs:257 (different hunk from my 9e50f77, at ~150) - merge should be clean.
