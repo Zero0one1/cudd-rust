@@ -34,8 +34,9 @@ pub fn fflush_stdout() {
     let _ = std::io::stdout().flush();
 }
 
-/// C `isspace` in the "C" locale.
-fn is_c_space(b: u8) -> bool {
+/// C `isspace` in the "C" locale (includes `'\v'`, unlike
+/// `u8::is_ascii_whitespace`).
+pub fn is_c_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r')
 }
 

@@ -1193,8 +1193,9 @@ pub fn ntr_get_state_cube(
                 }
             };
             // Read string from file. Allow arbitrary amount of white space.
-            // (fscanf "%1s": skip white space, read one character.)
-            let mut chars = data.iter().copied().filter(|c| !c.is_ascii_whitespace());
+            // (fscanf "%1s": skip C isspace() white space, which includes
+            // '\v', and read one character, possibly a NUL byte.)
+            let mut chars = data.iter().copied().filter(|&c| !crate::cio::is_c_space(c));
             let mut last = 0u8;
             for i in 0..nlatches {
                 match chars.next() {
@@ -1209,7 +1210,9 @@ pub fn ntr_get_state_cube(
                         if i == nlatches - 1 {
                             break;
                         }
-                        if !b"012xX-".contains(&c) {
+                        // strchr("012xX-", c) also finds the terminating
+                        // NUL, so C accepts a NUL byte (as a don't care).
+                        if !b"012xX-\0".contains(&c) {
                             return None;
                         }
                     }

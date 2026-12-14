@@ -1,0 +1,30 @@
+# Nanotrav Version #0.13, Release date 2015/7/15
+# CUDD Version 3.0.0
+Order before final reordering
+G0 G1 G2 G3 G5 G6 G7 
+Number of inputs = 7
+@@@
+Sink(s): 0
+Given  E: 9 nodes 1 leaves 33 minterms
+Pruned E: 16 nodes 1 leaves 17 minterms
+## Starting Phase 1 at time = 
+neW[1]: 5 nodes 1 leaves 4 minterms
+# Flow out of s: 1
+## Starting Phase 2 at time = 
+neW[1]: 5 nodes 1 leaves 3 minterms
+new[2]: 3 nodes 1 leaves 2 minterms
+layer = 1 mtl = 1  mtc = 3  mtr = 2 T
+U[0]: 10 nodes 1 leaves 3 minterms
+# Flow out of s: 4
+## Starting Phase 3 at time = 
+neW[1]: is the zero DD
+#### Stats for maximum_flow ####
+13 variables 3 of which x[i]
+time       = 
+phases     = 3
+layers     = 1
+FP iter.   = 3
+Maximum flow = 4
+E: 9 nodes 1 leaves 33 minterms
+F: 15 nodes 1 leaves 7 minterms
+cut: 12 nodes 1 leaves 4 minterms
