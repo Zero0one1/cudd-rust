@@ -116,3 +116,31 @@ loops.
 `nvars`), `Add::matrix_multiply`/`times_plus`/`triangle`,
 `Cudd::set_handler`, `Cudd::indices_to_cube`, the crate docs' "Errors"
 section, and the obj module docs ("Several managers").
+
+## Implemented (round 2, object layer only)
+
+The manager approved fixes in `cudd::obj`. They may deviate from C/C++ to fix
+bugs and UB; the C-style layer is unchanged. Tests: `cudd/tests/obj_usable.rs`
+(10 tests; `debug_check` and `check_keys` after every `Err` path), plus
+doctests on each new item.
+
+| Finding | Change |
+|---------|--------|
+| F5, F7 | **Argument checks.** These methods return `Err(CuddError::InvalidArg)` before calling C, instead of panicking with an internal index-out-of-bounds. The error handler is called, and the manager and its error code are unchanged. Methods: `permute` (BDD and ADD: one entry per variable, each a variable index); `eval` (BDD and ADD); `vector_compose`; `non_sim_compose`; `swap_variables` (equal lengths, no constants); `adj_permute_x`, `pick_one_minterm`, `split_set`, `matrix_multiply`/`times_plus`/`triangle` (no constants); `verify_sol`; `shortest_path`/`shortest_length` (weights, support); `bdd_compute_cube`/`add_compute_cube` (`phase` length); `shuffle_heap`/`zdd_shuffle_heap` (a real permutation); `xgty`, `xeqy`, `add_xeqy`, `dxygtdxz`, `dxygtdyz`, `inequality`, `disequality`, `walsh` (slice lengths); `compose` (index range; was `Err(Unexpected)`). The "Panics" doc sections are now "Errors" sections. **API change:** `Bdd::eval` and `Add::eval` return `Result`; 4 examples and 2 tests were updated. |
+| F6 | **`Zdd::count`** returns `Err(CuddError::InvalidArg)` when the count does not fit in `i32`. `InvalidArg` was chosen as the closest existing variant: the argument is too large for this function. It was a silent wrap (2^40 sets gave `Ok(0)`, and 2^32 − 1 sets gave a bogus out-of-memory error). `count_u64` and `count_double` are unchanged. |
+| F4 | **Mixed managers.** A new variant, `CuddError::DifferentManagers` ("Operands come from different manager."), is returned by every named method that returns a `Result`; the handler is called first. `partial_cmp` is `None`, and `<`, `<=`, `>`, `>=` are `false`; `==` stays `false`. The operators and the methods returning plain values (`leq`, `correlation`, `ite_constant`, ...) still panic, because they cannot return an error. `hamming` was left unchanged: a fix is pending on trans-v2-panic. |
+| F10 | **Iterators** in the new module `obj/iter.rs`: `Bdd::cubes()` yields `Vec<Option<bool>>`, `Add::cubes()` yields `(cube, value)`, and `Zdd::sets()` yields `Vec<u32>`. They wrap the C generators. Each iterator borrows the DD and holds the manager's borrow until it is dropped, so reordering or garbage collection cannot invalidate the generator's stack. Any other obj call during the iteration panics with the "manager is already in use" message. Clones and drops are queued, and are applied when the iterator is dropped. `usable_exact_cover` now uses `sets()` lazily. |
+| F12 | **`Display`** for `Zdd` (`{{0, 2}, {1}, {}}`) and for `Add` (its value if constant, otherwise `[0-1: 0.5, 1-0: 2]`). |
+| F15, F20 | **Re-exports** in `cudd::obj`: `CuddReorderingType`, `CuddErrorType`, `CuddHookType`, `CuddAggregationType`, `CuddValueType` and `DddmpVarInfoType`. |
+
+Rediscovered port bug. The first iterator test failed `debug_check`. A DD
+cloned during the iteration had its `Cudd_Ref` queued. When it was dropped
+after the iteration, the drop dereferenced it at once, before the queued ref
+had run. This is the `deref_node` ordering bug that trans-v2-panic e0db32f
+fixes ("obj: run queued refs before a direct deref"). The iterators work
+around it: their `Drop` applies the queued operations while the borrow is
+still held. `deref_node` itself was not edited.
+
+Not done (from the top 10): unsigned and `bool` argument types (6), counting
+helpers (7), ADD construction helpers (9), and error-code hygiene and
+`and_all` (10).

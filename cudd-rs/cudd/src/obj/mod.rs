@@ -34,8 +34,9 @@
 //! Beyond the C++ wrapper, the module stores and loads DDs with dddmp
 //! ([`Bdd::store`], [`Cudd::bdd_load`], [`StoreOptions`], [`LoadOptions`]) and
 //! has a few conveniences ([`Cudd::with_vars`], [`Cudd::zdd_empty_set_family`],
-//! [`Zdd::count_u64`], [`Bdd::is_tautology`]); see "Rust conveniences beyond
-//! cuddObj" in `src/obj/DESIGN_OBJ.md`.
+//! [`Zdd::count_u64`], [`Bdd::is_tautology`], the iterators [`Bdd::cubes`],
+//! [`Add::cubes`] and [`Zdd::sets`], and `Display` for all three DD types);
+//! see "Rust conveniences beyond cuddObj" in `src/obj/DESIGN_OBJ.md`.
 //!
 //! **Several managers.** DDs of different managers cannot be combined. The
 //! named methods that return a `Result` (`and`, `ite`, `swap_variables`, ...)

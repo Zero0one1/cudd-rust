@@ -100,6 +100,10 @@ methods of `cudd::obj` types: `BDD::ExistAbstract` is `Bdd::exist_abstract`.
   termination callback is resumed after the interrupted operation has cleaned up.
   Do not let them own a `Cudd` or a DD: that is an `Rc` cycle, and the manager is
   never freed.
+- **Iterating.** `f.cubes()` (BDD), `a.cubes()` (ADD, with values) and
+  `z.sets()` (ZDD) iterate lazily over cubes and sets. They hold the manager's
+  borrow until dropped, so collect them first if the loop body needs the
+  manager. `Bdd`, `Zdd` and `Add` implement `Display`.
 - **Output.** Printing methods write to the manager's stdout stream, which
   you can redirect with `set_stdout`. Methods with a `_to` suffix take an
   explicit writer.

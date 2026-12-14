@@ -33,3 +33,11 @@ Gates running (build --all-targets, doc --workspace, test --workspace with CUDD_
 ## 2026-12-14 04:07 UTC
 Status: DONE. Gates: build --workspace --all-targets 0 warnings; doc --workspace 0 warnings; test --workspace
 360 passed / 0 failed / 60 ignored. PROGRESS row V-usable + log line added. Next: cargo clean (worktree, scratch).
+
+## 2026-12-14 04:25 UTC  (round 2: implement fixes in obj)
+Done and committed: (1) argument checks -> Err(InvalidArg) (eval now returns Result), compose index;
+(2) Zdd::count overflow -> Err(InvalidArg); (3) CuddError::DifferentManagers for Result methods,
+partial_cmp None; (4) Bdd::cubes / Add::cubes / Zdd::sets holding the manager borrow, flushing queued
+refs on drop (rediscovered the deref_node ordering bug fixed on trans-v2-panic e0db32f); (5) Display for
+Zdd/Add, re-exports. Tests cudd/tests/obj_usable.rs (10). hamming() untouched (panic branch CD-115).
+Gates running; then PROGRESS log line, cargo clean.
