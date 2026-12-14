@@ -34,14 +34,6 @@ const DOCUMENTED_DIFFERENCES: &[(&str, &str, &str)] = &[
         "c",
         "Cudd_zddDivideF: same cuddZddGetCofactors2 dead-count defect in C, fixed in the port.",
     ),
-    (
-        "dump_blif",
-        "rust",
-        "PORT BUG: Cudd_DumpBlif names nodes by `address / sizeof(DdNode)` in hex; the port uses its small arena \
-         index (cudd/export.rs, plain_id), so without inames a node is named like an input (the constant node \
-         becomes `1`, the name of input 1) and the network read back computes another function.",
-    ),
-    ("dump_blif_body", "rust", "PORT BUG: same node-name collision as dump_blif (Cudd_DumpBlifBody)."),
 ];
 
 fn run(c: Vec<Check>, r: Vec<Check>) -> (Stats, Stats) {

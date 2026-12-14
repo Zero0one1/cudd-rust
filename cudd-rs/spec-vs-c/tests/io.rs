@@ -44,10 +44,11 @@ fn deviation_print_debug_zero() {
     strict("print_debug@zero");
 }
 
-/// Port bug reproducer (C passes): the port's BLIF node names collide with input names.
+/// Regression test for a fixed port bug: the port named BLIF nodes by their small
+/// arena index, so without inames a node (e.g. the constant, `1`) could be named
+/// like an input and the network read back computed another function.
 #[test]
-#[ignore = "PORT BUG: Rust Cudd_DumpBlif/DumpBlifBody node names collide with input names (see rust_port.rs)"]
-fn port_bug_dump_blif() {
+fn rust_dump_blif_regression() {
     let st = run_checks(&Cfg::from_env(), &ops_io::checks::<RustImpl>());
     for op in ["dump_blif", "dump_blif_body"] {
         let s = &st.ops[op];
