@@ -93,26 +93,36 @@ impl<'a> CFile<'a> {
 
     /// Reads the longest prefix accepted by `accept` (a state machine over
     /// the characters read so far), up to `width` characters.
+    /// For `%lf` this follows glibc's scanner: a hexadecimal float
+    /// (`0x1.8p1`) is accepted, and an exponent marker with no digits after
+    /// it (`1e`, `1e+`, `0x1p`) is consumed (see `parse_c_double`).
     fn scan_number(&mut self, width: usize, float: bool) -> Vec<u8> {
         let mut s: Vec<u8> = Vec::new();
         let mut seen_digit = false;
         let mut seen_dot = false;
         let mut seen_exp = false;
+        let mut hex = false;
         while s.len() < width {
             let c = match self.peek() {
                 Some(c) => c,
                 None => break,
             };
-            let ok = if (c == b'+' || c == b'-') && (s.is_empty() || (float && matches!(s.last(), Some(b'e' | b'E'))))
+            let exp_marker: &[u8] = if hex { b"pP" } else { b"eE" };
+            let ok = if (c == b'+' || c == b'-')
+                && (s.is_empty() || (float && s.last().is_some_and(|l| exp_marker.contains(l))))
             {
                 true
-            } else if c.is_ascii_digit() {
+            } else if float && !hex && (c == b'x' || c == b'X') && matches!(&s[..], b"0" | b"+0" | b"-0") {
+                hex = true;
+                seen_digit = false;
+                true
+            } else if c.is_ascii_digit() || (hex && !seen_exp && c.is_ascii_hexdigit()) {
                 seen_digit = true;
                 true
             } else if float && c == b'.' && !seen_dot && !seen_exp {
                 seen_dot = true;
                 true
-            } else if float && (c == b'e' || c == b'E') && seen_digit && !seen_exp {
+            } else if float && exp_marker.contains(&c) && seen_digit && !seen_exp {
                 seen_exp = true;
                 true
             } else {
@@ -301,7 +311,8 @@ impl<'a> CFile<'a> {
     }
 }
 
-/// Parses the text accepted by `%lf` (strtod syntax, decimal subset).
+/// Parses the text accepted by `%lf` (strtod syntax: decimal, hexadecimal,
+/// inf, nan).
 fn parse_c_double(text: &str) -> Option<f64> {
     let t = text.to_ascii_lowercase();
     let (neg, body) = match t.as_bytes().first() {
@@ -313,18 +324,124 @@ fn parse_c_double(text: &str) -> Option<f64> {
         f64::INFINITY
     } else if body == "nan" {
         f64::NAN
+    } else if let Some(h) = body.strip_prefix("0x") {
+        /* glibc consumes a dangling "p", "p+", "p-" and converts the
+        ** number before it. */
+        let h = h.trim_end_matches(['+', '-']).trim_end_matches('p');
+        parse_hex_double(h)?
     } else {
-        /* Drop a dangling exponent marker ("1e", "1e+"): glibc fails the
-        ** conversion in that case. */
-        if body.ends_with('e') || body.ends_with("e+") || body.ends_with("e-") {
-            return None;
-        }
+        /* A dangling exponent marker ("1e", "1e+", "1.5e-"): glibc's
+        ** scanner has consumed it and converts the number before it
+        ** (fscanf of "1e" stores 1.0 and returns 1). */
+        let body = body.trim_end_matches(['+', '-']).trim_end_matches('e');
         if body == "." || body.is_empty() {
             return None;
         }
         body.parse::<f64>().ok()?
     };
     Some(if neg { -v } else { v })
+}
+
+/// Hexadecimal float digits after "0x" (`h.hhhp[+-]d`), rounded to nearest
+/// even like strtod. `None` if there is no hex digit.
+fn parse_hex_double(h: &str) -> Option<f64> {
+    let (mant, exp) = match h.split_once('p') {
+        Some((m, e)) => (m, e),
+        None => (h, ""),
+    };
+    let (int_part, frac_part) = mant.split_once('.').unwrap_or((mant, ""));
+    if int_part.is_empty() && frac_part.is_empty() {
+        /* glibc: "0x." converts to 0 (the leading "0" counts as a digit
+        ** once a dot follows), "0x" alone is a matching failure. */
+        return if mant.contains('.') { Some(0.0) } else { None };
+    }
+    // Significant bits in a u128 (the top 4 bits stay free), the bits that
+    // do not fit folded into a sticky bit, and the binary exponent.
+    let mut m: u128 = 0;
+    let mut sticky = false;
+    let mut e2: i64 = 0;
+    for (k, c) in int_part.chars().chain(frac_part.chars()).enumerate() {
+        let d = c.to_digit(16)? as u128;
+        if m >> 120 == 0 {
+            m = (m << 4) | d;
+        } else {
+            sticky |= d != 0;
+            e2 += 4;
+        }
+        if k >= int_part.len() {
+            e2 -= 4;
+        }
+    }
+    if !exp.is_empty() {
+        let e: i64 = exp.parse::<i64>().unwrap_or(if exp.starts_with('-') { -100_000 } else { 100_000 });
+        e2 += e.clamp(-100_000, 100_000);
+    }
+    if m == 0 {
+        return Some(0.0);
+    }
+    if sticky {
+        m |= 1;
+    }
+    // Normalise to 64 significant bits (bit 63 set) with a sticky bit, then
+    // round to the 53 bits of a double (fewer for subnormals) by hand.
+    let lz = m.leading_zeros() as i64;
+    let shift = 128 - 64 - lz; // > 0: drop bits
+    let mut m64: u64;
+    if shift > 0 {
+        let dropped = m & ((1u128 << shift) - 1);
+        m64 = (m >> shift) as u64;
+        if dropped != 0 {
+            m64 |= 1;
+        }
+        e2 += shift;
+    } else {
+        m64 = (m << (-shift)) as u64;
+        e2 += shift;
+    }
+    // Value = m64 * 2^e2 with bit 63 of m64 set: unbiased exponent e2 + 63.
+    let unbiased = e2 + 63;
+    if unbiased > 1023 {
+        return Some(f64::INFINITY);
+    }
+    // Number of mantissa bits kept: 53 for normals, fewer for subnormals.
+    let keep = if unbiased >= -1022 { 53 } else { 53 - (-1022 - unbiased) };
+    if keep <= 0 {
+        // Below half the smallest subnormal (or exactly: rounds to even 0),
+        // unless keep == 0 and above the halfway point.
+        if keep == 0 && m64 > (1u64 << 63) {
+            return Some(f64::from_bits(1));
+        }
+        return Some(0.0);
+    }
+    let drop = 64 - keep;
+    let mut q = m64 >> drop;
+    let rem = m64 & ((1u64 << drop) - 1);
+    let half = 1u64 << (drop - 1);
+    if rem > half || (rem == half && q & 1 == 1) {
+        q += 1;
+    }
+    // q has `keep` bits (or keep + 1 after a carry); its value is
+    // q * 2^(e2 + drop). Build it exactly: q fits in 54 bits.
+    let scale = e2 + drop as i64;
+    Some(ldexp(q as f64, scale))
+}
+
+/// `q * 2^e` for an integer-valued `q` below 2^54, exact whenever the result
+/// is representable (scaled in steps so no intermediate overflows).
+fn ldexp(q: f64, e: i64) -> f64 {
+    let mut v = q;
+    let mut e = e;
+    while e > 1000 {
+        v *= 2f64.powi(1000);
+        e -= 1000;
+    }
+    while e < -1000 {
+        // q has at most 54 significant bits and the final result was already
+        // rounded to the subnormal grid, so these steps stay exact.
+        v *= 2f64.powi(-1000);
+        e += 1000;
+    }
+    v * 2f64.powi(e as i32)
 }
 
 impl DdManager {

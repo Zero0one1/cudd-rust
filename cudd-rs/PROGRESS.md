@@ -651,6 +651,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | V-auditr | (no C files; audit of cuddSymmetry/Linear/Group/Window/Exact/Genetic/Anneal, cuddReorder non-core, cuddInteract, mtrGroup/mtrBasic) | done (awaiting integrator) | Branch `trans-v2-auditr`. Line-by-line C/Rust audit of 144 C functions (reordering algorithms, group trees, interaction matrix). 3 core-fix commits: Cudd_MakeTreeNode MTR_MAXHIGH test (7f1ae3d), ddWindowConv2 one-level range (9e50f77), Mtr_ReadGroups isspace/NUL (393fb74). Tests: `difftest/tests/audit_reorder.rs` (8 tests), `support-difftest/tests/audit_mtr.rs`. Findings and C UB: Deviations/V-auditr. |
 | V-auditz | cuddZddReord/Symm/Lin/Group/Setop/Funcs/Isop/Port/Util/Count/Misc.c, ZDD parts of cuddTable.c, addMultiplicityGroups/zddVarsFromBddVars (cuddAPI.c) | done (awaiting integrator) | Branch `trans-v2-auditz`. Line-by-line C vs Rust audit of about 150 ZDD functions (cache tags, constants, permZ/invpermZ, counters, error paths). Two core-fixes: 4baf3f1 hook lists walked like C (same bug as stress e56faad / audit b7bfb69, found independently), e03fea3 addMultiplicityGroups past `dd->size` (C heap overflow, Rust panic). Lockstep probes in `difftest/tests/auditz_zdd.rs` (6 tests). New deviations under "V-auditz (ZDD audit, C vs Rust)". |
 | V-auditz-2 | (no C files; ZDD reordering coverage, harness) | done (awaiting integrator) | Branch `trans-v2-auditz`. `difftest::env_parse`: malformed `CUDD_DIFFTEST_SALT`/`SCALE`/`G4A_CACHE`/test env values panic instead of silently using the default (521b770; a hex salt used to mean 0). `ops_g4b::run_script` plus `difftest/tests/auditz_zdd_reorder.rs` (7 lockstep tests): nested/fixed/partial ZDD trees x 10 methods, RANDOM/RANDOM_PIVOT with trees, symmetry groups of 3 and 4 plus SymmSiftConv convergence, early stops (siftMaxVar, siftMaxSwap, expired time limit, termination callback with call counts), realignment with multiplicity 2/3 plus BDD-derived trees, cover ops with odd sizeZ. No C/Rust divergence. C defects under "V-auditz" (round 2). |
+| V-audit7 | (no C files; review of st, mtr, epd, util, cuddUtil (rest), cuddApa, cuddRead, cuddHarwell, cuddLevelQ, cuddInit, cuddExport; cuddPriority and the cuddZddUtil prints were already covered by G1b / AUDITZ) | done (awaiting integrator) | Branch `trans-v2-audit7` (from trans-v2 29083ec). Side-by-side reading by three helper agents plus C probes. Four core-fixes (Design issues): `Mtr_ReadGroups` separators, `%lf` hex floats and dangling exponents in the readers, `cstringstream` capacity and C strings, `util_file_search` fopen modes. Tests: `difftest/tests/audit7_util.rs` (C lockstep of 20 cuddUtil entry points no difftest reached, Srandom extreme seeds, out-of-nodes sweep of the cube/support/pick functions), `difftest/tests/audit7_readers.rs` (`%lf` tokens vs glibc), `support-difftest/tests/audit7_support.rs` (ReadGroups separators, APA exponential carry, cstringstream, util_file_search). Findings under Deviations/V-audit7. Journal `journal/audit7.md` |
 
 ## Golden tests (G7-tests)
 
@@ -1703,6 +1704,51 @@ before; the other differences found are already listed under G4a/G4b/V-gaps.
     sifting). Both are tested that way. A non-fixed leaf `(0,5)` under SYMM_SIFT_CONV loops
     forever in C and Rust.
 
+### V-audit7 (support libraries and remaining cudd files: review findings)
+Kept or not emulated (C undefined behaviour, process exit, assert, or misuse); none reachable
+from CUDD's own call paths with valid input unless noted:
+- New C defects (candidates for C_DEFECTS.md, both kept faithful):
+  - `Cudd_SubsetWithMaskVars` uses the results of `Cudd_Support` (cuddUtil.c:1701-1702) and
+    `Cudd_Cofactor` (:1717-1726) without a NULL check: C dereferences NULL when an allocation
+    fails, or with a constant mask variable (`Cudd_Cofactor(f, 0)` is NULL). The port returns
+    `None`. Pinned Rust-only by `audit7_subset_with_mask_vars_out_of_nodes_rust_only`;
+    `mvars > size` overflows `weight` in C, the port panics (CD-033 is the related index bug).
+  - `Cudd_ApaPrintExponential` loses the leading digit when rounding carries past it
+    (cuddApa.c:713-725: the carry goes to `decimal[first-1]`, `first` is not moved back):
+    9999999 with precision 1-6 prints "e+06", reachable through `Cudd_PrintSummary(mode 1)` for
+    counts 9999995-9999999. Pinned by `audit7_apa_exponential_carry_past_first_digit_matches_c`.
+  - `Mtr_MakeGroup` for a group that already exists nests a duplicate instead of returning it
+    (mtrGroup.c:203-207, contrary to its doc).
+- `Cudd_EpdCountMinterm` / `Cudd_EpdPrintMinterm` of an ADD that reaches the background leaf:
+  `EpdMultiply` on an `EpdMakeZero` value fails the assert at epd.c:172 (libcudd is built with
+  asserts); the port's `debug_assert!` panics in debug builds and returns the right count in
+  release builds.
+- `Mtr_PrintGroupedOrder` / `Mtr_PrintGroups` on a tree with an `MTR_TERMINAL` group: C asserts
+  (mtrGroup.c:691, :640-649, :571-605); the port's `debug_assert!` panics in debug builds and
+  prints in release builds (harness skip on trans-v2-g1b-assert).
+- `Cudd_bddPickArbitraryMinterms` with infinite minterm counts (e.g. n = 1100): C converts NaN
+  to int (cuddUtil.c:3936) and writes `string[INT_MIN]`; the port's `as i32` gives 0 and the
+  call returns `None`.
+- APA minterm functions and `Cudd_PrintSummary` with negative `nvars`: C writes out of bounds
+  (or exits on the allocation); the port panics. `Cudd_ApaPrintExponential` with precision
+  near INT_MAX: C overflows `first + precision` and prints ""; the port saturates.
+- `Cudd_EstimateCofactor` with i out of range and `Cudd_NextCube` after the end: C reads out of
+  bounds, the port panics.
+- `Cudd_addHarwell` with a negative entry or column count or a `colptr` past the entry count:
+  C exits from the allocator or reads out of bounds; the port returns an empty matrix or
+  panics. (The comment of the pending trans-v2-panic fix says C fails with CUDD_MEMORY_OUT; it
+  exits, the manager's handler is not used there.) Header bytes that are not UTF-8 are printed
+  lossily.
+- `Cudd_Init` with a huge `maxMemory` (e.g. `SIZE_MAX`): C cannot allocate the memory reserve,
+  prints "Unable to set aside memory" and then collects garbage before every new node chunk
+  (1884 vs 3 collections on a test loop). The port always has the reserve; allocation failure
+  is not observable in safe Rust and depends on the machine.
+- `st` tables with a NaN or negative `grow_factor`: C exits from the allocator; the port keeps
+  one bin or panics.
+- No divergence found: st (hashing, rehash order, foreach with delete, generators), mtrBasic,
+  the rest of mtrGroup, util_qsort, cfmt, epd arithmetic and printing, cuddApa (rest),
+  cuddUtil (rest; Cudd_Random bit-exact), cuddLevelQ, cuddInit (rest), cuddExport.
+
 ## Design issues
 
 - PERF2 fix in G2's `cudd/src/cudd/window.rs` (`5b9fde0`): `cuddWindowReorder` ran the `#ifdef DD_DEBUG`
@@ -1883,6 +1929,38 @@ before; the other differences found are already listed under G4a/G4b/V-gaps.
 - V-auditz core-fix (e03fea3, G4a file `api_zdd.rs`): `addMultiplicityGroups` no longer panics
   when tree nodes reach past `dd->size` (C heap overflow); see Deviations/V-auditz.
 
+- V-audit7 core-fix (`Mtr_ReadGroups` separators): C reads the group file with
+  `fscanf("%d %d %s")`, so every C `isspace` byte separates tokens, including the vertical tab;
+  and it uses the flag token as a C string, so a NUL inside it ends it. The port's scanner used
+  `is_ascii_whitespace` (no `\v`) and checked the whole token: `"0 2\vD"` and `"0 2 D\0F"` were
+  rejected where C builds the group. Now `c_isspace` and the token is cut at the first NUL
+  (mtr/group.rs). Regression `support-difftest/tests/audit7_support.rs`
+  (`audit7_mtr_read_groups_separators_match_c`, fails before the fix).
+- V-audit7 core-fix (`%lf` in the readers, `Cudd_addRead` / `Cudd_addHarwell`): glibc's scanner
+  accepts hexadecimal floats (`0x1p3` = 8, `0X1.8P1` = 3, `0x.` = 0) and, for a dangling
+  exponent (`1e`, `1.5e+`, `0x1p-`), consumes the marker and converts the number before it
+  (returns 1). The port rejected both (its comment claimed glibc fails the conversion). Now
+  `scan_number` follows glibc's prefix rules and `parse_c_double` converts hex floats with
+  round-to-nearest-even, including long mantissas and subnormals (read.rs). Regression
+  `difftest/tests/audit7_readers.rs` (random number tokens vs glibc `fscanf`, 3023 cases at the
+  default scale; fails before the fix).
+- V-audit7 core-fix (`cstringstream`): C keeps `capacity` apart from `inUse`, so after a shrink
+  or `clearStringStream` growing again within the capacity brings the old bytes back; `copy`
+  uses `strncpy` (bytes after a NUL become 0); `stringFromStringStream` is a C string (ends at
+  the first NUL); `appendStringStringStream` uses `strlen`. The port's `Vec` zero-filled, cloned
+  and returned everything. Now `CStringStream` keeps the allocated bytes and an `in_use`
+  count (util/cstringstream.rs). CUDD itself only appends ASCII (`Cudd_FactoredFormString`), so
+  only direct users of `cudd::util::CStringStream` saw this. Bytes beyond the old capacity are
+  0 (uninitialised in C); non-UTF-8 bytes are replaced in the returned `String`. Regression
+  `audit7_cstringstream_matches_c` (support-difftest/tests/audit7_support.rs, fails before
+  the fix) and the unit test.
+- V-audit7 core-fix (`util_file_search` modes): the library is built without `UNIX`, so C's
+  `check_file` tries `fopen(filename, mode)`. The port opened every mode other than "w"/"a"
+  read-only: "r+" succeeded on a read-only file, "w+"/"wb" neither created nor truncated, an
+  invalid mode ("q", "") succeeded. Now the mode is read like glibc's `fopen` (r/w/a, then `+`
+  and `x`) (util/strings.rs). CUDD does not call it. Regression
+  `audit7_util_file_search_modes_match_c` (support-difftest/tests/audit7_support.rs, fails
+  before the fix).
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
@@ -2512,3 +2590,12 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   (bddFixTree stale low after realignment, refined RANDOM_PIVOT/SYMM_SIFT_CONV tree conditions).
   `cargo test --workspace`: 359 passed, 0 failed, 0 warnings; difftest with CUDD_DIFFTEST_SALT=91827364:
   75 passed; `cargo doc --workspace --no-deps`: 0 warnings.
+- 2026-12-14 V-audit7 (branch trans-v2-audit7, 26957ab, 14d16a7, 1571204, 72923d1): review of
+  st, mtr, epd, util, cuddUtil (rest), cuddApa, cuddRead, cuddHarwell, cuddLevelQ, cuddInit,
+  cuddExport. Four core-fixes (ReadGroups separators, `%lf` hex/dangling exponent, cstringstream,
+  util_file_search modes), each with a C lockstep test that fails before the fix. audit7_util:
+  8360 results per default run (83 600 at scale 10, salts 1, 2, 3, 77), out-of-nodes sweep 585
+  cases; audit7_readers: 3023 tokens (60k at scale 20, salts 1-5); audit7_support: 3014
+  ReadGroups inputs, 1773 APA cases, 6093 cstringstream steps, 42 file-search cases. Gates:
+  build and rustdoc 0 warnings; `cargo test --workspace` 368 passed; `cargo test -p difftest
+  -p support-difftest` at fresh salt 717171: 84 passed.
