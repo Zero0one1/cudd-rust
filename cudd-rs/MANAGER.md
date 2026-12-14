@@ -451,6 +451,11 @@ rules, gates, hazards, conflict-avoidance).
   command gets a timeout with no self-matching pgrep wait loops (SAN and GAPS each left one running for hours). Told all 7 running agents.
   Re-created the cron tick (fc8cfdb5) with a hang-check step. The final synthesis agent will also back-fill journals for finished agents
   from PROGRESS, MANAGER and git logs.
+- 01:58 **STRESS done** (321k, about 4.8 h): 6 regimes C-vs-Rust: memory pressure, autodyn inside operations (19 methods × 20 salts), timeouts,
+  large problems (20 runs, Rust faster on 16/20, 20–50% less RSS), hooks/veto, threads. 1 port bug fixed (e56faad: C walks the live hook list),
+  13 C defects (GC veto during reordering corrupts dead counts, SolveEqn/addResidue/PermuteRecur leaks, CharToVect uninitialised free,
+  local-cache resize hash mismatch, …). The branch predates G4b (ZDD reordering was a stub there), so it was sent back to merge trans-v2,
+  extend run_hooks to the ZDD reordering code, and add a ZDD stress regime. Ran stress-scratch-targets.py (450 MB).
 
 ## Lessons (verification)
 - Bigger, realistic workloads catch what small random lockstep sweeps miss (WINDOW_CONV debug pass: identical results, different
