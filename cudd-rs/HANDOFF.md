@@ -34,14 +34,22 @@ do I continue" page. History is in `MANAGER.md` (events, lessons, usage), per-ag
   nondeterministic in C itself. Linear sifting changes what node indices mean (`Cudd_Eval` on the
   original assignment differs, in C too; see the README caveat).
 
-## 2. Open questions for the user (unanswered as of 06:45)
+## 2. User decisions of 2026-12-14 (~08:50 UTC) and what was done
 
-1. crates.io name: `cudd` is taken; the proposal is package `cudd-rs` with lib name `cudd`.
-2. Should the C defect catalogue be written up as upstream-ready reports? (Never contact external
-   services without the user's OK.)
-3. Should the stale agent branches on the remote be deleted?
-4. Wording of the copyright line ("the cudd-rust authors").
-5. Review of the draft `FAILURE_ANALYSIS.md` (2025 attempt vs 2026), which is marked DRAFT.
+1. crates.io name: approved. Package `cudd-rs`, lib name `cudd` (merge 2ede209). Not published.
+2. Upstream reports: write each as an md file first, the user reviews. Done: 146 drafts in
+   `upstream_reports/` (index and decisions in `upstream_reports/README.md`). **Nothing sent; the user
+   decides where and whether.** The catalogue corrections found while writing are in
+   `journal/upstream-{a,b,c}.md` and are NOT yet applied to `C_DEFECTS*.md`.
+3. Stale remote branches: approved. The 23 merged 2025 `claude/*` branches were deleted;
+   `claude/update-translation-plan-01AnEJ7MqgPxFQ2cQBbYqb1R` was kept (not merged into main: v0.6.0 perf doc).
+4. Copyright line "the cudd-rust authors": approved as is.
+5. FAILURE_ANALYSIS.md: the user asked whether harness, task design, workflow, task validation and
+   other aspects were causes. Revised (merge 2720c14): new §4 "Causes by dimension". Still DRAFT for
+   review. Two questions only the user can answer: whether the user chose the options in the 2025
+   "Approve" commits, and whether the 2025 cloud sessions had a C compiler.
+
+Also: VERIFICATION.md / EXPERIMENT.md / README "pending" markers resolved (merge 76f04a5).
 
 ## 3. Follow-ups (not started)
 
@@ -54,6 +62,8 @@ do I continue" page. History is in `MANAGER.md` (events, lessons, usage), per-ag
   construction helpers, and clearing the error code between calls.
 - A quiet-machine re-run of `bench` (the PERF3 numbers were taken under load 40–67).
 - The dddmp CNF ids ≥ 2^30 truncation (CD-124(c), port-only, low).
+- Apply the upstream agents' catalogue corrections to `C_DEFECTS*.md` (journals upstream-a/b/c), and
+  catalogue the new C issues listed at the end of `upstream_reports/README.md`.
 
 ## 4. How the work was run (and how to resume it)
 
