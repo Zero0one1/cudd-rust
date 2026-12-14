@@ -67,3 +67,12 @@ Worktree .temp/wt/synth, branch trans-v2-synth (from trans-v2 ab10b4b). Docs onl
   cudd-rs/README (87af362): capi row notes the valgrind find.
 - Pending for the 05:15 pass: META, AUDITC2, MUT2, SWEEP, PANIC r3, PERF3, USABLE r2, APPDIFF; merge states.
 - Not done (manager judgement): lib.rs line 1 "100% safe" (cudd crate only; CLAIMS_REVIEW item 4).
+
+## 2026-12-14 04:26 UTC: decisions from the coordinator, early part of the final pass
+- lib.rs (a4c3858): scoped the "100% safe" claim to the cudd crate (cudd-capi uses unsafe; tested, not proven).
+  cargo doc -p cudd --no-deps: 0 warnings; cargo clean afterwards.
+- PANIC done (74c0ec6): §15 filled in; new P-30 (OOM handler on failed big allocations b0e6cb5; dddmp .nvars
+  renumbering fc1972e); addendum CD-146 (cuddAddIte.c:484), CD-147 (cuddGroup.c:1630).
+- AUDITC2 done (c144291): 0 port bugs; rediscovered CD-087 (2nd trigger), CD-003, AUDIT's debug overflow; missed
+  the hook walk -> added to rediscovery lesson (VERIFICATION (g) 9, EXPERIMENT).
+- Commits 7595233, 486f844, a930747, 26e639c. Waiting until ~05:12 for the merge-state update.
