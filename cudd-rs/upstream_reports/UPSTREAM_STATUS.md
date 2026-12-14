@@ -65,7 +65,7 @@ Checked 2026-12-14 by agent UPCHECK (process and dead ends: `../journal/upcheck.
      (`cuddExact.c:836`) and stores through NULL.
    - The report's own `check.c` segfaults on 4.0.0 (n = 5, seed 7). 3.0.0 completes it.
    - Our diff, with hunk 3 rebased on the new context, removes the crash and the non-optimal results on
-     4.0.0: 0 of 1000 (n = 5) and 0 of 500 (n = 6) not optimal.
+     4.0.0: 0 of 1000 (n = 5), 0 of 500 (n = 6) and 0 of 200 (n = 7) not optimal.
    - The report should lead with the 4.0.0 crash.
 4. **dddmp (19 reports, plus the dddmp site of CD-044):** these belong to `cuddorg/dddmp`, which was not
    checked. To check them we need permission to clone that repository.
@@ -172,7 +172,7 @@ where it shows the defect.
 | [CD-072](CD-072.md) | STILL PRESENT | repro: same output on 4.0.0 (ASan/UBSan) | yes | related: PR #59 (uninitialised reads in ddFindNodeHiLo; tests changed) |
 | [CD-073](CD-073.md) | STILL PRESENT | repro: same output on 4.0.0 (plain) | yes |  |
 | [CD-074](CD-074.md) | STILL PRESENT | repro: heap-buffer-overflow still reported on 4.0.0 (ASan) | yes | only the array_hash overflow (CD-014, fixed by 3a41765) disappeared from the output; PR #81 found the wheel[numvars-1] bug and changed the test instead |
-| [CD-075](CD-075.md) | CHANGED | partial fix d49b14d (PR #100, merged 2025-12-04): skip test reads subtables[j+lower] | no (hunk 3: context now j+lower) | subtables[-1] read gone, but 4.0.0 now crashes: the skip leaves out other variables, more subsets than the getMatrix block (sized with size - unused) are stored, and updateEntry overflows the heap (cuddExact.c:836) and then stores through NULL. check.c segfaults at n = 5 (seed 7). 3.0.0 does not crash there. Non-optimal orders: not addressed. Our diff (hunk 3 rebased on j+lower) fixes the crash and the non-optimality on 4.0.0 (n=5: 0/1000, n=6: 0/500). Report must be rewritten for 4.0.0. |
+| [CD-075](CD-075.md) | CHANGED | partial fix d49b14d (PR #100, merged 2025-12-04): skip test reads subtables[j+lower] | no (hunk 3: context now j+lower) | subtables[-1] read gone, but 4.0.0 now crashes: the skip leaves out other variables, more subsets than the getMatrix block (sized with size - unused) are stored, and updateEntry overflows the heap (cuddExact.c:836) and then stores through NULL. check.c segfaults at n = 5 (seed 7). 3.0.0 does not crash there. Non-optimal orders: not addressed. Our diff (hunk 3 rebased on j+lower) fixes the crash and the non-optimality on 4.0.0 (n=5: 0/1000, n=6: 0/500, n=7: 0/200). Report must be rewritten for 4.0.0. |
 | [CD-076](CD-076.md) | STILL PRESENT | repro: same output on 4.0.0 (plain) | yes | tests/cuddZddSymm.test.cpp:316 requires 1, consistent with the documentation fix |
 | [CD-077](CD-077.md) | STILL PRESENT | repro: same output on 4.0.0 (plain) | yes | ~20 upstream tests (cuddZddLin.test.cpp, cuddZddReord.test.cpp) require zddReduceHeap(LINEAR[_CONVERGE]) == 1: option 1 breaks them, option 2 (map to sifting) does not |
 | [CD-078](CD-078.md) | STILL PRESENT | repro: same output on 4.0.0 (plain) | yes |  |
