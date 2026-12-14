@@ -1,8 +1,8 @@
 # V-stress journal (branch trans-v2-stress, worktree .temp/wt/stress)
 
-**Current status (2026-12-14 03:21 UTC, round 3 done):** the stress_timeout oracle is fixed
-(a3f132b) on top of the origin/trans-v2 merge (fb95152). `cargo test --workspace` (debug):
-398 passed, 0 failed; 0 warnings. Reported, then `cargo clean`. Nothing pushed.
+**Current status (round 3 + rustdoc gate, done):** the stress_timeout oracle is fixed (a3f132b),
+and the rustdoc links in stress/mod.rs are fixed, so \`cargo doc --workspace --no-deps\` has 0
+warnings. Tests: 398/0 in debug. Nothing pushed; \`cargo clean\` done.
 
 Resume notes:
 - Triage tools are in `.temp/scratch-stress/`: the instrumented C library `cinstr/`, logs, and
@@ -177,3 +177,11 @@ ZDD regimes (9a2661f):
 - `cargo test --workspace` (debug): 398 passed, 0 failed. The log is in
   `.temp/scratch-stress/r3-test-debug.log`.
 - Workspace build: 0 warnings. Next: `cargo clean` (disk rule).
+
+## 2026-12-14 03:21 UTC — rustdoc gate
+
+- `cargo doc --workspace --no-deps` (run from a clean target) gave 4 warnings here; the integrator
+  saw 5. All were unresolved intra-doc links in `difftest/src/stress/mod.rs`: `dd`, `dd::Dd`,
+  `work` and `regimes`. `cfg` "resolved", most likely to the built-in `cfg` macro.
+- Fix: explicit `crate::stress::...` link targets. The rerun of `cargo doc --workspace --no-deps`
+  printed no warnings. Then `cargo clean`.

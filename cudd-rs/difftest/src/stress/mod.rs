@@ -3,15 +3,15 @@
 //! The other difftest runners use small variable counts, a generous memory
 //! budget and (mostly) no reordering. This module adds:
 //!
-//! * [`cfg`]: a thread-local configuration applied by the `CSide`/`RSide`
+//! * [`cfg`](crate::stress::cfg): a thread-local configuration applied by the `CSide`/`RSide`
 //!   constructors, so that every existing runner can be executed with
 //!   automatic reordering inside its operations, node/memory limits,
 //!   logging (and vetoing) GC/reordering hooks, and reference checks before
 //!   `Cudd_Quit`;
-//! * [`dd`]: one interface ([`dd::Dd`]) over C and Rust, used by
-//! * [`work`]: structured workloads (adders, multipliers, queens, random
+//! * [`dd`](crate::stress::dd): one interface ([`Dd`](crate::stress::dd::Dd)) over C and Rust, used by
+//! * [`work`](crate::stress::work): structured workloads (adders, multipliers, queens, random
 //!   CNF, a mixed stream of BDD/ADD operations), and
-//! * [`regimes`]: limit runs (failing midway, compared with C), timeout runs
+//! * [`regimes`](crate::stress::regimes): limit runs (failing midway, compared with C), timeout runs
 //!   (oracle-checked), fingerprints.
 //!
 //! Tests: `difftest/tests/stress_*.rs`; large problems: the `stress` binary.
