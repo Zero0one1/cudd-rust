@@ -1,10 +1,10 @@
 # AUDIT2 journal (branch trans-v2-audit2, worktree .temp/wt/audit2)
 
-Status (top lines = where I am): starting. Plan: (1) systematic cache-tag
-table C vs Rust for all target files; (2) side-by-side read of terminal
-cases, retry loops, ref/deref on failure; (3) lockstep tests in
-difftest/tests/audit2_algo.rs; (4) core-fix for real bugs; (5) PROGRESS
-"V-audit2" row; report.
+Status (top lines = where I am): cache-tag table done (140/140 calls match);
+side-by-side read done (3 helper agents + spot checks); 2 core-fixes
+(08ac7a0 negative n, DUPLICATE of trans-v2-panic's fix, integrator keeps
+one; 046df70 Decreasing caches interrupted NULL, new). Now: final runs of
+difftest/tests/audit2_algo.rs, then PROGRESS "V-audit2" row, gates, report.
 
 ## 2026-12-14T02:00Z  start
 
@@ -12,3 +12,33 @@ Targets: cuddBddAbs, cuddAndAbs, cuddBddIte (non-core), cuddCompose,
 cuddGenCof, cuddSat, cuddBddCorr, cuddEssent, cuddCof, cuddClip,
 cuddLiteral; then G3: cuddAddApply, cuddAddAbs, cuddAddIte, cuddAddNeg,
 cuddAddFind, cuddBridge, cuddMatMult. 15.7k C lines.
+
+## 2026-12-14T02:30Z  findings so far
+
+- Cache tags: extracted every cuddCacheLookup*/Insert*/ConstantLookup call
+  per function in the 18 files (C 140, Rust 140); tags, operand order and
+  the `ref != 1` insert conditions match, including the dynamic tags (clip
+  direction, clip-abs UP/DOWN, addApply operator -> CacheOp, RoundOff,
+  MMRecur) and Cudd_addEvalConst's lookup3/insert2 mismatch (mirrored).
+- 08ac7a0 core-fix: n < 0 in Cudd_bdd/addSwapVariables, Cudd_SetVarMap
+  panicked (C loops zero times). NOTE: duplicates the fix on
+  trans-v2-panic (see .temp/briefs/PENDING_FIXES.md); kept as the
+  coordinator asked, the integrator keeps one.
+- 046df70 core-fix: Cudd_Decreasing inserted nothing when the recursion was
+  interrupted; C inserts the NULL (cache-insertion counter differs). Test
+  audit2_decreasing_interrupted_caches_null fails without the fix (C 1-2
+  more insertions in 8/8 seeds), passes with it.
+- Agents' side-by-side reading: group A (abs, and_abs, ite non-core,
+  compose, cof, literal, clip) and C (G3 ADD files): no new divergences;
+  group B (gen_cof, sat, corr, essent): the Decreasing one above; the rest
+  are mirrored C defects already documented.
+- Low-confidence (C UB, newly noted): nz > z.len() is truncated in
+  add_matrix_multiply but panics in add_triangle/add_times_plus.
+- Dead end: NonSimCompose with vector[i] = x(i+1) differed C vs Rust under
+  salts. Diagnosis: C's own result changes after cuddCacheFlush in 95/480
+  calls (cache-key defect, already in PROGRESS g1b/g1a-flake). Test now uses
+  a conflict-free vector (no image is itself substituted).
+- Lessons: AddOuterSum (unchecked NULL) and Cudd_addLog on a failed
+  cuddUniqueConst are C UB under fault injection; pre-create constants,
+  exclude OuterSum. Limit variants set maxLive themselves, so the free-list
+  cut never makes them fail.

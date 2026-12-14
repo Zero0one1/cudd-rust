@@ -66,6 +66,7 @@ extern "C" {
     fn Cudd_EquivDC(dd: *mut CMgr, f: *mut CNode, g: *mut CNode, d: *mut CNode) -> c_int;
     fn Cudd_bddLeqUnless(dd: *mut CMgr, f: *mut CNode, g: *mut CNode, d: *mut CNode) -> c_int;
     fn Cudd_bddExistAbstract(dd: *mut CMgr, f: *mut CNode, c: *mut CNode) -> *mut CNode;
+    fn Cudd_bddAndAbstract(dd: *mut CMgr, f: *mut CNode, g: *mut CNode, c: *mut CNode) -> *mut CNode;
     fn Cudd_bddMakePrime(dd: *mut CMgr, cube: *mut CNode, f: *mut CNode) -> *mut CNode;
     fn Cudd_bddMaximallyExpand(dd: *mut CMgr, lb: *mut CNode, ub: *mut CNode, f: *mut CNode) -> *mut CNode;
     fn Cudd_bddLargestPrimeUnate(dd: *mut CMgr, f: *mut CNode, phase: *mut CNode) -> *mut CNode;
@@ -125,6 +126,12 @@ extern "C" {
     fn Cudd_addNor(dd: *mut CMgr, f: *mut *mut CNode, g: *mut *mut CNode) -> *mut CNode;
     fn Cudd_addXor(dd: *mut CMgr, f: *mut *mut CNode, g: *mut *mut CNode) -> *mut CNode;
     fn Cudd_addXnor(dd: *mut CMgr, f: *mut *mut CNode, g: *mut *mut CNode) -> *mut CNode;
+
+    fn Cudd_SubsetCompress(dd: *mut CMgr, f: *mut CNode, nvars: c_int, t: c_int) -> *mut CNode;
+    fn Cudd_SupersetCompress(dd: *mut CMgr, f: *mut CNode, nvars: c_int, t: c_int) -> *mut CNode;
+    fn Cudd_addNonSimCompose(dd: *mut CMgr, f: *mut CNode, v: *mut *mut CNode) -> *mut CNode;
+    fn Cudd_bddAdjPermuteX(dd: *mut CMgr, f: *mut CNode, x: *mut *mut CNode, n: c_int) -> *mut CNode;
+    fn Cudd_bddConstrainDecomp(dd: *mut CMgr, f: *mut CNode) -> *mut *mut CNode;
 }
 
 /// Number of variables.
@@ -193,7 +200,9 @@ mod ix {
     pub const QCUBE: usize = EPS + 1;
     /// A[1] + 1: an ADD without zero leaves (ScalarInverse succeeds).
     pub const ANZ: usize = QCUBE + 1;
-    pub const LEN: usize = ANZ + 1;
+    /// The N ADD projection functions.
+    pub const AV: usize = ANZ + 1;
+    pub const LEN: usize = AV + super::N;
 }
 
 /// Random operands, as truth/value tables over N variables.
@@ -293,14 +302,41 @@ enum Op {
     ALog(usize),
     AScalarInv(usize),
     AEqualSupNorm(usize, usize, f64),
+    SubsetCompress(usize, i32),
+    SupersetCompress(usize, i32),
+    /// Cudd_addNonSimCompose(f, vector) with vector[i] = ADD variable nonsim_image(i).
+    NonSimCompose(usize),
+    /// Cudd_bddAdjPermuteX(f, vars[0..6], 6).
+    AdjPermuteX(usize),
+    /// Cudd_addSwapVariables(f, vars[0..3], vars[3..6], 3).
+    AddSwap(usize),
+    /// Cudd_bddConstrainDecomp(f): N BDDs, described and released inside.
+    ConstrainDecomp(usize),
 }
 
 /// Whether the node result of `op` is an ADD (compared by leaf values).
+/// Clipping results depend on the computed-table contents (entries computed
+/// at any depth are reused; documented under Deviations/G1b), hence on node
+/// addresses, in C even from run to run. These ops are compared through
+/// `clip_check` (NULL status and the approximation bound), not strictly.
+fn is_clip(op: &Op) -> bool {
+    matches!(op, Op::ClipAnd(..) | Op::ClipAndAbs(..))
+}
+
 fn add_result(op: &Op) -> bool {
     use Op::*;
     matches!(
         op,
-        AIthBit(..) | ARound(..) | AOuterSum(..) | AFindMax(_) | AFindMin(_) | AApply(..) | ALog(_) | AScalarInv(_)
+        AIthBit(..)
+            | ARound(..)
+            | AOuterSum(..)
+            | AFindMax(_)
+            | AFindMin(_)
+            | AApply(..)
+            | ALog(_)
+            | AScalarInv(_)
+            | NonSimCompose(_)
+            | AddSwap(_)
     )
 }
 
@@ -383,6 +419,11 @@ impl CS {
             let nz = Cudd_addApply(dd, Cudd_addPlus, s.p[ix::A + 1], ffi::Cudd_ReadOne(dd));
             ffi::Cudd_Ref(nz);
             s.p.push(nz);
+            for i in 0..N {
+                let v = Cudd_addIthVar(dd, i as c_int);
+                ffi::Cudd_Ref(v);
+                s.p.push(v);
+            }
             assert_eq!(s.p.len(), ix::LEN);
             let mut x: Vec<*mut CNode> = (0..3).map(|i| s.p[i]).collect();
             let mut y: Vec<*mut CNode> = (3..6).map(|i| s.p[i]).collect();
@@ -572,6 +613,35 @@ impl CS {
             ALog(f) => self.node(Cudd_addMonadicApply(dd, Cudd_addLog, p[f]), String::new()),
             AScalarInv(f) => self.node(Cudd_addScalarInverse(dd, p[f], p[ix::EPS]), String::new()),
             AEqualSupNorm(f, g, t) => Res::Scalar(Cudd_EqualSupNorm(dd, p[f], p[g], t, 0).to_string()),
+            SubsetCompress(f, t) => self.node(Cudd_SubsetCompress(dd, p[f], N as c_int, t), String::new()),
+            SupersetCompress(f, t) => self.node(Cudd_SupersetCompress(dd, p[f], N as c_int, t), String::new()),
+            NonSimCompose(f) => {
+                let mut v: Vec<*mut CNode> = (0..N).map(|i| p[ix::AV + nonsim_image(i)]).collect();
+                self.node(Cudd_addNonSimCompose(dd, p[f], v.as_mut_ptr()), String::new())
+            }
+            AdjPermuteX(f) => {
+                let mut x: Vec<*mut CNode> = p[..6].to_vec();
+                self.node(Cudd_bddAdjPermuteX(dd, p[f], x.as_mut_ptr(), 6), String::new())
+            }
+            AddSwap(f) => {
+                let mut x: Vec<*mut CNode> = p[..3].to_vec();
+                let mut y: Vec<*mut CNode> = p[3..6].to_vec();
+                self.node(Cudd_addSwapVariables(dd, p[f], x.as_mut_ptr(), y.as_mut_ptr(), 3), String::new())
+            }
+            ConstrainDecomp(f) => {
+                let v = Cudd_bddConstrainDecomp(dd, p[f]);
+                if v.is_null() {
+                    return Res::Node(None, "decomp".into());
+                }
+                let mut out = Vec::new();
+                for i in 0..N {
+                    let n = *v.add(i);
+                    out.push(self.describe(n, false));
+                    ffi::Cudd_RecursiveDeref(dd, n);
+                }
+                free(v as *mut c_void);
+                Res::Scalar(out.join(" | "))
+            }
         }
     }
 
@@ -616,6 +686,26 @@ impl CS {
         if let Res::Node(Some(n), _) = r {
             ffi::Cudd_RecursiveDeref(self.dd, n);
         }
+    }
+
+    /// NULL status of a clipping result and whether it respects its bound
+    /// (under-approximation for direction 0, over-approximation otherwise).
+    unsafe fn clip_check(&mut self, op: &Op, r: &Res<*mut CNode>) -> String {
+        let Res::Node(Some(res), _) = r else {
+            return "clip NULL".into();
+        };
+        let dd = self.dd;
+        let p = &self.p;
+        let (exact, dir) = match *op {
+            Op::ClipAnd(f, g, _, dir) => (ffi::Cudd_bddAnd(dd, p[f], p[g]), dir),
+            Op::ClipAndAbs(f, g, _, dir) => (Cudd_bddAndAbstract(dd, p[f], p[g], p[ix::QCUBE]), dir),
+            _ => unreachable!(),
+        };
+        assert!(!exact.is_null(), "exact counterpart of {op:?} failed");
+        ffi::Cudd_Ref(exact);
+        let ok = if dir == 0 { ffi::Cudd_bddLeq(dd, *res, exact) } else { ffi::Cudd_bddLeq(dd, exact, *res) };
+        ffi::Cudd_RecursiveDeref(dd, exact);
+        format!("clip bound {}", if ok != 0 { "ok" } else { "VIOLATED" })
     }
 
     unsafe fn text(&self, r: &Res<*mut CNode>, add: bool) -> String {
@@ -705,6 +795,11 @@ impl RS {
         let nz = s.dd.add_apply(DdAop::Plus, s.p[ix::A + 1], one).unwrap();
         s.dd.ref_(nz);
         s.p.push(nz);
+        for i in 0..N {
+            let v = s.dd.add_ith_var(i as i32).unwrap();
+            s.dd.ref_(v);
+            s.p.push(v);
+        }
         assert_eq!(s.p.len(), ix::LEN);
         let x: Vec<DdNode> = (0..3).map(|i| s.p[i]).collect();
         let y: Vec<DdNode> = (3..6).map(|i| s.p[i]).collect();
@@ -959,6 +1054,38 @@ impl RS {
                 self.node(r, e())
             }
             AEqualSupNorm(f, g, t) => Res::Scalar(self.dd.equal_sup_norm(p[f], p[g], t, 0).to_string()),
+            SubsetCompress(f, t) => {
+                let r = self.dd.subset_compress(p[f], N as i32, t);
+                self.node(r, e())
+            }
+            SupersetCompress(f, t) => {
+                let r = self.dd.superset_compress(p[f], N as i32, t);
+                self.node(r, e())
+            }
+            NonSimCompose(f) => {
+                let v: Vec<DdNode> = (0..N).map(|i| p[ix::AV + nonsim_image(i)]).collect();
+                let r = self.dd.add_non_sim_compose(p[f], &v);
+                self.node(r, e())
+            }
+            AdjPermuteX(f) => {
+                let r = self.dd.bdd_adj_permute_x(p[f], &p[..6], 6);
+                self.node(r, e())
+            }
+            AddSwap(f) => {
+                let r = self.dd.add_swap_variables(p[f], &p[..3], &p[3..6], 3);
+                self.node(r, e())
+            }
+            ConstrainDecomp(f) => match self.dd.bdd_constrain_decomp(p[f]) {
+                None => Res::Node(None, "decomp".into()),
+                Some(v) => {
+                    let mut out = Vec::new();
+                    for n in v {
+                        out.push(self.describe(n, false));
+                        self.dd.recursive_deref(n);
+                    }
+                    Res::Scalar(out.join(" | "))
+                }
+            },
         }
     }
 
@@ -998,6 +1125,24 @@ impl RS {
         if let Res::Node(Some(n), _) = r {
             self.dd.recursive_deref(n);
         }
+    }
+
+    /// See `CS::clip_check`.
+    fn clip_check(&mut self, op: &Op, r: &Res<DdNode>) -> String {
+        let Res::Node(Some(res), _) = r else {
+            return "clip NULL".into();
+        };
+        let p = &self.p;
+        let (exact, dir) = match *op {
+            Op::ClipAnd(f, g, _, dir) => (self.dd.bdd_and(p[f], p[g]), dir),
+            Op::ClipAndAbs(f, g, _, dir) => (self.dd.bdd_and_abstract(p[f], p[g], p[ix::QCUBE]), dir),
+            _ => unreachable!(),
+        };
+        let exact = exact.unwrap_or_else(|| panic!("exact counterpart of {op:?} failed"));
+        self.dd.ref_(exact);
+        let ok = if dir == 0 { self.dd.bdd_leq(*res, exact) } else { self.dd.bdd_leq(exact, *res) };
+        self.dd.recursive_deref(exact);
+        format!("clip bound {}", if ok != 0 { "ok" } else { "VIOLATED" })
     }
 
     fn text(&mut self, r: &Res<DdNode>, add: bool) -> String {
@@ -1122,10 +1267,39 @@ fn ops(rng: &mut Rng) -> Vec<Op> {
     for &o in AOPS.iter() {
         v.push(AApply(o, ix::AB, f));
     }
-    v.push(ALog(a(rng)));
+    // Log of a negative leaf is NaN, and every NaN is a new constant
+    // (NaN != NaN in cuddUniqueConst), so whether two NaN leaves are shared
+    // depends on cache hits, i.e. on addresses: DagSize then differs (seen:
+    // 121 vs 119 with equal values). ANZ has no negative leaves.
+    v.push(ALog(ix::ANZ));
+    let f = b(rng);
+    v.push(SubsetCompress(f, 2 + rng.below(20) as i32));
+    v.push(SupersetCompress(f, 2 + rng.below(20) as i32));
+    v.push(NonSimCompose(a(rng)));
+    v.push(NonSimCompose(ix::AB));
+    v.push(AdjPermuteX(b(rng)));
+    v.push(AddSwap(a(rng)));
+    v.push(ConstrainDecomp(b(rng)));
     v.push(AScalarInv(a(rng)));
     v.push(AScalarInv(ix::ANZ));
     v
+}
+
+/// Variable substituted for variable `i` in `NonSimCompose`: x1 := x2,
+/// x3 := x4, x5 := x0, x6 := x2, others unchanged. No image is itself
+/// substituted. With chained substitutions (an image that is substituted
+/// too) `cuddAddNonSimComposeRecur` shares one cache key between the two
+/// branches, so its result depends on the cache contents, in C as in the
+/// port (C defect documented in PROGRESS, g1b/g1a-flake): C's own result
+/// changed after a cache flush in 95 of 480 calls with vector[i] = x(i+1).
+fn nonsim_image(i: usize) -> usize {
+    match i {
+        1 => 2,
+        3 => 4,
+        5 => 0,
+        6 => 2,
+        _ => i,
+    }
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {
@@ -1154,9 +1328,13 @@ fn audit2_shared_cache_sequence() {
                 // SAFETY: c.dd is live; pool nodes are referenced.
                 let cr = unsafe { c.run(op) };
                 let rr = rs.run(op);
-                let ct = unsafe { c.text(&cr, add) };
-                let rt = rs.text(&rr, add);
+                let (ct, rt) = if is_clip(op) {
+                    (unsafe { c.clip_check(op, &cr) }, rs.clip_check(op, &rr))
+                } else {
+                    (unsafe { c.text(&cr, add) }, rs.text(&rr, add))
+                };
                 assert_eq!(ct, rt, "{ctx}: result");
+                assert!(!rt.contains("VIOLATED"), "{ctx}: clipping bound");
                 let (cst, rst) = (unsafe { c.state() }, rs.state());
                 assert_eq!(cst.error, rst.error, "{ctx}: error code");
                 steps += 1;
@@ -1226,8 +1404,14 @@ fn fault_ops() -> Vec<Op> {
         // cuddUniqueConst / Cudd_addApply results, so C dereferences NULL
         // when an allocation fails (segfault seen); the port returns None.
         AFindMax(a2),
-        ALog(a1),
+        ALog(ix::ANZ), // no NaN leaves, see ops()
         AScalarInv(ix::ANZ),
+        SubsetCompress(b0, 5),
+        SupersetCompress(b1, 5),
+        NonSimCompose(a2),
+        AdjPermuteX(b2),
+        AddSwap(a2),
+        ConstrainDecomp(b0),
     ];
     for &o in AOPS.iter() {
         v.push(AApply(o, a1, a2));
@@ -1271,30 +1455,58 @@ fn fault_case(op: &Op, r: &Recipe, keep: usize, ctx: &str) -> bool {
     rs.dd.set_max_live(0);
     let cr = unsafe { c.run(op) };
     let rr = rs.run(op);
-    let ct = unsafe { c.text(&cr, add) };
-    let rt = rs.text(&rr, add);
-    assert_eq!(ct, rt, "{ctx}: result under the limit");
+    let clip = is_clip(op);
+    if clip {
+        // Cache-dependent result (see `is_clip`): NULL status here, the
+        // bound below once the limit is lifted.
+        let null = |b: bool| if b { "NULL" } else { "node" };
+        let cn = null(matches!(cr, Res::Node(None, _)));
+        let rn = null(matches!(rr, Res::Node(None, _)));
+        assert_eq!(cn, rn, "{ctx}: result under the limit");
+    } else {
+        let ct = unsafe { c.text(&cr, add) };
+        let rt = rs.text(&rr, add);
+        assert_eq!(ct, rt, "{ctx}: result under the limit");
+    }
     let (cst, rst) = (unsafe { c.state() }, rs.state());
-    assert_eq!(cst, rst, "{ctx}: error / keys / dead / GCs");
+    if clip {
+        assert_eq!(cst.error, rst.error, "{ctx}: error code");
+        if cst != rst {
+            let cache_differs = unsafe { c.cache_stats() } != rs.cache_stats();
+            assert!(cache_differs, "{ctx}: counters differ with equal cache statistics: C {cst:?} R {rst:?}");
+        }
+    } else {
+        assert_eq!(cst, rst, "{ctx}: error / keys / dead / GCs");
+    }
     let failed = matches!(rr, Res::Node(None, _));
     if failed {
         assert_eq!(rst.error, CuddErrorType::TooManyNodes as i32, "{ctx}: error code");
     }
     unsafe {
-        c.release(cr);
         Cudd_SetMaxLive(c.dd, cmax);
         Cudd_ClearErrorCode(c.dd);
     }
-    rs.release(rr);
     rs.dd.set_max_live(rmax);
     rs.dd.clear_error_code();
+    if clip {
+        let ct = unsafe { c.clip_check(op, &cr) };
+        let rt = rs.clip_check(op, &rr);
+        assert_eq!(ct, rt, "{ctx}: clipping result under the limit");
+        assert!(!rt.contains("VIOLATED"), "{ctx}: clipping bound under the limit");
+    }
+    unsafe { c.release(cr) };
+    rs.release(rr);
     // Lifted limit: the operation succeeds and agrees.
     let cr = unsafe { c.run(op) };
     let rr = rs.run(op);
-    let ct = unsafe { c.text(&cr, add) };
-    let rt = rs.text(&rr, add);
+    let (ct, rt) = if clip {
+        (unsafe { c.clip_check(op, &cr) }, rs.clip_check(op, &rr))
+    } else {
+        (unsafe { c.text(&cr, add) }, rs.text(&rr, add))
+    };
     assert_eq!(ct, rt, "{ctx}: result without the limit");
-    assert!(matches!(rr, Res::Node(Some(_), _)), "{ctx}: fails without a limit");
+    assert!(!rt.contains("VIOLATED"), "{ctx}: clipping bound");
+    assert!(!matches!(rr, Res::Node(None, _)), "{ctx}: fails without a limit");
     unsafe { c.release(cr) };
     rs.release(rr);
     // Release the pool and compare the reference and table checks.
