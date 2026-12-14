@@ -1634,6 +1634,16 @@ growing early and GCs run: adder-bad:18 2 GCs, mult:11 4 GCs on both sides):
   the multi-threaded test runs. `stress_limits` now tolerates a difference only when the per-op
   cache statistics diverged no later than the first trace difference (per-side oracles still
   apply; at most 10% of a sweep); 2 of 40 scanned salts (86000-86039) need it.
+- V-stress `stress_autodyn::runners_linear_anneal_genetic` at `CUDD_DIFFTEST_SALT=87001` (Linear,
+  seed 1188962419, G5 runner, step 421 `Cudd_DumpDot`; not a port bug, not address-dependent): C and
+  the port print the same dump, but its root and root edges are missing (C and port alike), so the
+  G5 address filter `norm_dot` reached no node and compared raw addresses. `Cudd_DumpDot` prints
+  only the levels of the variables it finds by walking `Cudd_VectorSupport`'s cube with `cuddT`;
+  that cube is the conjunction of the projection functions `dd->vars[i]`, which after linear
+  sifting are no longer single variables, so the walk misses support variables (here the root's).
+  Same precondition family as the G1a/G1b linear-sifting skips. `norm_dot` now also renames the
+  unreached part, starting from its source nodes in the order of an address-independent
+  structural signature (test `norm_dot_root_level_not_printed`).
 
 ### V-audit2 (algorithm files: review findings)
 - Kept C defects, newly documented (C and Rust report the same CheckZeroRef count after

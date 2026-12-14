@@ -749,3 +749,30 @@ fn tiny_manager_autodyn_returns_null_without_error() {
     eprintln!("{:?}", r);
     assert!(!r.result && r.err == 0 && r.reorderings == 0, "{:?}", r);
 }
+
+/// `ops_g5::norm_dot` when the root's level is not printed: after linear
+/// sifting `Cudd_DumpDot` takes its levels from `Cudd_VectorSupport`, whose
+/// "cube" of transformed projection functions misses support variables, so
+/// the root (and its edges) are absent (C and port alike; salt 87001, seed
+/// 1188962419, G5 runner, step 421). The unreached part must still be
+/// renamed independently of the addresses and of the bucket order.
+#[test]
+fn norm_dot_root_level_not_printed() {
+    let dump = |a: [&str; 5]| {
+        format!(
+            "digraph \"DD\" {{\n{{ rank = same; \" x0 \";\n\"{0}\";\n\"{1}\";\n}}\n{{ rank = same; \" x1 \";\n\"{2}\";\n}}\n\
+             {{ rank = same; \"CONST NODES\";\n{{ node [shape = box]; \"{3}\";\n}}\n}}\n\
+             \"F0\" -> \"{4}\" [style = dotted];\n\"{0}\" -> \"{2}\";\n\"{0}\" -> \"{3}\" [style = dashed];\n\
+             \"{1}\" -> \"{3}\";\n\"{1}\" -> \"{2}\" [style = dashed];\n\"{2}\" -> \"{3}\";\n\"{2}\" -> \"{3}\" [style = dotted];\n\
+             \"{3}\" [label = \"1\"];\n}}\n",
+            a[0], a[1], a[2], a[3], a[4]
+        )
+    };
+    // C-like and port-like addresses, the two top nodes in either bucket order.
+    let c = difftest::ops_g5::norm_dot(&dump(["0x3a6", "0x44e", "0x38d", "0x372", "0x3e9"]));
+    let r = difftest::ops_g5::norm_dot(&dump(["0x153", "0xb5", "0x1c", "0x1", "0x2a"]));
+    let swapped = dump(["0x44e", "0x3a6", "0x38d", "0x372", "0x3e9"]).replacen("\"0x44e\";\n\"0x3a6\";", "\"0x3a6\";\n\"0x44e\";", 1);
+    assert_eq!(c, r);
+    assert!(!c.contains("#unreached"), "{}", c);
+    assert_eq!(difftest::ops_g5::norm_dot(&swapped).matches("#unreached").count(), 0);
+}

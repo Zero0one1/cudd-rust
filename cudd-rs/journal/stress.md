@@ -1,8 +1,9 @@
 # V-stress journal (branch trans-v2-stress, worktree .temp/wt/stress)
 
-**Current status (2026-12-14 05:37 UTC, stress2 done):** the salt-86002 failure is diagnosed: a C computed-table
-collision, not a port bug. The oracle is made tolerant (791f397) on trans-v2-stress2, and
-trans-v2 3f614f3 is merged in. Reported; `cargo clean` done. Nothing pushed.
+**Current status (2026-12-14 05:43 UTC, stress2):** the salt-87001 G5 dump mismatch is diagnosed (the dump filter
+could not handle a dump whose root level isn't printed under linear sifting; C and the port print
+the same dump) and fixed in the harness (`norm_dot`). Gates are running; then commit, report and
+`cargo clean`.
 
 Resume notes:
 - Triage tools are in `.temp/scratch-stress/`: the instrumented C library `cinstr/`, logs, and
@@ -235,3 +236,27 @@ ZDD regimes (9a2661f):
   - stress_limits passes at salts 86002, 86035 and 0.
   - Before the merge: `cargo test --workspace` (debug) 420 passed, 0 failed, and every stress
     test at 86002 passed (37/0).
+
+## 2026-12-14 05:43 UTC — stress2: runners_linear_anneal_genetic at salt 87001
+
+- Reproduced standalone with
+  `STRESS_SKIP=<the test's G5 skips> stress runner g5 linear 1188962419 600 49 59`: step 421,
+  Dump kind 2 (DumpDot), "filtered dump differs".
+- Raw dumps (temporary eprintln):
+  - Both sides show the same structure, but `"F0" -> "0x3e9"` points to a node that is listed in
+    no rank, and none of its edges are printed.
+  - `norm_dot` starts renaming from the output edges, so it reached nothing, and every name
+    stayed a raw address (C heap vs port pseudo-addresses).
+- Cause:
+  - `Cudd_DumpDot` prints only the levels of the variables it gets by walking
+    `Cudd_VectorSupport`'s result with `cuddT`.
+  - `Cudd_VectorSupport` ANDs `dd->vars[index]`, and after linear sifting those are XOR
+    combinations, so the "cube" walk misses variables (here the root's).
+  - The C behaviour and the port are faithful to each other. This is the same family as the
+    linear-sifting precondition issues of G1a/G1b.
+- Fix (harness, ops_g5.rs `norm_dot`, lines added):
+  - Unreached source nodes are visited in the order of a structural signature (rank label,
+    children's signatures, edge styles; std DefaultHasher with fixed keys).
+  - Regression test: `stress_autodyn::norm_dot_root_level_not_printed`.
+- The runner now passes all 600 steps. runners_linear_anneal_genetic passes at 87001, 0, 87003
+  and 87004.
