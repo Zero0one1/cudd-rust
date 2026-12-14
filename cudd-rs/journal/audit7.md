@@ -57,3 +57,15 @@ the (unreferenced) ClassifySupport cubes; fixed in the test.
   PickArbitraryMinterms results are returned unreferenced).
 - Documented, not fixed (C UB / exits / misuse / harmless): see PROGRESS
   Deviations/V-audit7.
+
+## 2026-12-14T03:24Z  two more core-fixes; PROGRESS
+
+- core-fix 1571204: cstringstream keeps capacity apart from inUse (old bytes
+  come back after shrink/clear + grow), copy = strncpy, string = C string,
+  append = strlen. C lockstep on random op sequences (my first version read
+  uninitialised C bytes: only grow within bytes ever written).
+- core-fix 72923d1: util_file_search / check_file use the fopen mode (the
+  library is built without UNIX). Lockstep on plain/read-only/missing files.
+- PROGRESS: V-audit7 row, Deviations/V-audit7 (3 new C-defect candidates:
+  SubsetWithMaskVars NULL derefs, ApaPrintExponential carry, MakeGroup
+  duplicate), 4 Design-issue entries. Gates running.
