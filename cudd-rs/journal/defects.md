@@ -1,7 +1,7 @@
 # DEFECTS journal (append-only)
 
-Now: assembling C_DEFECTS.md from the five forks' entries, then harmonising, run_all gate and commits.
-Up to: 121 IDs catalogued (CD-001..CD-123, CD-045/CD-062 unused), reproducers written by forks A-E.
+Now: done (awaiting integrator). C_DEFECTS.md has 121 entries; run_all.sh 111 passed / 0 failed / 1 skipped.
+Up to: final report sent to the manager.
 
 ## 2026-12-14 01:54 UTC — plan and progress so far
 
@@ -24,3 +24,19 @@ Up to: 121 IDs catalogued (CD-001..CD-123, CD-045/CD-062 unused), reproducers wr
   not the order. CD-063 ends in a GC abort, not only a DebugCheck failure.
 - Lesson: cudd.h declares the MtrNode API only when mtr.h is included first; with -w an implicit declaration
   truncates the pointer and a "crash" can be fake. Harness gets -Werror=implicit-function-declaration.
+
+## 2026-12-14 02:25 UTC — catalogue assembled
+
+- Harness made strict: -Werror=implicit-function-declaration (the mtr.h-before-cudd.h trap). All reproducers still
+  pass: 111 passed, 0 failed, 1 skipped (binary-code Unused bit: valgrind sees nothing in the reference build).
+- IDs renumbered to a contiguous CD-001..CD-121 (CD-045 and CD-062 of the plan were never assigned; every plan id
+  >= 46 moved down by 1, >= 63 by 2). Reproducers renamed with git mv, ids in their text rewritten, run_all re-run.
+- C_DEFECTS.md generated from the per-defect fragments (scratch-defects/entries2, build_md.py): intro (sources,
+  how to reproduce, status/category/severity definitions, duplicates merged, corrections to earlier notes), summary
+  table, detailed entries in ten sections. Counts: 111 VERIFIED, 3 NOT REPRODUCED, 7 SOURCE-ONLY; high 15,
+  medium 39, low 67.
+- trans-v2-gaps was merged into trans-v2 (08e76c6) meanwhile: its test references now point at trans-v2 paths.
+- PROGRESS.md: V-defects row and log line (append only). No library or Cargo change (diff vs merge base: only
+  C_DEFECTS.md, PROGRESS.md, journal/, c_defects/).
+- Lesson: forked agents per section with a fixed ID plan, one header-directive harness and per-ID fragment files
+  merged without conflicts; the forks' re-verification corrected five earlier claims (see C_DEFECTS.md).

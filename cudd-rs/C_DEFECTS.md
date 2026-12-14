@@ -13,7 +13,7 @@ The entries come from the following material:
 - `verif-san/REPORT.md` and `verif-san/known-defects.c` (ASan and UBSan on the C side);
 - `verif/REPORT.md` (Kani), `verif/MUTATION_REPORT.md` §6 and `cudd/tests/verif_c_defects.rs`;
 - comments in the port's source ("C bug", "C defect", "C quirk", "UB");
-- the unmerged branches `trans-v2-gaps` (fault injection), `trans-v2-panic` (API robustness) and `trans-v2-spec3`
+- the branches `trans-v2-gaps` (fault injection; merged into trans-v2 meanwhile), and the unmerged `trans-v2-panic` (API robustness) and `trans-v2-spec3`
   (spec of reordering, the manager, dddmp and I/O), and their scratch probes.
 
 Every defect was then re-checked against the C source, and a fresh reproducer was written for it.
@@ -71,7 +71,7 @@ Last run (2026-12-14, gcc 13, x86-64 Linux, glibc): **111 passed, 0 failed, 1 sk
 - **fixed in the obj layer only:** the C-style API keeps the defect, the object API `cudd::obj` avoids it.
 - **defined behaviour for UB:** where C has undefined behaviour, the port does something defined (documented).
 
-Each entry names the Rust test that pins the choice. Tests on branches that are not merged yet are marked "(unmerged)".
+Each entry names the Rust test that pins the choice. Tests on branches that are not merged yet are marked "(unmerged)" (trans-v2-panic, trans-v2-spec3). trans-v2-gaps was merged into trans-v2 (08e76c6) while this catalogue was written; its tests are cited by their path on trans-v2.
 
 ## Duplicates merged
 
@@ -298,7 +298,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** A termination callback that answers "stop"; create new constants with `Cudd_addConst` (resp. ZDD unions) until a call returns NULL with `CUDD_TERMINATION`, then `Cudd_DebugCheck`/`Cudd_CheckKeys`.
 - **Expected:** A failed call leaves the manager consistent: DebugCheck and CheckKeys return 0 (as for `cuddUniqueInter`, which counts after the allocation).
 - **Actual (libcudd 3.0.0, 2026-12-14):** Constants: `Wrong number of keys found in the constant table (difference=1)`, DebugCheck = 1, CheckKeys = 1. ZDD: `Wrong number of keys found in ZDD unique table no. 2 (difference=1)` (and `Wrong number of dead found in ZDD unique table no. 0 (difference=1)`), DebugCheck = 1, CheckKeys = 1.
-- **Port:** kept faithful; pinned by `difftest/tests/minus_termination_g3.rs::minus_negation_terminated_without_reordering_matches_c` (constant table); `trans-v2-gaps:cudd-rs/difftest/tests/fault_injection.rs::out_of_nodes_at_every_allocation_matches_c` (unmerged; ZDD)
+- **Port:** kept faithful; pinned by `difftest/tests/minus_termination_g3.rs::minus_negation_terminated_without_reordering_matches_c` (constant table); `difftest/tests/fault_injection.rs::out_of_nodes_at_every_allocation_matches_c` (from trans-v2-gaps, merged into trans-v2 08e76c6; ZDD)
 - **Suggested fix:** Move `keys++`/`constants.keys++` (resp. `keysZ++`/`subtable->keys++`) after the successful `cuddAllocNode`, as in `cuddUniqueInter`.
 - **Notes:** The extra ZDD dead-count difference in table 0 comes from the failed union recursion; it is not analysed further here.
 
@@ -327,7 +327,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** 6 variables, f = x0 & x5 referenced; `cuddDestroySubtables(dd, 2)` (variables 4 and 5), then a garbage collection and new nodes.
 - **Expected:** The call is refused (0) and leaves the manager unchanged; `Cudd_bddIthVar(dd, 4)` stays the projection function of variable 4.
 - **Actual (libcudd 3.0.0, 2026-12-14):** `cuddDestroySubtables(dd, 2) = 0 (refused), dead after: 1`, `garbage collection freed 1 node(s)`, then `Cudd_bddIthVar(dd, 4): index 0, ref 1, is var 0`: `vars[4]` points to a recycled node.
-- **Port:** kept faithful; pinned by `trans-v2-gaps:cudd-rs/difftest/tests/destroy_subtables.rs::refused_destroy_subtables_matches_c` (unmerged)
+- **Port:** kept faithful; pinned by `difftest/tests/destroy_subtables.rs::refused_destroy_subtables_matches_c` (from trans-v2-gaps, merged into trans-v2 08e76c6)
 - **Suggested fix:** Check all variables of the range first, then dereference the projection functions in a second loop.
 
 <a id="cd-006"></a>
@@ -886,7 +886,7 @@ Re-verifying the defects changed some earlier claims:
   - `src_c/cudd/cuddDecomp.c:1882-1892` (`cuddConjunctsAux`, `h2 == NULL`): the clean-up dereferences nodes that are also released by the caller's path (double deref, memory-out only);
   - `src_c/cudd/cuddSat.c:446-452` (`Cudd_Decreasing`, also `Cudd_Increasing`): a NULL from the recursion (termination / timeout via `checkWhetherToGiveUp`) is inserted into the computed table;
   - `src_c/dddmp/dddmpLoad.c:1091-1108` (`DddmpCuddDdArrayLoad`): NULL from `Cudd_bddIthVar` / `Cudd_bddIte` / `Cudd_addIte` goes to `cuddRef(pnodes[i])`
-- **Port:** fixed in the port where it changes nothing else: Squeeze and OuterSum return NULL, Walsh/Xeqy test the right variable, Decreasing does not cache NULL, the dddmp loader takes the failure path; the ConjunctsAux double deref is kept (memory-out only, unreachable in Rust). Most paths are unreachable in Rust (allocation aborts); fault-injection coverage in `trans-v2-gaps:cudd-rs/difftest/tests/fault_injection.rs` (unmerged)
+- **Port:** fixed in the port where it changes nothing else: Squeeze and OuterSum return NULL, Walsh/Xeqy test the right variable, Decreasing does not cache NULL, the dddmp loader takes the failure path; the ConjunctsAux double deref is kept (memory-out only, unreachable in Rust). Most paths are unreachable in Rust (allocation aborts); fault-injection coverage in `difftest/tests/fault_injection.rs` (from trans-v2-gaps, merged into trans-v2 08e76c6)
 - **Suggested fix:** add the missing / corrected NULL checks
 
 ## ADD operations (CD-045 to CD-060)
@@ -898,7 +898,7 @@ Re-verifying the defects changed some earlier claims:
 - **C location:** `src_c/cudd/cuddAddApply.c:318` (`Cudd_addMinus`: `if (F == DD_ZERO(dd)) return(cuddAddNegateRecur(dd,G));`), `:146/:187/:288/:322` (Plus/Times/Divide/Minus return `cuddUniqueConst(...)`), `:770` (`cuddAddApplyRecur`: `res = (*op)(dd,&f,&g); if (res != NULL) return(res);`), `:847` (same in `cuddAddMonadicApplyRecur`, `Cudd_addLog`)
 - **Category / severity:** crash / high
 - **Status:** VERIFIED — `c_defects/repro/cd045_addapply_terminal_null.c` (plain)
-- **Found by:** VERIF-2 mutation study (`verif/minus_reorder.c`, MUTATION_REPORT §6.1); V-gaps fault injection (`trans-v2-gaps:cudd-rs/verif/apply_const_oom.c`); G3 deviations. Merged duplicates: the Minus/reordering crash (VERIF-2, G3-add) and the constant-op out-of-memory crash (V-gaps) have the same root cause.
+- **Found by:** VERIF-2 mutation study (`verif/minus_reorder.c`, MUTATION_REPORT §6.1); V-gaps fault injection (`verif/apply_const_oom.c` (from trans-v2-gaps, merged into trans-v2 08e76c6)); G3 deviations. Merged duplicates: the Minus/reordering crash (VERIF-2, G3-add) and the constant-op out-of-memory crash (V-gaps) have the same root cause.
 - **Trigger:** (1) `Cudd_addApply(dd, Cudd_addMinus, 2*A, B)` on random 8-variable 0-1 ADDs with sifting enabled and `Cudd_SetNextReordering(dd, 0)`: the reordering fires inside `cuddAddNegateRecur`. (2) `Cudd_addApply(dd, Cudd_addPlus, x0+2, 2*x1)` after emptying the free list (`dd->nextFree = NULL`) and `Cudd_SetMaxLive(dd, 0)`: `cuddUniqueConst` fails in the terminal case.
 - **Expected:** (1) the retry loop of `Cudd_addApply` recomputes and returns 2A - B; (2) NULL with `CUDD_TOO_MANY_NODES`.
 - **Actual (libcudd 3.0.0, 2026-12-14):** `Minus child killed by signal 11 (Segmentation fault)`; `Plus child killed by signal 11 (Segmentation fault)`.
@@ -1084,7 +1084,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** 12 `Cudd_addPermute` calls (swap of two variables) on random 8-variable ADDs built without ADD projection functions, sifting enabled and `Cudd_SetNextReordering(dd, 0)` before each call; release everything.
 - **Expected:** `Cudd_CheckZeroRef` = 0 (it is 0 in the same run without reordering).
 - **Actual (libcudd 3.0.0, 2026-12-14):** `no reordering: ... Cudd_CheckZeroRef = 0`; `reordering forced inside the call: 12 Cudd_addPermute calls, 12 reorderings inside them, Cudd_CheckZeroRef = 5 (expected 0)`.
-- **Port:** kept faithful (the port leaked 28 references in 12 calls in the mutation-study test; results after the retry are correct); pinned by `cudd/tests/oracle_mutation_gaps.rs::add_permute_retry_after_forced_reordering` (results only); `trans-v2-gaps:cudd-rs/difftest/tests/fault_injection.rs` (C_LEAKS, equal C/Rust counts; unmerged)
+- **Port:** kept faithful (the port leaked 28 references in 12 calls in the mutation-study test; results after the retry are correct); pinned by `cudd/tests/oracle_mutation_gaps.rs::add_permute_retry_after_forced_reordering` (results only); `difftest/tests/fault_injection.rs` (from trans-v2-gaps, merged into trans-v2 08e76c6) (C_LEAKS, equal C/Rust counts)
 - **Suggested fix:** Release T and E before returning NULL.
 
 <a id="cd-059"></a>
@@ -1098,7 +1098,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** A = B = 1, z = {x0, x1}; free list emptied and `Cudd_SetMaxLive(dd, 0)` so that `Cudd_addIte(x0, x1, 0)` fails.
 - **Expected:** After restoring the limit and releasing all DDs, `Cudd_CheckZeroRef` = 0 (control without failure: 0).
 - **Actual (libcudd 3.0.0, 2026-12-14):** `control (no allocation failure): CheckZeroRef after releasing all = 0`; `Cudd_addTimesPlus -> NULL (error code 2); ... after releasing all: 3 (expected 0)`.
-- **Port:** kept faithful; pinned by `trans-v2-gaps:cudd-rs/difftest/tests/fault_injection.rs` (C_LEAKS, equal counts in C and Rust; unmerged)
+- **Port:** kept faithful; pinned by `difftest/tests/fault_injection.rs` (from trans-v2-gaps, merged into trans-v2 08e76c6) (C_LEAKS, equal counts in C and Rust)
 - **Suggested fix:** `Cudd_RecursiveDeref(dd,cube)` on that path.
 
 <a id="cd-060"></a>
@@ -1112,7 +1112,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** `Cudd_addApply(Cudd_addPlus, +inf, -inf)`, then `Cudd_addConst` of the resulting value; `Cudd_addApply(Cudd_addTimes, 0, +inf)`.
 - **Expected:** One NaN constant (or a documented policy for NaN); IEEE 0 * inf = NaN.
 - **Actual (libcudd 3.0.0, 2026-12-14):** `+inf + -inf = -nan; Cudd_addConst(that value) is a different node; keys grew by 2`; `0 * +inf = 0 (IEEE: nan)`.
-- **Port:** kept faithful; pinned by `trans-v2-gaps:cudd-rs/difftest/tests/add_inf_leaves.rs::add_times_with_infinite_leaves_matches_c` (unmerged)
+- **Port:** kept faithful; pinned by `difftest/tests/add_inf_leaves.rs::add_times_with_infinite_leaves_matches_c` (from trans-v2-gaps, merged into trans-v2 08e76c6)
 - **Suggested fix:** Compare constants bitwise for NaN (or canonicalise NaN) in `cuddUniqueConst`; document the 0 * inf convention.
 
 ## ZDD operations (CD-061 to CD-071)
@@ -1268,7 +1268,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** An allocation failure (or reordering) inside the second `cuddZddDivide(dd, f0, g0)` call.
 - **Expected:** All intermediate references released on failure.
 - **Actual (libcudd 3.0.0, 2026-12-14):** Not isolated in a standalone C program: every C run of repeated `Cudd_zddDivide` is dominated by CD-061 (dead-count drift, GC abort) and failed ZDD allocations by CD-003 (keys counted before allocation), so a reference count after a failure cannot be attributed to this path alone. The leak is evident in the source (r referenced at :1163, not released at :1168-1174).
-- **Port:** kept faithful; pinned by `trans-v2-gaps:cudd-rs/difftest/tests/fault_injection.rs` (`C_LEAKS` "ZDivide"; unmerged)
+- **Port:** kept faithful; pinned by `difftest/tests/fault_injection.rs` (from trans-v2-gaps, merged into trans-v2 08e76c6) (`C_LEAKS` "ZDivide")
 - **Suggested fix:** `Cudd_RecursiveDerefZdd(dd, r)` on the `q == NULL` paths.
 
 ## Variable reordering and group trees (CD-072 to CD-089)
@@ -1508,7 +1508,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** An allocation failure in cuddDynamicAllocNode during a swap.
 - **Expected:** Roll back, or leave a consistent table, when the swap fails.
 - **Actual (libcudd 3.0.0, 2026-12-14):** Not reproduced in C: C's cuddDynamicAllocNode fails only when malloc fails, which this catalogue did not inject. From the source, the out-of-memory exit frees the move list and returns 0 with part of the nodes moved; only the return value and error code are meaningful afterwards.
-- **Port:** kept faithful; Rust-only check `trans-v2-gaps:cudd-rs/difftest/tests/fault_injection.rs` (reordering out of memory, unmerged)
+- **Port:** kept faithful; Rust-only check `difftest/tests/fault_injection.rs` (from trans-v2-gaps, merged into trans-v2 08e76c6) (reordering out of memory)
 - **Suggested fix:** Document that the manager is unusable after a failed swap, or make the swap transactional.
 
 <a id="cd-089"></a>
