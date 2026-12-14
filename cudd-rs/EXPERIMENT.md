@@ -170,8 +170,9 @@ The 02:17 projection was about 65%: the budget was under-used, mostly because of
 - **Wait loops that never end.** `while pgrep -f X` matches its own command line. SAN and GAPS each
   left such a loop running for hours, and stress stopped two. Since 01:50, every long command gets
   a timeout, and waits use a PID or a "done" file.
-- **Subagents cannot write report files** (a harness restriction). The manager wrote spec/REPORT.md,
-  verif/REPORT.md, verif-san/REPORT.md and review.md from the agents' text replies.
+- **Subagents were told not to write report files** (a harness rule, unless the task asks for the file). The manager
+  wrote spec/REPORT.md, verif/REPORT.md, verif-san/REPORT.md and review.md from the agents' text replies; later briefs named the
+  report as a deliverable (e.g. C_DEFECTS.md, VERIFICATION.md), and the agents wrote it themselves.
 - **Hands-on manager work produced a wrong result.** The manager's own early probe of the 2025 crate
   blamed an unlabelled infinite loop on four innocent functions. It went into DESIGN.md and the
   lessons, and the REVIEW agent corrected it at 21:30.
@@ -179,8 +180,8 @@ The 02:17 projection was about 65%: the budget was under-used, mostly because of
   packages' gates. Downstream integration found them (VERIFICATION.md (c), P-06/P-07).
 - **Side effects outside the sandbox.** deduct's toolchain install self-updated the shared `rustup`
   (harmless; recorded in its journal).
-- **Docs drift.** `cudd-rs/README.md` still calls ZDD reordering "in progress" after G4b merged.
-  Agents updated PROGRESS.md reliably; nobody owned the user-facing README.
+- **Docs drift.** `cudd-rs/README.md` still called ZDD reordering "in progress" hours after G4b merged, until the
+  synthesis agent updated it (8b41221). Agents updated PROGRESS.md reliably; nobody owned the user-facing README.
 
 ## Process lessons
 
