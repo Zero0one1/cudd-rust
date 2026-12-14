@@ -7,7 +7,31 @@ impl DdManager {
     /// Port of `Cudd_bddAndAbstract`: takes the AND of two BDDs and
     /// simultaneously abstracts the variables in `cube` (existentially).
     ///
-    /// Returns the result if successful; `None` otherwise.
+    /// Computes `∃cube. f ∧ g` (the relational product of image computation)
+    /// without building `f ∧ g`. `cube` is the conjunction of the variables to
+    /// quantify; unlike [`DdManager::bdd_exist_abstract`], it is not checked.
+    ///
+    /// Returns the result if successful; `None` otherwise
+    /// ([`DdManager::read_error_code`] gives the reason). The result is not
+    /// referenced.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cudd::{DdManager, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
+    /// # let mut dd = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+    /// let x = dd.bdd_ith_var(0).unwrap(); // projection functions need no ref_
+    /// let y = dd.bdd_ith_var(1).unwrap();
+    /// let t = dd.bdd_xnor(x, y).unwrap(); // relation y = x
+    /// dd.ref_(t);
+    /// // Image of {x = 1} under t, quantifying x: y.
+    /// assert_eq!(dd.bdd_and_abstract(x, t, x), Some(y));
+    /// // Image of everything: some y is reachable for each x.
+    /// let one = dd.read_one();
+    /// assert_eq!(dd.bdd_and_abstract(one, t, x), Some(one));
+    /// dd.recursive_deref(t);
+    /// # assert_eq!(dd.check_zero_ref(), 0);
+    /// ```
     #[doc(alias = "Cudd_bddAndAbstract")]
     pub fn bdd_and_abstract(&mut self, f: DdNode, g: DdNode, cube: DdNode) -> Option<DdNode> {
         let mut res;

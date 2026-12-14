@@ -190,6 +190,11 @@ impl DdManager {
 
     /// Port of `Cudd_bddNewVar`: returns a new BDD variable. The new variable
     /// has an index equal to the largest previous index plus 1.
+    ///
+    /// The variable is placed at the bottom of the order and is referenced by
+    /// the manager (no [`DdManager::ref_`] needed). Returns `None` when the
+    /// manager already has the maximum number of variables
+    /// (`CUDD_INVALID_ARG`) or memory runs out.
     #[doc(alias = "Cudd_bddNewVar")]
     pub fn bdd_new_var(&mut self) -> Option<DdNode> {
         if self.size as u32 >= CUDD_MAXINDEX - 1 {
@@ -254,6 +259,12 @@ impl DdManager {
     /// Port of `Cudd_bddIthVar`: returns the BDD variable with index i.
     /// Retrieves the BDD variable with index i if it already exists, or
     /// creates a new BDD variable.
+    ///
+    /// Creating variable `i` also creates every missing variable of smaller
+    /// index. Projection functions are referenced by the manager, so the
+    /// result needs no [`DdManager::ref_`]. Returns `None` with
+    /// `CUDD_INVALID_ARG` if `i` is negative or not below
+    /// `CUDD_MAXINDEX - 1`, or `None` if memory runs out.
     #[doc(alias = "Cudd_bddIthVar")]
     pub fn bdd_ith_var(&mut self, i: i32) -> Option<DdNode> {
         if i as u32 >= CUDD_MAXINDEX - 1 {
