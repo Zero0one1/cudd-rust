@@ -58,3 +58,13 @@ the *previous* formula in the reordered manager had triggered another automatic 
 the order was read. Harness bug, fixed (order read per function). All 3 seeds pass now.
 Lesson: with autodyn on, any node-creating call between "read the order" and "compare" invalidates
 the comparison; order-dependent laws must check `read_reorderings()` or re-read the order.
+
+## 04:32-04:54 UTC - long run batch 2 (release, META_SCALE=3) and wrap-up
+Process seeds 20000..20052: 106829 checks, 0 failures, 854 s. The other two processes (seeds
+10000.., 30000..) were stopped by their outer `timeout 1000` inside a long seed; no META FAILURE
+was printed before. Traced re-runs (seeds 10040.., 30040..): not a hang, operand blow-up at scale
+3 (one boolean family reached 2.06M live nodes and took 88 s; approx under auto RandomPivot
+523k nodes, 49 s). The traced re-runs printed no failure either. If more long runs are wanted:
+keep META_SCALE <= 2, or lower the size caps in `Ctx::bdd`.
+Gates: `cargo build --workspace --all-targets` 0 warnings; `cargo test --workspace` all pass.
+Final state: 4 commits on trans-v2-meta, nothing pushed; no core-fix (no port bug found).
