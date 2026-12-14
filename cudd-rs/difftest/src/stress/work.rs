@@ -57,11 +57,14 @@ pub struct Vm<D: Dd> {
     /// Functions whose value depends on the variable order (see
     /// [`mixed`]); cleared when a function is freed.
     pub order_dep: std::collections::HashSet<Id>,
+    /// With `trace`: computed-table look-ups and hits after every operation
+    /// (kept apart from `trace`: they may differ between C and Rust).
+    pub cache_trace: Vec<(f64, f64)>,
 }
 
 impl<D: Dd> Vm<D> {
     pub fn new(dd: D) -> Vm<D> {
-        Vm { dd, pool: Vec::new(), free: Vec::new(), steps: 0, trace: None, trace_dag: false, storm: None, order_dep: Default::default() }
+        Vm { dd, pool: Vec::new(), free: Vec::new(), steps: 0, trace: None, trace_dag: false, storm: None, order_dep: Default::default(), cache_trace: Vec::new() }
     }
 
     pub fn get(&self, a: Id) -> D::N {
@@ -117,6 +120,8 @@ impl<D: Dd> Vm<D> {
                 self.steps, op, size, s.keys, s.dead, s.gcs, s.reorderings, code
             );
             self.trace.as_mut().unwrap().push(line);
+            let cs = self.dd.cache_stats();
+            self.cache_trace.push(cs);
         }
         match r {
             Some(n) => Ok(self.put(n)),

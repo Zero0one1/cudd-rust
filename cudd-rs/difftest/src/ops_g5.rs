@@ -595,21 +595,90 @@ pub fn norm_dot(text: &str) -> String {
         }
     }
     let mut canon: std::collections::HashMap<String, usize> = Default::default();
-    let mut stack: Vec<&str> = roots.iter().rev().copied().collect();
-    while let Some(v) = stack.pop() {
-        if canon.contains_key(v) {
-            continue;
-        }
-        let k = canon.len();
-        canon.insert(v.to_string(), k);
-        if let Some(&(t, e)) = children.get(v) {
-            if let Some(e) = e {
-                stack.push(e);
+    let visit = |canon: &mut std::collections::HashMap<String, usize>, start: &[&str]| {
+        let mut stack: Vec<&str> = start.iter().rev().copied().collect();
+        while let Some(v) = stack.pop() {
+            if canon.contains_key(v) {
+                continue;
             }
-            if let Some(t) = t {
-                stack.push(t);
+            let k = canon.len();
+            canon.insert(v.to_string(), k);
+            if let Some(&(t, e)) = children.get(v) {
+                if let Some(e) = e {
+                    stack.push(e);
+                }
+                if let Some(t) = t {
+                    stack.push(t);
+                }
             }
         }
+    };
+    visit(&mut canon, &roots);
+    // Nodes the output edges do not reach. `Cudd_DumpDot` lists the nodes
+    // level by level for the variables of `Cudd_VectorSupport`, which builds
+    // its cube from the projection functions `dd->vars[i]`; after linear
+    // sifting those are no longer single nodes, the "cube" walk misses
+    // support variables, and the nodes of those levels (the roots among
+    // them) are not printed, nor their edges (C and port alike; linear
+    // sifting, salt 87001, seed 1188962419). The remaining sources (nodes
+    // without incoming edges) are then visited in the order of a structural
+    // signature (rank label, children's signatures, edge styles), which does
+    // not depend on addresses.
+    if children.keys().any(|v| !canon.contains_key(*v)) {
+        let mut rank: std::collections::HashMap<&str, &str> = Default::default();
+        let mut label = "";
+        for line in text.lines() {
+            if let Some(l) = line.strip_prefix("{ rank = same; ") {
+                label = l;
+            } else if let Some(v) = line.strip_prefix('"').and_then(|l| l.strip_suffix("\";")) {
+                rank.insert(v, label);
+            }
+        }
+        let mut styles: std::collections::HashMap<&str, (&str, &str)> = Default::default();
+        for line in text.lines() {
+            if let Some((a, b, rest)) = dot_edge(line) {
+                if is_hex_id(a) && is_hex_id(b) {
+                    let st = styles.entry(a).or_default();
+                    if rest == ";" {
+                        st.0 = rest;
+                    } else {
+                        st.1 = rest;
+                    }
+                }
+            }
+        }
+        fn sig<'a>(
+            v: &'a str,
+            children: &std::collections::HashMap<&'a str, (Option<&'a str>, Option<&'a str>)>,
+            rank: &std::collections::HashMap<&str, &str>,
+            styles: &std::collections::HashMap<&str, (&str, &str)>,
+            memo: &mut std::collections::HashMap<&'a str, u64>,
+        ) -> u64 {
+            if let Some(&h) = memo.get(v) {
+                return h;
+            }
+            use std::hash::{Hash, Hasher};
+            let (t, e) = children.get(v).copied().unwrap_or((None, None));
+            let ht = t.map(|t| sig(t, children, rank, styles, memo));
+            let he = e.map(|e| sig(e, children, rank, styles, memo));
+            // DefaultHasher::new() uses fixed keys: deterministic.
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (rank.get(v), ht, he, styles.get(v)).hash(&mut h);
+            let h = h.finish();
+            memo.insert(v, h);
+            h
+        }
+        let targets: std::collections::HashSet<&str> =
+            children.values().flat_map(|&(t, e)| t.into_iter().chain(e)).collect();
+        let mut memo = Default::default();
+        let mut sources: Vec<(u64, &str)> = children
+            .keys()
+            .filter(|v| !canon.contains_key(**v) && !targets.contains(**v))
+            .map(|&v| (sig(v, &children, &rank, &styles, &mut memo), v))
+            .collect();
+        sources.sort_unstable();
+        let order: Vec<&str> = sources.iter().map(|&(_, v)| v).collect();
+        visit(&mut canon, &order);
     }
     let renamed = rename_quoted(
         text,

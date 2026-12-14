@@ -1644,6 +1644,27 @@ growing early and GCs run: adder-bad:18 2 GCs, mult:11 4 GCs on both sides):
   guarantees one per workload). New workload `mixed-canon` (xor/or for constrain/restrict) keeps
   the reference oracle on a mixed stream. Salts 84001 + 10 fresh (stress_timeout), 3 fresh for
   the other stress tests: clean.
+- V-stress `stress_limits::termination_callback` at `CUDD_DIFFTEST_SALT=86002` (not a port bug):
+  C stops at operation 221 (`Cudd_IndicesToCube`, CUDD_TERMINATION), the port at 222. The
+  termination callback is polled by `checkWhetherToGiveUp` only when `cacheMisses &
+  CUDD_CHECK_MASK (0x7ff) == 0`; C's miss count is one higher (112348 + 292 = 55 * 2048 at
+  operation 221) because C's computed table, which hashes node and operator pointers, lost an
+  entry in a collision (`Cudd_addExistAbstract` insert at operation 74) that the port, hashing
+  pseudo-addresses, kept and hit at operation 116 (`Cudd_addMaximum`). C is self-consistent at a
+  given memory layout but layout-dependent: salt 86035 shows such a divergence in about half of
+  the multi-threaded test runs. `stress_limits` now tolerates a difference only when the per-op
+  cache statistics diverged no later than the first trace difference (per-side oracles still
+  apply; at most 10% of a sweep); 2 of 40 scanned salts (86000-86039) need it.
+- V-stress `stress_autodyn::runners_linear_anneal_genetic` at `CUDD_DIFFTEST_SALT=87001` (Linear,
+  seed 1188962419, G5 runner, step 421 `Cudd_DumpDot`; not a port bug, not address-dependent): C and
+  the port print the same dump, but its root and root edges are missing (C and port alike), so the
+  G5 address filter `norm_dot` reached no node and compared raw addresses. `Cudd_DumpDot` prints
+  only the levels of the variables it finds by walking `Cudd_VectorSupport`'s cube with `cuddT`;
+  that cube is the conjunction of the projection functions `dd->vars[i]`, which after linear
+  sifting are no longer single variables, so the walk misses support variables (here the root's).
+  Same precondition family as the G1a/G1b linear-sifting skips. `norm_dot` now also renames the
+  unreached part, starting from its source nodes in the order of an address-independent
+  structural signature (test `norm_dot_root_level_not_printed`).
 
 ### V-audit2 (algorithm files: review findings)
 - Kept C defects, newly documented (C and Rust report the same CheckZeroRef count after
@@ -2413,6 +2434,10 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   fuzz; equal to C at salts 0-7, 77, 9001, no new defect (Deviations/V-stress). Shared files touched
   additively: `ops_g4a.rs`. 0 warnings; `cargo test --workspace` 383/0; difftest release 97/0 at the
   default salt and at salt 424242.
+- 2026-12-14 (V-stress, branch `trans-v2-stress2` from origin/trans-v2 4cec0b9 + trans-v2-stress,
+  not pushed): duplicate `run_hooks` after the merge dropped (trans-v2's audit copy kept);
+  `stress_limits` salt-86002 failure diagnosed as a C computed-table collision (Deviations/V-stress),
+  oracle made tolerant of cache-divergence differences only. 0 warnings, rustdoc 0 warnings.
 - 2026-12-14 (V-stress oracle fix, branch `trans-v2-stress`, not pushed): origin/trans-v2
   (29083ec) merged in (no conflicts; trans-v2 has no `run_hooks` yet, so e56faad's stays);
   `stress_timeout` order-dependent outputs compared C vs Rust in lockstep instead of against the
