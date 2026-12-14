@@ -1740,3 +1740,4 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   DifferentManager / "Invalid argument:" panics) for C-UB inputs. Gates: workspace build 0
   warnings, `cargo test --workspace` 73 suites ok, difftest at the default salt and salt 271828 ok,
   CI fuzzers 11 s / 2 s / 7 s / <1 s.
+- 2026-12-14 (V-panic, correction): `tests/panic_regress.rs` has 13 tests (the V-panic row says 14).
