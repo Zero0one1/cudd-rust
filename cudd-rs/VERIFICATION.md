@@ -22,7 +22,7 @@ not in trans-v2 at 5ca2355. The integrator was merging these branches while this
 |---|---|---|
 | trans-v2-spec3, -defects | spec of reordering/manager/dddmp/I/O; `C_DEFECTS.md` | merged (8190c57, 2a58e8f) |
 | trans-v2-spec4 | corrected spec totals (docs only) | done, queued (9edf869) |
-| trans-v2-panic | public-API panic audit, fuzzers, 7 core-fixes | held, then reworked; round 3 **pending** (3d8b33a) |
+| trans-v2-panic | public-API panic audit, fuzzers, 7 + 2 core-fixes | done after a hold, not merged (74c0ec6) |
 | trans-v2-stress | stress regimes C vs Rust | resubmitted after a hold, not merged (874aba1) |
 | trans-v2-audit, -audit2, -auditz, -auditr | line-by-line audits: core, G1/G3, ZDD, reordering | done, not merged (e2f9183, e0c533a, 9a82abc, c857c58) |
 | trans-v2-audit5, -audit6, -audit7, -auditn | audits: G5 + dddmp, obj + capi, support libs, apps + test programs | done, not merged (95bdf0f, aa9d2d5, a5adbe8, 7a86709) |
@@ -30,7 +30,8 @@ not in trans-v2 at 5ca2355. The integrator was merging these branches while this
 | trans-v2-deduct | Verus proofs, 2 rounds | done, not merged (aef702a) |
 | trans-v2-usable | new-user usability study, `USABILITY.md` | round 1 done, not merged (0fc03a2); round 2 **pending** |
 | trans-v2-appdiff | application-level differential campaign | campaign 2 running; **pending** |
-| trans-v2-auditc2, -meta, -mut2, -sweep | second core audit, metamorphic laws, mutation round 2, salt sweep | running; **pending** |
+| trans-v2-auditc2 | second, unanchored core audit | done, not merged (c144291) |
+| trans-v2-meta, -mut2, -sweep | metamorphic laws, mutation round 2, salt sweep | running; **pending** |
 | trans-v2-perf3 | re-measurement after the fixes, capi and obj overhead | running; **pending** |
 
 ---
@@ -441,7 +442,7 @@ under ASLR: over 6 runs of the same C880 job, peak live nodes were 9673 or 9674.
 
 **Pending: trans-v2-appdiff.** Final numbers from campaign 2 (still running at 04:15) go here.
 
-### 11. Code audits — pending: trans-v2-audit, -audit2, -auditz, -auditr, -audit5, -audit6, -audit7, -auditn, -auditc2
+### 11. Code audits — pending: trans-v2-audit, -audit2, -auditz, -auditr, -audit5, -audit6, -audit7, -auditn, -auditc2 (all done, not merged)
 
 Line-by-line, side-by-side reading of the C source and the port, with a test for each suspected
 divergence. The auditors form their own judgement first and read PROGRESS.md only afterwards.
@@ -480,8 +481,29 @@ Details:
   C reorderings per 40 seeds), and 14 byte-for-byte dddmp lockstep tests.
 - AUDIT5, AUDIT7 and AUDITN found no bug in the core algorithms.
 
-**Pending: trans-v2-auditc2.** AUDITC2 (a second, unanchored audit of the core against the
-table/ref/cache/ite/swap invariants) is still running. Its results go here.
+**AUDITC2** (trans-v2-auditc2, c144291; done 04:10) was a second core audit. It was deliberately
+unanchored: the auditor read no PROGRESS, C_DEFECTS or other journals until its own review was done.
+- **Scope:** cuddTable, cuddRef, cuddCache, cuddBddIte, the swap/shuffle parts of cuddReorder, and
+  variable creation.
+- **Tests:** 8 lockstep scenarios in `audit_core_c2.rs`:
+  - every one of the 10,648 ITE triples over 22 handles;
+  - strict rehash/resize with an equal free list;
+  - GC inside recursions;
+  - sifting after deaths;
+  - auto-sifting inside recursions;
+  - constant-table GC;
+  - insert/destroy subtables.
+
+  All pass at salts 4711, 90210, 31337 and 271828.
+- **Port bugs: 0.**
+- **Rediscovered independently:**
+  - CD-087, with a second trigger: a pre-GC hook that returns 0. C's result was also
+    address-dependent here (472 vs 496 keys in two runs);
+  - CD-003 (keys counted before the allocation);
+  - the rollback of the subtable insert/resize;
+  - AUDIT's debug-build overflow on corrupted dead counts.
+- **Missed:** the hook-list walk (P-13). The auditor read the cloned list and did not flag it,
+  although four other agents found it. This is a data point for the rediscovery lesson in (g).
 
 ### 12. Coverage — pending: trans-v2-cov
 
@@ -562,7 +584,7 @@ unbounded result about the unique table, but it covers a copy of one function, n
   cannot copy it (Cell, Rc dyn, f64), and Kani ran out of memory;
 - no port bug.
 
-### 15. Panic audit and fuzzers — pending: trans-v2-panic
+### 15. Panic audit and fuzzers — trans-v2-panic (done, 74c0ec6)
 
 **Inventory** of the non-test `cudd/src` (panic branch PROGRESS row): 74 `unwrap`, 50 `expect`,
 17 `panic!`, 27 `assert!`, 97 `debug_assert!` and 3,126 explicit indexings. By name, 363 of 507
@@ -584,8 +606,30 @@ The integrator held the branch at fresh salts: a fuzz_api hang after autodyn, a 
 cover-op panic, a group.rs negative index and an infallible dddmp loader allocation (MANAGER
 02:25-02:50).
 
-**Pending: trans-v2-panic round 3** (3d8b33a at 04:15). The final state of the fuzzers and fixes
-goes here.
+**After the hold** (panic journal; head 74c0ec6). Each finding was classified as a port bug, C UB or
+a fuzzer bug:
+- **Port fixes (P-30):**
+  - a failed large allocation aborted the port, where C calls `MMoutOfMemory`. The trigger was a
+    62 GB interaction matrix after an ADD permutation to `size + 1_000_000`, or a 29 GB CNF clause
+    table. `cuddInitInteract` and the earlier allocation fixes now call the OOM handler first, as
+    C's `MMalloc` does (b0e6cb5);
+  - a dddmp header with `.nvars 99999999999` made the support renumbering run for minutes. It ran
+    `n_vars × nsupp` steps, as in C. It now sorts the support by permid (same numbering, fc1972e).
+- **C UB, not port bugs**, which the fuzzers now mark or avoid:
+  - odd ZDD sizes in product/weak_div read `permZ[sizeZ]` (obj returns `Err(InvalidArg)`, 82e7aeb);
+  - `Cudd_bddSetPairIndex` with an out-of-range pair, then lazy sifting, reads `perm[pairIndex]`
+    (cuddGroup.c:1630);
+  - `cuddAddIteRecur` takes `cuddT` of a constant whose condition is not 0/1 (cuddAddIte.c:484;
+    via addXeqy/addWalsh/addComputeCube);
+  - `Cudd_ReadLinear` asserts after a tree sifting that skipped linear initialisation (salt 82005),
+    and reordering misbehaves after a time limit (salt 90005, compare CD-087);
+  - ANNEALING and GENETIC spin forever on a one-variable leaf group of a partial tree
+    (cuddAnneal.c:173, cuddGenetic.c:776), as in C (compare CD-132).
+- **Harness hardening:** all three fuzzers now run in a child process under `ulimit -v 4GB` and
+  `ulimit -t 600`, so a runaway step fails instead of hanging. One fuzzer bug was fixed: it unwrapped
+  a legitimate NULL (3d8b33a).
+- **Fresh salts** 92001-92010 and 93001-93010, and the integrator's salts 82005-82012, 91003 and
+  91007: all four fuzzers (api, obj, files, blif) pass at the head.
 
 ### 16. Independent integration with fresh seeds
 
@@ -681,11 +725,12 @@ bug separately.
 | P-27 | capi shim state: side tables (timeout handler, OOM callback, app hook, MtrNode map) survived `Cudd_Quit`; `Cudd_UnregisterOutOfMemoryCallback` did not install `Cudd_OutOfMemSilent`; `Cudd_ReadTimeoutHandler` returned NULL inside the running handler | AUDIT6 `unsafe` review | — | **pending**: trans-v2-audit6 (7bda356) |
 | P-28 | obj `add_read`/`bdd_read`/`harwell` leaked references, a faithful copy of a C++ `Cudd::Read`/`Harwell` bug | AUDIT6 | — | **pending**: trans-v2-audit6 (a771db5) |
 | P-29 | 8 divergences in nanotrav and test-program I/O parsing: `\v` and NUL in `getStateCube`; a `-sink` directory; hex `atof`; `atoi` saturation; testextra `%d` truncation; `-g` range; `perror` text | AUDITN, C-vs-Rust runs of the binaries | — | **pending**: trans-v2-auditn (687a13f, a19008a, ae79eac, 910fe1f) |
-| P-30... | *placeholder*: results of AUDITC2, META, MUT2, SWEEP, PANIC round 3, PERF3, USABLE round 2 and APPDIFF | | | **pending** |
+| P-30 | A failed large allocation (interaction matrix, CNF clause table, table resize) aborted the port where C calls the OOM handler (`MMoutOfMemory`); a huge dddmp `.nvars` made renumbering run for minutes (C-identical cost; now sorted, same result) | panic fuzzers at the integrator's fresh salts (82007, 82012, 90002) | — | **pending**: trans-v2-panic (b0e6cb5, fc1972e) |
+| P-31... | *placeholder*: results of META, MUT2, SWEEP, PERF3, USABLE round 2 and APPDIFF | | | **pending** |
 
-Summary (P-19 to P-29 added at 04:15 from unmerged branches):
-- 13 bugs fixed on trans-v2 (P-01 to P-12, P-14). 16 more rows are fixed on unmerged branches:
-  P-13, P-15 to P-18, and P-19 to P-29. P-29 groups 8 small divergences in the application and
+Summary (P-19 to P-30 added at 04:15-04:30 from unmerged branches):
+- 13 bugs fixed on trans-v2 (P-01 to P-12, P-14). 17 more rows are fixed on unmerged branches:
+  P-13, P-15 to P-18, and P-19 to P-30. P-29 groups 8 small divergences in the application and
   test-program I/O parsing. P-19 to P-29 are mostly at the edges: I/O parsing, the C-ABI and obj
   layers, and the support libraries. Three touch core code in corner cases: caching of an
   interrupted result (P-19), and reordering with a tree group at `MTR_MAXHIGH` (P-20) or on a
@@ -759,12 +804,14 @@ raised false alarms (PROGRESS Integration log):
   - CD-011, CD-073, CD-074 and CD-085 were refined (DEDUCT round 2, AUDITR, COV).
 
   The counts above do not yet include these corrections.
-- **Addendum** (C_DEFECTS.md, provisional CD-122 to CD-145): 24 candidates from AUDIT2, AUDIT5,
+- **Addendum** (C_DEFECTS.md, provisional CD-122 to CD-147): 26 candidates from AUDIT2, AUDIT5, PANIC,
   AUDIT6, AUDIT7, AUDITN, AUDITR, AUDITZ and COV. They have file:line locations, but they have not
   been re-verified with standalone reproducers and they are not in the counts. Of these, 7 are in
   nanotrav or the C test programs (CD-137 to CD-143). STRESS's 13 C defects are mapped against the
   catalogue there; most are duplicates.
-- Pending: defects from AUDITC2, PANIC round 3, META and SWEEP.
+- PANIC's final round and AUDITC2 added mostly rediscoveries and refinements (CD-087, CD-132); the
+  new candidates are CD-146 and CD-147 in the addendum.
+- Pending: defects from META and SWEEP.
 
 ---
 
@@ -798,7 +845,7 @@ What no method covers, or covers only thinly:
 8. **Address-dependent output.** DumpDot line order, node names and cache statistics differ from
    C. Comparisons rely on renaming and sorting filters; the integrator validated those filters by
    seeding faults (G5).
-9. **Unmerged fixes.** At the time of writing, the fixes P-13, P-15 to P-29 are on unmerged branches.
+9. **Unmerged fixes.** At the time of writing, the fixes P-13 and P-15 to P-30 are on unmerged branches.
    So trans-v2 at 5ca2355 still has the hook-list snapshot, the obj deref order and the capi
    matrix-reader heap overflow (P-26).
 10. **Stale user docs.** `cudd-rs/README.md` had gone stale (ZDD reordering, `Cudd_addRestrict`, the
@@ -943,7 +990,9 @@ that mattered:
    `Mtr_ReadGroups` separators, and AUDIT2 refound panic's SwapVariables fix. Independent
    rediscovery is good evidence, but here part of it was waste: the fixes sat on unmerged branches
    that the later auditors could not see. A shared list of pending fixes (`PENDING_FIXES.md`,
-   02:20) reduced this.
+   02:20) reduced this. Rediscovery is not guaranteed either: AUDITC2 read the same hook-list code
+   and missed the bug that four others found. One more audit adds evidence; it does not make the
+   code correct.
 10. **What remains the same.** All the agents, including the reviewers and this synthesis, are one
    model family. The protection here is methodological (C as the oracle, fresh seeds, several
    methods), not a second opinion of a different kind.
