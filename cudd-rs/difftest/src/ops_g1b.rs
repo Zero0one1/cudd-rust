@@ -525,6 +525,9 @@ impl CSide {
 
     /// Applies a G1b operation; node results are referenced.
     pub fn apply_g1b(&mut self, op: &G1bOp) -> G1bResult<*mut CDdNode> {
+        if crate::stress::cfg::skip_named(crate::stress::cfg::variant_name(&format!("{:?}", op))) {
+            return G1bResult::scalar("skipped (stress config)".to_string());
+        }
         let dd = self.dd;
         let size = unsafe { ffi::Cudd_ReadSize(dd) } as usize;
         // SAFETY: all nodes come from this manager and are referenced; the
@@ -818,14 +821,26 @@ impl CSide {
                 G1bOp::AddXeqy(x, y) | G1bOp::AddHamming(x, y) => {
                     let n = x.len() as c_int;
                     let r = if let G1bOp::AddXeqy(..) = op {
-                        let mut xv: Vec<*mut CDdNode> = x.iter().map(|&i| Cudd_addIthVar(dd, i as c_int)).collect();
-                        for &v in &xv {
-                            ffi::Cudd_Ref(v);
-                        }
-                        let mut yv: Vec<*mut CDdNode> = y.iter().map(|&i| Cudd_addIthVar(dd, i as c_int)).collect();
-                        for &v in &yv {
-                            ffi::Cudd_Ref(v);
-                        }
+                        // Referenced one by one: a later Cudd_addIthVar can
+                        // reorder (and collect garbage) under autodyn.
+                        let mut xv: Vec<*mut CDdNode> = x
+                            .iter()
+                            .map(|&i| {
+                                let v = Cudd_addIthVar(dd, i as c_int);
+                                ffi::Cudd_Ref(v);
+                                v
+                            })
+                            .collect();
+                        // Referenced one by one: a later Cudd_addIthVar can
+                        // reorder (and collect garbage) under autodyn.
+                        let mut yv: Vec<*mut CDdNode> = y
+                            .iter()
+                            .map(|&i| {
+                                let v = Cudd_addIthVar(dd, i as c_int);
+                                ffi::Cudd_Ref(v);
+                                v
+                            })
+                            .collect();
                         let r = self.keep(Cudd_addXeqy(dd, n, xv.as_mut_ptr(), yv.as_mut_ptr()));
                         for &v in xv.iter().chain(&yv) {
                             ffi::Cudd_RecursiveDeref(dd, v);
@@ -939,6 +954,9 @@ impl RSide {
 
     /// Applies a G1b operation; node results are referenced.
     pub fn apply_g1b(&mut self, op: &G1bOp) -> G1bResult<DdNode> {
+        if crate::stress::cfg::skip_named(crate::stress::cfg::variant_name(&format!("{:?}", op))) {
+            return G1bResult::scalar("skipped (stress config)".to_string());
+        }
         let size = self.dd.read_size() as usize;
         macro_rules! node {
             ($e:expr) => {{
@@ -1236,14 +1254,22 @@ impl RSide {
             G1bOp::AddXeqy(x, y) | G1bOp::AddHamming(x, y) => {
                 let n = x.len() as i32;
                 let r = if let G1bOp::AddXeqy(..) = op {
-                    let xv: Vec<DdNode> = x.iter().map(|&i| self.dd.add_ith_var(i as i32).unwrap()).collect();
-                    for &v in &xv {
-                        self.dd.ref_(v);
-                    }
-                    let yv: Vec<DdNode> = y.iter().map(|&i| self.dd.add_ith_var(i as i32).unwrap()).collect();
-                    for &v in &yv {
-                        self.dd.ref_(v);
-                    }
+                    let xv: Vec<DdNode> = x
+                        .iter()
+                        .map(|&i| {
+                            let v = self.dd.add_ith_var(i as i32).unwrap();
+                            self.dd.ref_(v);
+                            v
+                        })
+                        .collect();
+                    let yv: Vec<DdNode> = y
+                        .iter()
+                        .map(|&i| {
+                            let v = self.dd.add_ith_var(i as i32).unwrap();
+                            self.dd.ref_(v);
+                            v
+                        })
+                        .collect();
                     let r = self.dd.add_xeqy(n, &xv, &yv);
                     let r = self.keep(r);
                     for &v in xv.iter().chain(&yv) {

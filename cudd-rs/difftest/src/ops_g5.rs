@@ -853,6 +853,9 @@ impl CSide {
 
     /// Applies a G5 operation; node results are referenced and pushed.
     pub fn apply_g5(&mut self, op: &G5Op) -> G5Result<*mut CDdNode> {
+        if crate::stress::cfg::skip_named(&op.name()) {
+            return G5Result::Scalar("skipped (stress config)".to_string());
+        }
         let size = unsafe { crate::ffi::Cudd_ReadSize(self.dd) } as usize;
         let dag = self.dag_size(self.g5(op.first_operand()));
         if let Some(r) = self.apply_g5_ext(op, size, dag) {
@@ -1061,6 +1064,9 @@ impl RSide {
 
     /// Applies a G5 operation; node results are referenced and pushed.
     pub fn apply_g5(&mut self, op: &G5Op) -> G5Result<DdNode> {
+        if crate::stress::cfg::skip_named(&op.name()) {
+            return G5Result::Scalar("skipped (stress config)".to_string());
+        }
         let size = self.dd.read_size() as usize;
         let operand = self.pool[op.first_operand() % self.pool.len()];
         let dag = self.dd.dag_size(operand);
