@@ -7,7 +7,7 @@
 use difftest::ops_g1b::{clipping_semantic, closest_cube_semantic, min_hamming_semantic, run_g1b, G1bStats};
 
 fn env_u64(name: &str, default: u64) -> u64 {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    difftest::env_parse(name, default)
 }
 
 fn salt() -> u64 {

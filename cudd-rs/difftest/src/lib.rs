@@ -28,6 +28,23 @@ pub mod ops_g2;
 pub mod ops_g6;
 pub mod ops_g4b;
 
+/// Reads the environment variable `name` and parses it as `T`, or returns
+/// `default` when it is unset. Panics with a clear message when it is set
+/// but does not parse (e.g. `CUDD_DIFFTEST_SALT=0x1f`), so that a typo
+/// cannot silently fall back to the default seeds.
+pub fn env_parse<T: std::str::FromStr>(name: &str, default: T) -> T {
+    match std::env::var(name) {
+        Err(std::env::VarError::NotPresent) => default,
+        Err(e) => panic!("environment variable {name}: {e}"),
+        Ok(v) => v.trim().parse().unwrap_or_else(|_| {
+            panic!(
+                "environment variable {name}={v:?} does not parse as {} (decimal expected)",
+                std::any::type_name::<T>()
+            )
+        }),
+    }
+}
+
 use std::fmt;
 use std::os::raw::{c_int, c_uint};
 

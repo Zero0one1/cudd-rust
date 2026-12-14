@@ -134,17 +134,17 @@ extern "C" {
 /// or env `G4A_CACHE` (used to show that some counter differences come
 /// from cache-slot collisions, which depend on node addresses).
 pub fn cache_slots() -> u32 {
-    std::env::var("G4A_CACHE").ok().and_then(|s| s.parse().ok()).unwrap_or(cudd::CUDD_CACHE_SLOTS)
+    crate::env_parse("G4A_CACHE", cudd::CUDD_CACHE_SLOTS)
 }
 
 /// `CUDD_DIFFTEST_SALT` (default 0): added to every seed.
 pub fn salt() -> u64 {
-    std::env::var("CUDD_DIFFTEST_SALT").ok().and_then(|s| s.parse().ok()).unwrap_or(0)
+    crate::env_parse("CUDD_DIFFTEST_SALT", 0)
 }
 
 /// `CUDD_DIFFTEST_SCALE` (default 1): multiplies steps and trial counts.
 pub fn scale() -> usize {
-    std::env::var("CUDD_DIFFTEST_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(1).max(1)
+    crate::env_parse("CUDD_DIFFTEST_SCALE", 1).max(1)
 }
 
 /// A family of sets (bit i = ZDD variable i).

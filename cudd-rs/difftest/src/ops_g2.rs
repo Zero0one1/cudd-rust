@@ -175,12 +175,12 @@ fn compare_printouts(c: &CSide, r: &mut RSide, method: CuddReorderingType, what:
 
 /// `CUDD_DIFFTEST_SALT` (default 0): mixed into every seed.
 pub fn salt() -> u64 {
-    std::env::var("CUDD_DIFFTEST_SALT").ok().and_then(|s| s.parse().ok()).unwrap_or(0)
+    crate::env_parse("CUDD_DIFFTEST_SALT", 0)
 }
 
 /// `CUDD_DIFFTEST_SCALE` (default 1): multiplies the number of seeds/rounds.
 pub fn scale() -> usize {
-    std::env::var("CUDD_DIFFTEST_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(1).max(1)
+    crate::env_parse("CUDD_DIFFTEST_SCALE", 1).max(1)
 }
 
 /// A variable group created with `Cudd_MakeTreeNode(low, size, type)`.
