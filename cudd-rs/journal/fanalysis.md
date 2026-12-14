@@ -39,3 +39,13 @@ Status: started.
   CLAIMS_REVIEW 70 rows: 23/24/16/6/1 (checked).
 - Plan: add new §4 "Causes by dimension", renumber risks to §5 and lessons to §6; correct §2.1; refresh
   §3.1 holds row, §3.2 counts, §3.3 f, risks; revise Summary, 2.12, lessons.
+
+## 2026-12-14 09:09 UTC: revision written
+- Added §4 "Causes by dimension" (4.1 harness, 4.2 task design, 4.3 workflow, 4.4 task validation,
+  4.5 other, 4.6 summary table); old §4 risks is now §5, lessons §6 (+5 lessons, 12-16).
+- Corrections to the first draft: §2.1 (fix-and-delete review prompt only from 11-17 12:02; governed at
+  most one session, which left no review record); §2.7 ("Issues don't include warnings" postdates the
+  f5ed821 rename, so it did not license it); §1.1/§2.7 approvals (human choice possibly relayed, unrecorded).
+- Refreshed: scope (session end, all merged), holds (9 on 8 branches, ~70 merges), port bugs (31 rows,
+  all merged), second-round results, C defects (150, ~80 kept faithfully), budget (64%), ~55 agents.
+- Status: done apart from the final read-through and commit.
