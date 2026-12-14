@@ -251,19 +251,19 @@ impl DdManager {
             if !fv.is_complement() && fvn.is_complement() {
                 return Some(one.not());
             }
-            res = if self.bdd_leq(fv, fvn) != 0 { one } else { one.not() };
+            res = Some(if self.bdd_leq(fv, fvn) != 0 { one } else { one.not() });
         } else {
-            /* C caches a NULL result here (and would crash on a later hit);
-            ** the port propagates the interruption without caching. */
-            let mut r = self.decreasing(fv, i)?;
-            if r == one {
-                r = self.decreasing(fvn, i)?;
-            }
-            res = r;
+            res = match self.decreasing(fv, i) {
+                Some(r) if r == one => self.decreasing(fvn, i),
+                r => r,
+            };
         }
 
-        self.cudd_cache_insert2(CacheOp::Decreasing, f, var_i, res);
-        Some(res)
+        /* As in C, an interrupted recursion (NULL) is inserted too: the
+        ** entry is overwritten with data NULL, which later lookups treat as
+        ** a miss, and the insertion (and collision) counters advance. */
+        self.cudd_cache_insert2(CacheOp::Decreasing, f, var_i, res.unwrap_or(DdNode::NULL));
+        res
     }
 
     /// Port of `Cudd_Increasing`: checks whether a BDD is positive unate in

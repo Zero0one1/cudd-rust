@@ -1492,6 +1492,19 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   Mutant M170 (`memused` in `cuddDynamicAllocNode`) can no longer be placed: trans-v2 merged that
   code into the shared `slice_new_chunk`. The same accounting is now checked through the hard
   `memory_in_use_wo_cache` counter.
+- V-audit2 core-fix (`Cudd_Decreasing` caches an interrupted result): when a recursive call returns
+  NULL (termination or time-out found by `checkWhetherToGiveUp`), C still runs
+  `cuddCacheInsert2(dd, cacheOp, f, vars[i], res)` with `res == NULL` in every caller on the way
+  up: the slot is overwritten (an entry with data NULL is a miss for later lookups) and the
+  insertion/collision counters advance. The port returned early with `?` (its comment claimed C
+  would crash on a later hit; `cuddCacheLookup2` tests `data != NULL`). Now it inserts
+  `DdNode::NULL` like C (sat_g1.rs). Regression `audit2_decreasing_interrupted_caches_null`
+  (difftest/tests/audit2_algo.rs): termination callback answering yes, `Cudd_PrintInfo` cache
+  insertions compared while the cache statistics agree; before the fix C counted 1-2 more
+  insertions in 8 of 8 seeds.
+- V-audit2 core-fix (negative set sizes): `Cudd_bddSwapVariables`, `Cudd_addSwapVariables` and
+  `Cudd_SetVarMap` loop `for (i = 0; i < n; i++)`, so `n <= 0` swaps nothing; the port indexed
+  with `n as usize` and panicked. Now `n.max(0)` (compose.rs). Regression `audit2_negative_set_size`.
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
