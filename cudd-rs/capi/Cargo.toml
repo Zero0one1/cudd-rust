@@ -11,4 +11,4 @@ name = "cudd_capi"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
-cudd = { path = "../cudd" }
+cudd = { package = "cudd-rs", path = "../cudd" }

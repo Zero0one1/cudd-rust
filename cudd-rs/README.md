@@ -14,16 +14,23 @@ the same node counts, variable orders after reordering, and printed output
 statistics). Differential tests against the C library check this on random
 operation sequences; the documented deviations are listed in `PROGRESS.md`.
 
-The library crate is `cudd` (directory `cudd/`). Its API documentation
-(`cargo doc -p cudd --open`) starts with an overview of the API, the naming
+The library is the package `cudd-rs` (directory `cudd/`; the name `cudd` is
+taken on crates.io), whose crate name is `cudd`, so code writes `use cudd::...`.
+Its API documentation
+(`cargo doc -p cudd-rs --open`) starts with an overview of the API, the naming
 rules, reference counting, errors, status and deviations.
 
 ## Quick start
 
 ```toml
 [dependencies]
-cudd = { path = "cudd-rs/cudd" }
+cudd-rs = "0.1"                                  # once published on crates.io
+# or, from a checkout of this repository:
+# cudd-rs = { path = "cudd-rs/cudd" }
 ```
+
+The package is `cudd-rs`, but the library (crate) name is `cudd`, so the
+code uses `cudd::...` either way.
 
 ```rust
 use cudd::obj::Cudd;
@@ -208,9 +215,9 @@ reports from `Cudd_CheckZeroRef`, and functions that expect `Cudd_bddIthVar` to 
 ```sh
 cd cudd-rs
 cargo build                       # whole workspace
-cargo test -p cudd                # library, oracle and ported C tests, doc-tests (no C needed)
+cargo test -p cudd-rs             # library, oracle and ported C tests, doc-tests (no C needed)
 cargo test --workspace            # also the differential tests against the C library
-cargo doc -p cudd --no-deps --open
+cargo doc -p cudd-rs --no-deps --open
 cargo run --example n_queens
 ```
 
@@ -232,7 +239,7 @@ The differential tests use fixed seeds by default. Set
 differential tests"). With a debug build, `cargo test --workspace` took about
 5–6 minutes when it had 242 tests (the integrator's last full run, at the
 spec3 merge, passed 359 with 60 ignored: mostly strict `spec-vs-c` tests that
-fail on C by design), and `cargo test -p cudd` under a minute (timings from
+fail on C by design), and `cargo test -p cudd-rs` under a minute (timings from
 the X-docs work package; on 2026-12-14 it ran 229 tests, 0 ignored, in about
 1.5 minutes after a 1-minute compile).
 

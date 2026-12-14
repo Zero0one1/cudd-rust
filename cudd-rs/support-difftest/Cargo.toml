@@ -8,4 +8,4 @@ publish = false
 build = "build.rs"
 
 [dependencies]
-cudd = { path = "../cudd" }
+cudd = { package = "cudd-rs", path = "../cudd" }

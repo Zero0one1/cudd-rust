@@ -3,12 +3,12 @@
 version = 4
 
 [[package]]
-name = "cudd"
+name = "cudd-rs"
 version = "0.1.0"
 
 [[package]]
 name = "verif-deduct-kani"
 version = "0.1.0"
 dependencies = [
- "cudd",
+ "cudd-rs",
 ]

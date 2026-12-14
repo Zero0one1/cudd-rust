@@ -18,7 +18,7 @@ mkdir -p "$scratch/logs"
 log=$scratch/logs/$(echo "$h" | tr ':' '_').log
 cd "$here/.." || exit 1
 /usr/bin/time -f "WALL=%e s MAXRSS=%M KB EXIT=%x" -o "$log.time" \
-  timeout 1200 cargo kani -p cudd --target-dir "$scratch/target" \
+  timeout 1200 cargo kani -p cudd-rs --target-dir "$scratch/target" \
   -Z stubbing --exact --harness "verif_kani::$h" "$@" \
   -Z unstable-options --cbmc-args --max-field-sensitivity-array-size 4096 \
   > "$log" 2>&1

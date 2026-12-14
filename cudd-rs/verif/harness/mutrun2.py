@@ -48,7 +48,7 @@ import rerun  # noqa: E402  (relocate)
 MEM_LIMIT = 6 * 1024 ** 3
 FEAT = ["--features", "cudd/fault-injection"]
 STAGES = [
-    ("cudd", ["-p", "cudd"]),
+    ("cudd", ["-p", "cudd-rs"]),
     ("difftest", ["-p", "difftest", "-p", "support-difftest"]),
     ("other", ["-p", "spec-vs-c", "-p", "ctests"]),
 ]

@@ -1,5 +1,5 @@
 [package]
-name = "cudd"
+name = "cudd-rs"
 description = "Faithful, 100% safe Rust port of CUDD 3.0, the Colorado University Decision Diagram package (BDDs, ADDs, ZDDs, dynamic reordering, dddmp storage)"
 edition.workspace = true
 license.workspace = true
@@ -14,6 +14,11 @@ categories = ["data-structures", "algorithms", "mathematics"]
 # are not part of the package.
 exclude = ["tests/"]
 
+# Package `cudd-rs` on crates.io (the name `cudd` is taken); the library
+# keeps the crate name `cudd`, so user code writes `use cudd::...`.
+[lib]
+name = "cudd"
+
 [features]
 # Test-only fault injection (`DdManager::fault_*`, cudd/src/cudd/fault.rs).
 # Never enabled by normal builds; the crate's own integration tests enable
@@ -23,7 +28,7 @@ fault-injection = []
 [dependencies]
 
 [dev-dependencies]
-cudd = { path = ".", features = ["fault-injection"] }
+cudd = { package = "cudd-rs", path = ".", features = ["fault-injection"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] } # VERIF-1

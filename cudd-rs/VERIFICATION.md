@@ -963,7 +963,7 @@ target/release/difftest_g4b SEED COUNT STEPS [REORDER_PCT]                  # ZD
 # 3. Golden outputs
 cargo test -p ctests --test golden                         # testcudd 319/319, testextra 31/31
 cargo build --release -p nanotrav && python3 -I nanotrav/golden.py   # 13/13
-cargo test -p cudd --test dddmp_testdddmp --test obj_testobj --test obj_testmulti
+cargo test -p cudd-rs --test dddmp_testdddmp --test obj_testobj --test obj_testmulti
 
 # 4. C-ABI drop-in: the same C programs against libcudd and against the port
 cargo build -p cudd-capi                   # run_diff.sh links target/debug/libcudd_capi.a (CAPI_LIB)
