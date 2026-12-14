@@ -170,6 +170,7 @@ extern "C" {
     fn Cudd_SetStderr(dd: *mut CDdManager, fp: *mut FILE);
     fn Cudd_ReadErrorCode(m: *mut CDdManager) -> c_int;
     fn Cudd_ClearErrorCode(m: *mut CDdManager);
+    fn Cudd_ReadNextReordering(dd: *mut CDdManager) -> std::os::raw::c_uint;
     fn open_memstream(ptr: *mut *mut c_char, size: *mut usize) -> *mut FILE;
     fn free(p: *mut c_void);
 }
@@ -1225,16 +1226,21 @@ impl G5Stats {
 /// Lockstep run interleaving core operations and G5 operations. About
 /// `g5_percent`% of the steps are G5 operations.
 pub fn run_g5(cfg: &RunConfig, g5_percent: usize) -> Result<(RunStats, G5Stats), Mismatch> {
-    run_g5_setup(cfg, g5_percent, &mut |_, _| {})
+    run_g5_setup(cfg, g5_percent, &mut |_, _| {}, &|op| op, &|op| op)
 }
 
 /// [`run_g5`] with a hook that configures both managers before the first
 /// step (AUDIT5: e.g. automatic dynamic reordering, so that reorderings
-/// happen inside the G5 procedures and exercise their retry loops).
+/// happen inside the G5 procedures and exercise their retry loops), and a
+/// map applied to every generated core operation (e.g. to replace
+/// `Op::Tree`) and one applied to every generated G5 operation (the random
+/// sequence is unchanged).
 pub fn run_g5_setup(
     cfg: &RunConfig,
     g5_percent: usize,
     setup: &mut dyn FnMut(&mut CSide, &mut RSide),
+    map_core_op: &dyn Fn(Op) -> Op,
+    map_g5_op: &dyn Fn(G5Op) -> G5Op,
 ) -> Result<(RunStats, G5Stats), Mismatch> {
     let mut g5 = G5Stats::default();
     let mut rng = Rng::new(cfg.seed ^ 0x6565_0505);
@@ -1267,15 +1273,22 @@ pub fn run_g5_setup(
                         big_size = sz;
                     }
                 }
-                let op = gen_g5(&mut rng, big);
+                let op = map_g5_op(gen_g5(&mut rng, big));
                 if cfg.verbose {
-                    eprintln!("step {} {:?}", step, op);
+                    // SAFETY: plain C calls on the live manager.
+                    let (k, d, nd) = unsafe {
+                        (crate::ffi::Cudd_ReadKeys(c.dd), crate::ffi::Cudd_ReadDead(c.dd), Cudd_ReadNextReordering(c.dd))
+                    };
+                    eprintln!("step {} {:?} (C keys {} dead {} nextDyn {})", step, op, k, d, nd);
                 }
                 let operand = r.pool[op.first_operand() % r.pool.len()];
                 if std::env::var("G5_DAGHIST").is_ok() {
                     eprintln!("DAG {}", r.dd.dag_size(operand));
                 }
                 let co = c.apply_g5(&op);
+                if cfg.verbose {
+                    eprintln!("  (C done)");
+                }
                 let ro = r.apply_g5(&op);
                 let what = |m: String| fail(step, format!("{:?}: {}", op, m));
                 g5.bump(&op, 0, 1);
@@ -1351,7 +1364,7 @@ pub fn run_g5_setup(
                     (co, ro) => return Err(what(format!("result kinds differ: {:?} / {:?}", co, ro))),
                 }
             } else {
-                let op = gen_op(&mut rng, r.pool.len(), nvars, cfg.max_vars, cfg.pool_max);
+                let op = map_core_op(gen_op(&mut rng, r.pool.len(), nvars, cfg.max_vars, cfg.pool_max));
                 if cfg.verbose {
                     eprintln!("step {} {:?}", step, op);
                 }
