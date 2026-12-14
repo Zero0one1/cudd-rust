@@ -573,6 +573,9 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
             let (v, _) = c.index(rng);
             let f = c.add(rng);
             let g = c.add(rng);
+            // "g must be a 0-1 ADD" (Cudd_addCompose): cuddAddComposeRecur
+            // calls cuddAddIteRecur(g, f1, f0), see zero_one_adds.
+            ub_if!(c, !c.ub && !c.zero_one_adds(&[g], 1));
             let r = c.dd.add_compose(f, g, v);
             c.keep_add(r);
         }
@@ -1661,7 +1664,8 @@ fn run(seeds: usize, steps: usize, report: bool) -> (usize, usize, BTreeMap<(Str
                 } else {
                     bad += 1;
                 }
-                if e.sample.is_empty() {
+                // The sample is the first non-UB hit if there is one.
+                if e.sample.is_empty() || (!ub && e.count - e.ub == 1) {
                     e.sample = format!("seed#{s} step {t} ub={ub}: {msg}");
                 }
             }
