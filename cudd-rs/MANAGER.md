@@ -82,6 +82,8 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | cov | coverage + gap tests | .temp/wt/cov | 01:32 | | | |
 | deduct | deductive verification feasibility | .temp/wt/deduct | 01:32 | | | |
 | defects | C defect catalogue | .temp/wt/defects | 01:32 | | | |
+| audit2 | audit G1/G3 algorithm files (audit agent reused) | .temp/wt/audit2 | 02:00 | | | |
+| auditz | audit ZDD files | .temp/wt/auditz | 02:00 | | | |
 
 The phase-B agents branch from trans-v2-core and follow `.temp/briefs/COMMON.md` (the shared brief:
 rules, gates, hazards, conflict-avoidance).
@@ -456,8 +458,18 @@ rules, gates, hazards, conflict-avoidance).
   13 C defects (GC veto during reordering corrupts dead counts, SolveEqn/addResidue/PermuteRecur leaks, CharToVect uninitialised free,
   local-cache resize hash mismatch, …). The branch predates G4b (ZDD reordering was a stub there), so it was sent back to merge trans-v2,
   extend run_hooks to the ZDD reordering code, and add a ZDD stress regime. Ran stress-scratch-targets.py (450 MB).
+- 02:00 **gaps merged** (08e76c6 + cd6ac49 integrator fix; trans-v2 ea3b3de, 345 tests). The panic gates are almost done (363/363, fingerprint identical).
+  **AUDIT done** (178k): about 177 core functions audited. It found the SAME hook-list bug as STRESS, independently (b7bfb69 vs e56faad). Two methods, code reading
+  and fuzzing, agree. 9 newly documented divergences (ZDD key-count drift, universe NULL on resize, partial-create free-list, expired
+  timeout reordering with dead nodes, …). APPDIFF independently rediscovered the WINDOW_CONV DD_DEBUG bug (its 8af86f0 duplicates 5b9fde0)
+  and was told to merge trans-v2. Integrator queue: panic → spec3 → stress (after its round 2) → audit (keep one run_hooks).
+  Usage 41% (9%/h since 01:30; projecting about 77%). Added AUDIT2 (the same agent, G1/G3 algorithm files, wt/audit2) and AUDITZ (new, ZDD files, wt/auditz).
+  Disk: 103G free. Freed about 18 GB of finished worktree targets (manager-clean-finished-targets-3.py) and 9120 spec3 scratch files, leaving 121G.
 
 ## Lessons (verification)
+
+- Independent rediscovery is strong evidence. The hook-list bug was found by both a stress fuzzer and an unanchored code audit, and the WINDOW_CONV bug by both bench
+  workloads and an app-level differential run. Line-by-line audits against C pay off on rare paths that random tests seldom reach.
 - Bigger, realistic workloads catch what small random lockstep sweeps miss (WINDOW_CONV debug pass: identical results, different
   table growth). Run hard-counter fingerprints on bench-scale workloads too.
 - Kani/CBMC: pure kernels prove in seconds, division doesn't scale, and the full manager is the wall (Vec heap +
@@ -506,6 +518,7 @@ rules, gates, hazards, conflict-avoidance).
 | 21:30 | 28% | 3%/h recently, 4.9%/h average; projecting about 70%. Added PERF2 and GAPS. |
 | 21:50 | 30% | 6%/h; projecting about 79%. 6 agents active. Plan a final synthesis agent around 01:00 if still under. |
 | 22:10 | 32% | 6%/h; projecting about 79%. Added PANIC. |
+| 01:57 | 41% | ~9%/h → ~77%. Added AUDIT2, AUDITZ. |
 | 01:30 | 37% (user) | ~1.2%/h since 22:50; need ~11%/h to reach 85% by 06:00. Added COV, DEDUCT, DEFECTS; SPEC3 resumed. |
 | 22:50 | 34% | ~3%/h; added APPDIFF, AUDIT. |
 | 22:30 | 33% | about 4%/h; projecting about 72%. Added SPEC3. |
