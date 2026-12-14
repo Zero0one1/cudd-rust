@@ -134,3 +134,223 @@ fn linear_sifting_wide() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Deterministic builders: the same random functions on both sides.
+// ---------------------------------------------------------------------------
+
+mod c2 {
+    use super::*;
+    use std::os::raw::{c_int, c_void};
+    extern "C" {
+        pub fn Cudd_ReduceHeap(dd: *mut ffi::DdManager, heuristic: c_int, minsize: c_int) -> c_int;
+        pub fn Cudd_RegisterTerminationCallback(
+            dd: *mut ffi::DdManager,
+            cb: Option<unsafe extern "C" fn(*const c_void) -> c_int>,
+            arg: *mut c_void,
+        );
+        pub fn Cudd_AutodynEnable(dd: *mut ffi::DdManager, method: c_int);
+        pub fn Cudd_ReorderingStatus(dd: *mut ffi::DdManager, method: *mut c_int) -> c_int;
+        pub fn Cudd_SetGroupcheck(dd: *mut ffi::DdManager, gc: c_int);
+        pub fn Cudd_bddSetPairIndex(dd: *mut ffi::DdManager, index: c_int, pair: c_int) -> c_int;
+        pub fn Cudd_bddSetVarToBeGrouped(dd: *mut ffi::DdManager, index: c_int) -> c_int;
+    }
+}
+
+/// The op sequence of a random build: (a, b, op, complement a, complement b).
+fn script(seed: u64, nvars: usize, nops: usize) -> Vec<(usize, usize, u8, bool, bool)> {
+    let mut rng = difftest::Rng::new(seed);
+    let mut v = Vec::new();
+    for k in 0..nops {
+        let n = nvars + k;
+        v.push((rng.below(n), rng.below(n), rng.below(3) as u8, rng.below(2) == 1, rng.below(2) == 1));
+    }
+    v
+}
+
+struct CB {
+    dd: *mut ffi::DdManager,
+    pool: Vec<*mut ffi::DdNode>,
+}
+
+impl CB {
+    fn new(seed: u64, nvars: usize, nops: usize) -> CB {
+        unsafe {
+            let dd = ffi::Cudd_Init(nvars as u32, 0, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0);
+            let mut pool: Vec<*mut ffi::DdNode> = (0..nvars)
+                .map(|i| {
+                    let v = ffi::Cudd_bddIthVar(dd, i as i32);
+                    ffi::Cudd_Ref(v);
+                    v
+                })
+                .collect();
+            for (a, b, op, ca, cb) in script(seed, nvars, nops) {
+                let f = (pool[a] as usize ^ ca as usize) as *mut ffi::DdNode;
+                let g = (pool[b] as usize ^ cb as usize) as *mut ffi::DdNode;
+                let r = match op {
+                    0 => ffi::Cudd_bddAnd(dd, f, g),
+                    1 => ffi::Cudd_bddOr(dd, f, g),
+                    _ => ffi::Cudd_bddXor(dd, f, g),
+                };
+                ffi::Cudd_Ref(r);
+                pool.push(r);
+            }
+            CB { dd, pool }
+        }
+    }
+    fn state(&self) -> String {
+        unsafe {
+            let n = ffi::Cudd_ReadSize(self.dd);
+            let perm: Vec<String> = (0..n).map(|i| ffi::Cudd_ReadPerm(self.dd, i).to_string()).collect();
+            format!(
+                "keys={} nodes={} perm={}",
+                ffi::Cudd_ReadKeys(self.dd),
+                ffi::Cudd_ReadNodeCount(self.dd),
+                perm.join(",")
+            )
+        }
+    }
+}
+
+impl Drop for CB {
+    fn drop(&mut self) {
+        unsafe {
+            for &f in &self.pool {
+                ffi::Cudd_RecursiveDeref(self.dd, f);
+            }
+            ffi::Cudd_Quit(self.dd);
+        }
+    }
+}
+
+struct RB {
+    dd: cudd::DdManager,
+    /// The referenced functions (kept alive; the manager frees them).
+    _pool: Vec<cudd::DdNode>,
+}
+
+impl RB {
+    fn new(seed: u64, nvars: usize, nops: usize) -> RB {
+        let mut dd = cudd::DdManager::init(nvars as u32, 0, 256, 262144, 0).unwrap();
+        let mut pool: Vec<cudd::DdNode> = (0..nvars)
+            .map(|i| {
+                let v = dd.bdd_ith_var(i as i32).unwrap();
+                dd.ref_(v);
+                v
+            })
+            .collect();
+        for (a, b, op, ca, cb) in script(seed, nvars, nops) {
+            let f = pool[a].not_cond(ca);
+            let g = pool[b].not_cond(cb);
+            let r = match op {
+                0 => dd.bdd_and(f, g),
+                1 => dd.bdd_or(f, g),
+                _ => dd.bdd_xor(f, g),
+            }
+            .unwrap();
+            dd.ref_(r);
+            pool.push(r);
+        }
+        RB { dd, _pool: pool }
+    }
+    fn state(&mut self) -> String {
+        let n = self.dd.read_size();
+        let perm: Vec<String> = (0..n).map(|i| self.dd.read_perm(i).to_string()).collect();
+        format!("keys={} nodes={} perm={}", self.dd.read_keys(), self.dd.read_node_count(), perm.join(","))
+    }
+}
+
+unsafe extern "C" fn c_term_cb(arg: *const std::os::raw::c_void) -> std::os::raw::c_int {
+    let c = &*(arg as *const std::cell::Cell<(u32, u32)>);
+    let (calls, at) = c.get();
+    c.set((calls + 1, at));
+    (calls + 1 >= at) as std::os::raw::c_int
+}
+
+/// A termination callback that fires at its k-th call, for every k up to
+/// past the number of calls a full reordering makes: the C and Rust
+/// reorderings must poll it the same number of times, stop at the same
+/// point, and clear autoDyn the same way.
+#[test]
+fn termination_callback_at_every_poll() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let methods = [
+        R::Sift,
+        R::SiftConverge,
+        R::SymmSift,
+        R::SymmSiftConv,
+        R::GroupSift,
+        R::GroupSiftConv,
+        R::LazySift,
+        R::Random,
+        R::Linear,
+        R::Window3Conv,
+        R::Annealing,
+        R::Genetic,
+    ];
+    let mut checked = 0;
+    for &m in &methods {
+        for seed in seeds(2, 300 + m as u64) {
+            let nvars = 7 + (seed % 4) as usize;
+            let nops = 25 + (seed % 20) as usize;
+            for at in 1..40u32 {
+                let c = CB::new(seed, nvars, nops);
+                let mut r = RB::new(seed, nvars, nops);
+                assert_eq!(c.state(), r.state());
+                let ccount = Box::new(Cell::new((0u32, at)));
+                let rcount = Rc::new(Cell::new(0u32));
+                let (cret, cstat, cstate) = unsafe {
+                    ffi::Cudd_Srandom(c.dd, seed as i32);
+                    if m == R::LazySift {
+                        for i in 0..(nvars as i32 / 2) {
+                            c2::Cudd_bddSetPairIndex(c.dd, 2 * i, 2 * i + 1);
+                            c2::Cudd_bddSetPairIndex(c.dd, 2 * i + 1, 2 * i);
+                            c2::Cudd_bddSetVarToBeGrouped(c.dd, 2 * i);
+                        }
+                    }
+                    c2::Cudd_SetGroupcheck(c.dd, A::GroupCheck7 as i32);
+                    c2::Cudd_AutodynEnable(c.dd, m as i32);
+                    c2::Cudd_RegisterTerminationCallback(
+                        c.dd,
+                        Some(c_term_cb),
+                        &*ccount as *const Cell<(u32, u32)> as *mut std::os::raw::c_void,
+                    );
+                    let ret = c2::Cudd_ReduceHeap(c.dd, m as i32, 0);
+                    c2::Cudd_RegisterTerminationCallback(c.dd, None, std::ptr::null_mut());
+                    let mut meth = 0;
+                    let st = c2::Cudd_ReorderingStatus(c.dd, &mut meth);
+                    (ret, st, c.state())
+                };
+                r.dd.srandom(seed as i32);
+                if m == R::LazySift {
+                    for i in 0..(nvars as i32 / 2) {
+                        r.dd.bdd_set_pair_index(2 * i, 2 * i + 1);
+                        r.dd.bdd_set_pair_index(2 * i + 1, 2 * i);
+                        r.dd.bdd_set_var_to_be_grouped(2 * i);
+                    }
+                }
+                r.dd.set_groupcheck(A::GroupCheck7);
+                r.dd.autodyn_enable(m);
+                let rc = rcount.clone();
+                r.dd.register_termination_callback(Box::new(move || {
+                    rc.set(rc.get() + 1);
+                    rc.get() >= at
+                }));
+                let rret = r.dd.reduce_heap(m, 0);
+                r.dd.unregister_termination_callback();
+                let rstat = r.dd.reordering_status().0;
+                let what = format!("{:?} seed {} nvars {} at {}", m, seed, nvars, at);
+                assert_eq!(cret, rret, "{}: return value", what);
+                assert_eq!(ccount.get().0, rcount.get(), "{}: number of callback polls", what);
+                assert_eq!(cstat, rstat, "{}: autoDyn", what);
+                assert_eq!(cstate, r.state(), "{}: order/size", what);
+                checked += 1;
+                if ccount.get().0 < at {
+                    break; // never fired: larger k are the same
+                }
+            }
+        }
+    }
+    eprintln!("{} termination-callback runs compared", checked);
+}
