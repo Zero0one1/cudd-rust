@@ -24,7 +24,10 @@ use cudd::obj::{Add, Bdd, Cudd, DddmpError, DddmpMode, LoadOptions, StoreOptions
 use cudd::{DdManager, DdNode, CUDD_CACHE_SLOTS, CUDD_UNIQUE_SLOTS};
 
 fn env_u64(name: &str, default: u64) -> u64 {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    match std::env::var(name) {
+        Err(_) => default,
+        Ok(v) => v.trim().parse().unwrap_or_else(|_| panic!("environment variable {}={v:?} does not parse", name)),
+    }
 }
 
 fn salt() -> u64 {

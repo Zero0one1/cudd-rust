@@ -649,6 +649,8 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | V-defects | (no C files; catalogue of C defects) | done (awaiting integrator) | Branch `trans-v2-defects`. `C_DEFECTS.md`: 121 deduplicated CUDD 3.0 C defects (CD-001..CD-121) mined from PROGRESS, DESIGN, spec/, verif/, verif-san/, source comments and the unmerged branches trans-v2-gaps/-panic/-spec3; each with C file:line, category, severity, trigger, expected vs actual output, port choice and pinning Rust test. 111 VERIFIED by standalone C reproducers (`c_defects/repro/`, plain libcudd.a, ASan/UBSan build, or C++), 3 NOT REPRODUCED, 7 SOURCE-ONLY. `c_defects/run_all.sh`: 111 passed, 0 failed, 1 skipped. No library change. Not filed upstream. |
 | V-audit2 | (no C files; review of cuddBddAbs, cuddAndAbs, cuddBddIte non-core, cuddCompose, cuddGenCof, cuddSat, cuddBddCorr, cuddEssent, cuddCof, cuddClip, cuddLiteral, cuddAddApply, cuddAddAbs, cuddAddIte, cuddAddNeg, cuddAddFind, cuddBridge, cuddMatMult) | done (awaiting integrator) | Branch `trans-v2-audit2` (from trans-v2 ea3b3de). Cache-operation table: all 140 cache calls of the 18 files match C 1:1 (tag, operand order, `ref != 1` conditions, dynamic tags). Side-by-side reading of terminal cases, reordering retries, NULL propagation and ref/deref on failure paths. Two core-fixes (Design issues): `Cudd_Decreasing` caches an interrupted NULL (new); negative set sizes in SwapVariables/SetVarMap (duplicate of trans-v2-panic). Test `difftest/tests/audit2_algo.rs` (C lockstep: shared-cache sequence of 60+ ops, out-of-nodes at every allocation, interrupted Decreasing, negative n). Findings under Deviations/V-audit2. Journal `journal/audit2.md` |
 | V-auditr | (no C files; audit of cuddSymmetry/Linear/Group/Window/Exact/Genetic/Anneal, cuddReorder non-core, cuddInteract, mtrGroup/mtrBasic) | done (awaiting integrator) | Branch `trans-v2-auditr`. Line-by-line C/Rust audit of 144 C functions (reordering algorithms, group trees, interaction matrix). 3 core-fix commits: Cudd_MakeTreeNode MTR_MAXHIGH test (7f1ae3d), ddWindowConv2 one-level range (9e50f77), Mtr_ReadGroups isspace/NUL (393fb74). Tests: `difftest/tests/audit_reorder.rs` (8 tests), `support-difftest/tests/audit_mtr.rs`. Findings and C UB: Deviations/V-auditr. |
+| V-auditz | cuddZddReord/Symm/Lin/Group/Setop/Funcs/Isop/Port/Util/Count/Misc.c, ZDD parts of cuddTable.c, addMultiplicityGroups/zddVarsFromBddVars (cuddAPI.c) | done (awaiting integrator) | Branch `trans-v2-auditz`. Line-by-line C vs Rust audit of about 150 ZDD functions (cache tags, constants, permZ/invpermZ, counters, error paths). Two core-fixes: 4baf3f1 hook lists walked like C (same bug as stress e56faad / audit b7bfb69, found independently), e03fea3 addMultiplicityGroups past `dd->size` (C heap overflow, Rust panic). Lockstep probes in `difftest/tests/auditz_zdd.rs` (6 tests). New deviations under "V-auditz (ZDD audit, C vs Rust)". |
+| V-auditz-2 | (no C files; ZDD reordering coverage, harness) | done (awaiting integrator) | Branch `trans-v2-auditz`. `difftest::env_parse`: malformed `CUDD_DIFFTEST_SALT`/`SCALE`/`G4A_CACHE`/test env values panic instead of silently using the default (521b770; a hex salt used to mean 0). `ops_g4b::run_script` plus `difftest/tests/auditz_zdd_reorder.rs` (7 lockstep tests): nested/fixed/partial ZDD trees x 10 methods, RANDOM/RANDOM_PIVOT with trees, symmetry groups of 3 and 4 plus SymmSiftConv convergence, early stops (siftMaxVar, siftMaxSwap, expired time limit, termination callback with call counts), realignment with multiplicity 2/3 plus BDD-derived trees, cover ops with odd sizeZ. No C/Rust divergence. C defects under "V-auditz" (round 2). |
 
 ## Golden tests (G7-tests)
 
@@ -1644,6 +1646,63 @@ documented here:
 - `Cudd_SetTree(dd, dd->tree)`: C frees the tree it then keeps (use after free); Rust later
   panics with "use of a freed MtrNode".
 
+### V-auditz (ZDD audit, C vs Rust)
+
+Line-by-line audit of cuddZddReord/Symm/Lin/Group/Setop/Funcs/Isop/Port/Util/Count/Misc, the ZDD
+parts of cuddTable/cuddInit, `Cudd_zddVarsFromBddVars`/`addMultiplicityGroups` and
+`cuddBddAlignToZdd`. Two port bugs fixed (core-fix commits, see Design issues). Not documented
+before; the other differences found are already listed under G4a/G4b/V-gaps.
+- Fixed: hook lists. The port ran the GC and reordering hooks over a clone of the list; C walks
+  the live list (`hook = hook->next` after each call), so a hook added by a hook runs in the same
+  pass and a later hook removed by a hook does not run. `DdManager::cudd_run_hooks` now emulates
+  the walk (lockstep test `auditz_zdd::hooks::hook_list_mutation`). A hook that removes itself
+  makes C read freed memory (UB); the port continues with the hook that followed it.
+- Fixed (C UB): `addMultiplicityGroups` allocates `vmask`/`lmask` with `dd->size` entries but
+  indexes them up to `size / multiplicity` of the tree nodes: with more ZDD variables than
+  `m * size` and no BDD tree (`Cudd_Init(3, 9, ..)` then `Cudd_zddVarsFromBddVars(dd, 2)`), or a
+  BDD tree past the BDD variables, C overflows the heap (ASan: heap-buffer-overflow,
+  cuddAPI.c:4756) and the groups depend on the heap contents (fresh process: groups for the
+  extra variables, `index` read from `invpermZ` past `sizeZ`, e.g. 97; inside the difftest
+  process: none). The port panicked on the index. It now gives multiplicity groups to the
+  BDD-derived ZDD variables only (`vmask` past the end counts as grouped, `lmask` as free).
+  `auditz_zdd::multiplicity_groups_past_bdd_size` compares return value, `permZ` and
+  DebugCheck with C strictly and checks that the port's tree rows are a subset of C's. (The
+  `size == 0` case is the separate spec finding: spec/AMBIGUITIES.md Z-6, spec/REPORT.md §4.4 item 2.)
+- Out of memory, C crashes, the port continues: `cuddZddSymmSiftingAux`/`ConvAux` do not check
+  the second `cuddZddSymmSifting_up/_down` for `ZDD_MV_OOM` and pass `(Move *) 1` to
+  `cuddZddSymmSiftingBackward` (cuddZddSymm.c:644 and 7 more); `cuddZddLinearAux` does not check
+  `cuddZddUndoMoves` for `CUDD_OUT_OF_MEM` (cuddZddLin.c:589, 607). The port turns the failed
+  list into an empty one (`unwrap_or_default`) and goes on sifting; the comment in zdd_lin.rs
+  calls this unreachable, but the arena cap and the fault-injection feature reach it.
+- C UB, port reads 0: `Cudd_MakeZddTreeNode` with `sizeZ == 0` sets the tree index from
+  `invpermZ[0]` (allocated, never set; cuddZddGroup.c:144/203); the port's zero-filled arrays
+  give 0. The cover operations (`Cudd_zddProduct`, `WeakDiv*`, `MakeBddFromZddCover`, ISOP) on a
+  manager with an odd number of ZDD variables read `permZ[sizeZ]` in `cuddZddGetCofactors3`
+  (`nv = v | 1`) when the last variable is the top one; C reads an unset entry, the port 0. The
+  G4a/G4b difftests run covers with multiplicity 2 only.
+- C defect kept (faithful): `cuddZddWeakDiv`/`cuddZddWeakDivF` dereference `q` before the
+  recursive call and intersect with it afterwards (cuddZddFuncs.c:797/812, 836/849, and the F
+  twin): if that call garbage-collects, `q` has been freed and its slot may be reused. Same
+  allocation order in the port, so C and Rust agree.
+- `Cudd_zddCount` sums `int`s (signed overflow, UB in C, wraps on the reference build); the port
+  wraps (`wrapping_add`).
+- C crash avoided (already noted under G4a): `cuddZddDiff` after `Cudd_zddDiffConst` on the same
+  operands. Rust-only test `auditz_zdd::diff_after_diff_const_rust_only`.
+- Round 2 (lockstep scenarios in `difftest/tests/auditz_zdd_reorder.rs`), C defects kept:
+  - `cuddBddAlignToZdd` ends with `bddFixTree`, which sets `low = perm[index]`, where `index` is
+    the group's first variable at creation. After ZDD sifting moves that variable below the
+    others of its BDD group (BDD tree `(0,6)` > `{(0,3), (3,2) FIXED}`, multiplicity 2), the
+    group `{0,1,2}` gets low 2 although its variables are at levels 0..2, and the root (size 6)
+    gets low 2 on a 6-variable manager. The next BDD sifting splits the groups and the next ZDD
+    sifting loops forever, in C and in Rust (`realign_fix_tree_stale_low` pins the stale tree;
+    the realign test skips that step). This is the BDD-side twin of the `zddFixTree` item under
+    G4b.
+  - Refines the G4b exclusion "RANDOM_PIVOT and SYMM_SIFT_CONV never run with a ZDD tree":
+    RANDOM_PIVOT is defined when every non-fixed multi-variable leaf group starts at level 0, and
+    SYMM_SIFT_CONV when every multi-variable leaf group is `MTR_FIXED` (internal nodes use group
+    sifting). Both are tested that way. A non-fixed leaf `(0,5)` under SYMM_SIFT_CONV loops
+    forever in C and Rust.
+
 ## Design issues
 
 - PERF2 fix in G2's `cudd/src/cudd/window.rs` (`5b9fde0`): `cuddWindowReorder` ran the `#ifdef DD_DEBUG`
@@ -1817,6 +1876,13 @@ documented here:
   range returns 1 like the reference build (9e50f77, window.rs; see Deviations/V-auditr);
   `Mtr_ReadGroups` separates tokens with C `isspace` (includes `'\v'`) and ends the flag string at
   its first NUL like `strlen` (393fb74, mtr/group.rs).
+- V-auditz core-fix (4baf3f1): hook lists are run by the new `DdManager::cudd_run_hooks` (api.rs),
+  which emulates C's walk of the live `DdHook` list, instead of iterating over a clone; used in
+  `cuddGarbageCollect` (3 loops), `Cudd_ReduceHeap` and `Cudd_zddReduceHeap` (2 each). Only
+  observable when a hook adds or removes hooks.
+- V-auditz core-fix (e03fea3, G4a file `api_zdd.rs`): `addMultiplicityGroups` no longer panics
+  when tree nodes reach past `dd->size` (C heap overflow); see Deviations/V-auditz.
+
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
@@ -2435,3 +2501,14 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   Finding: `Cudd_Srandom(+-2147483563)` is equivalent to seed 1 (C too, checked on libcudd.a).
   No port bug; library unchanged. Journal: `journal/deduct.md`.
 - 2026-12-14 V-auditr follow-up: audit_reorder failure at SALT=85002 was the harness reading the linear matrix before it exists (C assert cuddLinear.c:156; config skipped), and salts 31337/4096 exposed a C heap overflow in ddWindowConv2(low,low) (cuddWindow.c:258; C no longer run there). audit_reorder 7/7 at salts 85002, 31337, 770011, 4096, 123457, 600613 (one thread) and 85002 (parallel); valgrind on one_level_partial_group: 0 errors.
+- 2026-12-14 (V-auditz, branch `trans-v2-auditz`): ZDD audit C vs Rust. Core-fixes 4baf3f1 (hook walk;
+  duplicate of e56faad/b7bfb69) and e03fea3 (addMultiplicityGroups past dd->size). New test file
+  `difftest/tests/auditz_zdd.rs` (6 tests). New deviations: see "V-auditz (ZDD audit, C vs Rust)".
+  `cargo test --workspace`: 351 passed, 0 failed, 0 warnings; difftest with CUDD_DIFFTEST_SALT=24291713:
+  67 passed; `cargo doc --workspace --no-deps`: 0 warnings.
+- 2026-12-14 (V-auditz round 2, branch `trans-v2-auditz`): `difftest::env_parse` (521b770; malformed
+  env values panic), `ops_g4b::run_script` + `difftest/tests/auditz_zdd_reorder.rs` (f428465, 7 tests,
+  about 24 s in debug). No C/Rust divergence; two C defects documented under Deviations/V-auditz
+  (bddFixTree stale low after realignment, refined RANDOM_PIVOT/SYMM_SIFT_CONV tree conditions).
+  `cargo test --workspace`: 359 passed, 0 failed, 0 warnings; difftest with CUDD_DIFFTEST_SALT=91827364:
+  75 passed; `cargo doc --workspace --no-deps`: 0 warnings.
