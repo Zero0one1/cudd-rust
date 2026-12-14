@@ -590,6 +590,31 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
     subdirectory and uses relative file names only (dumps, valgrind logs, cmp.sh). Nothing was
     written to the default scratch-defects dir.
   - `cargo build --workspace --all-targets` and `cargo doc --workspace --no-deps`: 0 warnings.
+- 2026-12-14 stacked set MERGED: audit e2f9183 (80af1ed), audit2 e0c533a (edf68a8), auditr
+  27b5125 (e790a5f) + c857c58 (e244f1a), synth 91e253d (ff1661d), deduct 128613b (86fd0e6).
+  - Gated as one stacked trial in one worktree.
+  - The first run gave stale binaries: two worktrees shared one CARGO_TARGET_DIR, and cargo
+    treated the other worktree's build as fresh. The re-run is a forced clean rebuild.
+  - Results:
+    - verify.sh at salt 85001: OK (difftest 300/300, GC pressure 200/200, g3 200/200, g4a/g4b,
+      fingerprint identical).
+    - Workspace at salt 85002: 0 warnings, rustdoc 0, 381/381 (60 ignored).
+    - Release with overflow checks at salt 85003: audit_core 10/10, audit2_algo 4/4,
+      audit_reorder 7/7, fault_injection, lockstep_g1b, lockstep_g5, reorder_g2,
+      reorder_g4b and window_conv_mult all pass.
+    - audit2_algo at salts 0 and 85005: pass. audit_reorder at 0, 85002, 85006 and 85007: 7/7.
+    - spec `rust_port` 12/12 at SPEC_SEED=85004. capi run_diff 7/7 identical.
+    - deduct: verif-deduct is not a workspace member. `check_sync.py --selftest` on the merged
+      tree: all copies in sync, 0 of 2593 mutations undetected. Verus: 183 verified, 0 errors.
+  - Reviews:
+    - run_hooks: audit's b7bfb69 and stress's e56faad are semantically identical. Audit's is
+      kept; two independent methods (V-stress hook fuzzing and V-audit lockstep) found the bug.
+    - 046df70 matches C (the NULL insert is a miss on lookup on both sides).
+    - 7f1ae3d matches C: on 64-bit, MTR_MAXHIGH is 0x7FFFFFFF and the comparison is unsigned.
+    - 9e50f77: confirmed with objdump of the reference libcudd.a. ddWindowConv2 has no recursion;
+      it runs `nwin = high - low; MMalloc(nwin*4)`.
+    - 393fb74 matches `fscanf("%d %d %s")`.
+    - synth changes only comments in cudd/src.
 
 ## Work packages
 
