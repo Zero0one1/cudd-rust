@@ -1542,6 +1542,23 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   Release builds agree with C; debug Rust panics. Suggest dropping or softening that assert.
 - (V-cov, C UB) `Cudd_Reserve(dd, INT_MAX)` overflows `size + amount` in C (process exits); the
   port returns 0. `cov_api` uses `Reserve(0)` and documents this; no change needed.
+- (V-cov fixes, coordinator decisions; branch `trans-v2-cov`, separate `core-fix:` commits)
+  (1) CD-085: `zdd_symm.rs` / `zdd_group.rs` stop the ZDD sifting loops only where C provably never
+  returns: read-only `next`-ring walks (`cuddZddSymmSummary`, `zdd_ring_bottom` for
+  `zddGroupSiftingDown` and `cuddZddSymmSifting_up/_down`) after `sizeZ` steps (reordering fails,
+  `CUDD_INTERNAL_ERROR`), and sifting iterations that repeat the loop-head state with no swap
+  (`zdd_sift_loop_stuck`; C would only allocate move records until `CUDD_MEMORY_OUT`, the port takes
+  that exit at once). Wherever C returns the port is unchanged (lockstep `cov_reorder::
+  zdd_symm_conv_tree_lockstep`, salts 0-12: 697 seeds identical, 81 C hangs and 2 C segfaults not compared). Not complete: 3 hangs and 3 debug panics
+  (`debug_assert!(x < y)` in `zdd_group_move_backward`, not in C) remain in 960 probe runs, all on
+  seeds where C hangs or segfaults; see `verif-cov/REPORT.md` "Follow-up fixes". (2) CD-072:
+  `Cudd_PrintGroupedOrder` prints levels past `size` as the level instead of reading/panicking past
+  `invperm` (`bddFixTree`/`zddFixTree` unchanged). (3) `window.rs`: the DD_DEBUG
+  `keys - isolated == size` asserts of `ddPermuteWindow3/4` are removed (a -DDD_DEBUG libcudd aborts
+  on both after linear sifting). (4) `dd_epd_count_minterm_aux`: zero halves (ADD background leaf)
+  stay zero instead of reaching `EpdMultiply`/`EpdAdd3`, whose assertions abort C. Supersedes the
+  "Test avoids"/"Suggest" parts of the four V-cov bullets above; `Cudd::hamming` with ADDs (CD-115)
+  is fixed on `trans-v2-panic`.
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
@@ -2111,3 +2128,11 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   Found: ZDD symm-sift-conv hang in a ZDD tree (C too), bddFixTree root low -> PrintGroupedOrder OOB,
   ddPermuteWindow3 debug assert fails in a DD_DEBUG C build too (Design issues). Gates: 0 warnings,
   `cargo test --workspace` 357 passed / 0 failed / 33 ignored. `verif-cov/REPORT.md`.
+- 2026-12-14 (V-cov fixes, branch `trans-v2-cov`, coordinator decisions): merged trans-v2 (ef721fd).
+  core-fix 311f39d CD-085 (ZDD sifting loops stop only where C provably never returns; lockstep
+  `zdd_symm_conv_tree_lockstep` salts 0-12: 697 seeds identical to C, 81 C hangs + 2 C segfaults not
+  compared; Rust-only regression on 4 C-hang seeds; 3 hangs + 3 debug panics remain on C-hang/crash
+  seeds), be22dd4 PrintGroupedOrder past size defined, 2e2f565 ddPermuteWindow3/4 DD_DEBUG asserts
+  dropped (fail in -DDD_DEBUG C too), beedbe5 EPD count of ADDs with a zero leaf (C aborts). Gates:
+  0 warnings; `cargo test --workspace` 392 passed / 0 failed / 61 ignored; difftest at salts 40961 and
+  73517: 27 suites, 68 passed / 0 failed each.

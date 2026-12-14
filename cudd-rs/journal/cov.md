@@ -2,7 +2,11 @@
 
 Append-only. Newest status first in this header; entries below in time order.
 
-**Now:** done. Final measurement, REPORT.md, PROGRESS.md row/log/design issues committed; profraw deletion queued (review_queue/cov-drop-profraw.py).
+**Now:** follow-up done (04:03): 4 core-fix commits, gates green, cargo clean next; reporting head to coordinator.
+
+_Earlier:_ coordinator follow-up (03:30): fixing CD-085 hang (exact guards), PrintGroupedOrder past size, window asserts; then obj EPD zero, gates.
+
+_Earlier:_ done. Final measurement, REPORT.md, PROGRESS.md row/log/design issues committed; profraw deletion queued (review_queue/cov-drop-profraw.py).
 
 _Earlier status lines:_ step 2, running all suites instrumented.
 
@@ -86,3 +90,38 @@ _Earlier status lines:_ step 2, running all suites instrumented.
 - PROGRESS.md: V-cov row, 4 Design-issues bullets, log line. REPORT.md written by report.py + manual
   sections. Queued review_queue/cov-drop-profraw.py (13 prof subdirs) for the manager.
 - Lesson: staticlib in C programs needs -Wl,-u,__llvm_profile_runtime or no profile is written.
+
+## 2026-12-14 03:34 UTC — coordinator decisions: fixes (NOTE for AUDITR: edits in zdd_symm.rs, zdd_group.rs, window.rs)
+- Merged trans-v2 (ef721fd) into trans-v2-cov (PROGRESS.md conflicts: both sides kept). PENDING_FIXES checked:
+  none of mine listed; CD-085 (ZDD symm conv) and CD-115 (Cudd::Hamming with ADDs, fixed on trans-v2-panic,
+  unmerged) are in C_DEFECTS.md already -> Hamming not redone.
+- CD-085 hang: my earlier diagnosis ("only cuddZddSymmSummary") was incomplete. Located with temporary loop
+  counters (reverted): C/port loop forever in (1) cuddZddSymmSummary ring walk/outer loop, (2) ring walks
+  `while next[g] != y` in zddGroupSiftingDown / cuddZddSymmSifting_up/_down, (3) zddGroupSiftingUp/Down and
+  cuddZddSymmSifting_up/_down iterating with no swap and the same x, y (group with next[x] > x looks empty).
+  Fix = exact guards only: read-only walks stop after size_z steps (a ring has <= size_z members, so C would
+  never return); the no-progress test fires only when two consecutive iterations make no swap, keep x, y,
+  limitSize and leave the same next[] (loop-head state repeats; C only adds a move record per iteration
+  until cuddDynamicAllocNode fails -> port takes that MEMORY_OUT exit at once). On (1)/(2) the reordering
+  fails with CUDD_INTERNAL_ERROR (continuing with broken rings led to more damage: x > y group moves).
+- Not every C hang of this family is caught: Rust-only probe over 16 salts x 60 seeds (960 runs) left 3
+  port hangs (period > 1 oscillation in zddGroupSiftingUp; ring search inside zdd_group_move of
+  cuddZddSymm.c) and 3 debug panics (debug_assert x < y in zdd_group_move_backward; C has no such
+  assert). Of 4 of those seeds run against C: C hangs on 2, segfaults (139) on 2. No exact (C-identical) criterion found for those in the
+  time box; the lockstep test does not run the port on C-hang seeds.
+- PrintGroupedOrder: invperm sliced to size, levels past it print as the level (CD-072 convention). Tests
+  fail before (wrong output), pass after.
+- window.rs: both ddPermuteWindow3 and ddPermuteWindow4 asserts removed (comments); a -DDD_DEBUG libcudd
+  aborts on each (Window3Conv seed 631755711118; Window4/Window4Conv in bdd_window_after_linear_lockstep).
+- Dead end / lesson: probe ran salts in the background while I edited sources in the same target dir; a
+  test HOLD file (renamed afterwards, not deleted) was needed to stop a runaway sweep without kill.
+
+## 2026-12-14 04:03 UTC — follow-up fixes committed, gates
+- Commits: 311f39d (CD-085 guards + zdd_symm_conv_hang.rs + zdd_symm_conv_tree_lockstep), be22dd4
+  (PrintGroupedOrder past size), 2e2f565 (window3/4 asserts; bdd_window_after_linear_lockstep), beedbe5
+  (EPD count with zero leaf; C aborts on epd.c:172, checked). Hamming (CD-115) left to trans-v2-panic.
+- Sweep zdd_symm_conv_tree_lockstep salts 0-12 x 60: 697 identical to C, 81 C hangs, 2 C segfaults (139).
+  The lockstep harness now restarts after a C crash too (salt 4 seed 63706877180 segfaults in C).
+- Gates: 0 warnings; workspace 392 passed / 0 failed / 61 ignored; difftest salts 40961, 73517 green.
+- Lesson: running a C-child-process test while another cargo build relinks the same test binary makes
+  `Command::new(current_exe())` fail (salt 5 had to be rerun); don't rebuild during such sweeps.

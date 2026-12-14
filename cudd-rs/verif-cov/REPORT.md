@@ -33,12 +33,13 @@ port's C-style call it forwards to, which the other difftests compare with C):
 | `cudd/tests/obj_cov.rs` | 24 (2 ignored) | 536 of the 539 never-run `cudd::obj` functions (Bdd/Add/Zdd/ABDD operations and operators, `Cudd` manager settings, readers, hooks, APA helpers, time limits, dddmp I/O), each compared with the `DdManager` call it wraps (same manager, same nodes; node equality is exact by canonicity) or with cuddObj.cc behaviour; reference balance checked after each test |
 
 Workspace after: `cargo test --workspace` 357 passed, 0 failed, 33 ignored (was 330/0/31), 0 warnings
-(plain debug build). No library code changed.
+(plain debug build). No library code changed for the coverage work; the follow-up fixes below did.
 
 ## Findings
 
-No port bug was found (no `core-fix:` commit). All differences found are C defects that the port
-reproduces faithfully, or places where C has undefined behaviour:
+No port bug was found. All differences found are C defects that the port reproduces faithfully, or
+places where C has undefined behaviour (four of them were then fixed in the port, see "Follow-up
+fixes" below):
 
 1. **C hang: `Cudd_zddReduceHeap(CUDD_REORDER_SYMM_SIFT_CONV)` with a ZDD group tree can loop
    forever** (C and port). `cuddZddSymmSiftingConv` sifts, in its convergence pass,
@@ -81,6 +82,52 @@ reproduces faithfully, or places where C has undefined behaviour:
    port: index out of bounds). Faithful and asserted as such: the matrix readers (`Cudd::harwell`,
    `add_read`, `bdd_read`) leave one extra reference on each new variable as cuddObj.cc does, and
    `dump_factored_form` prints `(` where `)` is meant (cuddExport.c:1387).
+
+## Follow-up fixes (coordinator decisions, 2026-12-14 03:00-04:00 UTC)
+
+The findings above were then acted on, each in its own `core-fix:` commit with tests (policy: stay
+faithful unless C crashes, has undefined behaviour or corrupts accounting; an endless loop counts as a
+crash):
+
+1. **CD-085 hang (finding 1): partly fixed, exactly where C provably never returns.** The hang is
+   not only in `cuddZddSymmSummary`: with the broken rings, C (and the port) also loop forever in the
+   ring walks of `zddGroupSiftingDown` and `cuddZddSymmSifting_up/_down`, and in
+   `zddGroupSiftingUp/Down` / `cuddZddSymmSifting_up/_down` iterations that swap nothing and come back
+   to the same `x`, `y`. The port now stops (a) read-only walks after `sizeZ` steps (a ring has at
+   most `sizeZ` members, so C's walk would never end) and (b) a sifting loop when two consecutive
+   iterations swap nothing, keep `x`, `y`, `limitSize` and leave the same `next` array (the loop-head
+   state repeats; C only adds a move record per round until `cuddDynamicAllocNode` fails, so its only
+   possible end is the `CUDD_MEMORY_OUT` exit, which the port takes at once). In (a) the reordering
+   fails with `CUDD_INTERNAL_ERROR`. Whenever C returns, these tests never fire, so the port is
+   unchanged there; `cov_reorder::zdd_symm_conv_tree_lockstep` (ZDD trees: one group, two disjoint,
+   nested) compares the port with C on every seed where C returns: salts 0-12 x 60 seeds, 697 seeds
+   identical to C (perm, DAG sizes, live nodes, results, DebugCheck/CheckZeroRef), 81 C hangs and 2 C
+   segfaults not compared. Not every
+   case is caught: a Rust-only probe over 960 runs (16 salts x 60 seeds) found 3 port hangs (an
+   oscillation with period > 1 in `zddGroupSiftingUp`, the ring search inside `zdd_group_move` of
+   cuddZddSymm.c) and 3 debug panics (`debug_assert!(x < y)` in `zdd_group_move_backward`; C has no
+   such assertion); of the 4 such seeds checked against C, C hangs on 2 and segfaults on 2. No C-identical stopping rule was found for
+   those, so there the port still does what C does (or worse in debug builds). The lockstep test does
+   not run the port on C-hang seeds; `cudd/tests/zdd_symm_conv_hang.rs` pins 4 seeds where C hangs
+   and the port now returns. The `min(siftMaxVar, classes)` repair of the cause would change results
+   where C returns (CD-085: groups broken in 100 of 300 runs), so it is not applied.
+2. **`Cudd_PrintGroupedOrder` past `size` (finding 2): defined.** `invperm` is sliced to `size` and
+   levels past it print as the level itself (CD-072's "position == index" convention); levels that
+   exist print as in C. `bddFixTree`/`zddFixTree` are unchanged (orders stay equal to C). Tests:
+   `cudd/tests/print_grouped_order_past_size.rs` (a group made before its variables; 125 of 199 seeds
+   where `bddFixTree` moves the root).
+3. **Window assertions (finding 3): removed.** Both `ddPermuteWindow3`'s and `ddPermuteWindow4`'s
+   `keys - isolated == size` checks are comments now; a `-DDD_DEBUG` libcudd aborts on each
+   (Window3Conv on seed 631755711118, Window4/Window4Conv in the new test). Test:
+   `cov_reorder::bdd_window_after_linear_lockstep` (the scale-10 seed plus 30 seeds x
+   Window3/4(Conv) after LinearConverge, C vs Rust); `bdd_scenario` no longer avoids window methods
+   after linear sifting.
+4. **EPD count of ADDs with a zero leaf (finding 7): fixed.** libcudd 3.0.0 aborts on
+   `Cudd_EpdCountMinterm`/`Cudd_EpdPrintMinterm` of any ADD with a background leaf (checked:
+   `epd.c:172` assertion, SIGABRT). `dd_epd_count_minterm_aux` keeps a zero half as zero and adds only
+   non-zero halves (exact counts; unchanged wherever C does not abort). `obj_cov` test un-ignored.
+   `Cudd::hamming` with ADD variables (CD-115) is already fixed on `trans-v2-panic` (unmerged), so not
+   redone here; `Cudd_Reserve(INT_MAX)` stays documented as C undefined behaviour.
 
 ## Method
 
