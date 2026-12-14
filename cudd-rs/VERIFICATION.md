@@ -686,7 +686,10 @@ bug separately.
 Summary (P-19 to P-29 added at 04:15 from unmerged branches):
 - 13 bugs fixed on trans-v2 (P-01 to P-12, P-14). 16 more rows are fixed on unmerged branches:
   P-13, P-15 to P-18, and P-19 to P-29. P-29 groups 8 small divergences in the application and
-  test-program I/O parsing. None of P-19 to P-29 is in a core BDD/ADD/ZDD algorithm.
+  test-program I/O parsing. P-19 to P-29 are mostly at the edges: I/O parsing, the C-ABI and obj
+  layers, and the support libraries. Three touch core code in corner cases: caching of an
+  interrupted result (P-19), and reordering with a tree group at `MTR_MAXHIGH` (P-20) or on a
+  one-level range (P-21).
 - One is a memory-safety bug in the `unsafe` C-ABI layer (P-26). Output-identical differential
   testing could not see it; valgrind found it.
 - Of the first twelve (P-01 to P-12; P-14 was found by the executable spec):
