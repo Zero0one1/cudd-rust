@@ -36,6 +36,75 @@ commits and, for the late branches, the merged branch heads.
 | trans-v2-panic, -usable (as obj-contract, then objfix) | panic audit and fuzzers (7 + 2 core-fixes); usability study and obj API fixes | merged in stack 6 as trans-v2-objfix (8fcd772; head bc29d3e). objfix = obj-contract 9b4e25f (= 3f614f3 + panic 74c0ec6 + usable 7f76f71, reconciled by USABLE) plus a14e119, a fuzzer tag for a C-UB `add_compose` input (PROGRESS Integration log, stack 6) |
 | trans-v2-mut2 | mutation round 2 | merged in stack 6 (9dafa9d; head 1968281) |
 
+## Which methods ran on which components
+
+"Verification" in this project covers testing, code audits and some formal proofs. This table shows which method was
+applied to which part of the port. Each column links to its section in (b); the notes below the table give the volumes.
+
+● run on this component, with a volume stated in its section · ◐ partial: only part of the component, or only
+indirectly through other code · ○ run on the C reference library only (sanitizers) · blank: not run.
+A number in a cell is explained in the notes for that column.
+
+| Component | [Lockstep](#1-lockstep-differential-testing-against-libcudda) | [Spec](#5-the-executable-spec-c-and-rust) | [Oracle](#2-truth-table-oracles-and-invariants) | [Golden](#3-golden-outputs-of-the-c-programs) | [App](#10-application-level-differential-campaign--trans-v2-appdiff-merged-c83596b-stack-4) | [Fuzz](#15-panic-audit-and-fuzzers--trans-v2-panic-74c0ec6-merged-in-stack-6-as-part-of-objfix-8fcd772) | [Stress](#9-stress-regimes--trans-v2-stress-merged-07b1b00) | [Fault](#8-fault-injection) | [Mutation](#7-mutation-testing) | [Meta](#18-later-methods) | [Audit](#11-code-audits--all-merged-stack-1-and-stack-2) | [Kani](#13-kani-bounded-proofs) | [Verus](#14-deductive-verification--trans-v2-deduct-rounds-1-3-merged-86fd0e6-d7b7ef8) | [San](#6-sanitizers-on-the-c-side) |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Core: manager, unique table, cache, GC, refs, ITE/And/Xor | ● | ● 16 | ● | ● | ◐ | ● | ● | ● | ● | ◐ | ● 2 | ◐ | ◐ | ○ |
+| BDD operations (G1) | ● | ● 130 | ● | ● | ◐ | ● | ● | ● | ● | ● 52 | ● 2 | | | ○ |
+| ADD (G3) | ● | ● 74 | ● | ● | ◐ | ◐ | ◐ | ● | ◐ | ● 24 | ● 1 | | | ○ |
+| ZDD algebra (G4a) | ● | ● 34 | ● | ◐ | ◐ | ◐ | ◐ | ● | ◐ | ● 28 | ● 1 | | | ○ |
+| Reordering, BDD and ZDD (G2, G4b) | ● | ● 80 | ● | ● | ◐ | ◐ | ● | ◐ | ● | ● 6 | ● 1+ | | | ○ |
+| Approximation, subsetting, decomposition, export (G5) | ● | ● 35 | ● | ◐ | ◐ | ◐ | ◐ | | | ● 22 | ● 1 | | | ○ |
+| dddmp (G6) | ● | ● 26 | ● | ● | ◐ | ● | | | | | ● 1 | | | ○ |
+| st, mtr, epd, util, apa | ● | ◐ | | ● | | | | | ◐ | ◐ | ● 1+ | ◐ | ◐ | ○ |
+| Object layer `cudd::obj` | | | ◐ | ● | | ● | | | | ● | ● 1 | | | ○ |
+| C ABI `cudd-capi` | | | | ● | | | | | | | ● 1 | | | ● |
+| nanotrav and the ported C test programs | | | | ● | ● | ◐ | | | | | ● 1 | | | ○ |
+
+Notes by column:
+- **Lockstep**: random operation sequences on C and Rust side by side, all identical to C; the volumes per package are
+  in the table of §1 (for example core 540/540 integrator runs, G1a about 730k steps per integrator salt, G2 103,800
+  reorderings, support 4.0M epd operations per salt). SWEEP re-ran the 31 C-comparison binaries at 75 fresh salts
+  (2,940 runs, §18). The object layer, the C ABI and nanotrav have no lockstep generator (CLAIMS_REVIEW V2); they are
+  compared with C through golden outputs, C programs and the app-level campaign.
+- **Spec**: the number is the spec names of the category run on C and on Rust (spec/REPORT.md §3.1: `bdd` 79 +
+  `bdd_util` 51, `add` 74, `zdd` 34, `approx` 35, `order` 80, `mgr` 16, `dddmp` 26). The `io` (16, dumps and printing)
+  and `extra` (23, including mtrGroup, cuddRead, cuddHarwell and dddmp CNF) categories spread over several rows; the
+  support libraries are covered only through the mtrGroup items. 432 names and 127,997 cases in all.
+- **Oracle**: truth tables, value vectors and set families on small sizes (§2). For the object layer, ◐ means the
+  Rust-only `cudd/tests/obj_*.rs` tests (reference counts, error contract, coverage gaps), not a full oracle suite.
+- **Golden**: testcudd 319/319 lines (core, BDD, ADD, reordering), testextra 31/31, testdddmp 7/7, testmtr, testst,
+  testobj 602/602, testmulti and nanotrav 13/13 (§3). ZDD and approximation are ◐ because only some nanotrav
+  configurations (ZDD covers, decomposition) and parts of testobj (`testZdd`, `RemapUnderApprox`,
+  `GenConjDecomp`) reach them. For the C ABI: 7 C programs and the
+  upstream testextra, testmulti and testobj linked against `cudd-capi` (§4).
+- **App**: 13,753 random nanotrav and testcudd runs on C and Rust (§10); ◐ means reached only through those runs (for
+  dddmp, 469 store files were byte-compared).
+- **Fuzz**: four seeded fuzzers, Rust only (they look for panics and broken invariants, not for differences from C):
+  the C-style API, the object layer, mutated input files (dddmp, CNF, ADD matrix, Harwell) and BLIF (§15). ◐ means
+  only a few of the component's functions are in the API fuzzer, or (nanotrav) only the BLIF reader.
+- **Stress**: six regimes compared with C (§9). ◐ means only the component's lockstep runner under automatic
+  reordering (ADD, approximation) or the ZDD regimes of round 2.
+- **Fault**: allocation failure at every point of 60 operations, C and Rust in lockstep (2,319 + 177 cases); for
+  reordering only "out of memory" for 15 methods, Rust only (§8).
+- **Mutation**: round 1 placed 256 viable mutants in the core (85), BDD operations (85), reordering (50) and ADD apply
+  (40); round 2 ran 78 of 250 new mutants, including some in ZDD files and `mtr/group.rs` (§7, §18). No mutants in the
+  approximation, dddmp, obj, C-ABI or application code.
+- **Meta**: the number is the law names of that family in `cudd/tests/meta_laws.rs` (for BDD: Boolean,
+  quantification, cofactor and substitution laws); about 467k checks in all (§18). Every law runs through the object
+  layer and also under forced GC and reordering, so the core is reached only indirectly (◐), as are the support
+  libraries (5 counting laws compare with apa and epd).
+- **Audit**: the number is the independent line-by-line passes (§11). Core: AUDIT and AUDITC2. BDD: AUDIT2 and AUDITB2
+  (the second pass read 9 of the 13 BDD-op files). "1+" is one full pass plus part of another: reordering (AUDITR;
+  AUDITZ for ZDD reordering; AUDITC2 for swap and shuffle) and the support libraries (AUDIT7; AUDITR for mtr).
+- **Kani, Verus**: pure kernels only, never the manager (§13, §14): handle encoding, hashes, cache keys, the
+  unique-table insertion, `VarToCanonical`, the ITE/And/Xor terminal cases and `Cudd_Prime` (core); Apa arithmetic
+  and `util_qsort` (support).
+- **San**: ○ is the C library built with ASan/UBSan and run under every C-side harness and `make check` (30/30). It
+  judges C, not the port, whose library is safe Rust. ● for the C ABI is valgrind over the 8 C programs linked
+  against `cudd-capi` (8/8 clean, §4).
+
+Not in the table: coverage measurement (§12) and benchmark fingerprints (§17), which cover the library as a whole, and
+the independent re-run of every package's gates with fresh seeds (§16), which applies to every row.
+
 ---
 
 ## (a) What is claimed, and what isn't

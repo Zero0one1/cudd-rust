@@ -1,8 +1,7 @@
 # Integrator notes (trans-v2)
 
-> Branch names: `trans-v2` in this file (a record of the 2026-12-13/14 session) is the branch now called `main` (renamed on 2026-12-14); the 2025
-> attempt's old `main` is now `attempt-2025`.
-
+> Branch names: `trans-v2` in this file (a record of the 2026-12-13/14 session) is the branch now
+> called `main` (renamed on 2026-12-14); the 2025 attempt's old `main` is now `attempt-2025`.
 
 ## Rules (from manager / user)
 - No `rm`/`kill`, and no deleting files or stopping processes at all, not even via Python. If
