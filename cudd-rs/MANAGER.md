@@ -650,6 +650,8 @@ rules, gates, hazards, conflict-avoidance).
 - 11:13 Launched RT-A/B/C/DDDMP and README (landing page for C CUDD users). README draft merged 691720c (awaiting the user's review; default-branch switch and root cleanup pending the user's answers).
 - 12:05 All four RT agents merged (rt-dddmp b05cfb7, rt-c 8106bd8, rt-a 368029c, rt-b 765af2f): 147 report files (127 cudd, 20 dddmp), every diff applies to 4.0.0, ctest 1955/1955 per batch with all diffs applied; index rewritten (6fd5414). Cleanups reviewed and run (~4 GB).
 - Lesson: LD_PRELOAD=libstdbuf.so in this environment stops ASan binaries; run them with `env -u LD_PRELOAD` (added to COMMON.md).
+- 12:15 User accepted all choices. Manager: root cleanup (2025 files removed, review.md → cudd-rs/), archived CD-013/018/121, CD-135 low; GitHub: `main`→`attempt-2025`, `trans-v2`→`main` (default), description and topics set. Launched DOCS3, DDDMPBUILD.
+- 12:40 DOCS3 merged: README "verify" note, LOC table (C 70,450 / Rust lib 46,126 / all Rust 133,681, cloc), methods × components table in VERIFICATION.md, branch names in current docs. 13:00 DDDMPBUILD merged: DDDMP-BUILD.md, CD-107 as a draft comment on cuddorg/dddmp#1; 3 new dddmp/cudd findings listed. No agents running.
 
 ## Lessons (verification)
 
