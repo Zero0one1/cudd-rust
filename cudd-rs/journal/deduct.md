@@ -84,3 +84,5 @@ Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:
   - One rlimit blow-up, fixed by naming the predicates (`at_k`, `present`).
 - Spec correction found by the prover: "looking <= (t,e)" is false for unsorted chains. Loop 2 can stop on a node with a larger T. So that clause now holds only under sortedness.
 - check_sync: 63 items, 2593/2593 mutations detected.
+
+- Correction: the heading above should read 01:58 UTC (`date -u`), not 02:03.
