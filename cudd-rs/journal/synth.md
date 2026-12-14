@@ -1,6 +1,7 @@
 # SYNTH journal (documentation/synthesis agent)
 
-Status line: back-filling journals, then VERIFICATION.md, then EXPERIMENT.md. Update expected ~04:30 UTC to fold late results.
+Status line: first pass DONE (30 back-filled journals, VERIFICATION.md, EXPERIMENT.md committed). Waiting for the
+04:30 UTC update round (fold in merged late branches; root README.md links + headline numbers).
 Worktree .temp/wt/synth, branch trans-v2-synth (from trans-v2 ab10b4b). Docs only; no library/test changes.
 
 ## 2026-12-14 02:18 UTC start
@@ -16,3 +17,21 @@ Worktree .temp/wt/synth, branch trans-v2-synth (from trans-v2 ab10b4b). Docs onl
   don't touch main.
 - Progress: sources read (MANAGER, PROGRESS, DESIGN, review.md, verif/verif-san/spec/mutation
   reports, git merge history, unmerged journals). Back-filled core, support, apimap, spec so far.
+
+## 2026-12-14 02:31 UTC first pass done
+- Commits: b234d8f, d9ed5a8, 0352b90 (30 back-filled journals: core, support, apimap, spec, integrator,
+  verifier2, g1a, g1b, g2, g3, g3fix, g4a, g4b, g5, g6, nanotrav, g7tests, xcpp, capi, docs, ergo, perf,
+  perf2, san, mut, verif, gaps, panic, flakefix, review); 96adbac VERIFICATION.md; 74c31b9 EXPERIMENT.md;
+  c5c9d14 hold-count fix (6 holds on 5 branches).
+- Folded in: resumed-agent rounds into the parent journal (corefix1/2 -> core, g1a-r/g1a-flake -> g1a,
+  g1b-flake -> g1b, xcpp2 -> xcpp, capi2 -> capi); g3fix and flakefix separate as asked.
+- Not back-filled (own journals on their branches): appdiff, audit, audit2, auditz, audit5, cov, deduct,
+  defects, spec3, stress. auditr has no journal yet.
+- Pending sections in VERIFICATION.md: (b) 5 spec3 part, 9 stress, 10 appdiff, 11 audits, 12 cov,
+  14 deduct, 15 panic; (c) rows P-13..P-18; (d) C defects (trans-v2-defects); (f) pending entry points.
+- Findings while writing: cudd-rs/README.md status table is stale (ZDD reordering "in progress",
+  addRestrict missing, applications "in progress"); C_DEFECTS "found by" tally is a keyword heuristic
+  (scratch-synth/foundby.py) and must be labelled as such.
+- 04:30 plan: git log trans-v2 for new merges; replace "pending" markers whose branch merged, re-quote
+  numbers from the merged PROGRESS/C_DEFECTS/REPORTs; add C defects from stress/cov/audits if catalogued;
+  update EXPERIMENT timeline/usage samples from MANAGER; root README.md links + headline numbers.
