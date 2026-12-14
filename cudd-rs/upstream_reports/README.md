@@ -4,6 +4,10 @@ One report per defect in `../C_DEFECTS.md` (CD-001..CD-121) and `../C_DEFECTS_R2
 written for the CUDD maintainers. **Status: drafts for the repository owner's review. Nothing has been
 sent to any tracker, mailing list or person.** Where (and whether) to send them is still to be decided.
 
+**New to CUDD? Read [PRIMER.md](PRIMER.md) first.** It explains, for readers who know C but not decision
+diagrams, what CUDD is, its history, and each internal concept the reports refer to (unique table,
+computed table, complement edges, reference counts, reordering, ...), with links from every report.
+
 Written 2026-12-14 by agents UPSTREAM-A (CD-001..050), UPSTREAM-B (CD-051..100) and UPSTREAM-C
 (CD-101..151); process, catalogue corrections and dead ends in `../journal/upstream-{a,b,c}.md`.
 
