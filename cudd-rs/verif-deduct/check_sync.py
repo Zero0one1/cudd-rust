@@ -83,6 +83,8 @@ ITEMS = [
     ("random.rs", "util.rs", "const", "STAB_DIV"),
     ("random.rs", "util.rs", "fn", "random"),
     ("random.rs", "util.rs", "fn", "srandom"),
+    ("unique.rs", "table.rs", "type", "PrevP"),
+    ("unique.rs", "table.rs", "fn", "find_insertion_point"),
     ("../kani/src/lib.rs", "apa.rs", "fn", "c_double_to_uint"),
     ("../kani/src/lib.rs", "apa.rs", "fn", "apa_int_division"),
     ("../kani/src/lib.rs", "apa.rs", "const", "DD_APA_BASE"),

@@ -34,8 +34,8 @@ pub open spec fn valid(h: DdNode) -> bool {
 }
 
 impl DdNode {
-    /// The handle bits, for specifications (closed: the field is crate-private).
-    pub closed spec fn bits(self) -> u32 {
+    /// The handle bits, for specifications (body visible crate-wide only: the field is crate-private).
+    pub open(crate) spec fn bits(self) -> u32 {
         self.0
     }
 
