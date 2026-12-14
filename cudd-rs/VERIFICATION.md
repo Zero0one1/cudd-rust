@@ -440,7 +440,22 @@ journal). Its first finding was a rediscovery of the WINDOW_CONV bug (P-12), ind
 (its 8af86f0 duplicates 5b9fde0; MANAGER 02:00). It also showed that C itself is nondeterministic
 under ASLR: over 6 runs of the same C880 job, peak live nodes were 9673 or 9674.
 
-**Pending: trans-v2-appdiff.** Final numbers from campaign 2 (still running at 04:15) go here.
+**Status at 04:55 (appdiff journal; trans-v2-appdiff 69bea4d, not merged; campaign 2 still
+running):**
+- testcudd seed 1: 3,000 cases. 2,701 pass and 182 pass only on a C re-run (ASLR). 73 are C
+  nondeterministic and 29 are C crashes. 15 were mismatches, rechecked one by one.
+- testcudd seed 2: 2,999 of 3,000 cases run; all 5 mismatches passed on a C re-run.
+- **2 port bugs:**
+  - #1 is the WINDOW_CONV rediscovery (P-12);
+  - #2 is new (P-31): dot and DDcal dumps printed `(null)` for a NULL name, where C prints the
+    index. The fix is 4106efc.
+- C-side findings:
+  - a wrong `Cudd_bddClosestCube` result that depends on addresses (case 3414; valgrind finds no
+    memory error; root cause not found);
+  - `Bnet_bddDump` leaves non-input names uninitialised;
+  - the genetic roulette over-read (CD-074) changes C's outcomes from run to run.
+
+Final numbers are pending.
 
 ### 11. Code audits — pending: trans-v2-audit, -audit2, -auditz, -auditr, -audit5, -audit6, -audit7, -auditn, -auditc2 (all done, not merged)
 
@@ -661,20 +676,50 @@ Each performance change was gated by a bit-identical fingerprint of all counters
 included, over 28 and then 52 workloads (bench/RESULTS.md). Bench-scale workloads found the
 WINDOW_CONV bug, which reorder_g2's small sweeps did not show (P-12).
 
-**Pending: trans-v2-perf3.** The re-measurement after the late fixes, the drop-in capi speed with the
-C nanotrav/testcudd, and the obj-layer overhead go here.
+**PERF3** (trans-v2-perf3 7e88e39, not merged; bench/RESULTS.md, new top section):
+- **Suite:** Rust/C geomean 0.92 over 52 workloads (best of 2 passes); perf2's table gave 0.94 on
+  the same set. All 52 fingerprints are bit-identical to trans-v2, so there is no regression from
+  the late fixes.
+- **Drop-in C ABI:** the C nanotrav linked against the capi library instead of libcudd.a, 22
+  cases. Output is identical to C, and the 13 golden outputs match. The capi/C geomean is 0.98
+  with reordering on and 0.78 with it off; testextra is 0.89. Single short runs are noisy (10 to
+  300 ms).
+- **Largest case (rcn25):** 51.0 s against 56.8 s, and 148 against 243 MiB peak.
+- **obj layer** against the C-style API: geomean 1.00 (range 0.87 to 1.15), with the same results
+  as C.
 
-### 18. Later methods — pending
+### 18. Later methods
 
-These agents were launched at 03:17-03:37 and had not reported at 04:15. Each gets a short entry in
-the final pass:
-- **META** (trans-v2-meta): oracle-free metamorphic tests of algebraic laws at scale, under
-  reordering. Results pending.
-- **MUT2** (trans-v2-mut2): re-runs the original mutant set on current trans-v2, plus a new set of
-  about 250 mutants weighted to bug-dense files. Results pending.
-- **SWEEP** (trans-v2-sweep): runs the whole C-comparison suite at fresh salts to find rare
-  salt-dependent failures. Report `verif-sweep/REPORT.md`, pending.
-- **USABLE** (trans-v2-usable, 0fc03a2): a new user writes 7 tasks from the docs only.
+These agents were launched at 02:50-03:37. All four branches were unmerged at 05:00.
+- **META** (trans-v2-meta 67d59bc, done): oracle-free metamorphic tests. Algebraic laws are
+  checked by handle equality, which relies on canonicity, under forced GC, explicit reorderings
+  with any of 19 methods, and automatic reordering (`cudd/tests/meta_laws.rs`).
+  - Long runs: 248 seeds with 345,153 checks at scale 2, and 53 seeds with 106,829 checks at
+    scale 3.
+  - **No port bug.** Every failure was classified as a wrong law, a harness bug or a known C
+    defect.
+  - Independent rediscoveries:
+    - CD-044 is reachable through autodyn, a third route after AUDIT5 and STRESS;
+    - CD-004: tiny constants left by a BDD `CountMinterm` match 0.0 later;
+    - CD-086: CheckZeroRef after linear sifting.
+- **MUT2** (trans-v2-mut2 848acca; **still running** at 04:55): re-runs the original mutant set on
+  current trans-v2, plus a new set of about 250 mutants weighted to bug-dense files.
+  - Interim, after 71 new mutants: 10 survivors. 6 are equivalent and 4 were real test gaps (slow
+    table growth, ISOP retry, zddChange index, used slots with ZDD variables). New tests kill all
+    4 (`oracle_mut2.rs`, `mut2_lockstep.rs`).
+  - Final score: pending.
+- **SWEEP** (trans-v2-sweep 39c1d4e; `verif-sweep/REPORT.md`, round 3 **pending**): the whole
+  C-comparison suite (31 binaries) at 75 fresh salts, 2,542 runs in rounds 1-2, with no timeouts.
+  - Round 1 failed 9 of 1,085 runs and round 2 failed 2 of 1,457. **No port bug.**
+  - Every failure was a C assertion (mtrGroup.c:648, guarded on the unmerged g1b-assert branch)
+    or a harness bug, each fixed on the branch:
+    - cover ops at an odd `sizeZ`, which is C UB;
+    - a spec currency check that assumed CD-061 shows at every seed;
+    - scratch file names shared between processes.
+  - Its last commit (39c1d4e) moves the `keys - dead` harnesses (g3 odd seeds, g1a ADD restrict,
+    g4a) to `check_counters_soft`. That is REVIEW2's judgement item 2. Once merged, the
+    soft-counter scope in §1 needs updating.
+- **USABLE** (trans-v2-usable; round 1 0fc03a2, round 2 7f76f71): a new user writes 7 tasks from the docs only.
   `cudd-rs/USABILITY.md` (22 findings, top 10) is on the unmerged branch. Round 1 found real API
   traps:
   - `Zdd::count()` of 2^40 sets returned `Ok(0)` (silent i32 wrap);
@@ -682,8 +727,16 @@ the final pass:
   - mixed managers panicked;
   - `and_limit(0)` means unlimited, as in C.
 
-  It also fixed a wrong crate-doc claim: the handler is not called for TooManyNodes. Round 2 (obj
-  argument checks, a `Zdd::count` overflow error, a mixed-manager error, iterators) is pending.
+  It also fixed a wrong crate-doc claim: the handler is not called for TooManyNodes.
+
+  Round 2 (done 04:42; 378 workspace tests pass, 60 ignored) changed the obj API:
+  - argument checks return `Err(InvalidArg)`, so `eval` now returns `Result`;
+  - `Zdd::count` overflow returns `Err`;
+  - `CuddError::DifferentManagers` for mixed managers;
+  - iterators `Bdd::cubes`, `Add::cubes` and `Zdd::sets`;
+  - `Display` for `Zdd` and `Add`.
+
+  While writing the iterators, USABLE rediscovered P-15 (the obj deref order).
 
 ---
 
@@ -726,11 +779,12 @@ bug separately.
 | P-28 | obj `add_read`/`bdd_read`/`harwell` leaked references, a faithful copy of a C++ `Cudd::Read`/`Harwell` bug | AUDIT6 | — | **pending**: trans-v2-audit6 (a771db5) |
 | P-29 | 8 divergences in nanotrav and test-program I/O parsing: `\v` and NUL in `getStateCube`; a `-sink` directory; hex `atof`; `atoi` saturation; testextra `%d` truncation; `-g` range; `perror` text | AUDITN, C-vs-Rust runs of the binaries | — | **pending**: trans-v2-auditn (687a13f, a19008a, ae79eac, 910fe1f) |
 | P-30 | A failed large allocation (interaction matrix, CNF clause table, table resize) aborted the port where C calls the OOM handler (`MMoutOfMemory`); a huge dddmp `.nvars` made renumbering run for minutes (C-identical cost; now sorted, same result) | panic fuzzers at the integrator's fresh salts (82007, 82012, 90002) | — | **pending**: trans-v2-panic (b0e6cb5, fc1972e) |
-| P-31... | *placeholder*: results of META, MUT2, SWEEP, PERF3, USABLE round 2 and APPDIFF | | | **pending** |
+| P-31 | `Cudd_DumpDot`/`Cudd_DumpDDcal` with a NULL name (nanotrav `Bnet_bddArrayDump` for non-inputs) printed `(null)`; C prints the index | application-level differential campaign (nanotrav cases 287, 598, 663) | — | **pending**: trans-v2-appdiff (4106efc) |
+| P-32... | *placeholder*: final results of MUT2, SWEEP round 3 and APPDIFF campaign 2 | | | **pending** |
 
-Summary (P-19 to P-30 added at 04:15-04:30 from unmerged branches):
-- 13 bugs fixed on trans-v2 (P-01 to P-12, P-14). 17 more rows are fixed on unmerged branches:
-  P-13, P-15 to P-18, and P-19 to P-30. P-29 groups 8 small divergences in the application and
+Summary (P-19 to P-31 added at 04:15-05:00 from unmerged branches; merge states are in the final note below the table):
+- 13 bugs fixed on trans-v2 (P-01 to P-12, P-14). 18 more rows are fixed on unmerged branches:
+  P-13, P-15 to P-18, and P-19 to P-31. P-29 groups 8 small divergences in the application and
   test-program I/O parsing. P-19 to P-29 are mostly at the edges: I/O parsing, the C-ABI and obj
   layers, and the support libraries. Three touch core code in corner cases: caching of an
   interrupted result (P-19), and reordering with a tree group at `MTR_MAXHIGH` (P-20) or on a
@@ -845,7 +899,7 @@ What no method covers, or covers only thinly:
 8. **Address-dependent output.** DumpDot line order, node names and cache statistics differ from
    C. Comparisons rely on renaming and sorting filters; the integrator validated those filters by
    seeding faults (G5).
-9. **Unmerged fixes.** At the time of writing, the fixes P-13 and P-15 to P-30 are on unmerged branches.
+9. **Unmerged fixes.** At the time of writing, the fixes P-13 and P-15 to P-31 are on unmerged branches.
    So trans-v2 at 5ca2355 still has the hook-list snapshot, the obj deref order and the capi
    matrix-reader heap overflow (P-26).
 10. **Stale user docs.** `cudd-rs/README.md` had gone stale (ZDD reordering, `Cudd_addRestrict`, the
