@@ -77,6 +77,11 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | review | old-attempt review.md (text) | .temp/wt/review (read-only) | 20:56 | | | |
 | stress | stress/robustness regimes | .temp/wt/stress | 20:57 | | | |
 | g5 (flakefix) | soft counters for g1b/g5 lockstep | .temp/wt/flakefix | 20:48 | | | |
+| appdiff | app-level differential campaign | .temp/wt/appdiff | 22:50 | | | |
+| audit | unanchored core audit | .temp/wt/audit | 22:50 | | | |
+| cov | coverage + gap tests | .temp/wt/cov | 01:32 | | | |
+| deduct | deductive verification feasibility | .temp/wt/deduct | 01:32 | | | |
+| defects | C defect catalogue | .temp/wt/defects | 01:32 | | | |
 
 The phase-B agents branch from trans-v2-core and follow `.temp/briefs/COMMON.md` (the shared brief:
 rules, gates, hazards, conflict-avoidance).
@@ -430,6 +435,14 @@ rules, gates, hazards, conflict-avoidance).
   Rust/C geomean over 52 workloads 0.96 → 0.93; instructions 1.49 → 1.32 of C; peak RAM still about 40% below C.
   **Found a G2 port bug** (5b9fde0): WINDOW*_CONV ran C's DD_DEBUG-only second pass. Results were the same, but the unique table
   grew. The reorder_g2 sweeps were too small to see it; bench-scale workloads found it. Queued.
+- 22:50 Usage 34%. Launched APPDIFF (app-level C-vs-Rust campaign: random BLIF/.mat + option sets, wt/appdiff) and AUDIT (unanchored line-by-line audit of core rare paths, wt/audit).
+- 23:00–01:25 (no manager ticks recorded: the context was compacted). **perf2 merged** 7f44416 (trans-v2 883d10c, 330 tests; all gates pass with integrator salts 80417–80420).
+  **GAPS done** (197k): fault-injection lockstep (2319 OOM points, C≡Rust), memory_in_use_wo_cache is now a hard counter, per-call clipping ref balance, cache contract; mutation study 237/255 killed, with 18 equivalent survivors; 6 new C defects (addApply const-OOM SIGSEGV, UniqueInterZdd/UniqueConst key count, TimesPlus/zddDivide OOM leaks, swap OOM with no rollback, DestroySubtables).
+  **PANIC done** (268k): inventory, 7 core-fixes to error paths, obj panic contract, 4 fuzzers. **SPEC3 done** (354k): 138 new items in order/mgr/dddmp/io; 13 new C-vs-doc deviations;
+  **1 port bug**: DumpBlif names collide (arena index vs inputs/constant). SAN finished (leftover wait loops only).
+- 01:30 User online: usage 37% (about 1.2%/h since 22:50, low, the ticks were lost). 4.5 h left to 85–95% means about 11%/h, so scale up. Queued gaps then panic to the integrator.
+  SPEC3 resumed: fix dump_blif, write REPORT.md, then P5 (uncovered functions). Launched COV (llvm-cov coverage and closing gaps, wt/cov),
+  DEDUCT (Verus/Creusot feasibility on APA, handles, hashes; wt/deduct) and DEFECTS (re-verified C_DEFECTS.md catalogue with reproducers, wt/defects).
 
 ## Lessons (verification)
 - Bigger, realistic workloads catch what small random lockstep sweeps miss (WINDOW_CONV debug pass: identical results, different
@@ -480,6 +493,8 @@ rules, gates, hazards, conflict-avoidance).
 | 21:30 | 28% | 3%/h recently, 4.9%/h average; projecting about 70%. Added PERF2 and GAPS. |
 | 21:50 | 30% | 6%/h; projecting about 79%. 6 agents active. Plan a final synthesis agent around 01:00 if still under. |
 | 22:10 | 32% | 6%/h; projecting about 79%. Added PANIC. |
+| 01:30 | 37% (user) | ~1.2%/h since 22:50; need ~11%/h to reach 85% by 06:00. Added COV, DEDUCT, DEFECTS; SPEC3 resumed. |
+| 22:50 | 34% | ~3%/h; added APPDIFF, AUDIT. |
 | 22:30 | 33% | about 4%/h; projecting about 72%. Added SPEC3. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
