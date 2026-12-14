@@ -60,3 +60,97 @@ fn slow_table_growth_after_the_stash_is_released() {
     assert_invariants(&mut dd);
     cudd::cudd::api::install_out_of_memory_handler(old);
 }
+
+/// BDD from a truth table over `vars` (bit i of the row index = variable i);
+/// the result is returned unreferenced.
+fn build(dd: &mut DdManager, vars: &[DdNode], t: &[bool]) -> DdNode {
+    fn rec(dd: &mut DdManager, vars: &[DdNode], t: &[bool], k: usize) -> DdNode {
+        if t.len() == 1 {
+            let r = if t[0] { dd.read_one() } else { dd.read_logic_zero() };
+            dd.ref_(r);
+            return r;
+        }
+        let lo: Vec<bool> = t.iter().step_by(2).copied().collect();
+        let hi: Vec<bool> = t.iter().skip(1).step_by(2).copied().collect();
+        let e = rec(dd, vars, &lo, k + 1);
+        let th = rec(dd, vars, &hi, k + 1);
+        let r = dd.bdd_ite(vars[k], th, e).unwrap();
+        dd.ref_(r);
+        dd.recursive_deref(th);
+        dd.recursive_deref(e);
+        r
+    }
+    let r = rec(dd, vars, t, 0);
+    dd.deref(r);
+    r
+}
+
+/// N218 (`Cudd_MakeBddFromZddCover` without its `reordered` retry loop): the
+/// ISOP entry points (`Cudd_zddIsop`, `Cudd_bddIsop`,
+/// `Cudd_MakeBddFromZddCover`) are called with `nextDyn = 0`, so BDD sifting
+/// fires inside them; each must still return the full result. Round 1's
+/// `ops_retry_after_forced_reordering` did not include them.
+#[test]
+fn isop_ops_retry_after_forced_reordering() {
+    const N: usize = 6;
+    let mut dd = DdManager::init(0, 0, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).unwrap();
+    let vars: Vec<DdNode> = (0..N).map(|_| dd.bdd_new_var().unwrap()).collect();
+    assert_eq!(dd.zdd_vars_from_bdd_vars(2), 1);
+    dd.autodyn_enable(cudd::CuddReorderingType::Sift);
+    let mut rng = Rng(0x00c0_ffee_1234);
+    let mut reordered = [0u32; 3];
+    for _round in 0..12 {
+        let t: Vec<bool> = (0..1usize << N).map(|_| rng.below(3) == 0).collect();
+        let f = build(&mut dd, &vars, &t);
+        dd.ref_(f);
+
+        let before = dd.read_reorderings();
+        dd.set_next_reordering(0);
+        let (b, z) = dd.zdd_isop(f, f).expect("Cudd_zddIsop");
+        reordered[0] += dd.read_reorderings() - before;
+        dd.ref_(b);
+        dd.ref_(z);
+        assert_eq!(truth_table(&dd, b, N), t, "zddIsop BDD");
+        // Drop the BDD so that converting the cover has to build nodes.
+        dd.recursive_deref(b);
+        dd.reduce_heap(cudd::CuddReorderingType::Sift, 0);
+
+        let before = dd.read_reorderings();
+        dd.set_next_reordering(0);
+        let c = dd.make_bdd_from_zdd_cover(z).expect("Cudd_MakeBddFromZddCover");
+        reordered[1] += dd.read_reorderings() - before;
+        dd.ref_(c);
+        assert_eq!(truth_table(&dd, c, N), t, "MakeBddFromZddCover");
+        dd.recursive_deref(c);
+        dd.recursive_deref_zdd(z);
+        dd.reduce_heap(cudd::CuddReorderingType::Sift, 0);
+
+        let before = dd.read_reorderings();
+        dd.set_next_reordering(0);
+        let i = dd.bdd_isop(f, f).expect("Cudd_bddIsop");
+        reordered[2] += dd.read_reorderings() - before;
+        dd.ref_(i);
+        assert_eq!(truth_table(&dd, i, N), t, "bddIsop");
+        dd.recursive_deref(i);
+        dd.recursive_deref(f);
+        assert_invariants(&mut dd);
+    }
+    assert!(reordered.iter().all(|&r| r > 0), "some op never reordered inside the call: {:?}", reordered);
+    dd.autodyn_disable();
+    assert_eq!(dd.check_zero_ref(), 0);
+}
+
+/// N198 (`Cudd_zddChange`, `var >= CUDD_MAXINDEX - 1` -> `var >= CUDD_MAXINDEX`):
+/// the largest index C accepts is `CUDD_MAXINDEX - 2`; `CUDD_MAXINDEX - 1`
+/// returns NULL at once (pinned against C in
+/// `difftest/tests/mut2_lockstep.rs::zdd_change_index_bound_matches_c`).
+#[test]
+fn zdd_change_rejects_the_reserved_index() {
+    let mut dd = DdManager::init(0, 4, 256, 1024, 0).unwrap();
+    let one = dd.read_one();
+    for var in [cudd::CUDD_MAXINDEX - 1, cudd::CUDD_MAXINDEX, u32::MAX] {
+        assert!(dd.zdd_change(one, var as i32).is_none(), "zddChange accepted index {}", var);
+    }
+    assert_eq!(dd.read_zdd_size(), 4);
+    assert_invariants(&mut dd);
+}

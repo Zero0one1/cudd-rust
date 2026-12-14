@@ -13,6 +13,7 @@ extern "C" {
     fn Cudd_RecursiveDerefZdd(dd: *mut CMgr, n: *mut CNode);
     fn Cudd_ExpectedUsedSlots(dd: *mut CMgr) -> c_double;
     fn Cudd_ReadUsedSlots(dd: *mut CMgr) -> c_double;
+    fn Cudd_ReadZddSize(dd: *mut CMgr) -> c_int;
 }
 
 /// Deterministic (a, b) pairs for the ZDD workload.
@@ -105,5 +106,32 @@ fn expected_used_slots_with_zdd_variables_matches_c() {
                 nvars, nz, k, cs, rs, f64::from_bits(cs.1), f64::from_bits(rs.1)
             );
         }
+    }
+}
+
+/// N198 (`Cudd_zddChange` index bound): for the indices at and around the
+/// reserved `CUDD_MAXINDEX - 1`, C and the port agree on NULL vs. a result,
+/// and neither creates ZDD variables for a rejected index.
+#[test]
+fn zdd_change_index_bound_matches_c() {
+    let max = cudd::CUDD_MAXINDEX;
+    for var in [max - 1, max, u32::MAX, 3, 0] {
+        // SAFETY: plain C calls on a manager created and freed here.
+        let c = unsafe {
+            let dd = ffi::Cudd_Init(0, 4, 256, 1024, 0);
+            let one = Cudd_zddIthVar(dd, 0);
+            ffi::Cudd_Ref(one);
+            let r = Cudd_zddChange(dd, one, var as c_int);
+            let out = (r.is_null(), Cudd_ReadZddSize(dd));
+            Cudd_RecursiveDerefZdd(dd, one);
+            ffi::Cudd_Quit(dd);
+            out
+        };
+        let mut dd = DdManager::init(0, 4, 256, 1024, 0).unwrap();
+        let one = dd.zdd_ith_var(0).unwrap();
+        dd.ref_(one);
+        let r = dd.zdd_change(one, var as i32);
+        let rs = (r.is_none(), dd.read_zdd_size());
+        assert_eq!(c, rs, "zddChange index {}: (NULL, zdd size) C {:?} Rust {:?}", var, c, rs);
     }
 }
