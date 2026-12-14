@@ -4,10 +4,12 @@ use super::cache::CacheOp;
 use super::cudd_int::*;
 
 impl DdManager {
-    /// Port of `Cudd_bddIte`: implements ITE(f,g,h).
+    /// Port of `Cudd_bddIte`: implements ITE(f,g,h), the function
+    /// `(f ∧ g) ∨ (¬f ∧ h)`.
     ///
     /// Returns the result if successful; `None` if the intermediate result
-    /// blows up.
+    /// blows up ([`DdManager::read_error_code`] gives the reason). The result
+    /// is not referenced.
     ///
     /// # Examples
     ///
@@ -187,6 +189,12 @@ impl DdManager {
 
     /// Port of `Cudd_bddAnd`: computes the conjunction of two BDDs f and g.
     ///
+    /// Returns `None` (C's `NULL`) on failure; [`DdManager::read_error_code`]
+    /// gives the reason (out of memory, node or memory limit, time limit,
+    /// termination callback). The result is not referenced: call
+    /// [`DdManager::ref_`] on it before the next operation that can create
+    /// nodes.
+    ///
     /// # Examples
     ///
     /// ```
@@ -219,6 +227,11 @@ impl DdManager {
 
     /// Port of `Cudd_bddAndLimit`: computes the conjunction of two BDDs f and
     /// g unless too many (more than `limit`) new nodes are required.
+    ///
+    /// Returns `None` with error code `CUDD_TOO_MANY_NODES` when the limit is
+    /// exceeded; as in C, the limit is checked only when a node is taken from
+    /// an empty free list, so it is approximate. The result is not
+    /// referenced.
     #[doc(alias = "Cudd_bddAndLimit")]
     pub fn bdd_and_limit(&mut self, f: DdNode, g: DdNode, limit: u32) -> Option<DdNode> {
         let save_limit = self.max_live;
@@ -239,6 +252,12 @@ impl DdManager {
     }
 
     /// Port of `Cudd_bddOr`: computes the disjunction of two BDDs f and g.
+    ///
+    /// Returns `None` (C's `NULL`) on failure; [`DdManager::read_error_code`]
+    /// gives the reason (out of memory, node or memory limit, time limit,
+    /// termination callback). The result is not referenced: call
+    /// [`DdManager::ref_`] on it before the next operation that can create
+    /// nodes.
     ///
     /// # Examples
     ///
@@ -289,7 +308,14 @@ impl DdManager {
         res.map(|r| r.not())
     }
 
-    /// Port of `Cudd_bddNand`: computes the NAND of two BDDs f and g.
+    /// Port of `Cudd_bddNand`: computes the NAND of two BDDs f and g,
+    /// `¬(f ∧ g)`.
+    ///
+    /// Returns `None` (C's `NULL`) on failure; [`DdManager::read_error_code`]
+    /// gives the reason (out of memory, node or memory limit, time limit,
+    /// termination callback). The result is not referenced: call
+    /// [`DdManager::ref_`] on it before the next operation that can create
+    /// nodes.
     #[doc(alias = "Cudd_bddNand")]
     pub fn bdd_nand(&mut self, f: DdNode, g: DdNode) -> Option<DdNode> {
         let mut res;
@@ -304,7 +330,14 @@ impl DdManager {
         res.map(|r| r.not())
     }
 
-    /// Port of `Cudd_bddNor`: computes the NOR of two BDDs f and g.
+    /// Port of `Cudd_bddNor`: computes the NOR of two BDDs f and g,
+    /// `¬(f ∨ g)`.
+    ///
+    /// Returns `None` (C's `NULL`) on failure; [`DdManager::read_error_code`]
+    /// gives the reason (out of memory, node or memory limit, time limit,
+    /// termination callback). The result is not referenced: call
+    /// [`DdManager::ref_`] on it before the next operation that can create
+    /// nodes.
     #[doc(alias = "Cudd_bddNor")]
     pub fn bdd_nor(&mut self, f: DdNode, g: DdNode) -> Option<DdNode> {
         let mut res;
@@ -320,6 +353,12 @@ impl DdManager {
     }
 
     /// Port of `Cudd_bddXor`: computes the exclusive OR of two BDDs f and g.
+    ///
+    /// Returns `None` (C's `NULL`) on failure; [`DdManager::read_error_code`]
+    /// gives the reason (out of memory, node or memory limit, time limit,
+    /// termination callback). The result is not referenced: call
+    /// [`DdManager::ref_`] on it before the next operation that can create
+    /// nodes.
     ///
     /// # Examples
     ///
@@ -350,7 +389,14 @@ impl DdManager {
         res
     }
 
-    /// Port of `Cudd_bddXnor`: computes the exclusive NOR of two BDDs f and g.
+    /// Port of `Cudd_bddXnor`: computes the exclusive NOR of two BDDs f and g,
+    /// `f ↔ g`.
+    ///
+    /// Returns `None` (C's `NULL`) on failure; [`DdManager::read_error_code`]
+    /// gives the reason (out of memory, node or memory limit, time limit,
+    /// termination callback). The result is not referenced: call
+    /// [`DdManager::ref_`] on it before the next operation that can create
+    /// nodes.
     #[doc(alias = "Cudd_bddXnor")]
     pub fn bdd_xnor(&mut self, f: DdNode, g: DdNode) -> Option<DdNode> {
         let mut res;
@@ -388,8 +434,9 @@ impl DdManager {
 
     /// Port of `Cudd_bddLeq`: checks whether f is less than or equal to g.
     ///
-    /// Returns 1 if f is less than or equal to g; 0 otherwise. No new nodes
-    /// are created.
+    /// Returns 1 if f is less than or equal to g (f implies g, i.e.
+    /// `f ∧ ¬g = 0`); 0 otherwise. No new nodes are created, so the call
+    /// cannot fail and does not invalidate unreferenced nodes.
     #[doc(alias = "Cudd_bddLeq")]
     pub fn bdd_leq(&mut self, f: DdNode, g: DdNode) -> i32 {
         let (mut f, mut g) = (f, g);

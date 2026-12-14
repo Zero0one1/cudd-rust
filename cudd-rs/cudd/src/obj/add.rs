@@ -12,6 +12,13 @@ use crate::cudd::util_g1::LongDouble;
 /// Port of class `ADD`: an algebraic decision diagram that owns one reference to
 /// its node.
 ///
+/// An `Add` represents a function from assignments of the manager's variables
+/// to `f64` (C's `CUDD_VALUE_TYPE`), with one terminal node per distinct
+/// value. A 0-1 ADD (values 0 and 1 only) represents a Boolean function; convert
+/// with [`Bdd::to_add`] and [`Add::bdd_pattern`]. Equal functions have equal
+/// `Add`s (`==`). Errors of the `Result` methods are those listed for
+/// [`Bdd`](Bdd#errors).
+///
 /// Arithmetic operators: `+` (`Cudd_addPlus`), `*` (`Cudd_addTimes`), binary `-`
 /// (`Cudd_addMinus`), unary `-` (`Cudd_addNegate`). Logical operators on 0-1 ADDs:
 /// `&` (times), `|` (`Cudd_addOr`), `!` (`Cudd_addCmpl`, C++ `~`). `f <= g` is
@@ -97,7 +104,13 @@ impl Add {
         self.op2(cube, |dd, f, c| dd.add_or_abstract(f, c))
     }
 
-    /// Port of `ADD::Plus` (`Cudd_addPlus`).
+    /// Pointwise sum `self + g`.
+    ///
+    /// C: `Cudd_addApply(Cudd_addPlus, f, g)` (C++ `ADD::Plus`); the operator
+    /// is `+`. Errors: see [`Bdd`](Bdd#errors). Other pointwise operators
+    /// ([`Add::times`], [`Add::minus`], [`Add::maximum`], ...) work the same
+    /// way; the C-style [`DdManager::add_apply`] takes the operator as a
+    /// [`DdAop`] value.
     ///
     /// # Examples
     ///
@@ -115,91 +128,141 @@ impl Add {
         self.apply(DdAop::Plus, g)
     }
 
-    /// Port of `ADD::Times` (`Cudd_addTimes`).
+    /// Pointwise product `self · g`. On 0-1 ADDs it is the conjunction.
+    ///
+    /// C: `Cudd_addApply(Cudd_addTimes, f, g)` (C++ `ADD::Times`); the
+    /// operators are `*` and `&`. Errors: see [`Bdd`](Bdd#errors).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.add_var(0)?; // 1 where x = 1, 0 elsewhere
+    /// let y = mgr.add_var(1)?;
+    /// let c = mgr.constant(3.0)?;
+    /// let f = x.times(&c)?;    // 3 where x = 1, else 0
+    /// assert_eq!(f.find_max()?.value(), Some(3.0));
+    /// assert_eq!(f.find_min()?.value(), Some(0.0));
+    /// // On 0-1 ADDs, times is the conjunction.
+    /// let bx = mgr.bdd_var(0)?;
+    /// let by = mgr.bdd_var(1)?;
+    /// assert!(x.times(&y)? == (&bx & &by).to_add()?);
+    /// assert!(mgr.constant(2.0)?.times(&c)? == mgr.constant(6.0)?);
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "ADD::Times")]
     pub fn times(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Times, g)
     }
 
-    /// Port of `ADD::Threshold` (`Cudd_addThreshold`).
+    /// Pointwise threshold: `self` where `self ≥ g`, 0 where `self < g`.
+    ///
+    /// C: `Cudd_addApply(Cudd_addThreshold, f, g)` (C++ `ADD::Threshold`). Errors: see [`Bdd`](Bdd#errors).
     #[doc(alias = "ADD::Threshold")]
     pub fn threshold(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Threshold, g)
     }
 
-    /// Port of `ADD::SetNZ` (`Cudd_addSetNZ`).
+    /// `g` where `g ≠ 0`, `self` elsewhere.
+    ///
+    /// C: `Cudd_addApply(Cudd_addSetNZ, f, g)` (C++ `ADD::SetNZ`). Errors: see [`Bdd`](Bdd#errors).
     #[doc(alias = "ADD::SetNZ")]
     pub fn set_nz(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::SetNZ, g)
     }
 
-    /// Port of `ADD::Divide` (`Cudd_addDivide`).
+    /// Pointwise quotient `self / g` (IEEE division: dividing by 0 gives an infinity or NaN leaf).
+    ///
+    /// C: `Cudd_addApply(Cudd_addDivide, f, g)` (C++ `ADD::Divide`). Errors: see [`Bdd`](Bdd#errors).
     #[doc(alias = "ADD::Divide")]
     pub fn divide(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Divide, g)
     }
 
-    /// Port of `ADD::Minus` (`Cudd_addMinus`).
+    /// Pointwise difference `self - g`; the operator is binary `-`.
+    ///
+    /// C: `Cudd_addApply(Cudd_addMinus, f, g)` (C++ `ADD::Minus`). Errors: see [`Bdd`](Bdd#errors).
     #[doc(alias = "ADD::Minus")]
     pub fn minus(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Minus, g)
     }
 
-    /// Port of `ADD::Minimum` (`Cudd_addMinimum`).
+    /// Pointwise minimum `min(self, g)`.
+    ///
+    /// C: `Cudd_addApply(Cudd_addMinimum, f, g)` (C++ `ADD::Minimum`). Errors: see [`Bdd`](Bdd#errors).
     #[doc(alias = "ADD::Minimum")]
     pub fn minimum(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Minimum, g)
     }
 
-    /// Port of `ADD::Maximum` (`Cudd_addMaximum`).
+    /// Pointwise maximum `max(self, g)`.
+    ///
+    /// C: `Cudd_addApply(Cudd_addMaximum, f, g)` (C++ `ADD::Maximum`). Errors: see [`Bdd`](Bdd#errors).
     #[doc(alias = "ADD::Maximum")]
     pub fn maximum(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Maximum, g)
     }
 
-    /// Port of `ADD::OneZeroMaximum` (`Cudd_addOneZeroMaximum`).
+    /// 1 where `self > g`, 0 elsewhere.
+    ///
+    /// C: `Cudd_addApply(Cudd_addOneZeroMaximum, f, g)` (C++ `ADD::OneZeroMaximum`). Errors: see [`Bdd`](Bdd#errors).
     #[doc(alias = "ADD::OneZeroMaximum")]
     pub fn one_zero_maximum(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::OneZeroMaximum, g)
     }
 
-    /// Port of `ADD::Diff` (`Cudd_addDiff`).
+    /// +∞ where `self = g`, `min(self, g)` elsewhere.
+    ///
+    /// C: `Cudd_addApply(Cudd_addDiff, f, g)` (C++ `ADD::Diff`). Errors: see [`Bdd`](Bdd#errors).
     #[doc(alias = "ADD::Diff")]
     pub fn diff(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Diff, g)
     }
 
-    /// Port of `ADD::Agreement` (`Cudd_addAgreement`).
+    /// `self` where `self = g`, the manager's background value ([`Cudd::background`]) elsewhere.
+    ///
+    /// C: `Cudd_addApply(Cudd_addAgreement, f, g)` (C++ `ADD::Agreement`). Errors: see [`Bdd`](Bdd#errors).
     #[doc(alias = "ADD::Agreement")]
     pub fn agreement(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Agreement, g)
     }
 
-    /// Port of `ADD::Or` (`Cudd_addOr`).
+    /// Disjunction of two 0-1 ADDs; the operator is `|`.
+    ///
+    /// C: `Cudd_addApply(Cudd_addOr, f, g)` (C++ `ADD::Or`). Errors: see [`Bdd`](Bdd#errors).
     #[doc(alias = "ADD::Or")]
     pub fn or(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Or, g)
     }
 
-    /// Port of `ADD::Nand` (`Cudd_addNand`).
+    /// NAND of two 0-1 ADDs.
+    ///
+    /// C: `Cudd_addApply(Cudd_addNand, f, g)` (C++ `ADD::Nand`). Errors: see [`Bdd`](Bdd#errors).
     #[doc(alias = "ADD::Nand")]
     pub fn nand(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Nand, g)
     }
 
-    /// Port of `ADD::Nor` (`Cudd_addNor`).
+    /// NOR of two 0-1 ADDs.
+    ///
+    /// C: `Cudd_addApply(Cudd_addNor, f, g)` (C++ `ADD::Nor`). Errors: see [`Bdd`](Bdd#errors).
     #[doc(alias = "ADD::Nor")]
     pub fn nor(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Nor, g)
     }
 
-    /// Port of `ADD::Xor` (`Cudd_addXor`).
+    /// Exclusive or of two 0-1 ADDs.
+    ///
+    /// C: `Cudd_addApply(Cudd_addXor, f, g)` (C++ `ADD::Xor`). Errors: see [`Bdd`](Bdd#errors).
     #[doc(alias = "ADD::Xor")]
     pub fn xor(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Xor, g)
     }
 
-    /// Port of `ADD::Xnor` (`Cudd_addXnor`).
+    /// Equivalence (XNOR) of two 0-1 ADDs.
+    ///
+    /// C: `Cudd_addApply(Cudd_addXnor, f, g)` (C++ `ADD::Xnor`). Errors: see [`Bdd`](Bdd#errors).
     #[doc(alias = "ADD::Xnor")]
     pub fn xnor(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Xnor, g)
@@ -224,13 +287,16 @@ impl Add {
         self.op1(|dd, f| dd.add_find_min(f))
     }
 
-    /// Port of `ADD::IthBit`.
+    /// The 0-1 ADD that is 1 where bit `bit` of the integer part of the leaf
+    /// value is 1. C: `Cudd_addIthBit` (C++ `ADD::IthBit`).
     #[doc(alias = "ADD::IthBit")]
     pub fn ith_bit(&self, bit: i32) -> Result<Add> {
         self.op1(|dd, f| dd.add_ith_bit(f, bit))
     }
 
-    /// Port of `ADD::ScalarInverse`.
+    /// Pointwise multiplicative inverse `1 / self`. C: `Cudd_addScalarInverse`
+    /// (C++ `ADD::ScalarInverse`); `epsilon` must be a constant ADD, and the
+    /// call fails if a leaf is smaller than `epsilon` in absolute value.
     #[doc(alias = "ADD::ScalarInverse")]
     pub fn scalar_inverse(&self, epsilon: &Add) -> Result<Add> {
         self.op2(epsilon, |dd, f, e| dd.add_scalar_inverse(f, e))
@@ -286,7 +352,8 @@ impl Add {
         self.op1(|dd, f| dd.add_cmpl(f))
     }
 
-    /// Port of `ADD::Negate` (`Cudd_addNegate`).
+    /// Pointwise additive inverse `-self` (C: `Cudd_addNegate`, C++
+    /// `ADD::Negate`); the operator is unary `-`.
     #[doc(alias = "ADD::Negate")]
     pub fn negate(&self) -> Result<Add> {
         self.op1(|dd, f| dd.add_negate(f))
@@ -316,7 +383,8 @@ impl Add {
         self.to_bdd(|dd, f| dd.add_bdd_interval(f, lower, upper))
     }
 
-    /// Port of `ADD::BddIthBit`.
+    /// The BDD that is 1 where bit `bit` of the integer part of the leaf
+    /// value is 1. C: `Cudd_addBddIthBit` (C++ `ADD::BddIthBit`).
     #[doc(alias = "ADD::BddIthBit")]
     pub fn bdd_ith_bit(&self, bit: i32) -> Result<Bdd> {
         self.to_bdd(|dd, f| dd.add_bdd_ith_bit(f, bit))
@@ -397,7 +465,9 @@ impl Add {
         self.op2(b, |dd, a, b| dd.add_matrix_multiply(a, b, &zs, zs.len() as i32))
     }
 
-    /// Port of `ADD::TimesPlus`.
+    /// Matrix product `self × b` by the CMU algorithm (Clarke et al.): `self`
+    /// has rows `x` and columns `z`, `b` rows `z` and columns `y`; `z` lists
+    /// the summation variables. C: `Cudd_addTimesPlus` (C++ `ADD::TimesPlus`).
     #[doc(alias = "ADD::TimesPlus")]
     pub fn times_plus(&self, b: &Add, z: &[Add]) -> Result<Add> {
         self.check_vec(z);
@@ -405,7 +475,9 @@ impl Add {
         self.op2(b, |dd, a, b| dd.add_times_plus(a, b, &zs, zs.len() as i32))
     }
 
-    /// Port of `ADD::Triangle`.
+    /// Min-plus (shortest path) product: the triangulation step of
+    /// all-pairs shortest paths, `min_z (self(x,z) + g(z,y))`, with `z` the
+    /// abstracted variables. C: `Cudd_addTriangle` (C++ `ADD::Triangle`).
     #[doc(alias = "ADD::Triangle")]
     pub fn triangle(&self, g: &Add, z: &[Add]) -> Result<Add> {
         self.check_vec(z);

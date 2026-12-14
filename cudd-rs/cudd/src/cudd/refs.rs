@@ -6,7 +6,17 @@
 use super::cudd_int::*;
 
 impl DdManager {
-    /// Port of `Cudd_Ref`: increases the reference count of a node.
+    /// Port of `Cudd_Ref`: increases the reference count of a node. (C's
+    /// "if it is not saturated" applies only to 32-bit builds; on 64-bit
+    /// platforms C does not saturate counts, and neither does the port.)
+    ///
+    /// Call it on every node an operation returns that you keep beyond the
+    /// next call that can create nodes: unreferenced nodes may be freed by
+    /// garbage collection, and reordering moves only referenced diagrams.
+    /// Each `ref_` must be balanced by one [`DdManager::recursive_deref`]
+    /// ([`DdManager::recursive_deref_zdd`] for ZDDs). Complement handles are
+    /// handled (the regular node is referenced). The object layer
+    /// ([`crate::obj`]) does all this automatically.
     #[doc(alias = "Cudd_Ref")]
     pub fn ref_(&mut self, n: DdNode) {
         self.cudd_ref(n);
@@ -15,6 +25,14 @@ impl DdManager {
     /// Port of `Cudd_RecursiveDeref`: decreases the reference count of node
     /// `n`. If `n` dies, recursively decreases the reference counts of its
     /// children.
+    ///
+    /// This disposes of a BDD or ADD that is no longer needed; the dead nodes
+    /// are reclaimed at the next garbage collection (until then a cache hit
+    /// can revive them). Use [`DdManager::recursive_deref_zdd`] for ZDDs.
+    /// Dereferencing a node whose count is already 0 is a caller error that
+    /// corrupts the count, as in C (the port does not check it here either);
+    /// [`DdManager::debug_check`] and [`DdManager::check_keys`] detect the
+    /// damage.
     #[doc(alias = "Cudd_RecursiveDeref")]
     #[inline]
     pub fn recursive_deref(&mut self, n: DdNode) {
@@ -170,6 +188,9 @@ impl DdManager {
     /// Port of `Cudd_RecursiveDerefZdd`: decreases the reference count of ZDD
     /// node `n`; if `n` dies, recursively decreases the reference counts of
     /// its children.
+    ///
+    /// The ZDD counterpart of [`DdManager::recursive_deref`]; ZDD nodes must
+    /// be released with this function (they live in the ZDD unique table).
     #[doc(alias = "Cudd_RecursiveDerefZdd")]
     #[inline]
     pub fn recursive_deref_zdd(&mut self, n: DdNode) {
@@ -214,8 +235,14 @@ impl DdManager {
         }
     }
 
-    /// Port of `Cudd_Deref`: decreases the reference count of a node, if it
-    /// is not saturated. Does not recursively dereference the children.
+    /// Port of `Cudd_Deref`: decreases the reference count of a node. Does not
+    /// recursively dereference the children.
+    ///
+    /// C uses it in functions that build a result under a reference and then
+    /// return it unreferenced (the usual contract of the C-style API): `ref_`
+    /// the result while computing, release the temporaries with
+    /// `recursive_deref`, and finally `deref` the result before returning it.
+    /// To dispose of a diagram use [`DdManager::recursive_deref`] instead.
     #[doc(alias = "Cudd_Deref")]
     pub fn deref(&mut self, node: DdNode) {
         self.cudd_deref(node);

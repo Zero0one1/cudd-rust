@@ -39,6 +39,7 @@
 //!
 //! **Threads.** `Cudd` and the DD types are `!Send`. A manager belongs to one thread.
 //! For parallel work, create one `Cudd` per thread inside that thread.
+#![warn(missing_docs)]
 
 use std::cell::{Cell, RefCell, RefMut};
 use std::fmt;

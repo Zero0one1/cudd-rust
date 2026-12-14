@@ -321,7 +321,34 @@ macro_rules! impl_abdd {
                 self.mgr.check_int(r == 1)
             }
 
-            /// Port of `ABDD::CountMinterm`.
+            /// The number of minterms (satisfying assignments) of the function,
+            /// counted over `nvars` variables. For an ADD, the minterms whose
+            /// value is not the ADD zero.
+            ///
+            /// C: `Cudd_CountMinterm` (C++ `ABDD::CountMinterm`). The function is
+            /// assumed to depend on `nvars` variables, which must include its
+            /// support; each variable outside the support doubles the count.
+            /// The count is an `f64`, so it is exact only up to 2^53 and gives
+            /// `+inf` when it exceeds the `f64` range (more than about 1023
+            /// variables); use [`Bdd::apa_count_minterm`] or
+            /// [`Bdd::ldbl_count_minterm`] for those. Fails (C's
+            /// `(double) CUDD_OUT_OF_MEM`) only when memory runs out.
+            ///
+            /// # Examples
+            ///
+            /// ```
+            /// use cudd::obj::Cudd;
+            /// let mgr = Cudd::new();
+            /// let x = mgr.bdd_var(0)?;
+            /// let y = mgr.bdd_var(1)?;
+            /// let f = &x | &y;
+            /// assert_eq!(f.count_minterm(2)?, 3.0); // over {x, y}
+            /// assert_eq!(f.count_minterm(3)?, 6.0); // over {x, y, z}
+            /// assert_eq!(mgr.bdd_one().count_minterm(10)?, 1024.0);
+            /// // The same count on the 0-1 ADD of f.
+            /// assert_eq!(f.to_add()?.count_minterm(2)?, 3.0);
+            /// # Ok::<(), cudd::obj::CuddError>(())
+            /// ```
             #[doc(alias = "ABDD::CountMinterm")]
             pub fn count_minterm(&self, nvars: i32) -> Result<f64> {
                 let r = self.mgr.with(|dd| dd.count_minterm(self.node, nvars));

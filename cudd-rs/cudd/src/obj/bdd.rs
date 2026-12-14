@@ -12,9 +12,41 @@ use crate::cudd::util_g1::LongDouble;
 /// Port of class `BDD`: a binary decision diagram that owns one reference to its
 /// node.
 ///
+/// A `Bdd` represents a Boolean function of the manager's variables. Because the
+/// diagram is canonical (reduced, ordered, with complement edges), two `Bdd`s of
+/// the same manager are equal (`==`) exactly when they represent the same
+/// function, and the test takes constant time.
+///
 /// Logical operators: `&` and `*` (and), `|` and `+` (or), `^` (xor), `-` (and
 /// not), `!` (not), plus the assigning forms `&=`, `|=`, ... . They work on
 /// references (`&f & &g`) and on values. `f <= g` is implication (`Cudd_bddLeq`).
+///
+/// # Errors
+///
+/// A method returning `Result` fails when the C function returns `NULL`; the
+/// [`CuddError`] variant comes from the manager's error code, as in C++
+/// `DD::checkReturnValue`:
+///
+/// - [`CuddError::MemoryOut`]: an allocation failed, or the manager reached its
+///   limit of 2^28 nodes;
+/// - [`CuddError::TooManyNodes`]: a node limit was exceeded (the `limit`
+///   argument of a `*_limit` method, or [`Cudd::set_max_live`]);
+/// - [`CuddError::MaxMemExceeded`]: the memory limit ([`Cudd::set_max_memory`]);
+/// - [`CuddError::TimeoutExpired`]: the time limit ([`Cudd::set_time_limit`]);
+/// - [`CuddError::Termination`]: the termination callback asked to stop;
+/// - [`CuddError::InvalidArg`]: an argument was rejected (e.g. a
+///   quantification cube that is not a cube of positive literals);
+/// - [`CuddError::Unexpected`]: C returned `NULL` without setting an error
+///   code (e.g. some out-of-range variable indices).
+///
+/// The manager's handler ([`Cudd::set_handler`], [`Cudd::set_timeout_handler`],
+/// [`Cudd::set_termination_handler`]) is called before the `Err` is returned,
+/// except for `TooManyNodes`, which C++ leaves to the caller. The operators
+/// panic with the same message instead of returning `Err`.
+///
+/// No operation changes its operands. A failed operation leaves the manager
+/// usable; clear its error code with [`Cudd::clear_error_code`] if you inspect
+/// it.
 pub struct Bdd {
     pub(crate) mgr: Cudd,
     pub(crate) node: DdNode,
@@ -93,13 +125,41 @@ impl Bdd {
         Bdd::wrap(&self.mgr, self.node.not())
     }
 
-    /// Port of `BDD::AndAbstract` with `limit = 0`: `∃cube. self ∧ g`.
+    /// Relational product: `∃cube. self ∧ g`, the conjunction with the
+    /// variables of `cube` quantified away existentially.
+    ///
+    /// C: `Cudd_bddAndAbstract` (C++ `BDD::AndAbstract` with `limit = 0`). The
+    /// result equals `self.and(g)?.exist_abstract(cube)?`, but is computed in
+    /// one pass without building the (often much larger) conjunction; this is
+    /// the basic step of image computation. `cube` is the conjunction of the
+    /// variables to quantify (see [`Cudd::compute_cube`]); C does not check it
+    /// here, and treats any BDD as the cube of the variables on its path to one.
+    /// Errors: see [the type-level list](Bdd#errors).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.bdd_var(0)?; // present state
+    /// let y = mgr.bdd_var(1)?; // next state
+    /// let t = x.xnor(&y)?;     // transition relation: y' = x
+    /// let s = x.clone();       // state set {x = 1}
+    /// let img = s.and_abstract(&t, &x)?; // image, over y: y = 1
+    /// assert!(img == y);
+    /// assert!(img == s.and(&t)?.exist_abstract(&x)?);
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "BDD::AndAbstract")]
     pub fn and_abstract(&self, g: &Bdd, cube: &Bdd) -> Result<Bdd> {
         self.and_abstract_limit(g, cube, 0)
     }
 
-    /// Port of `BDD::AndAbstract`: `Cudd_bddAndAbstractLimit` if `limit != 0`.
+    /// [`Bdd::and_abstract`] with a node limit (C++ `BDD::AndAbstract` with
+    /// `limit`): C `Cudd_bddAndAbstractLimit` if `limit != 0`, else
+    /// `Cudd_bddAndAbstract`. Exceeding `limit` new nodes gives
+    /// `Err(CuddError::TooManyNodes)`; as in C, the limit is checked only when
+    /// the node free list is empty, so it is approximate.
     pub fn and_abstract_limit(&self, g: &Bdd, cube: &Bdd, limit: u32) -> Result<Bdd> {
         self.op3(g, cube, |dd, f, g, c| {
             if limit == 0 {
@@ -110,8 +170,15 @@ impl Bdd {
         })
     }
 
-    /// Port of `BDD::ExistAbstract` with `limit = 0`: existential quantification
-    /// of the variables of `cube`.
+    /// Existential quantification: `∃cube. self`, the disjunction of the
+    /// cofactors of `self` over all assignments to the variables of `cube`.
+    ///
+    /// C: `Cudd_bddExistAbstract` (C++ `BDD::ExistAbstract` with `limit = 0`).
+    /// `cube` must be a conjunction of positive literals (e.g. a variable, or
+    /// [`Cudd::compute_cube`] of variables); anything else gives
+    /// `Err(CuddError::InvalidArg)` and C prints "Error: Can only abstract
+    /// positive cubes" on the manager's error stream. Other errors: see [the
+    /// type-level list](Bdd#errors).
     ///
     /// # Examples
     ///
@@ -131,7 +198,10 @@ impl Bdd {
         self.exist_abstract_limit(cube, 0)
     }
 
-    /// Port of `BDD::ExistAbstract`: `Cudd_bddExistAbstractLimit` if `limit != 0`.
+    /// [`Bdd::exist_abstract`] with a node limit (C++ `BDD::ExistAbstract` with
+    /// `limit`): C `Cudd_bddExistAbstractLimit` if `limit != 0`. Exceeding the
+    /// limit gives `Err(CuddError::TooManyNodes)` (checked only when the free
+    /// list is empty, as in C).
     pub fn exist_abstract_limit(&self, cube: &Bdd, limit: u32) -> Result<Bdd> {
         self.op2(cube, |dd, f, c| {
             if limit == 0 {
@@ -148,7 +218,29 @@ impl Bdd {
         self.op3(g, cube, |dd, f, g, c| dd.bdd_xor_exist_abstract(f, g, c))
     }
 
-    /// Port of `BDD::UnivAbstract`: universal quantification.
+    /// Universal quantification: `∀cube. self`, the conjunction of the
+    /// cofactors of `self` over all assignments to the variables of `cube`.
+    ///
+    /// C: `Cudd_bddUnivAbstract` (C++ `BDD::UnivAbstract`), computed as
+    /// `¬∃cube. ¬self`. `cube` must be a cube of positive literals, else
+    /// `Err(CuddError::InvalidArg)`. Other errors: see [the type-level
+    /// list](Bdd#errors).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.bdd_var(0)?;
+    /// let y = mgr.bdd_var(1)?;
+    /// // For all x: (x | y) holds exactly when y does.
+    /// assert!((&x | &y).univ_abstract(&x)? == y);
+    /// assert!((&x & &y).univ_abstract(&x)?.is_zero());
+    /// // A negative literal is not a valid cube.
+    /// assert!((&x | &y).univ_abstract(&!&x).is_err());
+    /// # mgr.clear_error_code();
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "BDD::UnivAbstract")]
     pub fn univ_abstract(&self, cube: &Bdd) -> Result<Bdd> {
         self.op2(cube, |dd, f, c| dd.bdd_univ_abstract(f, c))
@@ -234,25 +326,67 @@ impl Bdd {
         self.op2(g, |dd, f, g| dd.bdd_intersect(f, g))
     }
 
-    /// Port of `BDD::And` with `limit = 0` (`Cudd_bddAnd`).
+    /// Conjunction `self ∧ g`.
+    ///
+    /// C: `Cudd_bddAnd` (C++ `BDD::And` with `limit = 0`). The operators `&f &
+    /// &g` and `&f * &g` do the same but panic on failure. Errors: see [the
+    /// type-level list](Bdd#errors).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.bdd_var(0)?;
+    /// let y = mgr.bdd_var(1)?;
+    /// let f = x.and(&y)?;
+    /// assert_eq!(f.count_minterm(2)?, 1.0); // only x = y = 1
+    /// assert!(f == &x & &y);                // the operator form
+    /// assert!(x.and(&!&x)?.is_zero());      // x ∧ ¬x = 0
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "BDD::And")]
     pub fn and(&self, g: &Bdd) -> Result<Bdd> {
         self.and_limit(g, 0)
     }
 
-    /// Port of `BDD::And`: `Cudd_bddAndLimit` if `limit != 0`. Exceeding the
-    /// limit gives `Err(CuddError::TooManyNodes)`.
+    /// [`Bdd::and`] with a node limit (C++ `BDD::And` with `limit`): C
+    /// `Cudd_bddAndLimit` if `limit != 0`. Exceeding the limit gives
+    /// `Err(CuddError::TooManyNodes)`; as in C, the limit is checked only when
+    /// the node free list is empty, so it is approximate.
     pub fn and_limit(&self, g: &Bdd, limit: u32) -> Result<Bdd> {
         self.op2(g, |dd, f, g| if limit == 0 { dd.bdd_and(f, g) } else { dd.bdd_and_limit(f, g, limit) })
     }
 
-    /// Port of `BDD::Or` with `limit = 0` (`Cudd_bddOr`).
+    /// Disjunction `self ∨ g`.
+    ///
+    /// C: `Cudd_bddOr` (C++ `BDD::Or` with `limit = 0`), computed as
+    /// `¬(¬self ∧ ¬g)` with complement edges. The operators `&f | &g` and `&f +
+    /// &g` do the same but panic on failure. Errors: see [the type-level
+    /// list](Bdd#errors).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.bdd_var(0)?;
+    /// let y = mgr.bdd_var(1)?;
+    /// let f = x.or(&y)?;
+    /// assert_eq!(f.count_minterm(2)?, 3.0); // all but x = y = 0
+    /// assert!(f == &x | &y);
+    /// assert!(x.or(&!&x)?.is_one());        // x ∨ ¬x = 1
+    /// assert!(x <= f && y <= f);            // <= is implication
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "BDD::Or")]
     pub fn or(&self, g: &Bdd) -> Result<Bdd> {
         self.or_limit(g, 0)
     }
 
-    /// Port of `BDD::Or`: `Cudd_bddOrLimit` if `limit != 0`.
+    /// [`Bdd::or`] with a node limit (C++ `BDD::Or` with `limit`): C
+    /// `Cudd_bddOrLimit` if `limit != 0`. Exceeding the limit gives
+    /// `Err(CuddError::TooManyNodes)` (approximate, as in C).
     pub fn or_limit(&self, g: &Bdd, limit: u32) -> Result<Bdd> {
         self.op2(g, |dd, f, g| if limit == 0 { dd.bdd_or(f, g) } else { dd.bdd_or_limit(f, g, limit) })
     }
@@ -262,36 +396,45 @@ impl Bdd {
         self.op2(g, |dd, f, g| dd.bdd_and(f, g.not()))
     }
 
-    /// Port of `BDD::Nand`.
+    /// `¬(self ∧ g)`. C: `Cudd_bddNand` (C++ `BDD::Nand`). Errors: see [the
+    /// type-level list](Bdd#errors).
     #[doc(alias = "BDD::Nand")]
     pub fn nand(&self, g: &Bdd) -> Result<Bdd> {
         self.op2(g, |dd, f, g| dd.bdd_nand(f, g))
     }
 
-    /// Port of `BDD::Nor`.
+    /// `¬(self ∨ g)`. C: `Cudd_bddNor` (C++ `BDD::Nor`). Errors: see [the
+    /// type-level list](Bdd#errors).
     #[doc(alias = "BDD::Nor")]
     pub fn nor(&self, g: &Bdd) -> Result<Bdd> {
         self.op2(g, |dd, f, g| dd.bdd_nor(f, g))
     }
 
-    /// Port of `BDD::Xor`.
+    /// Exclusive or `self ⊕ g`. C: `Cudd_bddXor` (C++ `BDD::Xor`); the
+    /// operator is `^`. Errors: see [the type-level list](Bdd#errors).
     #[doc(alias = "BDD::Xor")]
     pub fn xor(&self, g: &Bdd) -> Result<Bdd> {
         self.op2(g, |dd, f, g| dd.bdd_xor(f, g))
     }
 
-    /// Port of `BDD::Xnor` with `limit = 0`.
+    /// Equivalence `self ↔ g` (`¬(self ⊕ g)`). C: `Cudd_bddXnor` (C++
+    /// `BDD::Xnor` with `limit = 0`). Errors: see [the type-level
+    /// list](Bdd#errors).
     #[doc(alias = "BDD::Xnor")]
     pub fn xnor(&self, g: &Bdd) -> Result<Bdd> {
         self.xnor_limit(g, 0)
     }
 
-    /// Port of `BDD::Xnor`: `Cudd_bddXnorLimit` if `limit != 0`.
+    /// [`Bdd::xnor`] with a node limit: C `Cudd_bddXnorLimit` if `limit != 0`
+    /// (C++ `BDD::Xnor` with `limit`). Exceeding the limit gives
+    /// `Err(CuddError::TooManyNodes)` (approximate, as in C).
     pub fn xnor_limit(&self, g: &Bdd, limit: u32) -> Result<Bdd> {
         self.op2(g, |dd, f, g| if limit == 0 { dd.bdd_xnor(f, g) } else { dd.bdd_xnor_limit(f, g, limit) })
     }
 
-    /// Port of `BDD::Leq` and `BDD::operator<=`: whether `self` implies `g`.
+    /// Whether `self` implies `g` (`self ≤ g`, i.e. `self ∧ ¬g = 0`), without
+    /// building any node. C: `Cudd_bddLeq` (C++ `BDD::Leq` and
+    /// `BDD::operator<=`). Cannot fail.
     #[doc(alias = "BDD::Leq")]
     pub fn leq(&self, g: &Bdd) -> bool {
         self.mgr.check_same(&g.mgr);
@@ -356,7 +499,29 @@ impl Bdd {
         self.mgr.with(|dd| dd.vars_are_symmetric(self.node, index1, index2)) != 0
     }
 
-    /// Port of `BDD::Compose`: substitutes `g` for variable `v`.
+    /// Functional composition: `self[x_v := g]`, the function obtained by
+    /// substituting `g` for the variable of index `v`.
+    ///
+    /// C: `Cudd_bddCompose` (C++ `BDD::Compose`): the ITE of `g` and the two
+    /// cofactors of `self` with respect to `x_v`. If `v` is not a variable
+    /// index of the manager the call fails (C returns `NULL`). Other errors: see [the
+    /// type-level list](Bdd#errors). To substitute several variables at once
+    /// use [`Bdd::vector_compose`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.bdd_var(0)?;
+    /// let y = mgr.bdd_var(1)?;
+    /// let z = mgr.bdd_var(2)?;
+    /// let f = &x & &y;
+    /// assert!(f.compose(&z, 0)? == &z & &y);          // x := z
+    /// assert!(f.compose(&mgr.bdd_one(), 1)? == x);    // y := 1
+    /// assert!(f.compose(&!&y, 0)?.is_zero());         // x := ¬y
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "BDD::Compose")]
     pub fn compose(&self, g: &Bdd, v: i32) -> Result<Bdd> {
         self.op2(g, |dd, f, g| dd.bdd_compose(f, g, v))
@@ -638,8 +803,34 @@ impl Bdd {
         self.mgr.with(|dd| dd.estimate_cofactor_simple(self.node, i))
     }
 
-    /// Port of `BDD::PickOneCube`: one cube of the function, as one entry per
-    /// variable (0, 1, or 2 for don't care).
+    /// One cube (product term) contained in the function: a vector with one
+    /// entry per manager variable, indexed by variable index, holding 0
+    /// (negative literal), 1 (positive literal) or 2 (don't care).
+    ///
+    /// C: `Cudd_bddPickOneCube` (C++ `BDD::PickOneCube`). The cube is a path to
+    /// one in the BDD; at a node where neither branch is the constant zero, the
+    /// branch is chosen with `Cudd_Random`, so the result depends on the manager's random
+    /// state (it is reproducible from a fresh manager or after
+    /// [`Cudd::srandom`]). Every assignment matching the cube satisfies `self`.
+    /// The constant zero has no cube: `Err(CuddError::InvalidArg)`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.bdd_var(0)?;
+    /// let y = mgr.bdd_var(1)?;
+    /// let _z = mgr.bdd_var(2)?;
+    /// let f = &x & !&y;
+    /// assert_eq!(f.pick_one_cube()?, vec![1, 0, 2]); // x ∧ ¬y, z don't care
+    /// let g = &x | &y;
+    /// let c = g.pick_one_cube()?;
+    /// assert!(c[0] == 1 || c[1] == 1);
+    /// assert!(mgr.bdd_zero().pick_one_cube().is_err());
+    /// # mgr.clear_error_code();
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "BDD::PickOneCube")]
     pub fn pick_one_cube(&self) -> Result<Vec<i8>> {
         let (r, s) = self.mgr.with(|dd| {

@@ -105,8 +105,11 @@ pub enum DddmpDecompCnfStoreType {
     /// `DDDMP_CNF_MODE_BEST`: trade-off between the two previous methods.
     Best,
 }
+/// C: `DDDMP_CNF_MODE_NODE`; the same as [`DddmpDecompCnfStoreType::Node`].
 pub const DDDMP_CNF_MODE_NODE: DddmpDecompCnfStoreType = DddmpDecompCnfStoreType::Node;
+/// C: `DDDMP_CNF_MODE_MAXTERM`; the same as [`DddmpDecompCnfStoreType::Maxterm`].
 pub const DDDMP_CNF_MODE_MAXTERM: DddmpDecompCnfStoreType = DddmpDecompCnfStoreType::Maxterm;
+/// C: `DDDMP_CNF_MODE_BEST`; the same as [`DddmpDecompCnfStoreType::Best`].
 pub const DDDMP_CNF_MODE_BEST: DddmpDecompCnfStoreType = DddmpDecompCnfStoreType::Best;
 
 /// Format modes for loading CNF files (`Dddmp_DecompCnfLoadType`).
@@ -114,15 +117,18 @@ pub const DDDMP_CNF_MODE_BEST: DddmpDecompCnfStoreType = DddmpDecompCnfStoreType
 #[repr(i32)]
 #[doc(alias = "Dddmp_DecompCnfLoadType")]
 pub enum DddmpDecompCnfLoadType {
-    /// `DDDMP_CNF_MODE_NO_CONJ`.
+    /// `DDDMP_CNF_MODE_NO_CONJ`: return the clauses without conjoining them.
     NoConj = 0,
-    /// `DDDMP_CNF_MODE_NO_QUANT`.
+    /// `DDDMP_CNF_MODE_NO_QUANT`: conjoin the clauses, keep the auxiliary variables.
     NoQuant,
-    /// `DDDMP_CNF_MODE_CONJ_QUANT`.
+    /// `DDDMP_CNF_MODE_CONJ_QUANT`: conjoin the clauses and quantify the auxiliary variables away.
     ConjQuant,
 }
+/// C: `DDDMP_CNF_MODE_NO_CONJ`; the same as [`DddmpDecompCnfLoadType::NoConj`].
 pub const DDDMP_CNF_MODE_NO_CONJ: DddmpDecompCnfLoadType = DddmpDecompCnfLoadType::NoConj;
+/// C: `DDDMP_CNF_MODE_NO_QUANT`; the same as [`DddmpDecompCnfLoadType::NoQuant`].
 pub const DDDMP_CNF_MODE_NO_QUANT: DddmpDecompCnfLoadType = DddmpDecompCnfLoadType::NoQuant;
+/// C: `DDDMP_CNF_MODE_CONJ_QUANT`; the same as [`DddmpDecompCnfLoadType::ConjQuant`].
 pub const DDDMP_CNF_MODE_CONJ_QUANT: DddmpDecompCnfLoadType = DddmpDecompCnfLoadType::ConjQuant;
 
 /// Supported decomposition types (`Dddmp_DecompType`).
@@ -130,18 +136,22 @@ pub const DDDMP_CNF_MODE_CONJ_QUANT: DddmpDecompCnfLoadType = DddmpDecompCnfLoad
 #[repr(i32)]
 #[doc(alias = "Dddmp_DecompType")]
 pub enum DddmpDecompType {
-    /// `DDDMP_BDD`.
+    /// `DDDMP_BDD`: a BDD.
     Bdd = 0,
-    /// `DDDMP_ADD`.
+    /// `DDDMP_ADD`: an ADD.
     Add,
-    /// `DDDMP_CNF`.
+    /// `DDDMP_CNF`: a CNF formula.
     Cnf,
-    /// `DDDMP_NONE`.
+    /// `DDDMP_NONE`: unknown or not set.
     None,
 }
+/// C: `DDDMP_BDD`; the same as [`DddmpDecompType::Bdd`].
 pub const DDDMP_BDD: DddmpDecompType = DddmpDecompType::Bdd;
+/// C: `DDDMP_ADD`; the same as [`DddmpDecompType::Add`].
 pub const DDDMP_ADD: DddmpDecompType = DddmpDecompType::Add;
+/// C: `DDDMP_CNF`; the same as [`DddmpDecompType::Cnf`].
 pub const DDDMP_CNF: DddmpDecompType = DddmpDecompType::Cnf;
+/// C: `DDDMP_NONE`; the same as [`DddmpDecompType::None`].
 pub const DDDMP_NONE: DddmpDecompType = DddmpDecompType::None;
 
 /// Extra variable info stored in text mode (`Dddmp_VarInfoType`).
@@ -149,21 +159,26 @@ pub const DDDMP_NONE: DddmpDecompType = DddmpDecompType::None;
 #[repr(i32)]
 #[doc(alias = "Dddmp_VarInfoType")]
 pub enum DddmpVarInfoType {
-    /// `DDDMP_VARIDS`.
+    /// `DDDMP_VARIDS`: store the variable index of each node.
     VarIds = 0,
-    /// `DDDMP_VARPERMIDS`.
+    /// `DDDMP_VARPERMIDS`: store the variable's permutation id (its level at store time).
     VarPermIds,
-    /// `DDDMP_VARAUXIDS`.
+    /// `DDDMP_VARAUXIDS`: store the caller's auxiliary ids.
     VarAuxIds,
-    /// `DDDMP_VARNAMES`.
+    /// `DDDMP_VARNAMES`: store the variable names.
     VarNames,
-    /// `DDDMP_VARDEFAULT`.
+    /// `DDDMP_VARDEFAULT`: no extra information per node.
     VarDefault,
 }
+/// C: `DDDMP_VARIDS`; the same as [`DddmpVarInfoType::VarIds`].
 pub const DDDMP_VARIDS: DddmpVarInfoType = DddmpVarInfoType::VarIds;
+/// C: `DDDMP_VARPERMIDS`; the same as [`DddmpVarInfoType::VarPermIds`].
 pub const DDDMP_VARPERMIDS: DddmpVarInfoType = DddmpVarInfoType::VarPermIds;
+/// C: `DDDMP_VARAUXIDS`; the same as [`DddmpVarInfoType::VarAuxIds`].
 pub const DDDMP_VARAUXIDS: DddmpVarInfoType = DddmpVarInfoType::VarAuxIds;
+/// C: `DDDMP_VARNAMES`; the same as [`DddmpVarInfoType::VarNames`].
 pub const DDDMP_VARNAMES: DddmpVarInfoType = DddmpVarInfoType::VarNames;
+/// C: `DDDMP_VARDEFAULT`; the same as [`DddmpVarInfoType::VarDefault`].
 pub const DDDMP_VARDEFAULT: DddmpVarInfoType = DddmpVarInfoType::VarDefault;
 
 /// Variable matching in BDD load (`Dddmp_VarMatchType`).
@@ -171,21 +186,26 @@ pub const DDDMP_VARDEFAULT: DddmpVarInfoType = DddmpVarInfoType::VarDefault;
 #[repr(i32)]
 #[doc(alias = "Dddmp_VarMatchType")]
 pub enum DddmpVarMatchType {
-    /// `DDDMP_VAR_MATCHIDS`.
+    /// `DDDMP_VAR_MATCHIDS`: match the stored variables to the manager's by index.
     MatchIds = 0,
-    /// `DDDMP_VAR_MATCHPERMIDS`.
+    /// `DDDMP_VAR_MATCHPERMIDS`: match by permutation id (level).
     MatchPermIds,
-    /// `DDDMP_VAR_MATCHAUXIDS`.
+    /// `DDDMP_VAR_MATCHAUXIDS`: match by auxiliary id (needs the `varmatchauxids` array).
     MatchAuxIds,
-    /// `DDDMP_VAR_MATCHNAMES`.
+    /// `DDDMP_VAR_MATCHNAMES`: match by name (needs the `varmatchnames` array, and names in the file).
     MatchNames,
-    /// `DDDMP_VAR_COMPOSEIDS`.
+    /// `DDDMP_VAR_COMPOSEIDS`: map the stored ids through the `varcomposeids` array.
     ComposeIds,
 }
+/// C: `DDDMP_VAR_MATCHIDS`; the same as [`DddmpVarMatchType::MatchIds`].
 pub const DDDMP_VAR_MATCHIDS: DddmpVarMatchType = DddmpVarMatchType::MatchIds;
+/// C: `DDDMP_VAR_MATCHPERMIDS`; the same as [`DddmpVarMatchType::MatchPermIds`].
 pub const DDDMP_VAR_MATCHPERMIDS: DddmpVarMatchType = DddmpVarMatchType::MatchPermIds;
+/// C: `DDDMP_VAR_MATCHAUXIDS`; the same as [`DddmpVarMatchType::MatchAuxIds`].
 pub const DDDMP_VAR_MATCHAUXIDS: DddmpVarMatchType = DddmpVarMatchType::MatchAuxIds;
+/// C: `DDDMP_VAR_MATCHNAMES`; the same as [`DddmpVarMatchType::MatchNames`].
 pub const DDDMP_VAR_MATCHNAMES: DddmpVarMatchType = DddmpVarMatchType::MatchNames;
+/// C: `DDDMP_VAR_COMPOSEIDS`; the same as [`DddmpVarMatchType::ComposeIds`].
 pub const DDDMP_VAR_COMPOSEIDS: DddmpVarMatchType = DddmpVarMatchType::ComposeIds;
 
 /// BDD root matching in BDD load (`Dddmp_RootMatchType`).
@@ -193,12 +213,14 @@ pub const DDDMP_VAR_COMPOSEIDS: DddmpVarMatchType = DddmpVarMatchType::ComposeId
 #[repr(i32)]
 #[doc(alias = "Dddmp_RootMatchType")]
 pub enum DddmpRootMatchType {
-    /// `DDDMP_ROOT_MATCHNAMES`.
+    /// `DDDMP_ROOT_MATCHNAMES`: select the roots by name (`rootmatchnames`).
     MatchNames = 0,
-    /// `DDDMP_ROOT_MATCHLIST`.
+    /// `DDDMP_ROOT_MATCHLIST`: load the roots in file order.
     MatchList,
 }
+/// C: `DDDMP_ROOT_MATCHNAMES`; the same as [`DddmpRootMatchType::MatchNames`].
 pub const DDDMP_ROOT_MATCHNAMES: DddmpRootMatchType = DddmpRootMatchType::MatchNames;
+/// C: `DDDMP_ROOT_MATCHLIST`; the same as [`DddmpRootMatchType::MatchList`].
 pub const DDDMP_ROOT_MATCHLIST: DddmpRootMatchType = DddmpRootMatchType::MatchList;
 
 /*---------------------------------------------------------------------------*/
