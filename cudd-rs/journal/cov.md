@@ -1,0 +1,41 @@
+# Journal: COV (coverage of the Rust port by the whole test system)
+
+Append-only. Newest status first in this header; entries below in time order.
+
+**Now:** step 2, running all suites instrumented (cargo test done; next capi, nanotrav, ctests, difftest bins).
+
+## 2026-12-14 01:41 UTC — setup and first run
+- Plan: source-based coverage (`-C instrument-coverage`, stable 1.94.1 / LLVM 21 llvm-tools), separate
+  target dir and profraw per run under `.temp/scratch-cov/`; run cargo test --workspace, capi C programs,
+  nanotrav golden, ctests golden, difftest bins at modest scale; merge; report per file; close (b) gaps.
+- `fault.rs` (fault injection) exists only on `trans-v2-gaps` (not merged into trans-v2 yet); class (a)
+  items will be judged against it.
+- Instrumented build of all test targets: 17 s wall (no warnings). `cargo test --workspace`
+  instrumented: 9 min 16 s wall, 72 test binaries, 330 passed, 0 failed, 31 ignored (spec-vs-c C
+  deviation tests + reorder_g2::debug_groups, which needs an env seed). Profraw with `%4m` pools: 6.1 MB.
+- No ignored-but-runnable long difftests exist; the "long" difftests are the `difftest*` binaries, run
+  separately at modest scale.
+
+## 2026-12-14 01:55 UTC — baseline measured, first gap test
+- All suites instrumented: cargo test (330 pass), capi run_diff 7/7 identical, run_upstream (testobj/testmulti/
+  testextra; testobj vs golden differs only at the known line 82, both C and Rust), nanotrav golden 13/13
+  (debug instrumented binary, 89 s), difftest bins (difftest 12 seeds x 3000, g3 8x1500, g4a 6x2000+20
+  oneshot, g4b 8x600): all ok. Profraw total ~9 MB (pools %4m).
+- Gotcha: the capi staticlib linked into C programs writes no profile unless the link forces the
+  runtime: CC="cc -Wl,-u,__llvm_profile_runtime" (same for CXX).
+- Report script: scripts/report.py (lcov lines, merged regions, functions by (file,line); excludes
+  #[cfg(test)] modules; libcudd_capi.so added as object so never-linked functions show as 0).
+- BEFORE: cudd/src lines 85.96% (31170/36260), regions 85.39%, functions 74.53% (1923/2580);
+  cudd/ 88.15% lines; obj/ 50.4% lines (Rust obj wrappers barely used: C++ testobj goes through
+  cuddObj.cc). 657 functions never run (518 pub, ~400 of them obj).
+- Heuristic classifier (scripts/classify.py): uncovered lines a 2287 / b 2339 / c 464 (b: obj 1264).
+- New difftest/tests/cov_api.rs: lockstep C vs Rust over ~40 api.rs accessors (var types, binding,
+  grouping flags, GC control, reporting/monitoring hook output, GC hooks, ReduceHeap early exits,
+  order randomisation, Reserve, cuddDestroySubtables shift path, addLog, IteConstant, ExistAbstract
+  bad cubes). Passes.
+- Findings: (1) C Cudd_Reserve(dd, INT_MAX) exits ("out of memory allocating 1.8e19 bytes"): the
+  overflow check currentSize + amount < currentSize is signed-overflow UB and gets optimised away;
+  the port uses checked_add and returns 0 (port correct, C defect). (2) bddVarToCanonical's G == !H
+  branch is dead in C too (only caller Cudd_bddIteConstant returns DD_NON_CONSTANT first).
+  (3) cuddDestroySubtables is not transactional: a busy variable found after others were already
+  dereferenced leaves those projections dead (same in C and Rust; internal function, testcudd only).
