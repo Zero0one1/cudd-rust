@@ -245,6 +245,9 @@ impl CSide {
 
     /// Applies a G1a operation; node results are referenced and pushed.
     pub fn apply_g1a(&mut self, op: &G1aOp) -> G1aResult<*mut CDdNode> {
+        if crate::stress::cfg::skip_named(crate::stress::cfg::variant_name(&format!("{:?}", op))) {
+            return G1aResult::Scalar("skipped (stress config)".to_string());
+        }
         let dd = self.dd;
         // SAFETY: all pointers come from this manager and are referenced;
         // arrays passed to C have the sizes C expects.
@@ -458,6 +461,9 @@ impl RSide {
 
     /// Applies a G1a operation; node results are referenced and pushed.
     pub fn apply_g1a(&mut self, op: &G1aOp) -> G1aResult<DdNode> {
+        if crate::stress::cfg::skip_named(crate::stress::cfg::variant_name(&format!("{:?}", op))) {
+            return G1aResult::Scalar("skipped (stress config)".to_string());
+        }
         let size = self.dd.read_size() as usize;
         let node = match *op {
             G1aOp::Exist(a, b) => {
@@ -1002,6 +1008,9 @@ mod add {
 
     /// Applies a G1a ADD step on the C side (result unreferenced).
     pub fn apply_c(c: &G3C, op: &G1aAddOp) -> Option<*mut CDdNode> {
+        if crate::stress::cfg::skip_named(op.name()) {
+            return None;
+        }
         let dd = c.side.dd;
         let p = &c.pools;
         let g = |i: usize| g_of(&p.add, &p.add01, i);
@@ -1084,6 +1093,9 @@ mod add {
 
     /// Applies a G1a ADD step on the Rust side (result referenced).
     pub fn apply_r(r: &mut G3R, op: &G1aAddOp) -> Option<DdNode> {
+        if crate::stress::cfg::skip_named(op.name()) {
+            return None;
+        }
         let (add, add01) = (r.pools.add.clone(), r.pools.add01.clone());
         let g = |i: usize| g_of(&add, &add01, i);
         let z = |i: usize| add01[i % add01.len()];

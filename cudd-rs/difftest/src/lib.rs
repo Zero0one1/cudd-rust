@@ -26,6 +26,8 @@ pub mod ops_g3; // G3-add differential tests
 pub mod ops_g1b;
 pub mod ops_g2;
 pub mod ops_g6;
+/// V-stress: stress regimes (reordering storms, limits, hooks, timeouts).
+pub mod stress;
 pub mod ops_g4b;
 
 use std::fmt;
@@ -210,6 +212,7 @@ impl CSide {
         // SAFETY: plain C call; the manager is freed in Drop.
         let dd = unsafe { ffi::Cudd_Init(num_vars, 0, num_slots, cache_size, 0) };
         assert!(!dd.is_null(), "Cudd_Init failed");
+        stress::cfg::init_c(dd);
         CSide { dd, pool: Vec::new() }
     }
 
@@ -224,6 +227,9 @@ impl CSide {
 
     /// Applies `op`; node results are referenced and pushed on the pool.
     pub fn apply(&mut self, op: &Op) -> OpResult<*mut ffi::DdNode> {
+        if stress::cfg::skip_op(op) {
+            return OpResult::Unit;
+        }
         let dd = self.dd;
         // SAFETY: all pointers come from this manager and are referenced.
         let node = unsafe {
@@ -532,6 +538,7 @@ impl Drop for CSide {
             for &n in &self.pool {
                 ffi::Cudd_RecursiveDeref(self.dd, n);
             }
+            stress::cfg::before_quit_c(self.dd);
             ffi::Cudd_Quit(self.dd);
         }
     }
@@ -544,6 +551,7 @@ impl RSide {
 
     pub fn with_sizes(num_vars: u32, num_slots: u32, cache_size: u32) -> RSide {
         let dd = DdManager::init(num_vars, 0, num_slots, cache_size, 0).expect("init");
+        let dd = stress::cfg::init_r(dd);
         RSide { dd, pool: Vec::new() }
     }
 
@@ -558,6 +566,9 @@ impl RSide {
 
     /// Applies `op`; node results are referenced and pushed on the pool.
     pub fn apply(&mut self, op: &Op) -> OpResult<DdNode> {
+        if stress::cfg::skip_op(op) {
+            return OpResult::Unit;
+        }
         let node = match *op {
             Op::NewVar => self.dd.bdd_new_var(),
             Op::NewVarAtLevel(l) => {
@@ -806,6 +817,7 @@ impl Drop for RSide {
         for &n in &self.pool {
             self.dd.recursive_deref(n);
         }
+        stress::cfg::before_quit_r(&mut self.dd);
     }
 }
 
