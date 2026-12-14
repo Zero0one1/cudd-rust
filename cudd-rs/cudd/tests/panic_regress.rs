@@ -306,7 +306,8 @@ fn clipping_depth_and_empty_divisor_are_errors() {
     assert_eq!(f.clipping_and(&v[2], i32::MIN, 0).map(|_| ()), inv);
     assert_eq!(f.clipping_and_abstract(&v[2], &v[1], i32::MIN, 1).map(|_| ()), inv);
     assert_eq!(f.clipping_and(&v[2], i32::MAX, 0).unwrap(), f.and(&v[2]).unwrap());
-    let z: Vec<_> = (0..3).map(|i| mgr.zdd_var(i).unwrap()).collect();
+    // Four ZDD variables: the cover functions need an even number.
+    let z: Vec<_> = (0..4).map(|i| mgr.zdd_var(i).unwrap()).collect();
     let p = z[0].union(&z[1]).unwrap();
     let e = mgr.zdd_zero();
     assert_eq!(p.divide(&e).map(|_| ()), inv);
@@ -387,4 +388,19 @@ fn zdd_vars_from_bdd_vars_with_extra_zdd_variables_is_an_error() {
     assert_eq!(mgr.zdd_vars_from_bdd_vars(2), Err(CuddError::InvalidArg));
     assert!(mgr.zdd_vars_from_bdd_vars(1).is_ok());
     assert!(mgr.zdd_vars_from_bdd_vars(5).is_ok());
+}
+
+// The cover functions pair ZDD variables 2i and 2i+1: with an odd number of
+// ZDD variables C's cuddZddGetNegVarLevel reads permZ[sizeZ] (UB, also
+// found by AUDITZ). obj product / weak_div / weak_div_f: InvalidArg.
+#[test]
+fn cover_ops_with_an_odd_number_of_zdd_variables_are_errors() {
+    let mgr = mgr_with_log();
+    let z: Vec<_> = (0..3).map(|i| mgr.zdd_var(i).unwrap()).collect();
+    let inv = Err(CuddError::InvalidArg);
+    assert_eq!(z[2].product(&z[0]).map(|_| ()), inv);
+    assert_eq!(z[2].weak_div(&z[0]).map(|_| ()), inv);
+    assert_eq!(z[2].weak_div_f(&z[0]).map(|_| ()), inv);
+    let _w = mgr.zdd_var(3).unwrap();
+    assert!(z[2].product(&z[0]).is_ok());
 }

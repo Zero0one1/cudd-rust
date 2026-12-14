@@ -51,7 +51,9 @@ impl Zdd {
     }
 
     fn check_cover_order(&self) -> Result<()> {
-        let ok = self.mgr.with(|dd| (0..dd.read_zdd_size()).all(|i| dd.read_perm_zdd(i) == i));
+        // The cover functions pair ZDD variables 2i and 2i+1: with an odd
+        // number of ZDD variables C reads `permZ[sizeZ]`.
+        let ok = self.mgr.with(|dd| dd.read_zdd_size() % 2 == 0 && (0..dd.read_zdd_size()).all(|i| dd.read_perm_zdd(i) == i));
         self.mgr.require(ok)
     }
 
