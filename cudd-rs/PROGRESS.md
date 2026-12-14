@@ -1399,6 +1399,15 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   too high (C defect, ported faithfully; `Cudd_DebugCheck` then reports the constant table).
   A sane-behaviour fix would move the two increments after the allocation, as in
   `cuddUniqueInter`; it would change the hard counters only on that failure path.
+- V-audit core-fix (hook lists walked live): `cuddGarbageCollect` (pre/post GC), `Cudd_ReduceHeap`
+  and `Cudd_zddReduceHeap` (pre/post reordering) walk C's linked hook list (`hook = hook->next`
+  after each call), so a hook added by a running hook is called in the same pass and a later hook
+  removed by a running hook is skipped. The port iterated a clone of the `Vec` (B not called, C
+  still called). New `DdManager::run_hooks` (api.rs) reads the list live and continues after the
+  called hook's current position (hooks are unique by `fn_addr_eq`); a hook that removes itself
+  is C use-after-free (the walk continues with its old successor). Regression test
+  `audit_hook_lists_changed_by_running_hooks` (difftest/tests/audit_core.rs): 4 lists x 3
+  mutations, BDD and ZDD reordering; 12 of 18 cases differed from C before, 0 after.
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
