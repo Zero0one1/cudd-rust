@@ -1,10 +1,10 @@
 # Journal: APPDIFF (application-level differential campaign, branch trans-v2-appdiff)
 
-**Status (top lines, kept current):** campaign running (`.temp/scratch-appdiff/logs/campaign1.sh`:
-testcudd seed 1 done, 3000 cases; nanotrav seed 1, 4000 requested, script timeout 6600 s, done
-flag `logs/nanotrav-1.done`). Merged trans-v2 (fbf02b4). Fixed: NULL inames in dot/DDcal dumps
-(4106efc). Next: when nanotrav-1 is done, testcudd seed 2 on the merged tree, `appdiff.py recheck`
-(40 C re-runs) over mismatch/, minimise + classify the rest, gates, PROGRESS row "V-appdiff".
+**Status (top lines, kept current):** campaign 2 running (`.temp/scratch-appdiff/logs/campaign2.sh`:
+testcudd seed 2 then nanotrav seed 2, 5 jobs; done flags `logs/testcudd-2.done`, `logs/nanotrav-2.done`).
+Seed 1 done and rechecked: open = nanotrav-1-1049 (minimising, `logs/min-1049.log`), testcudd-1-2515.
+Gates green at 30e7260 (0 warnings, 349 tests, doc 0 warnings). Next: classify 1049/2515, recheck
+seed 2 (`appdiff.py recheck --prefix nanotrav-2- ...`), PROGRESS row "V-appdiff", final report.
 Scratch: `/utils/trans_proj/.temp/scratch-appdiff/` (results/*.jsonl, mismatch/<case>/).
 Resume: `python3 -I cudd-rs/appdiff/appdiff.py summary`, then continue with the seeds not yet in results/.
 
@@ -65,3 +65,34 @@ Resume: `python3 -I cudd-rs/appdiff/appdiff.py summary`, then continue with the 
 - Numbers so far: testcudd-1 3000: 2701 pass, 182 pass_aslr, 73 c_nondet, 29 c_crash, 15 mismatch
   (pre-merge). nanotrav-1 at 1984: 1657 pass, 13 pass_aslr, 60 c_nondet, 131 c_crash, 90 limit,
   33 mismatch (old classification logic; to be rechecked).
+
+### 2026-12-14 03:12 UTC — seed 1 complete and classified
+- nanotrav-1: 4000 cases (4109 phases incl. -loadfile): 3333 pass, 31 pass_aslr, 99 c_nondet,
+  293 c_crash, 184 limit, 60 mismatch. testcudd-1: 3000: 2701 pass, 182 pass_aslr, 73 c_nondet,
+  29 c_crash, 15 mismatch.
+- Recheck (40 C re-runs + rules) of the 60 nanotrav mismatches: 5 fixed by 4106efc (pass), 31
+  c_bug_cofminterm_oob (-sign), 4 c_nondet, 6 c_bug_genetic_roulette (+1 combined with -sign),
+  11 c_bug_cofest_null_errorvar, 3 c_unstable, 1 open (1049). testcudd: 6 pass_aslr, 2 pass,
+  3 cache_artefact, 3 c_nondet, 1 open (2515).
+- New rule c_bug_cofest_null_errorvar: ntrTestCofEstAux with a constant output keeps errorVar
+  NULL and dumps {f, NULL, cof}; C truncates the dump file then fails (empty for daVinci/DDcal,
+  "g = CONST0\nvar = " for -dumpfact, crash for dot/blif); the port returns before opening the
+  file (documented deviation, no public NULL handle), so the file keeps the previous output's dump.
+- New status c_unstable: C's own runs differ in non-counter lines with a different line structure.
+  Root causes seen: clipping (`-depth` + `-approx`) caches depth-limited results under (f,g) only
+  (cuddClip.c:288/423), so results depend on computed-table hits (3619: TR 245..334 nodes across C
+  runs); Cudd_bddClosestCube (3414) returns a wrong distance-0 cube not contained in g in 13/20 C
+  runs (fails nanotrav's own check "(2)"); 45-node correct cube with `setarch -R` and in Rust;
+  3507 (-autodyn pivot -cofest) varies even under `setarch -R`; Rust equals one C variant.
+- C crashes (293), grouped by first non-libc frame: IterDerefBdd NULL from -drop (bnet.c:763) 76+25,
+  Ntr_buildTR NULL with -node (cuddBddXorRecur ntr.c:417) 62, bitVectorRead (cuddEssent) 25,
+  Bnet_bddDump heap overflow (onames/outputs sized noutputs, nlatches+npos written when a latch
+  input is a PO; SIGABRT in malloc later) 22, Ntr_Envelope 15, ddDagInt NULL 15, ddFindSupport
+  NULL 16, Cudd_Ref NULL 11, main.c:294 7, cuddBddSqueeze perm[CONST_INDEX] (l not <= u; Rust
+  panics with the same OOB index) 7, CharToVect 4, ShortestPaths 4, ddCofMintermAux 7,
+  zddPortFromBddStep 2, refcount abort in -char2vect -second (both abort/panic) 3, fprintf of
+  NULL name 2. All have C partial stdout a prefix of Rust's except 3 with -sign garbage.
+- Limits: 184 cases; 159 both sides (fsize/timeout/memout), 10 C SIGSEGV then Rust ran into a
+  limit (mult32a with -drop: C crashes early, Rust builds the multiplier), 1 C-only fsize (509).
+- Lesson: my manual bisects with `| md5sum` over whole stdout were fooled by counters and times;
+  compare semantic lines only. A 45M-line output went to probe/ (2.4 GB): truncated in place.
