@@ -1,5 +1,9 @@
 # Common brief for trans-v2 porting agents (read fully before starting)
 
+> Branch names: `trans-v2` in this copy of the brief is the branch now called `main` (renamed on 2026-12-14); the 2025
+> attempt's old `main` is now `attempt-2025`.
+> Agent branches keep the `trans-v2-<name>` names.
+
 You port one work package (WP) of CUDD 3.0 (C) into the faithful, 100% safe-Rust port
 `cudd-rs`. The manager (orchestrating agent) assigned your WP. Several packages are ported in
 parallel by different agents, each in its own git worktree.
