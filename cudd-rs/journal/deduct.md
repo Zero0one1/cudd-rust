@@ -1,6 +1,6 @@
 # Journal: V-deduct (deductive verification feasibility study)
 
-**Now:** Round 2. qsort and cache keys done; now working on the st table as a map (target 3). Cudd_Prime is next.
+**Now:** Round 2. All 4 targets have results; waiting for the Kani st harness (st_resize_then_delete) before writing the report.
 
 Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:41 from the session log and commit times.
 
@@ -117,3 +117,18 @@ Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:
   - Proved: 3-op key injective; 3-op keys disjoint from 2-op/1-op keys in `f`; 2-op key injective; tags well-shaped and distinct; slot < 2^(32-shift); resize keeps slots = 2^(32-shift).
   - 237 VCs in total, 0 errors. check_sync: 90 items, 3829 mutations.
 - The two leftover round-1 wait loops ended once a marker line was appended to kani_onedigit.log. Nothing was killed.
+
+## 2026-12-14 03:22 UTC: round 2, targets 3 and 4 plus qsort tie order
+- ef85265, Cudd_Prime (src/prime.rs, verbatim copy).
+  - Proved for p <= P_MAX = 4294836197 (the largest prime < 65535^2): no wrap, and the result is the first candidate C accepts that is >= p.
+  - In prime terms: for p >= 2 it is the smallest odd prime >= p; for p <= 1 it is 1.
+  - P_MAX's primality is shown by_compute in 64 chunks.
+  - Above P_MAX, an exhaustive test of the library over [65535^2, 2^32) shows: correct up to 4294967279. The largest u32 prime 4294967291 is rejected (i reaches p), so every p > 4294967279 returns 1.
+- ef85265 and 2865e4f, st table (kani/src/st_map.rs), checked against the library code itself (path dependency, no copy).
+  - Exhaustive: all 4-step sequences (5.12M).
+  - Random: 400-step sequences over 64 keys, with resizes up to 127 bins.
+  - Kani harnesses written; the resize harness is running.
+  - Verus can't take a verbatim copy: Cell, Rc<dyn Fn>, f64 grow factor.
+- fbae29c, util_qsort tie order: the C ucbqsort.c driver matches the library on 49524 inputs (all arrays of length <= 9 over 3 keys, plus 20000 random ones).
+  - 26841 of the 29524 exhaustive inputs differ from a stable sort, so the test discriminates.
+- Verus: 261 VCs, 0 errors. check_sync: 91 items, 3931 mutations detected.
