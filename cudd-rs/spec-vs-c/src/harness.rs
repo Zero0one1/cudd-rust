@@ -119,9 +119,14 @@ pub type CheckFn = fn(&Cfg, &mut Stats);
 pub type Check = (&'static str, CheckFn);
 
 /// Runs checks, isolating panics (a panic counts as one failure of the check's name).
+/// With `SPEC_TRACE` set, the name of each check is printed to stderr before it runs.
 pub fn run_checks(cfg: &Cfg, checks: &[Check]) -> Stats {
     let mut all = Stats::default();
+    let trace = std::env::var_os("SPEC_TRACE").is_some();
     for &(name, f) in checks {
+        if trace {
+            eprintln!("[spec] running {name}");
+        }
         let mut st = Stats::default();
         let r = catch_unwind(AssertUnwindSafe(|| f(cfg, &mut st)));
         if let Err(e) = r {
@@ -156,6 +161,9 @@ pub fn for_cases<I: DdImpl>(
         for case in 0..cfg.cases {
             let mut r = Rng::derive(cfg.seed, op, n as u64, case as u64);
             let tag = format!("[{op} n={n} case={case}]");
+            if std::env::var("SPEC_TRACE").is_ok_and(|v| v == "2") {
+                eprintln!("[spec] {tag}");
+            }
             body(&mut d, &mut r, st, &tag);
         }
         let inv = d.check_invariants();

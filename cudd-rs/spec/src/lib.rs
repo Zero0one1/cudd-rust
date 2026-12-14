@@ -26,7 +26,8 @@
 //! silent or ambiguous, the choice made is
 //! listed in `AMBIGUITIES.md` and referenced from the item by ID: `B-n` (module
 //! [`bdd`]), `U-n` ([`bdd_util`]), `A-n` ([`add`]), `Z-n` ([`zdd`]), `P-n` ([`approx`]),
-//! `G-n` (general conventions).
+//! `G-n` (general conventions), `O-n` ([`order`]), `D-n` ([`dddmp`]), `I-n` ([`io`]),
+//! `M-n` ([`mgr`]).
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
@@ -38,6 +39,11 @@ pub mod add;
 pub mod approx;
 pub mod bdd;
 pub mod bdd_util;
+pub mod dddmp;
+pub mod extra;
+pub mod io;
+pub mod mgr;
+pub mod order;
 pub mod zdd;
 
 pub use addfn::AddFn;

@@ -38,6 +38,14 @@ impl RustImpl {
     pub fn vars_of(&mut self, xs: &[usize]) -> Vec<DdNode> {
         xs.iter().map(|&i| self.bdd_ith_var(i)).collect()
     }
+    /// Updates the number of ZDD variables after the manager created some.
+    pub fn set_nz(&mut self, nz: usize) {
+        self.nz = nz;
+    }
+    /// Updates the number of BDD variables after the manager created some.
+    pub fn set_n(&mut self, n: usize) {
+        self.n = n;
+    }
     /// `Cudd_ReadErrorCode` as an integer (0 = no error).
     pub fn error_code(&self) -> i32 {
         self.dd.borrow().read_error_code() as i32
