@@ -41,3 +41,7 @@ partial_cmp None; (4) Bdd::cubes / Add::cubes / Zdd::sets holding the manager bo
 refs on drop (rediscovered the deref_node ordering bug fixed on trans-v2-panic e0db32f); (5) Display for
 Zdd/Add, re-exports. Tests cudd/tests/obj_usable.rs (10). hamming() untouched (panic branch CD-115).
 Gates running; then PROGRESS log line, cargo clean.
+
+## 2026-12-14 04:42 UTC
+Round 2 DONE. Gates: build 0 warnings, doc 0 warnings, test --workspace 378 passed / 0 failed / 60 ignored.
+PROGRESS log line added. cargo clean next.
