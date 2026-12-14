@@ -54,6 +54,6 @@ c6f272e verif 22:20 · d90c060 g1b-flake 22:29 · a7fd7a3 g3fix 22:35 · 7f44416
   (fixed by 285b3db); history left as is (PROGRESS perf entry).
 
 ## Lessons
-- Fresh seeds and adversarial probes by a separate agent found real issues in 5 of the first
-  ~37 submissions (MANAGER 21:55: "the integrator's careful holds are paying off").
+- Fresh seeds and adversarial probes by a separate agent found real issues in 5 of the branches it
+  merged (6 holds; MANAGER 21:55: "the integrator's careful holds are paying off").
 - Union-merging PROGRESS.md by hand loses lines; diff sections after each merge.

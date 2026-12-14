@@ -40,7 +40,7 @@ git time is used (see "timestamp drift" below).
   - phase C: nanotrav, g7tests, xcpp, capi, docs, ergo, perf, perf2.
 - **Integrator.** A single long-lived agent that re-ran every package's gates with fresh salts,
   probed C, merged into `trans-v2` and wrote the Integration log. It did 37 merges up to 01:42 and
-  held 5 submissions. VERIFIER-2 was added at 18:46 to pre-verify in parallel when the integrator
+  held 6 submissions from 5 branches. VERIFIER-2 was added at 18:46 to pre-verify in parallel when the integrator
   became a bottleneck.
 - **Verification agents.** Each investigated one method:
   - spec2 and spec3 (executable spec), verif (Kani) and deduct (Verus);
@@ -184,7 +184,7 @@ The 02:17 projection was about 65%: the budget was under-used, mostly because of
 
 ## Process lessons
 
-1. **Separate author and verifier.** The integrator's fresh-salt re-runs held 5 of 37 submissions,
+1. **Separate author and verifier.** The integrator's fresh-salt re-runs held 6 submissions (5 branches) before 37 merges,
    each for a real reason. Pairing a single integrator with a lighter pre-verifier relieved the
    bottleneck.
 2. **Delegate everything, including probing.** A manager doing hands-on work stops responding, and

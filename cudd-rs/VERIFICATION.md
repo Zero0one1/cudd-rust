@@ -504,7 +504,7 @@ did all 37 merges into trans-v2 up to 01:42. It re-ran every package's gates:
 - adding its own adversarial checks, C probes (gdb, valgrind, objdump) and fault or leak
   injections.
 
-It held **5 submissions** (PROGRESS Integration log):
+It held **6 submissions from 5 branches** (PROGRESS Integration log):
 
 | Branch | What the hold found |
 |---|---|
@@ -748,7 +748,7 @@ that mattered:
    guessed "400+".
 3. **Verification by someone other than the author, with fresh seeds.**
    - 2025's PRs were merged after a median of 13 minutes on the agent's own summary.
-   - Here an integrator re-ran every gate with salts the author never used and held 5 submissions.
+   - Here an integrator re-ran every gate with salts the author never used and held 6 submissions (5 branches).
      Its first hold found a C buffer overflow that the author's fixed seeds could never produce.
 4. **Several methods, because each is blind somewhere.**
    - Differential testing cannot see shared bugs; the spec can.
