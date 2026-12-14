@@ -27,3 +27,9 @@ Brief: `.temp/briefs/PLAIN.md`. Progress: see latest entry below. Insertion is d
 - CD-031..CD-040 done. Checked the documentation of Cudd_CofMinterm, Cudd_bddNPAnd,
   Cudd_SubsetWithMaskVars and Cudd_bddCharToVect in src_c to describe them correctly.
   No errors found in these reports.
+
+## 2026-12-14 12:05 UTC
+- CD-041, CD-043..CD-050 done (CD-042 has no report). All 49 reports in range now have
+  "## In plain words" + "**Who is affected:**". Edited one sentence of my own CD-040 section
+  (replaced "which is common" with the report's random-test numbers). No errors found in the
+  reports' other sections; nothing else changed.
