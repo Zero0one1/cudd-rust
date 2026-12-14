@@ -14,6 +14,8 @@ mod ntr_heap;
 mod ntr_mflow;
 mod ntr_short;
 mod ntr_zdd_test;
+#[cfg(test)]
+mod fuzz_blif;
 
 use std::fs::File;
 use std::io::{BufRead, BufReader};
