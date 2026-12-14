@@ -1161,7 +1161,10 @@ unsafe fn vars_out(s: u32, p: *mut *mut *mut DdNodeC, v: &[DdNode]) {
     if v.is_empty() {
         return;
     }
-    let q = unsafe { realloc(old as *mut c_void, std::mem::size_of_val(v)) } as *mut *mut DdNodeC;
+    // C pointers, not handles: `size_of_val(v)` (4-byte handles) allocated
+    // half the array, and the loop below wrote past its end.
+    let bytes = v.len() * std::mem::size_of::<*mut DdNodeC>();
+    let q = unsafe { realloc(old as *mut c_void, bytes) } as *mut *mut DdNodeC;
     if q.is_null() {
         return;
     }
