@@ -1474,7 +1474,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 
 ### CD-077: Cudd_zddReduceHeap accepts the linear methods and changes the represented families
 
-- **C location:** `src_c/cudd/cuddZddReord.c:185-186` (Cudd_zddReduceHeap dispatch to cuddZddLinearSifting (cuddZddLin.c))
+- **C location:** `src_c/cudd/cuddZddReord.c:185-186` (Cudd_zddReduceHeap dispatch to cuddZddLinearSifting (cuddZddLin.c)); the dispatch itself is in `zddReorderChildren`, `src_c/cudd/cuddZddGroup.c:445-457` (the line `cuddZddReord.c:185-186` only prints the method name; added 2026-12-14 from the upstream report)
 - **Category / severity:** wrong result / high
 - **Status:** VERIFIED — `c_defects/repro/cd077_zdd_linear_changes_families.c` (plain)
 - **Found by:** G4b (PROGRESS: ZDD LINEAR changes the families in 200/200 probe seeds), spec3 (O-9, zdd_reduce_heap@linear[_converge], zdd_group_tree@linear[_converge]); merged
@@ -2121,6 +2121,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 - **Actual (libcudd 3.0.0, 2026-12-14):** all four: SIGSEGV.
 - **Port:** fixed in the port (usage message); fixed: the Rust nanotrav prints `option: (null) is not defined` and the usage text (cudd-rs/nanotrav/src/main.rs option parser).
 - **Suggested fix:** check `i + 1 < argc` before reading an option value and require `file1`.
+- **Missed site (2026-12-14):** `-f` without a file name passes `argv[argc]` (NULL) to `ntrReadOptionsFile` (main.c:625-626), which calls `fopen(NULL)` and prints it with `%s` (`Error: can not find cmd file (null)` with glibc); recorded as CD-161 (DUPLICATE, reproducer `cd161_nanotrav_f_without_file.c`). The upstream report's diff already covers it.
 - **Upstream report:** [upstream_reports/CD-119.md](upstream_reports/CD-119.md)
 
 <a id="cd-120"></a>

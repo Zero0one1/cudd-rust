@@ -116,6 +116,12 @@ Other entries cite existing tests: on trans-v2 by path, on unmerged branches mar
 | [CD-155](#cd-155) | Cudd_DebugCheck crashes in debugFindParent when the node with a reference-count error is a constant | `src_c/cudd/cuddCheck.c:767` | crash | low | VERIFIED | fixed in the port | `cd155_debugcheck_constant_ref_error.c` |
 | [CD-156](#cd-156) | A failed CNF load frees the caller's root-array variable (DDDMP_FREE(rootsPtrPtr) instead of rootsPtr) | `src_c/dddmp/dddmpLoadCnf.c:1070` | memory safety | medium | VERIFIED | fixed in the port | `cd156_dddmp_loadcnf_free_caller_var.c` |
 | [CD-157](#cd-157) | Dddmp_cuddBddDisplayBinary leaks its input and output FILEs on every error | `src_c/dddmp/dddmpDbg.c:93-148` | ref leak | low | VERIFIED | fixed in the port | `cd157_dddmp_displaybinary_fd_leak.c` |
+| [CD-158](#cd-158) | `make install` installs neither mtr.h nor the util.h / config.h that the installed dddmp.h includes; cudd.h hides the group-tree API behind `#ifdef MTR_H_` | `src_c/Makefile.am:3-8` | other | low | VERIFIED | not applicable (no install step) | `cd158_install_missing_headers.c` |
+| [CD-159](#cd-159) | DD_NON_CONSTANT, a documented return value of four public functions, is not in cudd.h; Cudd_IsConstant on it dereferences NULL | `src_c/cudd/cuddInt.h:90` | doc mismatch | low | VERIFIED | fixed in the port (public `DD_NON_CONSTANT`) | `cd159_non_constant_not_public.c` |
+| [CD-160](#cd-160) | testdddmp reads file names with fgets(..., 80): `make check` dddmp tests 2 and 4 fail when the source tree is at a long path | `src_c/dddmp/testdddmp.c:2281` | other | low | VERIFIED | kept faithful (test port) | `cd160_testdddmp_long_path.c` |
+| [CD-161](#cd-161) | (duplicate of CD-119) `nanotrav -f` without a file name passes argv[argc] (NULL) to fopen and to printf %s | `src_c/nanotrav/main.c:625-626` | UB | low | DUPLICATE of CD-119 (missed site; reproduced) | defined behaviour (same message) | `cd161_nanotrav_f_without_file.c` |
+| [CD-162](#cd-162) | cuddExact's checkSymmInfo compares an absolute level with a relative one: symmetry pruning is lost when the range does not start at level 0 | `src_c/cudd/cuddExact.c:934` | other | low | VERIFIED (performance only) | kept faithful | `cd162_exact_symm_prune_lower.c` |
+| [CD-163](#cd-163) | (duplicate of CD-132) ANNEALING never returns on one variable with a group of size 2 | `src_c/cudd/cuddAnneal.c:172-175` | crash | medium | DUPLICATE of CD-132 (reproduced) | kept faithful | `cd163_annealing_one_var_group_of_two.c` |
 
 ## STRESS's C-side items
 
@@ -358,6 +364,7 @@ double deref kept; `difftest/tests/fault_injection.rs` (trans-v2).
 - **Actual (libcudd 3.0.0, 2026-12-14):** RANDOM, ANNEALING, GENETIC: `child did not finish within the alarm (hang)` (5 s each); RANDOM_PIVOT returns 1 after printing `Permutation corrupted: invperm[0] = 0 perm[0] = 2` (swap of level 3 with the non-existent level 4).
 - **Port:** kept faithful (the port loops too); documented and excluded by `difftest/tests/audit_reorder.rs::one_level_partial_group` (RANDOM/RANDOM_PIVOT/ANNEALING/GENETIC not run there)
 - **Suggested fix:** In ddReorderChildren (and cuddZddTreeSifting's twin) return 1 when `lower == upper`; or make the random draws require `upper > lower`.
+- **Related:** CD-163 (2026-12-14) is the 1-variable form (group of size 2, ANNEALING), a duplicate of this entry with its own reproducer.
 - **Upstream report:** [upstream_reports/CD-132.md](upstream_reports/CD-132.md)
 
 <a id="cd-133"></a>
@@ -686,6 +693,7 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** `EpdPow2(-1030) = 1.116883e-308 (expected 8.691695e-311)`, `EpdConvert(2^-1074) = 1.112537e-308 (expected 4.940656e-324)`; control correct. A subnormal 0.m * 2^-1022 becomes 1.m * 2^-1023. No CUDD function feeds subnormals to the epd code (`Cudd_EpdCountMinterm` uses `EpdPow2(nvars)` with nvars >= 0 and multiplies normalised values by 0.5), so only users of the epd API (in libcudd, header `epd.h` not installed) see it.
 - **Port:** kept faithful (`cudd/src/epd/mod.rs::epd_normalize` sets the exponent bits the same way; by reading, no dedicated test)
 - **Suggested fix:** in `EpdNormalize`, treat exponent field 0 separately: return at once for 0.0 (see CD-021's report for the zero case), and for a subnormal multiply by 2^52 first (exponent -= 52), then normalise as now.
+- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
 
 <a id="cd-153"></a>
 
@@ -701,6 +709,7 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** `control EpdConvert(-NaN): NaN, EpdIsNan = 1`; `EpdConvert(+NaN): 2.696540e+308, EpdIsNan = 0`; raw +NaN: `epd.c:117: EpdGetString: Assertion ... failed`, child killed by SIGABRT. On x86 the NaN of `0.0/0.0` is the negative default NaN (0xfff8000000000000), so CUDD's own arithmetic produces the recognised pattern; `NAN`, `strtod("nan")` and NaNs with a payload are not recognised. Reachable only through the epd API.
 - **Port:** kept faithful (`cudd/src/epd/mod.rs::is_nan_double` / `is_nan_or_inf_double` test the same bits, and the comment there says so); for a raw +NaN, `epd_get_string` has a `debug_assert!` (panic in debug builds) and prints like C in release builds (by reading)
 - **Suggested fix:** test NaN with `isnan(value)` (and infinity with `isinf`) instead of matching one bit pattern.
+- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
 
 <a id="cd-154"></a>
 
@@ -716,6 +725,7 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** `n = 0, m = 0: exited with status 0` (NULL); `n = 3, m = 0: killed by signal 8 (Floating point exception)`; `n = -1, m = 5: killed by signal 11 (Segmentation fault)` (no layer is built, so the final loop releases `array[0][i]`, all NULL); `n = 0, m = 5`: returns the constant 0. (m = 1 with n >= 1 also passes the check and returns the constant 0, which is at least the correct residue.)
 - **Port:** kept faithful for the check (`cudd/src/cudd/add_walsh.rs::add_residue`, comment "Faithful to C, which tests `n < 1 && m < 2`"); by reading: m = 0 panics on the remainder by zero (defined, instead of SIGFPE); odd negative n releases and returns the NULL handle (arena slot 0, the sentinel) instead of crashing, so the caller gets `Some` of a bogus handle. No dedicated test.
 - **Suggested fix:** `if (n < 1 || m < 2) return(NULL);`.
+- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
 
 <a id="cd-155"></a>
 
@@ -731,6 +741,7 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** control: `ref count error at node ..., id = 1, ref = 0`, `parent is at ...`, `Cudd_DebugCheck = 1`; constant: `ref count error at node ..., count = 1, id = 2147483647, ref = 0`, `parent is at ...`, then the child is `killed by signal 11 (Segmentation fault)`. The checker crashes on the kind of error it reports, e.g. the dropped references of the constant one of CD-097.
 - **Port:** fixed in the port (`cudd/src/cudd/check.rs::debug_find_parent` bounds the loop by `min(cuddI(index), size)`; by reading, no dedicated test)
 - **Suggested fix:** in `debugFindParent`, use `table->size` as the bound when `cuddIsConstant(node)` (and scan the ZDD subtables for ZDD nodes).
+- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
 
 <a id="cd-156"></a>
 
@@ -746,6 +757,7 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** control loads (1 root); the modified file: `FATAL ERROR: Error allocating memory. File .../dddmpLoadCnf.c -> Line 978`, then `free(): invalid pointer` and the child is `killed by signal 6 (Aborted)`
 - **Port:** fixed in the port (`cudd/src/dddmp/load_cnf.rs`: the failed `try_reserve_exact` returns `DDDMP_FAILURE`; nothing is freed; by reading, no dedicated test)
 - **Suggested fix:** `DDDMP_FREE (rootsPtr);` in the failure path (and release `rel[i]` and the cubes there).
+- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
 
 <a id="cd-157"></a>
 
@@ -761,3 +773,100 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** `open descriptors: 3 before; 23 after 20 calls with a bad output path (all returned 0: 1); 63 after 20 calls on a header-only file (all returned 0: 1)`. The text written before the error stays in the unflushed buffer of the leaked output FILE.
 - **Port:** fixed in the port (`cudd/src/dddmp/dbg.rs::cudd_bdd_display_binary`: both files are closed when they go out of scope; `nnodes` starts at 0; by reading)
 - **Suggested fix:** close `fp` (and `fpo`) on every error return, e.g. through a common failure label; initialise `nnodes` to 0.
+- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+
+<a id="cd-158"></a>
+
+### CD-158: `make install` installs neither mtr.h nor the util.h / config.h that the installed dddmp.h includes; cudd.h hides the group-tree API behind `#ifdef MTR_H_`
+
+- **C location:** `src_c/Makefile.am:3-8` (`include_HEADERS` = cudd.h, dddmp.h, cuddObj.hh only); `src_c/dddmp/dddmp.h:40` (`#include "util.h"`); `src_c/util/util.h:67` (`#include "config.h"`); `src_c/cudd/cudd.h:968-977` (`Cudd_ReadTree`, `Cudd_SetTree`, `Cudd_FreeTree`, the ZDD twins, `Cudd_MakeTreeNode`, `Cudd_MakeZddTreeNode` declared only `#ifdef MTR_H_`)
+- **Category / severity:** other / low
+- **Status:** VERIFIED — `c_defects/repro/cd158_install_missing_headers.c` (plain; inspects `$CUDD_PREFIX/include` and runs `gcc -fsyntax-only` on two one-line programs)
+- **Verdict (round 2):** New (2026-12-14, CATFIX, from UPSTREAM-B's and UPSTREAM-C's notes)
+- **Found by:** UPSTREAM-B fork F3 ("mtr.h not installed") and fork F5 ("installed dddmp.h needs config.h/util.h"); UPSTREAM-C (its reports add `-I$SRC/util -I$SRC` to the build line)
+- **Trigger:** compile `#include <dddmp.h>` with `-I$PREFIX/include` only; compile a call of `Cudd_MakeTreeNode` with `#include <cudd.h>` and `-Werror=implicit-function-declaration`
+- **Expected:** every installed header compiles on its own, and every public function (with the `MTR_DEFAULT` / `MTR_FIXED` values of its `type` argument) can be used from the installed headers
+- **Actual (libcudd 3.0.0, 2026-12-14):** `installed: cudd.h 1, dddmp.h 1, cuddObj.hh 1, mtr.h 0, util.h 0, config.h 0`; `'#include <dddmp.h>': exit 1`; `'#include <cudd.h>' + Cudd_MakeTreeNode(...)`: exit 1 (implicit declaration)
+- **Port:** not applicable (the port is a Cargo workspace with no install step; the group-tree API is public in the `cudd` crate)
+- **Suggested fix:** install `mtr/mtr.h` (and make `dddmp.h` include only what it needs: `stdio.h` and `cudd.h`, not the private `util.h` / `config.h`); or declare an opaque `MtrNode` and the `MTR_*` flags in cudd.h
+- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+
+<a id="cd-159"></a>
+
+### CD-159: DD_NON_CONSTANT, a documented return value of four public functions, is not in cudd.h; Cudd_IsConstant on it dereferences NULL
+
+- **C location:** `src_c/cudd/cuddInt.h:90` (`#define DD_NON_CONSTANT ((DdNode *) 1)`, internal header only); documented as a return value at `src_c/cudd/cuddBddIte.c:164-165` (`Cudd_bddIteConstant`), `src_c/cudd/cuddAddIte.c:131-132` (`Cudd_addIteConstant`) and `:228-229` (`Cudd_addEvalConst`), `src_c/cudd/cuddZddSetop.c:208-209` (`Cudd_zddDiffConst`); `src_c/cudd/cuddAPI.c:550-552` (`Cudd_IsConstant`: `Cudd_Regular(node)->index`), `:555-575` (`Cudd_IsNonConstant`, the only public test, mentioned by none of the four functions' documentation)
+- **Category / severity:** doc mismatch / low
+- **Status:** VERIFIED — `c_defects/repro/cd159_non_constant_not_public.c` (plain; includes only cudd.h)
+- **Verdict (round 2):** New (2026-12-14, CATFIX, from UPSTREAM-C's notes). Related: CD-113 (the C++ wrapper wraps this value in a DD and crashes), CD-062 / CD-063 (the value in the cache)
+- **Found by:** UPSTREAM-C (journal "DD_NON_CONSTANT is not public (cudd.h)")
+- **Trigger:** `r = Cudd_bddIteConstant(dd, x0, x1, x2)` (not constant), then `Cudd_IsConstant(dd, r)` in a child process
+- **Expected:** the documented sentinel has a public name, or the functions' documentation says that the result must first be tested with `Cudd_IsNonConstant`
+- **Actual (libcudd 3.0.0, 2026-12-14):** `DD_NON_CONSTANT defined by cudd.h: 0`; `Cudd_bddIteConstant(x0, x1, x2) = 0x1, Cudd_IsNonConstant = 1`; `Cudd_IsConstant on that result: killed by signal 11 (Segmentation fault)`
+- **Port:** fixed in the port: `DD_NON_CONSTANT` is public (`cudd::DD_NON_CONSTANT`, cudd/src/lib.rs:247, = `DdNode(1)`), and `is_constant(DD_NON_CONSTANT)` reads the sentinel slot 0 (index 0) and returns 0 without a crash (cudd/src/cudd/api.rs:380-382); no dedicated test
+- **Suggested fix:** move `DD_NON_CONSTANT` to cudd.h (it is part of the API contract), and add "test the result with Cudd_IsNonConstant" to the four functions' documentation
+- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+
+<a id="cd-160"></a>
+
+### CD-160: testdddmp reads file names with fgets(..., 80): `make check` dddmp tests 2 and 4 fail when the source tree is at a long path
+
+- **C location:** `src_c/dddmp/testdddmp.c:41-42` (`DDDMPTEST_MAX_FILENAME_LENGTH 256`, `DDDMPTEST_MAX_STRING_LENGTH 80`), `:2258` and `:2281` (`ReadString`: `fgets(localString, 80, stdin)`, then `sscanf("%s")` into the 256-byte `fileName`); same 80-byte `fgets` at `:568`, `:1956`, `:2231`; the scripts `src_c/dddmp/exp/test2.sh.in`, `test4.sh.in` pass `${top_srcdir}/dddmp/exp/<file>`
+- **Category / severity:** other / low (test program and test suite)
+- **Status:** VERIFIED — `c_defects/repro/cd160_testdddmp_long_path.c` (plain; runs `.temp/cbuild/dddmp/testdddmp` with `mi 10`, `hlb <path>`, `hw`)
+- **Verdict (round 2):** New (2026-12-14, CATFIX, from UPSTREAM-C's notes)
+- **Found by:** UPSTREAM-C (journal 09:15: `make check` dddmp tests 2 and 4 failed in its worker copies until the source directories were renamed `s`)
+- **Trigger:** load `s27deltaDddmp1.bdd` through a 7-character path (symlink) and through a 177-character path
+- **Expected:** the same load result for both paths
+- **Actual (libcudd 3.0.0, 2026-12-14):** short path: `Number of roots: 3`; long path: `FATAL ERROR: Error opening file.` (the name was cut after 79 characters), then `Command not found: xxx.../s27.bdd` (the rest of the line is read as the next command), `DD TYPE: NONE - Error`
+- **Port:** kept faithful in the testdddmp port (`cudd/tests/dddmp_testdddmp.rs`: `fgets` emulates the 79-character cut, lines 258-270); the port's scripted tests avoid the problem by running from a working directory with short relative paths (module doc, lines 18-22)
+- **Suggested fix:** read answers with `fgets(localString, DDDMPTEST_MAX_FILENAME_LENGTH, stdin)` (and size `localString` accordingly), or run the scripts from `dddmp/exp` with relative names
+- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+
+<a id="cd-161"></a>
+
+### CD-161: (duplicate of CD-119) `nanotrav -f` without a file name passes argv[argc] (NULL) to fopen and to printf %s
+
+- **C location:** `src_c/nanotrav/main.c:625-626` (`ntrReadOptionsFile(argv[2], ...)` without checking `argc`), `:1062-1063` (`fopen(name, "r")`, `fprintf(stderr, "... %s\n", name)` with `name == NULL`)
+- **Category / severity:** UB / low
+- **Status:** DUPLICATE of CD-119 (missed site; reproduced) — `c_defects/repro/cd161_nanotrav_f_without_file.c` (plain; runs `.temp/cbuild/nanotrav/nanotrav -f`)
+- **Verdict (round 2):** DUPLICATE of CD-119 (2026-12-14, CATFIX, from UPSTREAM-C's notes): same root cause, an option value read as `argv[i+1]` without checking `argc`. The catalogue entry of CD-119 lists only the `argv[++i]` sites of the option loop; its upstream report already names `-f` (`nanotrav/main.c:625-627`) and its diff covers it
+- **Found by:** UPSTREAM-C (journal: "nanotrav `-f` without a file prints \"can not find cmd file (null)\"")
+- **Trigger:** `nanotrav -f`
+- **Expected:** the usage message, as for any other missing option value once CD-119 is fixed
+- **Actual (libcudd 3.0.0, 2026-12-14):** `Error: can not find cmd file (null)`, exit status 255 (glibc fails `fopen(NULL)` with EFAULT and prints `(null)` for the NULL `%s`; both are undefined behaviour in ISO C, so another C library may crash)
+- **Port:** defined behaviour: `ntr_read_options_file(None, ..)` prints the same `Error: can not find cmd file (null)` and exits with -1 (nanotrav/src/main.rs:620-621, :896-903); no dedicated test
+- **Suggested fix:** part of CD-119's fix: check `argc > 2` before reading `argv[2]` and print the usage message
+- **Upstream report:** none: DUPLICATE of CD-119, whose report [upstream_reports/CD-119.md](upstream_reports/CD-119.md) already covers `-f`
+
+<a id="cd-162"></a>
+
+### CD-162: cuddExact's checkSymmInfo compares an absolute level with a relative one: symmetry pruning is lost when the range does not start at level 0
+
+- **C location:** `src_c/cudd/cuddExact.c:934` (`checkSymmInfo`: `table->perm[i] <= level`, `perm[i]` absolute), `:225` (`level = size - k`, an offset inside `[lower, upper]`), `:250` (the call)
+- **Category / severity:** other (performance) / low
+- **Status:** VERIFIED — `c_defects/repro/cd162_exact_symm_prune_lower.c` (plain, internal API: the same preparation as `ddReorderPreprocess`, then `cuddExact(dd, L, L + 7)`; work measured by `dd->ddTotalNumberSwapping`)
+- **Verdict (round 2):** New (2026-12-14, CATFIX, from UPSTREAM-B's notes, where it was listed as unverified). It is a lost optimisation, not a wrong result: the buggy test can only be false where the intended `perm[i] <= lower + level` is true, so it never prunes an order that should be explored
+- **Found by:** UPSTREAM-B fork F3 (side finding while writing CD-075's report: "checkSymmInfo absolute vs relative level (cuddExact.c:934)")
+- **Trigger:** a random 8-variable function made symmetric in one pair (b0, b4), at levels 0..7, and the same function at levels 4..11 and 8..15 below 4 or 8 used variables (their conjunction is referenced, so the range is not shrunk); control: the same without the symmetric pair. Through the public API the same range arises from a group of the group tree (`ddReorderChildren` -> `cuddExact(table, lower, upper)`, cuddGroup.c:509)
+- **Expected:** the same work for the same problem at every `lower`
+- **Actual (libcudd 3.0.0, 2026-12-14):** control: `2208 / 2208 / 2208` swaps at lower 0 / 4 / 8; symmetric pair: `1355` swaps at lower 0 but `1867 / 1867` at lower 4 / 8 (same DagSize 46). With an instrumented copy of cuddExact.c linked before libcudd.a (scratch only), `checkSymmInfo` returned 0 in 36 of 243 calls at lower 0 and in 0 of 279 calls at lower 4 and 8; with the test changed to `perm[i] <= lower + level`, every lower gives 1355 swaps and 36 prunings. With 3 symmetric pairs the work roughly doubles (872 -> 1856 swaps, seed 1). In 3 of 12 symmetric configurations (6 seeds x 1 or 3 pairs) the final DagSize also differed between lower values (e.g. 38 at lower 0, 39 at lower 4): exact reordering is not always optimal (CD-075); this was not analysed further
+- **Port:** kept faithful (`cudd/src/cudd/exact.rs:518-527`, `check_symm_info` compares `self.perm[i] <= level`); no dedicated test
+- **Suggested fix:** pass `lower` to `checkSymmInfo` and test `table->perm[i] <= lower + level`
+- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+
+<a id="cd-163"></a>
+
+### CD-163: (duplicate of CD-132) ANNEALING never returns on one variable with a group of size 2
+
+- **C location:** `src_c/cudd/cuddAnneal.c:172-175` (`do y = Cudd_Random(table) % nvars; while (x == y)` with `nvars == 1`); one-level range from `ddFindNodeHiLo` (`src_c/cudd/cuddGroup.c`, upper clamped to `size - 1`)
+- **Category / severity:** crash / medium (as CD-132)
+- **Status:** DUPLICATE of CD-132 (reproduced) — `c_defects/repro/cd163_annealing_one_var_group_of_two.c` (plain; hang observed in a forked child with a 5 s alarm)
+- **Verdict (round 2):** DUPLICATE of CD-132 (2026-12-14, CATFIX, from UPSTREAM-B's notes, where it was listed as unverified): a group of size 2 on a 1-variable manager is a group past the last variable (the CD-072 kind), clamped to a one-level range, on which ANNEALING draws two distinct positions forever. CD-132's trigger is the 4-variable form of the same case
+- **Found by:** UPSTREAM-B fork F3 ("ANNEALING hang with 1 var + group of size 2", not finishing within 20 s)
+- **Trigger:** `Cudd_Init(1, ...)`, `Cudd_MakeTreeNode(dd, 0, 2, MTR_DEFAULT)`, `Cudd_ReduceHeap(dd, CUDD_REORDER_ANNEALING, 0)`; controls: the same manager without the group, and 2 variables with the same group
+- **Expected:** `Cudd_ReduceHeap` returns 1 at once (nothing to reorder)
+- **Actual (libcudd 3.0.0, 2026-12-14):** `1 variable, no group: exited with status 0` (returns 1); `1 variable, group of levels 0..1: did not finish within the alarm (hang)`; `2 variables, group of levels 0..1: exited with status 0` (returns 1)
+- **Port:** kept faithful, as for CD-132 (`cudd/src/cudd/anneal.rs:71-78` loops while `x == y`)
+- **Suggested fix:** CD-132's fix (return 1 from `ddReorderChildren` when `lower == upper`)
+- **Upstream report:** none: DUPLICATE of CD-132, covered by [upstream_reports/CD-132.md](upstream_reports/CD-132.md)
