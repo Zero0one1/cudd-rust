@@ -42,3 +42,10 @@ reproducers and outputs on 3.0.0 vs 4.0.0).
 - Fork helper matched issues/PRs (scratch gh/matches.md): issue #25 = CD-014 (st_strhash part); PRs #23/#49/#61/#100
   merged fixes; open PR #45 partial for CD-056; upstream tests assert buggy behaviour for CD-011 (Cudd_Prime)
   and CD-077 (zddReduceHeap LINEAR returns 1); open issue #117 (Hopper fuzzing) item 6 possibly CD-127.
+
+## 2026-12-14 10:54 UTC DONE
+- Outputs committed: cudd-rs/upstream_reports/UPSTREAM_STATUS.md, upstream_status.csv (146 rows).
+  Counts: 123 STILL PRESENT (CD-014 partly fixed), 2 FIXED UPSTREAM (CD-013, CD-018), 21 CHANGED (CD-075; 19 dddmp; CD-121).
+- No cargo build was made in this worktree (nothing to cargo clean). Scratch build artefacts (~833 MB) queued for
+  deletion: .temp/review_queue/upcheck-clean-builds.py (+ .md). Clone kept (11 MB) with i4/i4san and all text outputs.
+- Open: cuddorg/dddmp not checked (needs permission); Catch2 suite of 4.0.0 not run with our diffs (Catch2 not installed).
