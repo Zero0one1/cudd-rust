@@ -18,3 +18,7 @@ taken off the dead counts; reworded to that. Conclusion (abort at GC) unchanged.
 
 ## 2026-12-14T10:30:59Z CD-071..080 done
 
+## 2026-12-14T10:31:48Z CD-081..090 in progress (081-089 inserted)
+
+## 2026-12-14T10:32:04Z CD-081..090 done (091, 092 inserted too)
+
