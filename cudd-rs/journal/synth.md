@@ -43,3 +43,8 @@ Worktree .temp/wt/synth, branch trans-v2-synth (from trans-v2 ab10b4b). Docs onl
 - Not fixed (library crate docs, outside docs-only scope): cudd/src/lib.rs status table (lines ~151-159:
   addRestrict missing, ZDD reordering "in progress", applications "in progress") and
   cudd/src/obj/DESIGN_OBJ.md coverage paragraph (446/496, "3 pending"). Reported to the coordinator.
+
+## 2026-12-14 02:37 UTC crate docs fix (coordinator request)
+- lib.rs status table and DESIGN_OBJ.md coverage counts updated (doc comments / markdown only).
+- cargo doc --workspace --no-deps: 0 warnings; cargo test -p cudd --doc: 38 passed, 0 failed.
+- Then cargo clean in this worktree (disk).
