@@ -84,11 +84,16 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | defects | C defect catalogue | .temp/wt/defects | 01:32 | | | |
 | audit2 | audit G1/G3 algorithm files (audit agent reused) | .temp/wt/audit2 | 02:00 | | | |
 | auditz | audit ZDD files | .temp/wt/auditz | 02:00 | | | |
+| auditr | audit reordering algorithms | .temp/wt/auditr | 02:20 | | | |
+| audit5 | audit G5 + dddmp | .temp/wt/audit5 | 02:20 | | | |
+| synth | journals back-fill + VERIFICATION.md + EXPERIMENT.md | .temp/wt/synth | 02:20 | | | |
 
 The phase-B agents branch from trans-v2-core and follow `.temp/briefs/COMMON.md` (the shared brief:
 rules, gates, hazards, conflict-avoidance).
 
 ## Lessons (process)
+
+- When many agents fix bugs in parallel, keep a shared "pending fixes on unmerged branches" list. Without one, later agents re-fix the same bugs; the hook walk was fixed 3 times.
 
 - Agent memory lived only in transcripts and final reports. Make each agent keep a committed journal file from the start; it allows resuming and auditing.
 - Wait loops of the form `while pgrep -f X` match their own command line and never exit. Wait on a PID or a done file instead.
@@ -468,6 +473,12 @@ rules, gates, hazards, conflict-avoidance).
 - 02:10 **DEFECTS done** (240k): C_DEFECTS.md lists 121 deduplicated C defects (111 verified by standalone reproducers, 3 not reproduced, 7 source-only); run_all.sh gives
   111 pass. By category: 36 wrong result, 23 crash, 21 memory safety, 14 doc, 9 UB, 7 accounting, 6 leak, 3 nondeterminism. Severity: 15 high, 39 medium, 67 low.
   It corrected 5 earlier claims (e.g. the Inequality c±1 overflow is port-only; the real C defect is 1<<31). Queued after spec3.
+- 02:05–02:15 User asked for a main-branch README notice before publishing. Pushed to `main`: dd33e1e (an archived-experiment notice: why it was discontinued,
+  links to trans-v2 and review.md; warning banners on GETTING_STARTED/MIGRATION_GUIDE). Added a BSD-3-Clause LICENSE (UC notice kept) to main (1a5b9f1)
+  and trans-v2 (ab10b4b); GitHub detects BSD-3-Clause. Asked the user whether to replace the stale 2025 root README on trans-v2.
+- 02:20 Usage 43% (6%/h; projecting about 65%). AUDIT2 and AUDITZ were re-fixing bugs already fixed on unmerged branches (panic's SwapVariables n<0; the hook walk,
+  now found 3 times). Wrote .temp/briefs/PENDING_FIXES.md (the unmerged fixes) and told them about it. Launched AUDITR (reordering algorithms),
+  AUDIT5 (G5 approx/decomp/export plus dddmp) and SYNTH (journal back-fill, VERIFICATION.md, EXPERIMENT.md; update round at 04:30).
 
 ## Lessons (verification)
 
@@ -521,6 +532,7 @@ rules, gates, hazards, conflict-avoidance).
 | 21:30 | 28% | 3%/h recently, 4.9%/h average; projecting about 70%. Added PERF2 and GAPS. |
 | 21:50 | 30% | 6%/h; projecting about 79%. 6 agents active. Plan a final synthesis agent around 01:00 if still under. |
 | 22:10 | 32% | 6%/h; projecting about 79%. Added PANIC. |
+| 02:17 | 43% | ~6%/h → ~65%. Added AUDITR, AUDIT5, SYNTH. |
 | 01:57 | 41% | ~9%/h → ~77%. Added AUDIT2, AUDITZ. |
 | 01:30 | 37% (user) | ~1.2%/h since 22:50; need ~11%/h to reach 85% by 06:00. Added COV, DEDUCT, DEFECTS; SPEC3 resumed. |
 | 22:50 | 34% | ~3%/h; added APPDIFF, AUDIT. |
