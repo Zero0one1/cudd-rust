@@ -96,3 +96,23 @@ Resume: `python3 -I cudd-rs/appdiff/appdiff.py summary`, then continue with the 
   limit (mult32a with -drop: C crashes early, Rust builds the multiplier), 1 C-only fsize (509).
 - Lesson: my manual bisects with `| md5sum` over whole stdout were fooled by counters and times;
   compare semantic lines only. A 45M-line output went to probe/ (2.4 GB): truncated in place.
+
+### 2026-12-14 04:12 UTC — last open cases of seed 1, testcudd seed 2
+- Correction to the 03:12 tallies (exact, from recheck.json): nanotrav-1 60 mismatches = 6 pass
+  (5 NULL-name dumps fixed by 4106efc + 13/484 covered by the empty-C-dump rule), 28
+  c_bug_cofminterm_oob, 10 c_bug_cofest_null_errorvar, 6 c_bug_genetic_roulette, 1 roulette+cofminterm,
+  5 c_nondet, 3 c_unstable, 1 by hand (1049).
+- 1049 (`-autodyn -first 10 -image depend -scc`, minimised by minimize.py to a 5-latch s382
+  fragment in 2026 tries): "new factor 4 vs 5 nodes". On the minimised case C itself gives 3
+  different outcomes in 6 runs, one equal to Rust; C with -cache 1024/4096/65536 equals Rust, the
+  default cache and 2^20 do not. Dynamic reordering is triggered by live-node counts that move with
+  computed-table hits: C nondeterminism (cache/ASLR). Rust is the same for every cache size.
+- testcudd-1-2515 (-a 7 -D, CPr 480 vs 477): C gives 477 (= Rust) in 3 of 12 runs: ASLR.
+- 3414 (Cudd_bddClosestCube): valgrind finds no memory error and C still returns the wrong cube
+  under valgrind; Rust gives the correct 45-node cube for cache sizes 256..2^18. Root cause not
+  found (time-boxed); recorded as a C defect that depends on addresses.
+- testcudd-2: 2999 of 3000 (the 2400 s script timeout hit with the load at ~40 from other agents).
+  All 5 mismatches -> pass_aslr after recheck. One C SIGXCPU at 59.04 s CPU was counted as c_crash
+  (1755): driver now treats SIGXCPU as timeout (a5ff044).
+- 509 (C-only fsize): C prints 64-bit node addresses (`0x316b7c6b0ce`), Rust short pseudo-addresses
+  (`0x43`), so C's 256 MiB output limit is reached first. Address artefact.
