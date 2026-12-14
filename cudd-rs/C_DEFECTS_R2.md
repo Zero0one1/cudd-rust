@@ -110,6 +110,12 @@ Other entries cite existing tests: on trans-v2 by path, on unmerged branches mar
 | [CD-149](#cd-149) | Cudd_addResidue does not release its projection function when Cudd_addIte fails | `src_c/cudd/cuddAddWalsh.c:213-224` | ref leak | low | VERIFIED | kept faithful | `cd149_addresidue_failure_leaks_var.c` |
 | [CD-150](#cd-150) | Cudd_DumpDDcal computes its address mask before Cudd_VectorSupport, which can reorder (suspected name collisions) | `src_c/cudd/cuddExport.c:745-771` | nondeterminism | low | NOT REPRODUCED | n/a | - |
 | [CD-151](#cd-151) | One-key local hash tables lose entries on resize (rehash uses ddLCHash2(k,k), lookups use ddLCHash1(k)) | `src_c/cudd/cuddLCache.c:1346` | accounting | low | VERIFIED | kept faithful | `cd151_lcache_resize_onekey_hash.c` |
+| [CD-152](#cd-152) | EpdNormalize treats subnormal doubles as normal: EpdPow2(n < -1022) and EpdConvert(subnormal) are wrong by orders of magnitude | `src_c/epd/epd.c:802-816` | wrong result | low | VERIFIED | kept faithful | `cd152_epd_normalize_subnormal.c` |
+| [CD-153](#cd-153) | The epd NaN tests recognise only the negative default NaN: EpdConvert(+NaN) gives 2.696540e+308, EpdGetString of a raw +NaN fails an assertion | `src_c/epd/epd.c:1021-1034` | wrong result | low | VERIFIED | kept faithful | `cd153_epd_positive_nan.c` |
+| [CD-154](#cd-154) | Cudd_addResidue's sanity check uses `&&` (n < 1 && m < 2): m = 0 divides by zero, odd negative n dereferences NULL, n = 0 returns a constant | `src_c/cudd/cuddAddWalsh.c:154` | crash | low | VERIFIED | kept faithful (check); panics instead of SIGFPE | `cd154_addresidue_sanity_check.c` |
+| [CD-155](#cd-155) | Cudd_DebugCheck crashes in debugFindParent when the node with a reference-count error is a constant | `src_c/cudd/cuddCheck.c:767` | crash | low | VERIFIED | fixed in the port | `cd155_debugcheck_constant_ref_error.c` |
+| [CD-156](#cd-156) | A failed CNF load frees the caller's root-array variable (DDDMP_FREE(rootsPtrPtr) instead of rootsPtr) | `src_c/dddmp/dddmpLoadCnf.c:1070` | memory safety | medium | VERIFIED | fixed in the port | `cd156_dddmp_loadcnf_free_caller_var.c` |
+| [CD-157](#cd-157) | Dddmp_cuddBddDisplayBinary leaks its input and output FILEs on every error | `src_c/dddmp/dddmpDbg.c:93-148` | ref leak | low | VERIFIED | fixed in the port | `cd157_dddmp_displaybinary_fd_leak.c` |
 
 ## STRESS's C-side items
 
@@ -658,3 +664,100 @@ double deref kept; `difftest/tests/fault_injection.rs` (trans-v2).
 - **Suggested fix:** rehash one-key items with `ddLCHash1(key[0], shift)`.
 - **Upstream report:** [upstream_reports/CD-151.md](upstream_reports/CD-151.md)
 
+## Round 3: issues seen while writing the upstream reports (CD-152 onwards)
+
+Added 2026-12-14 by CATFIX from the list "Seen while writing, not reported" in `upstream_reports/README.md` and the
+UPSTREAM-A/B/C journals. Each was re-checked against the C source; VERIFIED means a reproducer in `c_defects/repro/`
+shows it against `.temp/cinstall` (or `cinstall-san`). These entries have no upstream report yet. Items of that list that
+are not new: the CNF load mode-1 cube leak is CD-098; the ADD store's failure path is a missed site of CD-103; the
+nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in those entries).
+
+<a id="cd-152"></a>
+
+### CD-152: EpdNormalize treats subnormal doubles as normal: EpdPow2(n < -1022) and EpdConvert(subnormal) are wrong by orders of magnitude
+
+- **C location:** `src_c/epd/epd.c:802-816` (`EpdNormalize`: overwrites the biased exponent field with `EPD_MAX_BIN` and adds `exponent - 1023`, which assumes the implicit leading 1 bit); reached from `EpdConvert` (`:142-147`) and `EpdPow2` (`:758-772`, `pow(2, n)` is subnormal for n < -1022)
+- **Category / severity:** wrong result / low
+- **Status:** VERIFIED — `c_defects/repro/cd152_epd_normalize_subnormal.c` (plain)
+- **Verdict (round 2):** New (2026-12-14, CATFIX, from UPSTREAM-A's notes). Same root cause as CD-021 (the zero double also has exponent field 0 and is normalised to 1.0 * 2^-1023); CD-021 is the zero case, this entry the non-zero subnormals.
+- **Found by:** UPSTREAM-A (journal `upstream-a.md`, 09:25 entry, "EpdNormalize mishandles subnormals (EpdPow2(-1030))"), seen while fixing CD-021
+- **Trigger:** `EpdPow2(-1030, &e)`; `EpdConvert(2^-1074, &e)` (the smallest subnormal); control `EpdPow2(-1000, &e)`
+- **Expected:** 8.691695e-311 and 4.940656e-324 (`%e` of the doubles); the control 9.332636e-302
+- **Actual (libcudd 3.0.0, 2026-12-14):** `EpdPow2(-1030) = 1.116883e-308 (expected 8.691695e-311)`, `EpdConvert(2^-1074) = 1.112537e-308 (expected 4.940656e-324)`; control correct. A subnormal 0.m * 2^-1022 becomes 1.m * 2^-1023. No CUDD function feeds subnormals to the epd code (`Cudd_EpdCountMinterm` uses `EpdPow2(nvars)` with nvars >= 0 and multiplies normalised values by 0.5), so only users of the epd API (in libcudd, header `epd.h` not installed) see it.
+- **Port:** kept faithful (`cudd/src/epd/mod.rs::epd_normalize` sets the exponent bits the same way; by reading, no dedicated test)
+- **Suggested fix:** in `EpdNormalize`, treat exponent field 0 separately: return at once for 0.0 (see CD-021's report for the zero case), and for a subnormal multiply by 2^52 first (exponent -= 52), then normalise as now.
+
+<a id="cd-153"></a>
+
+### CD-153: The epd NaN tests recognise only the negative default NaN: EpdConvert(+NaN) gives 2.696540e+308, EpdGetString of a raw +NaN fails an assertion
+
+- **C location:** `src_c/epd/epd.c:1021-1034` (`IsNanDouble` requires sign 1, quiet bit 1 and a zero payload), `:1041-1053` (`IsNanOrInfDouble`, `sign == 1 || quiet_bit == 0`), `:802-816` (`EpdNormalize` then normalises the NaN as a finite number), `:104-118` (`EpdGetString`: assertion on the exponent field)
+- **Category / severity:** wrong result / low
+- **Status:** VERIFIED — `c_defects/repro/cd153_epd_positive_nan.c` (plain)
+- **Verdict (round 2):** New (2026-12-14, CATFIX, from UPSTREAM-A's notes)
+- **Found by:** UPSTREAM-A (journal `upstream-a.md`, 09:25 entry, "EpdGetString(+NaN) prints 2.696540e+308")
+- **Trigger:** `EpdConvert(NAN, &e); EpdGetString(&e, s); EpdIsNan(&e)` (C's `NAN` is the positive quiet NaN 0x7ff8000000000000); control `EpdConvert(-NAN, &e)`; then an `EpDouble` holding a raw +NaN printed with `EpdGetString` (in a child)
+- **Expected:** `NaN` and `EpdIsNan = 1`, as for -NaN
+- **Actual (libcudd 3.0.0, 2026-12-14):** `control EpdConvert(-NaN): NaN, EpdIsNan = 1`; `EpdConvert(+NaN): 2.696540e+308, EpdIsNan = 0`; raw +NaN: `epd.c:117: EpdGetString: Assertion ... failed`, child killed by SIGABRT. On x86 the NaN of `0.0/0.0` is the negative default NaN (0xfff8000000000000), so CUDD's own arithmetic produces the recognised pattern; `NAN`, `strtod("nan")` and NaNs with a payload are not recognised. Reachable only through the epd API.
+- **Port:** kept faithful (`cudd/src/epd/mod.rs::is_nan_double` / `is_nan_or_inf_double` test the same bits, and the comment there says so); for a raw +NaN, `epd_get_string` has a `debug_assert!` (panic in debug builds) and prints like C in release builds (by reading)
+- **Suggested fix:** test NaN with `isnan(value)` (and infinity with `isinf`) instead of matching one bit pattern.
+
+<a id="cd-154"></a>
+
+### CD-154: Cudd_addResidue's sanity check uses `&&` (n < 1 && m < 2): m = 0 divides by zero, odd negative n dereferences NULL, n = 0 returns a constant
+
+- **C location:** `src_c/cudd/cuddAddWalsh.c:154` (`if (n < 1 && m < 2) return(NULL);`; the documentation says "the modulus must be at least 2, and the number of bits at least 1"), `:236` (`residue = (2 * residue) % m`), `:243-251` (result taken from `array[(n - 1) & 1]`)
+- **Category / severity:** crash / low
+- **Status:** VERIFIED — `c_defects/repro/cd154_addresidue_sanity_check.c` (plain)
+- **Verdict (round 2):** New (2026-12-14, CATFIX, from UPSTREAM-A's notes). Not CD-048 (TC option) or CD-149 (leak).
+- **Found by:** UPSTREAM-A (journal `upstream-a.md`, 09:25 entry, "Cudd_addResidue 'if (n < 1 && m < 2)' should use ||")
+- **Trigger:** `Cudd_addResidue(dd, n, m, CUDD_RESIDUE_DEFAULT, 0)` in a child for (n, m) = (0, 0) (control), (3, 0), (-1, 5), (0, 5)
+- **Expected:** NULL for each (invalid arguments), as for (0, 0)
+- **Actual (libcudd 3.0.0, 2026-12-14):** `n = 0, m = 0: exited with status 0` (NULL); `n = 3, m = 0: killed by signal 8 (Floating point exception)`; `n = -1, m = 5: killed by signal 11 (Segmentation fault)` (no layer is built, so the final loop releases `array[0][i]`, all NULL); `n = 0, m = 5`: returns the constant 0. (m = 1 with n >= 1 also passes the check and returns the constant 0, which is at least the correct residue.)
+- **Port:** kept faithful for the check (`cudd/src/cudd/add_walsh.rs::add_residue`, comment "Faithful to C, which tests `n < 1 && m < 2`"); by reading: m = 0 panics on the remainder by zero (defined, instead of SIGFPE); odd negative n releases and returns the NULL handle (arena slot 0, the sentinel) instead of crashing, so the caller gets `Some` of a bogus handle. No dedicated test.
+- **Suggested fix:** `if (n < 1 || m < 2) return(NULL);`.
+
+<a id="cd-155"></a>
+
+### CD-155: Cudd_DebugCheck crashes in debugFindParent when the node with a reference-count error is a constant
+
+- **C location:** `src_c/cudd/cuddCheck.c:390-395` (a reference-count error calls `debugFindParent(table, f)`), `:767` (`for (i = 0; i < cuddI(table, node->index); i++)`: for a constant `cuddI` returns `CUDD_CONST_INDEX` = 0x7fffffff, so the loop reads `subtables[i]` past `dd->size`)
+- **Category / severity:** crash / low
+- **Status:** VERIFIED — `c_defects/repro/cd155_debugcheck_constant_ref_error.c` (plain)
+- **Verdict (round 2):** New (2026-12-14, CATFIX, from UPSTREAM-B's notes)
+- **Found by:** UPSTREAM-B (fork F5, journal `upstream-b.md`: "Cudd_DebugCheck segfaults in debugFindParent when a constant has a ref error"), seen while writing the CD-096/CD-097 reports
+- **Trigger:** `c = Cudd_addConst(dd, 5.0)` referenced by the caller and by `f = Cudd_addIte(dd, x0, c, 0)`; the caller then calls `Cudd_Deref(c)` twice (c->ref = 0, one edge from f), then `Cudd_DebugCheck(dd)` in a child. Control: the same with an internal node `x1 * 5` in place of c.
+- **Expected:** `ref count error at node ...`, the parent, and return 1 (as in the control)
+- **Actual (libcudd 3.0.0, 2026-12-14):** control: `ref count error at node ..., id = 1, ref = 0`, `parent is at ...`, `Cudd_DebugCheck = 1`; constant: `ref count error at node ..., count = 1, id = 2147483647, ref = 0`, `parent is at ...`, then the child is `killed by signal 11 (Segmentation fault)`. The checker crashes on the kind of error it reports, e.g. the dropped references of the constant one of CD-097.
+- **Port:** fixed in the port (`cudd/src/cudd/check.rs::debug_find_parent` bounds the loop by `min(cuddI(index), size)`; by reading, no dedicated test)
+- **Suggested fix:** in `debugFindParent`, use `table->size` as the bound when `cuddIsConstant(node)` (and scan the ZDD subtables for ZDD nodes).
+
+<a id="cd-156"></a>
+
+### CD-156: A failed CNF load frees the caller's root-array variable (DDDMP_FREE(rootsPtrPtr) instead of rootsPtr)
+
+- **C location:** `src_c/dddmp/dddmpLoadCnf.c:1066-1072` (`DddmpCnfClauses2Bdd`, failure label: `DDDMP_FREE(rootsPtrPtr)`, the caller's `DdNode ***` out-parameter, i.e. the address of the caller's `DdNode **` variable), `:977-979` (the only `goto failure`: allocation of the root array). Reached from `Dddmp_cuddBddArrayLoadCnf` and `Dddmp_cuddBddLoadCnf`.
+- **Category / severity:** memory safety / medium (failure path: out of memory, or a file with a huge `.nroots`)
+- **Status:** VERIFIED — `c_defects/repro/cd156_dddmp_loadcnf_free_caller_var.c` (plain)
+- **Verdict (round 2):** New (2026-12-14, CATFIX, from UPSTREAM-C's notes). Not CD-106 (wrong root index in `Dddmp_cuddBddLoadCnf`) or CD-098 (root ranges, mode 1/2 references). The same path also leaks the clause BDDs `rel[i]` and the three cubes.
+- **Found by:** UPSTREAM-C (journal `upstream-c.md`, 09:36 entry, "dddmpLoadCnf.c:1070 DDDMP_FREE(rootsPtrPtr) frees the caller's variable address")
+- **Trigger:** store x0 & x1 with `Dddmp_cuddBddStoreCnf`; copy the file with `.nroots` set to 2^30 and the `.rootids` line dropped (nothing checks either); in a child, install `Cudd_OutOfMemSilent` (`Cudd_InstallOutOfMemoryHandler`, so `MMalloc` does not exit), limit the address space to 1 GB, and load the copy with `Dddmp_cuddBddArrayLoadCnf(..., mode 1, ..., &roots, &n)`. Control: the unmodified file.
+- **Expected:** `DDDMP_FAILURE` from the load
+- **Actual (libcudd 3.0.0, 2026-12-14):** control loads (1 root); the modified file: `FATAL ERROR: Error allocating memory. File .../dddmpLoadCnf.c -> Line 978`, then `free(): invalid pointer` and the child is `killed by signal 6 (Aborted)`
+- **Port:** fixed in the port (`cudd/src/dddmp/load_cnf.rs`: the failed `try_reserve_exact` returns `DDDMP_FAILURE`; nothing is freed; by reading, no dedicated test)
+- **Suggested fix:** `DDDMP_FREE (rootsPtr);` in the failure path (and release `rel[i]` and the cubes there).
+
+<a id="cd-157"></a>
+
+### CD-157: Dddmp_cuddBddDisplayBinary leaks its input and output FILEs on every error
+
+- **C location:** `src_c/dddmp/dddmpDbg.c:93-96` (output `fopen` fails: the input `fp` stays open), `:108-148` (seven `return (0)` without `fclose(fp)` / `fclose(fpo)`); also `:85`/`:99-101` (`nnodes` uninitialised when the header has no `.nnodes` line)
+- **Category / severity:** ref leak / low
+- **Status:** VERIFIED — `c_defects/repro/cd157_dddmp_displaybinary_fd_leak.c` (plain)
+- **Verdict (round 2):** New (2026-12-14, CATFIX, from UPSTREAM-C's notes). Not CD-102 (misdecoding of valid files).
+- **Found by:** UPSTREAM-C (journal `upstream-c.md`, 09:36 entry, "Dddmp_cuddBddDisplayBinary does not close files on error")
+- **Trigger:** (a) 20 calls with the output path `no_such_dir/out.txt`; (b) 20 calls on a header-only file (`.nnodes 0`, `.rootids 1`, no `.end`); open descriptors counted in `/proc/self/fd`
+- **Expected:** every call returns 0 and the number of open descriptors stays the same
+- **Actual (libcudd 3.0.0, 2026-12-14):** `open descriptors: 3 before; 23 after 20 calls with a bad output path (all returned 0: 1); 63 after 20 calls on a header-only file (all returned 0: 1)`. The text written before the error stays in the unflushed buffer of the leaked output FILE.
+- **Port:** fixed in the port (`cudd/src/dddmp/dbg.rs::cudd_bdd_display_binary`: both files are closed when they go out of scope; `nnodes` starts at 0; by reading)
+- **Suggested fix:** close `fp` (and `fpo`) on every error return, e.g. through a common failure label; initialise `nnodes` to 0.

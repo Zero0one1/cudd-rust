@@ -625,6 +625,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 - **Actual (libcudd 3.0.0, 2026-12-14):** `mantissa 1, binary exponent -1020, EpdIsZero = 0`: `max - max` is normalised to 1.0 * 2^(e-1023) because `EpdNormalize` has no zero case.
 - **Port:** kept faithful; pinned by `cudd/src/epd/mod.rs::tests::convert_and_print` (zero normalises to 1.0 * 2^-1023); `spec-vs-c/tests/rust_port.rs::rust_vs_c_bdd_util` (`epd_count_minterm`)
 - **Suggested fix:** Return early for a zero value in `EpdNormalize` (keep exponent 0).
+- **Related:** CD-152 (C_DEFECTS_R2.md, 2026-12-14) is the non-zero subnormal case of the same `EpdNormalize` root cause.
 - **Upstream report:** [upstream_reports/CD-021.md](upstream_reports/CD-021.md)
 
 <a id="cd-022"></a>
