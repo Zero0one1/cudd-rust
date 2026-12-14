@@ -1,6 +1,6 @@
 # Journal: V-deduct (deductive verification feasibility study)
 
-**Now:** Round 2. All 4 targets have results; waiting for the Kani st harness (st_resize_then_delete) before writing the report.
+**Now:** DONE (round 2). qsort, cache keys and Cudd_Prime are proved. The st table has exhaustive bounded tests only; Kani did not finish. The report went to the manager as text.
 
 Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:41 from the session log and commit times.
 
@@ -132,3 +132,13 @@ Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:
 - fbae29c, util_qsort tie order: the C ucbqsort.c driver matches the library on 49524 inputs (all arrays of length <= 9 over 3 keys, plus 20000 random ones).
   - 26841 of the 29524 exhaustive inputs differ from a stable sort, so the test discriminates.
 - Verus: 261 VCs, 0 errors. check_sync: 91 items, 3931 mutations detected.
+
+## 2026-12-14 03:48 UTC: round 2 done
+- Kani st harnesses:
+  - `st_resize_then_delete` timed out at 30 min, still in symex;
+  - `st_refines_map_small` (2 keys, 3 steps) ran out of memory in CBMC's SAT encoding at about 4 min under the 6 GB cap.
+- The exhaustive replay test was raised to 5 steps instead (204.8M sequences, 76 s release). Commit 4964305.
+- check_arity.py (472bade): each of the 78 CacheOps is used with one arity. 24 of them pass through variables and were reviewed by hand.
+- PROGRESS row and log added (a3a6066).
+- cargo clean: worktree 0 files; kani 0 files; scratch kani-target 92.5 MiB.
+- Library unchanged since 883d10c.
