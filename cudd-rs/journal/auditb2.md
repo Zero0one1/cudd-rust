@@ -1,6 +1,6 @@
 # AUDITB2 journal (independent second review of BDD op files, C vs Rust)
 
-Status line (keep current): DONE 05:35 UTC; gates green; report sent; OPEN 1 and 2 not isolated.
+Status line (keep current): DONE 06:00 UTC incl. follow-up; OPEN 1 = C address dependence, OPEN 2 = harness bug (fixed).
 Worktree /utils/trans_proj/.temp/wt/auditb2, branch trans-v2-auditb2. Scratch .temp/scratch-auditb2.
 
 ## 2026-12-14 04:40 UTC
@@ -52,3 +52,26 @@ Not reading AUDIT2 / PROGRESS / C_DEFECTS / VERIFICATION / PENDING_FIXES until o
   mirrored).
 - Next for whoever resumes: isolate OPEN 1 (reorder/GC with live DdHashTable during ADD vector
   compose; compare reorder-by-reorder counts with AUDITB2_TRACE and a hook) and OPEN 2.
+
+## 2026-12-14 05:55 UTC  follow-up (manager): root-cause OPEN 1 and OPEN 2
+- Instrumented with CUDD hooks (pre/post GC, pre/post reorder) on both sides at one step
+  (AUDITB2_HOOK_STEP), logging keys/dead/nextDyn/reorderings/GCs/cache stats/perm.
+- OPEN 1 (seed 9 step 250, only op 40): first diff after an identical post-reorder state; next
+  reorder fires at the same live count (keys-dead = nextDyn) but Rust has 2977 more dead nodes.
+  Cache lookups already differed before the call. C alone, same input: 28, 44, 68 (x4), 76 (x2),
+  96, 108, 116, 124, 156, 172, 180, 388 hook events under ASLR; 68 stable under setarch -R
+  (env size still shifts addresses). Rust: 128 every run. Seed 34 step 21 (GeneralVectorCompose):
+  3 of 6 C runs equal Rust exactly. With per-op CACHECMP the first C/R difference is one cache
+  hit with equal lookups (seed 27 step 32 or 36 depending on the run). Reorder flush is at the
+  same point (cuddReorder.c:1779 / reorder.rs:1331); nextDyn update and trigger match.
+  Conclusion: address-dependent C computed table (pointer hashing, pointer-order normalisation),
+  amplified by dozens of reorder-retries per call. Not a port bug.
+- OPEN 2: dead report (temporary Rust diagnostic, reverted) at seed 33 step 71: level 13 dead
+  counter one too high; f = X0 (held as x[0]), result r = Y13 = held y[0]. The harness released
+  x/y before referencing r, so r died and Cudd_Ref revived it without reclaim. Harness bug; fixed
+  (protect r while releasing x/y). Earlier "after swap" DebugChecks were confounded by the
+  unreferenced fresh result.
+- Also found: ADD ops + autodyn in one manager make the strict test flaky (C address-dependent
+  hits drift keys, sifting then moves); and Terminate mode can stop at different points via
+  checkWhetherToGiveUp (cacheMisses). Fixes: separate tests (BDD+autodyn; ADD without autodyn),
+  stop a seed at the first soft divergence.
