@@ -1,6 +1,6 @@
 # Journal: V-deduct (deductive verification feasibility study)
 
-**Now:** APA, handles, hashes and floor-log2 are proved (134 obligations, about 4 s). Next: Cudd_Random/Srandom (range, no overflow, state invariant), then REPORT.md.
+**Now:** all targets are proved (172 VCs, 0 errors, about 5 s). The Kani ApaIntDivision exactness harness (D <= 2^21) is running. Then the PROGRESS row and the final report. REPORT.md goes back to the manager as text, because the harness blocks subagent report files.
 
 Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:41 from the session log and commit times.
 
@@ -50,3 +50,21 @@ Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:
   - `cuddComputeFloorLog2`: `value >> r == 1`.
   - Combined law: for slots = 2^k (1 ≤ k ≤ 31), the shift `32 - floorlog2(slots)` is in 1..=31 and all three hashes are below slots. Everything is proved by `bit_vector`.
 - `check_sync.py`: 39 items in sync. The self-test detects all 1471 single-token mutations.
+
+## 2026-12-14 01:49 UTC: Cudd_Random / Cudd_Srandom proved
+- Reduced `DdManager` with the 4 generator fields. The textually identical bodies type-check against it, so they touch nothing else. grep shows the fields are written only in cuddInitTable and util.rs.
+- Proved:
+  - random(): no i32 overflow for any cudd_rand2; shuffle index < 64; output in [0, 2147483561]; invariant preserved; exact Lehmer steps (`40014*z mod M1`, and `40692*z mod M2` for z >= 0).
+  - srandom(): every i32 seed (including INT_MIN) establishes the invariant.
+- Dead end turned finding: the first srandom postcondition ("select >= 1") FAILED. Seed +-2147483563 = MODULUS1 drives the generator to 0, and random() then reseeds with 1. Confirmed in libcudd.a (`.temp/scratch-deduct/c/seedquirk.c`): seeds 1, 2147483563 and -2147483563 give identical streams.
+- Needed:
+  - an `assume_specification` for `i32::wrapping_neg` (missing from vstd);
+  - `lcg1(75) != 0` by compute, for the lazy srandom(1);
+  - ghost pinning of the Schrage steps, after an rlimit blow-up.
+- Error caught by Verus: my hand value of STAB_DIV (33554418) was wrong; it is 33554431.
+
+## 2026-12-14 01:53 UTC: in-place APA variants and ApaPowerOfTwo proved; Kani for int division
+- apa_add_in_place, short_division_in_place and shift_right_in_place are proved (aliasing handled through `old()`).
+- apa_power_of_two: `val = 2^power` or 0, via `bpow(k) = pow2(32k)` and vstd shl lemmas. It needs `power >= 0`; a negative power is an out-of-bounds write in C and a panic in Rust.
+- ApaIntDivision: paper proof of exactness for divisor <= 2^21. The Kani step harness avoids divider circuits by checking `q*D + r == partial`. The known counterexample harness: SUCCESSFUL in 0.2 s.
+- check_sync: 61 items, selftest 2435/2435 mutations detected.
