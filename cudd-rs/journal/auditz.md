@@ -32,3 +32,9 @@ Candidates:
 - cargo test --workspace (default salt): 351 passed, 0 failed, no warnings. difftest with CUDD_DIFFTEST_SALT=24291713: 67 passed. (A first try with a hex salt parsed as 0, so it was the default salt again; salt() only takes decimal.) cargo doc: 0 warnings.
 - Coordinator: 4baf3f1 (hook walk) is the third independent find; stress e56faad and audit b7bfb69 have the same fix, not merged yet. Kept as is for the integrator. e03fea3 is not in PENDING_FIXES.md (new).
 - PROGRESS: V-auditz row, deviations subsection, design-issue bullets, log line.
+
+## Mon Dec 14 03:09:13 UTC 2026 round 2
+- 521b770: difftest::env_parse; salt()/scale()/G4A_CACHE and the test env_u64 helpers (also 3 cudd-crate tests, inlined) panic on malformed values. Test env_parse.rs.
+- f428465: ops_g4b::run_script (additions only) + auditz_zdd_reorder.rs, 7 tests. No divergence.
+- Two hangs found while writing them, both in C and Rust alike (AUDITZ_RUST_FIRST): SymmSiftConv on a non-fixed leaf (0,5) (known G4b class; my test flag was too loose), and realign with nested BDD groups: bddFixTree low = perm[index] stale (root low 2 size 6 on 6 vars) -> next ZDD sift loops. Pinned by realign_fix_tree_stale_low; documented.
+- Gates: workspace 359 passed / 0 warnings; salt 91827364 difftest 75 passed; doc 0 warnings.
