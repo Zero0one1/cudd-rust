@@ -29,3 +29,7 @@ usable_node_limit; debug run 0.2/0.3/1.4 s), README example rows. Handler is NOT
 (C++ checkReturnValue breaks), so the crate doc claim was wrong: fixed. USABILITY.md written (22 findings,
 top 10). Not promoted: queens/ADD/dddmp programs (duplicate n_queens, add_matrix, dddmp_roundtrip).
 Gates running (build --all-targets, doc --workspace, test --workspace with CUDD_C_PREFIX).
+
+## 2026-12-14 04:07 UTC
+Status: DONE. Gates: build --workspace --all-targets 0 warnings; doc --workspace 0 warnings; test --workspace
+360 passed / 0 failed / 60 ignored. PROGRESS row V-usable + log line added. Next: cargo clean (worktree, scratch).
