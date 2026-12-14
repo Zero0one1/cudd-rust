@@ -2,7 +2,7 @@
 
 This is the catalogue of defects in the C sources of CUDD 3.0.0 (`src_c/`) that the cudd-rs project found while porting
 CUDD to safe Rust and verifying the port. Each defect has a stable ID. Each entry gives the C location and what goes wrong.
-111 of them also have a standalone C reproducer, re-run against the reference library on 2026-12-14. Nothing here has been
+112 of them have a standalone C reproducer, re-run against the reference library on 2026-12-14 (111 show the defect; CD-111's is skipped as not observable). Nothing here has been
 reported upstream yet. The entries are written so that they can be filed as they are.
 
 ## Sources
@@ -13,10 +13,10 @@ The entries come from the following material:
 - `verif-san/REPORT.md` and `verif-san/known-defects.c` (ASan and UBSan on the C side);
 - `verif/REPORT.md` (Kani), `verif/MUTATION_REPORT.md` §6 and `cudd/tests/verif_c_defects.rs`;
 - comments in the port's source ("C bug", "C defect", "C quirk", "UB");
-- the branches `trans-v2-gaps` (fault injection; merged into trans-v2 meanwhile), and the unmerged `trans-v2-panic` (API robustness) and `trans-v2-spec3`
-  (spec of reordering, the manager, dddmp and I/O), and their scratch probes.
+- the branches `trans-v2-gaps` (fault injection) and `trans-v2-spec3` (spec of reordering, the manager, dddmp and I/O), both
+  merged into trans-v2 meanwhile, the unmerged `trans-v2-panic` (API robustness), and their scratch probes.
 
-Every defect was then re-checked against the C source, and a fresh reproducer was written for it.
+Every defect was then re-checked against the C source, and a fresh reproducer was written for each one that can be triggered (112 of 121).
 
 ## Reproducing
 
@@ -71,7 +71,7 @@ Last run (2026-12-14, gcc 13, x86-64 Linux, glibc): **111 passed, 0 failed, 1 sk
 - **fixed in the obj layer only:** the C-style API keeps the defect, the object API `cudd::obj` avoids it.
 - **defined behaviour for UB:** where C has undefined behaviour, the port does something defined (documented).
 
-Each entry names the Rust test that pins the choice. Tests on branches that are not merged yet are marked "(unmerged)" (trans-v2-panic, trans-v2-spec3). trans-v2-gaps was merged into trans-v2 (08e76c6) while this catalogue was written; its tests are cited by their path on trans-v2.
+Most entries name the Rust test that pins the choice (a few, e.g. CD-086 and CD-112, have no dedicated test). Tests on branches that are not merged yet are marked "(unmerged)" (trans-v2-panic). trans-v2-gaps (08e76c6) and trans-v2-spec3 (8190c57) were merged into trans-v2 while this catalogue was written; their tests are cited by their path on trans-v2. Some pins are strict `spec-vs-c` tests that are `#[ignore]`d because they fail on C by design.
 
 ## Duplicates merged
 
@@ -355,7 +355,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** `Cudd_bddAndLimit(dd, f, g, 0)` on 10-variable random f, g; and `Cudd_SetMaxLive(dd, live + 10)` followed by an accumulation of XORs.
 - **Expected:** NULL as soon as more than `limit` new nodes (resp. more than maxLive live nodes) are needed.
 - **Actual (libcudd 3.0.0, 2026-12-14):** `Cudd_bddAndLimit(f, g, 0) = a result, live nodes 377 -> 507 (130 new)`; `Cudd_SetMaxLive(24): 55 operations succeeded, up to 103 live nodes ... error code 2` (the limit bites only at the next empty free list).
-- **Port:** kept faithful; pinned by `trans-v2-spec3:cudd-rs/spec-vs-c/tests/mgr.rs` (`bdd_and_limit`, `max_live`; `rust_port.rs::rust_vs_c_mgr`) (unmerged)
+- **Port:** kept faithful; pinned by `spec-vs-c/tests/mgr.rs` (`bdd_and_limit`, `max_live`; `rust_port.rs::rust_vs_c_mgr`)
 - **Suggested fix:** Document the chunk granularity, or check the limit on every allocation.
 
 <a id="cd-008"></a>
@@ -369,7 +369,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** Fresh variable 1, then `Cudd_bddBindVar(dd, 1)`.
 - **Expected:** Doc: 1 for a variable that can be sifted (fresh), 0 after `Cudd_bddBindVar`.
 - **Actual (libcudd 3.0.0, 2026-12-14):** `fresh variable: Cudd_bddVarIsBound = 0`, `after Cudd_bddBindVar: Cudd_bddVarIsBound = 1`. The code returns the bind flag (the name is right, the doc text is inverted).
-- **Port:** kept faithful; pinned by `trans-v2-spec3:cudd-rs/spec-vs-c/tests/mgr.rs` (`bdd_var_is_bound`) (unmerged)
+- **Port:** kept faithful; pinned by `spec-vs-c/tests/mgr.rs` (`bdd_var_is_bound`)
 - **Suggested fix:** Fix the doc comment (the function name suggests the code is the intended behaviour).
 
 <a id="cd-009"></a>
@@ -397,7 +397,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** `Cudd_PrintDebug(dd, Cudd_ReadLogicZero(dd), 2, 1)`.
 - **Expected:** The documented statistics, `: 1 nodes 1 leaves 0 minterms`.
 - **Actual (libcudd 3.0.0, 2026-12-14):** `: is the zero DD` (for the constant one it prints `: 1 nodes 1 leaves 4 minterms`).
-- **Port:** kept faithful; pinned by `trans-v2-spec3:cudd-rs/spec-vs-c/tests/io.rs` (`print_debug@zero`) (unmerged)
+- **Port:** kept faithful; pinned by `spec-vs-c/tests/io.rs` (`print_debug@zero`)
 - **Suggested fix:** Document the special case or print the statistics.
 
 <a id="cd-011"></a>
@@ -425,7 +425,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** `Cudd_AutodynEnable(dd, CUDD_REORDER_SIFT)`, `Cudd_SetNextReordering(dd, 1)`, then `Cudd_bddAnd(dd, x0, x1)`; same for ZDDs with `Cudd_zddChange`.
 - **Expected:** A result node (no reordering is needed, or one is done and the operation retried).
 - **Actual (libcudd 3.0.0, 2026-12-14):** `Cudd_bddAnd(x0, x1) = NULL, error code 0, reorderings 0`; `Cudd_zddChange(1, 2) = NULL, error code 0`. `Cudd_ReduceHeap(..., 10)` returns 1 without reordering and without setting `dd->reordered`, but `cuddUniqueInter` returns NULL anyway, so the retry loop stops.
-- **Port:** kept faithful; pinned by `trans-v2-spec3:cudd-rs/spec-vs-c/tests/order.rs` (`autodyn@small_threshold`; `rust_port.rs::rust_vs_c_order`) (unmerged)
+- **Port:** kept faithful; pinned by `spec-vs-c/tests/order.rs` (`autodyn@small_threshold`; `rust_port.rs::rust_vs_c_order`)
 - **Suggested fix:** Only return NULL when `dd->reordered == 1` (or retry the insertion when the reordering was skipped).
 
 ## Support libraries (st, mtr, epd, apa) (CD-013 to CD-023)
@@ -1340,7 +1340,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** Parity of 4 variables (totally symmetric), `Cudd_ReduceHeap(dd, CUDD_REORDER_SYMM_SIFT, 0)` and `..._SYMM_SIFT_CONV`.
 - **Expected:** 5 (1 + 4 symmetric variables), as documented.
 - **Actual (libcudd 3.0.0, 2026-12-14):** `SYMM_SIFT -> 1, SYMM_SIFT_CONV -> 1` while `Cudd_SymmProfile` prints `Total Symmetric = 4`. Symmetric sifting runs through cuddTreeSifting, whose return value is 0/1.
-- **Port:** kept faithful; pinned by `trans-v2-spec3:cudd-rs/spec-vs-c/tests/order.rs::deviation_reduce_heap_symm_return` and `::deviation_zdd_reduce_heap_symm_return` (unmerged)
+- **Port:** kept faithful; pinned by `spec-vs-c/tests/order.rs::deviation_reduce_heap_symm_return` and `::deviation_zdd_reduce_heap_symm_return`
 - **Suggested fix:** Fix the doc, or propagate the count from cuddSymmSifting through ddTreeSiftingAux.
 
 <a id="cd-077"></a>
@@ -1354,7 +1354,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** ZDD {{0,1}} with 2 ZDD variables; `Cudd_zddReduceHeap(dd, CUDD_REORDER_LINEAR, 0)` (and LINEAR_CONVERGE).
 - **Expected:** Reordering preserves every ZDD (or the call refuses methods that are not ZDD methods; the manual lists only sift, symm-sift, random, pivot).
 - **Actual (libcudd 3.0.0, 2026-12-14):** `method 18 before: 11 1` / `returned 1, after: 10 1`: the family {{0,1}} becomes {{0}}; same for method 19. The call reports success.
-- **Port:** kept faithful (the port applies the same transformation); pinned by `trans-v2-spec3:cudd-rs/spec-vs-c/tests/order.rs::deviation_zdd_reduce_heap_linear` (unmerged) and difftest G4b comparisons with C
+- **Port:** kept faithful (the port applies the same transformation); pinned by `spec-vs-c/tests/order.rs::deviation_zdd_reduce_heap_linear` and difftest G4b comparisons with C
 - **Suggested fix:** Reject CUDD_REORDER_LINEAR* in Cudd_zddReduceHeap (return 0), or remove cuddZddLinearSifting.
 
 <a id="cd-078"></a>
@@ -1368,7 +1368,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** `Cudd_SetMaxReorderings(dd, 0)`, `Cudd_AutodynEnableZdd(dd, CUDD_REORDER_SIFT)`, `Cudd_SetNextReordering(dd, 20)`, then build a ZDD of 200 sets over 8 variables.
 - **Expected:** No automatic reordering (doc: "maximum number of times reordering may be invoked in this manager").
 - **Actual (libcudd 3.0.0, 2026-12-14):** `maxReorderings 0, ZDD autodyn: 3 reorderings performed (expected 0)`.
-- **Port:** kept faithful; pinned by `trans-v2-spec3:cudd-rs/spec-vs-c/tests/order.rs::deviation_max_reorderings_zdd` (unmerged)
+- **Port:** kept faithful; pinned by `spec-vs-c/tests/order.rs::deviation_max_reorderings_zdd`
 - **Suggested fix:** Test and decrement `maxReorderings` in cuddUniqueInterZdd as in cuddUniqueInter.
 
 <a id="cd-079"></a>
@@ -1382,7 +1382,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** 3 BDD variables, `Cudd_zddVarsFromBddVars(dd, 1)`, `Cudd_zddRealignEnable(dd)`, `Cudd_ShuffleHeap(dd, {2,0,1})`.
 - **Expected:** Per `Cudd_zddRealignEnable` ("realignment ... after the BDDs and ADDs have been reordered"): ZDD order 2 0 1.
 - **Actual (libcudd 3.0.0, 2026-12-14):** `ZDD order before: 0 1 2, after: 0 1 2`. The second sentence of the doc names only Cudd_ReduceHeap, so this may be intended; the doc is ambiguous.
-- **Port:** kept faithful; pinned by `trans-v2-spec3:cudd-rs/spec-vs-c/tests/order.rs::deviation_zdd_realign_shuffle_heap` (unmerged)
+- **Port:** kept faithful; pinned by `spec-vs-c/tests/order.rs::deviation_zdd_realign_shuffle_heap`
 - **Suggested fix:** Document that only Cudd_ReduceHeap realigns, or realign in Cudd_ShuffleHeap too.
 
 <a id="cd-080"></a>
@@ -1580,7 +1580,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** f = x0 XNOR (x1 x2), `Cudd_DumpFactoredForm(dd, 1, &f, NULL, NULL, fp)`.
 - **Expected:** `f0 = x0 * (x1 * x2) + !x0 * !(x1 * x2)` (balanced, like Cudd_FactoredFormString).
 - **Actual (libcudd 3.0.0, 2026-12-14):** `f0 = x0 * (x1 * x2) + !x0 * !(x1 * x2(` (balance +2) while Cudd_FactoredFormString gives `x0 & (x1 & x2) | !x0 & !(x1 & x2)`.
-- **Port:** kept faithful (cudd/src/cudd/export.rs:859, 916 "Sic"); pinned by the G5 difftest dump comparisons and `trans-v2-spec3:cudd-rs/spec-vs-c/tests/io.rs::deviation_dump_factored_form` (unmerged)
+- **Port:** kept faithful (cudd/src/cudd/export.rs:859, 916 "Sic"); pinned by the G5 difftest dump comparisons and `spec-vs-c/tests/io.rs::deviation_dump_factored_form`
 - **Suggested fix:** Print ")" at cuddExport.c:1387.
 
 <a id="cd-094"></a>
@@ -1676,11 +1676,11 @@ Re-verifying the defects changed some earlier claims:
 - **C location:** `src_c/dddmp/dddmpLoad.c:764-766` (invauxids[varmatchauxids[Hdr->ids[i]]] = Hdr->ids[i])
 - **Category / severity:** wrong result / medium
 - **Status:** VERIFIED — `c_defects/repro/cd100_dddmp_match_auxids.c` (plain)
-- **Found by:** G6-dddmp ('Variable matching by auxids ... correct only when the file support contains every target variable'); spec3 D-3 (`dddmp_load@matchauxids_text/binary`, unmerged); X-ergo obj test; merged duplicates: G6, spec3
+- **Found by:** G6-dddmp ('Variable matching by auxids ... correct only when the file support contains every target variable'); spec3 D-3 (`dddmp_load@matchauxids_text/binary`); X-ergo obj test; merged duplicates: G6, spec3
 - **Trigger:** store x0 with auxids {10, 11}; load into a manager whose variable 1 has aux id 10 (`varmatchauxids = {11, 10}`).
 - **Expected:** the loaded BDD is x1 (doc: dddmpLoad.c:162-165).
 - **Actual (libcudd 3.0.0, 2026-12-14):** `DdLoad Error: auxid 10 not found in DD manager. ID matching forced (0).`, `loaded x0`.
-- **Port:** kept faithful (obj layer documents it); kept; pinned by `cudd/tests/oracle_g6.rs::variable_matching_modes`, `cudd/tests/obj_ergo.rs::var_match_modes_agree_with_the_c_style_loader`, and `trans-v2-spec3:cudd-rs/spec-vs-c/tests/dddmp.rs::deviation_dddmp_load_matchauxids_text` (unmerged).
+- **Port:** kept faithful (obj layer documents it); kept; pinned by `cudd/tests/oracle_g6.rs::variable_matching_modes`, `cudd/tests/obj_ergo.rs::var_match_modes_agree_with_the_c_style_loader`, and `spec-vs-c/tests/dddmp.rs::deviation_dddmp_load_matchauxids_text`.
 - **Suggested fix:** build the inverse table over all reading-manager variables: `for (i = 0; i < nddvars; i++) invauxids[varmatchauxids[i]] = i`.
 
 <a id="cd-101"></a>
@@ -1788,11 +1788,11 @@ Re-verifying the defects changed some earlier claims:
 - **C location:** `src_c/dddmp/dddmpStoreCnf.c:626` (varMax = -1), :788 (constant roots skipped), :667-673 (.rootids -1); `src_c/dddmp/dddmpLoadCnf.c:802` (ALLOC(int, 2*nVarsCnf+1))
 - **Category / severity:** crash / low
 - **Status:** VERIFIED — `c_defects/repro/cd108_dddmp_cnf_constant.c` (plain)
-- **Found by:** G6-dddmp (constant root id -1, rel[-2], 2*(-1)+1 allocation); spec3 D-6 (`dddmp_store_cnf@constant`) and `deviation_dddmp_load_cnf_constant` (unmerged); merged duplicates: G6, spec3
+- **Found by:** G6-dddmp (constant root id -1, rel[-2], 2*(-1)+1 allocation); spec3 D-6 (`dddmp_store_cnf@constant`) and `deviation_dddmp_load_cnf_constant`; merged duplicates: G6, spec3
 - **Trigger:** `Dddmp_cuddBddStoreCnf` of the constants 1 and 0, then `Dddmp_cuddBddLoadCnf` (mode 1) of the file for 1.
 - **Expected:** a valid DIMACS file for each constant (1: no clause; 0: an empty clause), loading back to the constant.
 - **Actual (libcudd 3.0.0, 2026-12-14):** both files: `p cnf -1 0`, warning `Init Line for CNF file = (-1)`; loading: `CUDD: out of memory allocating 18446744073709551612 bytes`, exit status 1.
-- **Port:** defined behaviour for UB (port clamps, kept header); the store is kept; the port clamps the allocation to 0 and panics on the `rel[-2]` index (G6 deviations). C and Rust compared by `trans-v2-spec3:cudd-rs/spec-vs-c/tests/dddmp.rs::rust_vs_c_dddmp_crashing_checks` (unmerged).
+- **Port:** defined behaviour for UB (port clamps, kept header); the store is kept; the port clamps the allocation to 0 and panics on the `rel[-2]` index (G6 deviations). C and Rust compared by `spec-vs-c/tests/dddmp.rs::rust_vs_c_dddmp_crashing_checks`.
 - **Suggested fix:** write `p cnf 0 0` / `p cnf 0 1` + `0` for constants and handle root id -1 in the loader.
 
 <a id="cd-109"></a>
@@ -1806,7 +1806,7 @@ Re-verifying the defects changed some earlier claims:
 - **Trigger:** f = !x0 & !x1 with the order (x1, x0) and cnfIds {1, 2} (the default cnfIds = bddIds + 1 gives id 1 to x0); store in DDDMP_CNF_MODE_NODE, load back in mode 2.
 - **Expected:** the loaded BDD is f.
 - **Actual (libcudd 3.0.0, 2026-12-14):** order (x0,x1): 4 clauses, round trip ok; order (x1,x0): `1 clauses stored, loaded root != f (it is the constant 1)`; order (x1,x0) with cnfIds {2,3}: ok.
-- **Port:** kept faithful; kept (the port writes the same clauses; C and Rust compared by `trans-v2-spec3:cudd-rs/spec-vs-c/tests/rust_port.rs::rust_vs_c_dddmp`, strict `tests/dddmp.rs::deviation_dddmp_store_cnf_node`, unmerged).
+- **Port:** kept faithful; kept (the port writes the same clauses; C and Rust compared by `spec-vs-c/tests/rust_port.rs::rust_vs_c_dddmp`, strict `tests/dddmp.rs::deviation_dddmp_store_cnf_node`).
 - **Suggested fix:** mark terminals with an id that no variable can have (e.g. 0 or a flag) instead of 1.
 
 <a id="cd-110"></a>
@@ -1816,11 +1816,11 @@ Re-verifying the defects changed some earlier claims:
 - **C location:** `src_c/dddmp/dddmpLoadCnf.c:973-975` (if (mode == 0) return (DDDMP_SUCCESS))
 - **Category / severity:** doc mismatch / low
 - **Status:** VERIFIED — `c_defects/repro/cd110_dddmp_loadcnf_mode0.c` (plain)
-- **Found by:** spec3 D-7 (`dddmp_load_cnf@mode0`, unmerged); G6 ('mode 0/1 leak'); merged duplicates: spec3, G6
+- **Found by:** spec3 D-7 (`dddmp_load_cnf@mode0`); G6 ('mode 0/1 leak'); merged duplicates: spec3, G6
 - **Trigger:** store x0 | x1 (maxterm mode), load with mode 0.
 - **Expected:** doc (dddmpLoadCnf.c:83): 'Return the Clauses without Conjunction', i.e. one BDD per clause.
 - **Actual (libcudd 3.0.0, 2026-12-14):** `load mode 0 -> 1 (DDDMP_SUCCESS = 1), nRoots 1, roots NULL; CheckZeroRef 4`.
-- **Port:** kept faithful; kept; pinned by `trans-v2-spec3:cudd-rs/spec-vs-c/tests/dddmp.rs::deviation_dddmp_load_cnf_mode0` (unmerged).
+- **Port:** kept faithful; kept; pinned by `spec-vs-c/tests/dddmp.rs::deviation_dddmp_load_cnf_mode0`.
 - **Suggested fix:** return `rel` as the root array (with `nRoots = nClausesCnf`) in mode 0.
 
 <a id="cd-111"></a>
