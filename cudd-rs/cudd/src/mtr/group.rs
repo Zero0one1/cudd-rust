@@ -494,7 +494,13 @@ impl MtrArena {
             if low < 0 || low.wrapping_add(size) > nleaves || size < 1 {
                 self.free_tree(Some(root));
                 return None;
-            } else if attrib.len() > 8 * std::mem::size_of::<MtrHalfWord>() {
+            }
+            // C's string ends at its first NUL (`strlen`, `*c != 0`).
+            let attrib = match attrib.iter().position(|&b| b == 0) {
+                Some(k) => &attrib[..k],
+                None => attrib,
+            };
+            if attrib.len() > 8 * std::mem::size_of::<MtrHalfWord>() {
                 // Not enough bits in the flags word to store these many
                 // attributes.
                 self.free_tree(Some(root));
@@ -560,6 +566,12 @@ enum ScanResult<'a> {
     Triple(i32, i32, &'a [u8]),
 }
 
+/// C `isspace` in the "C" locale (`fscanf` separators): unlike
+/// `u8::is_ascii_whitespace`, it includes `'\v'`.
+fn c_isspace(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
+}
+
 /// Minimal `fscanf` for the `"%d %d %s"` format.
 struct Scanner<'a> {
     buf: &'a [u8],
@@ -568,7 +580,7 @@ struct Scanner<'a> {
 
 impl<'a> Scanner<'a> {
     fn skip_ws(&mut self) {
-        while self.pos < self.buf.len() && self.buf[self.pos].is_ascii_whitespace() {
+        while self.pos < self.buf.len() && c_isspace(self.buf[self.pos]) {
             self.pos += 1;
         }
     }
@@ -606,7 +618,7 @@ impl<'a> Scanner<'a> {
             return Err(true);
         }
         let start = self.pos;
-        while self.pos < self.buf.len() && !self.buf[self.pos].is_ascii_whitespace() {
+        while self.pos < self.buf.len() && !c_isspace(self.buf[self.pos]) {
             self.pos += 1;
         }
         Ok(&self.buf[start..self.pos])
