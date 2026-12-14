@@ -10,15 +10,17 @@
 //! sides. Seeds: `CUDD_DIFFTEST_SALT` (times 1000) is added to every seed.
 //!
 //! The core operations of the sweep include `Op::Tree` (variable group
-//! trees). With a group tree, automatic sifting can loop forever, in C and
-//! in the port alike: seed 308 with salt 77 (`AUDIT5_SEED=308
+//! trees; kind 0 calls `Mtr_MakeGroup` directly on the manager's tree, see
+//! C_DEFECTS CD-089). With such a tree, automatic sifting can loop forever,
+//! in C and in the port alike: seed 308 with salt 77 (`AUDIT5_SEED=308
 //! CUDD_DIFFTEST_SALT=77 ... -- --ignored debug_one_seed`, with
 //! `AUDIT5_DEFECTS=1`) spins in `ddGroupSiftingDown` (cuddGroup.c:1310,
 //! "Find bottom of y group", whose `subtables[].next` cycle never returns
 //! to `y`) inside the `Cudd_bddOr` of step 1138; the Rust side, run first,
 //! hangs at the same step. That is a C defect in the group-tree reordering
-//! code (outside G5), so the sweep replaces `Op::Tree` by
-//! `Op::ReadNodeCount` (the random sequence is unchanged).
+//! code (outside G5; a reproduction of CD-089, not root-caused further),
+//! so the sweep replaces `Op::Tree` by `Op::ReadNodeCount` (the random
+//! sequence is unchanged).
 //!
 //! Second C defect, in G5 itself: when the `h2` recursion of
 //! `BuildConjuncts` (cuddDecomp.c:1881-1889) returns NULL because of a
@@ -26,8 +28,11 @@
 //! time (they were released at lines 1878-1879). Reference counts underflow
 //! (`ref = 4294967295` in `Cudd_DebugCheck`) and live nodes can be freed.
 //! The port reproduces it on purpose (decomp.rs `build_conjuncts`); see
-//! `gen_conj_decomp_double_deref_under_reordering`. The sweep therefore
-//! replaces `Cudd_bddGen{Conj,Disj}Decomp` by `Cudd_bddIter{Conj,Disj}Decomp`.
+//! `gen_conj_decomp_double_deref_under_reordering`. C_DEFECTS CD-044
+//! (failure paths, class entry) lists this site as memory-out only
+//! and unreachable in Rust; a reordering reaches it in both. The sweep
+//! therefore replaces `Cudd_bddGen{Conj,Disj}Decomp` by
+//! `Cudd_bddIter{Conj,Disj}Decomp`.
 
 use std::cell::Cell;
 use std::os::raw::{c_char, c_int, c_uint, c_void};
@@ -206,8 +211,8 @@ extern "C" {
 /// `Cudd_ReadErrorCode == CUDD_NO_ERROR`: a spurious failure. `nextDyn`
 /// can fall below 10 on its own after a reordering with few live nodes.
 ///
-/// The port reproduces it exactly (NULL, NoError, maxReorderings 999,
-/// 0 reorderings).
+/// This is C_DEFECTS CD-012. The port reproduces it exactly (NULL,
+/// NoError, maxReorderings 999, 0 reorderings).
 #[test]
 fn autodyn_below_minsize_spurious_null() {
     const MAX: u32 = 1000;
