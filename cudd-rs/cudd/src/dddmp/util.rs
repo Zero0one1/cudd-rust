@@ -50,7 +50,11 @@ pub fn dddmp_str_array_dup(array: &[Option<String>], n: i32) -> Vec<Option<Strin
 /// with `fscanf("%s")`). Returns `None` (C `NULL`) at end of file.
 #[doc(alias = "DddmpStrArrayRead")]
 pub(crate) fn dddmp_str_array_read(fp: &mut DddmpFile, n: i32) -> Option<Vec<String>> {
-    let mut array = Vec::with_capacity(n.max(0) as usize);
+    let mut array = Vec::new();
+    if array.try_reserve_exact(n.max(0) as usize).is_err() {
+        eprintln!("DddmpStrArrayRead: Error allocating memory");
+        return None;
+    }
     for _ in 0..n {
         match fp.scan_str() {
             Some(buf) => array.push(dddmp_str_dup(&buf)),
@@ -96,7 +100,12 @@ pub fn dddmp_int_array_dup(array: &[i32], n: i32) -> Vec<i32> {
 /// left uninitialized; it is 0 here.
 #[doc(alias = "DddmpIntArrayRead")]
 pub(crate) fn dddmp_int_array_read(fp: &mut DddmpFile, n: i32) -> Option<Vec<i32>> {
-    let mut array = vec![0i32; n.max(0) as usize];
+    let mut array = Vec::new();
+    if array.try_reserve_exact(n.max(0) as usize).is_err() {
+        eprintln!("DddmpIntArrayRead: Error allocating memory");
+        return None;
+    }
+    array.resize(n.max(0) as usize, 0i32);
     for a in array.iter_mut() {
         let (r, v) = fp.scan_int();
         if r == EOF {
