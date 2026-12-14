@@ -1088,6 +1088,20 @@ def compare_phase(prog, wd, argv, meta, label):
                           for v in views})
     else:
         c_variants = 1
+    # Bnet_bddDump (bnet.c:860) allocates inames without initialising the
+    #   entries of variables that are neither inputs nor present states and
+    #   passes them to the dump (heap garbage, or "(null)" from glibc when the
+    #   memory happens to be zero). The port prints "(null)" (documented in
+    #   bnet.rs). Only the dump may differ, and Rust's dump must name such a
+    #   variable.
+    if (prog == "nanotrav" and "-dumpfile" in argv and "-cofest" not in argv
+            and all(p.startswith("dump") for p in problems)):
+        rdump = os.path.join(rdir, "dump.txt")
+        if os.path.exists(rdump):
+            with open(rdump, encoding="latin-1") as f:
+                if "(null)" in f.read():
+                    rec["status"] = "c_bug_uninit_inames"
+                    return rec
     # Known C defects that change what follows (both reruns must agree):
     # - genetic roulette (cuddGenetic.c:882) reads wheel[numvars-1] past the
     #   popsize-entry array when popsize < numvars (-genepop N): rerun with
