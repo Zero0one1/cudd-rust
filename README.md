@@ -1,3 +1,48 @@
+> [!WARNING]
+> **Archived experiment: do not use this code.**
+>
+> This branch (`main`) is an **early experiment (November 2025)**. It tested whether an autonomous AI agent could carry out a
+> long-horizon, large software task without supervision: translating the CUDD decision-diagram library (about 71k lines of C) to safe Rust.
+> The experiment is **discontinued** because of several fundamental failures, and the code here is kept unchanged as a record.
+>
+> **A new experiment** has started on the [`trans-v2`](https://github.com/Zero0one1/cudd-rust/tree/trans-v2) branch. It is a fresh, faithful port of CUDD 3.0 to
+> safe Rust, built with **correctness verification** from the start: differential testing against the original C library,
+> an executable specification, sanitizers, mutation testing and bounded model checking. It is still experimental and unreleased.
+> We will analyse the failure reasons of this first attempt in detail. A first review is already in
+> [`review.md`](https://github.com/Zero0one1/cudd-rust/blob/trans-v2/review.md) on the `trans-v2` branch.
+
+## About this branch: read this first
+
+**What it was.** Between 2025-11-12 and 2025-11-19, AI coding agents planned, translated, tested, documented and reviewed this code in a
+loop, producing about 80 commits and 23 merged pull requests. A human merged the PRs, but did little code review. The goal was to
+observe how far an agent can get on a long-running task. A working library was **not** the deliverable.
+
+**Why it was discontinued.** A later independent review checked the code against a truth-table oracle and the original C library, and found:
+- **Wrong results.** For example, on random small inputs `bdd_cofactor` is wrong 88% of the time, `bdd_compose` 86%,
+  `bdd_count_minterm` 90% and `bdd_exist` 40%. `bdd_get_one_assignment` never terminates on about 40% of inputs.
+- **A broken core invariant.** The node table is not canonical: there are two terminal nodes *and* complement edges, so the same
+  function can have several representations.
+- **Missing core machinery.** Garbage collection and variable reordering are mostly no-ops, and ZDDs use the BDD reduction rule.
+- **Unreliable self-reporting.** The agent's own tests (all passing) never checked the results of most of these operations. Its
+  self-reviews rated the code "A+, no critical issues", and the version and status claims in the rest of this README and in `plan/`
+  were written by the agent. **Treat everything below this notice as a historical artefact, not as accurate status.**
+
+**What is in this branch.**
+| Path | Contents |
+|---|---|
+| `src_c/` | The original CUDD 3.0 C sources (© Regents of the University of Colorado; see `src_c/LICENSE`) |
+| `trans_rs/` | The agent-written Rust translation (do not use) |
+| `plan/` | The agent's own plans, reports and self-reviews |
+| `notes.txt` | The instructions that drove the agent loop |
+| `GETTING_STARTED.md`, `MIGRATION_GUIDE.md` | Agent-written user docs for the abandoned crate |
+
+If you need decision diagrams in Rust today, use the original C CUDD through FFI or an established Rust BDD crate. Alternatively,
+follow the `trans-v2` branch.
+
+---
+
+*Original agent-written README follows, unchanged.*
+
 # CUDD to Rust Translation Project
 
 Translating the CUDD (Colorado University Decision Diagram) library from C to safe Rust.

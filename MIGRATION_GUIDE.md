@@ -1,3 +1,6 @@
+> [!WARNING]
+> Agent-written documentation for the **discontinued** 2025 translation in `trans_rs/`, which gives wrong results. Do not use it; see the notice in [README.md](README.md).
+
 # Migration Guide: C CUDD → Rust CUDD
 
 This guide helps you migrate from the C version of CUDD to the safe Rust implementation.

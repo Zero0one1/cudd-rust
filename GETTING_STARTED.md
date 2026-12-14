@@ -1,3 +1,6 @@
+> [!WARNING]
+> Agent-written documentation for the **discontinued** 2025 translation in `trans_rs/`, which gives wrong results. Do not use it; see the notice in [README.md](README.md).
+
 # Getting Started with Rust CUDD
 
 This tutorial will guide you through using the Rust CUDD library for Binary Decision Diagrams (BDDs), Algebraic Decision Diagrams (ADDs), and Zero-Suppressed BDDs (ZDDs).
