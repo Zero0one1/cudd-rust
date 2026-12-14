@@ -37,3 +37,23 @@ Srandom with 0, negative, INT_MIN, INT_MAX seeds. All equal to C: 8360
 results at default, 83600 at scale 10 for salts 1, 2, 3, 77.
 Dead end: a C segfault in Cudd_DebugCheck came from my test dereferencing
 the (unreferenced) ClassifySupport cubes; fixed in the test.
+
+(Correction: the entry above was written at 2026-12-14T02:55Z, not 03:10Z. From now on headers come from `date -u`.)
+
+## 2026-12-14T03:05Z  agents back; two core-fixes
+
+- Helper agents' results (A: st/mtr/util; B: epd/apa/cuddUtil; C: read,
+  harwell, levelq, init, export; priority and ZDD prints already covered by
+  G1b / AUDITZ).
+- core-fix 26957ab: Mtr_ReadGroups: \v is white space for fscanf, flag token
+  stops at NUL. Test fails before the fix.
+- core-fix 14d16a7: %lf in addRead/Harwell: hex floats and dangling
+  exponents as glibc (probed glibc myself: "0x." = 0, "0x" fails, "0x.p1" = 0
+  leaving "p1", "0xp1" fails). Fuzz test vs glibc: 60k cases x 5 salts.
+- audit7_util out-of-nodes sweep: SubsetWithMaskVars excluded (C uses
+  Cudd_Support/Cudd_Cofactor results unchecked: NULL deref, new C defect);
+  PickArbitraryMinterms failures leave CD-003 key-count noise, same in C and
+  Rust. Two test bugs of mine on the way (ClassifySupport cubes and
+  PickArbitraryMinterms results are returned unreferenced).
+- Documented, not fixed (C UB / exits / misuse / harmless): see PROGRESS
+  Deviations/V-audit7.
