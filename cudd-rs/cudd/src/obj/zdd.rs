@@ -7,8 +7,20 @@ use crate::cudd::cudd_int::{DdManager, DdNode, DD_NON_CONSTANT};
 /// Port of class `ZDD`: a zero-suppressed decision diagram that owns one
 /// reference to its node (`Cudd_RecursiveDerefZdd` on drop).
 ///
+/// A `Zdd` represents a family of sets (a set of subsets) of the manager's ZDD
+/// variables `0..Cudd::read_zdd_size()`, or equivalently a cover (a set of
+/// cubes) for the ZDD cover functions. ZDD variables are separate from BDD
+/// variables; create them with [`Cudd::with_vars`], [`Cudd::zdd_var`] or
+/// [`Cudd::zdd_vars_from_bdd_vars`]. The constants are the empty family
+/// ([`Cudd::zdd_zero`]) and the family `{∅}`
+/// ([`Cudd::zdd_empty_set_family`]); the universe of all subsets of the
+/// variables of level `i` and below is [`Cudd::zdd_one`]. Equal families have
+/// equal `Zdd`s (`==`).
+///
 /// Set operators: `*` and `&` (intersection), `+` and `|` (union), `-`
 /// (difference), plus the assigning forms. `f <= g` is set inclusion.
+///
+/// Errors of the `Result` methods are those listed for [`Bdd`](Bdd#errors).
 pub struct Zdd {
     pub(crate) mgr: Cudd,
     pub(crate) node: DdNode,
@@ -99,7 +111,9 @@ impl Zdd {
         Ok(r)
     }
 
-    /// Port of `ZDD::CountDouble`: [`Zdd::count`] as a double.
+    /// The number of sets in the family, as an `f64` (exact up to 2^53).
+    /// C: `Cudd_zddCountDouble` (C++ `ZDD::CountDouble`); like [`Zdd::count`]
+    /// without the `int` overflow. Fails only when memory runs out.
     #[doc(alias = "ZDD::CountDouble")]
     pub fn count_double(&self) -> Result<f64> {
         let r = self.mgr.with(|dd| dd.zdd_count_double(self.node));
@@ -170,19 +184,63 @@ impl Zdd {
         self.mk(r)
     }
 
-    /// Port of `ZDD::Union`.
+    /// Union of two families: the sets that are in `self` or in `q`.
+    ///
+    /// C: `Cudd_zddUnion` (C++ `ZDD::Union`); the operators are `|` and `+`.
+    /// Errors: see [`Bdd`](Bdd#errors).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::with_vars(0, 3);       // ZDD variables 0, 1, 2
+    /// let e = mgr.zdd_empty_set_family();    // {∅}
+    /// let a = e.change(0)?;                  // {{0}}
+    /// let b = e.change(1)?;                  // {{1}}
+    /// let ab = a.change(1)?;                 // {{0, 1}}
+    /// let u = a.union(&b)?.union(&ab)?;     // {{0}, {1}, {0, 1}}
+    /// assert_eq!(u.count_double()?, 3.0);
+    /// assert!(a.leq(&u) && !u.leq(&a));
+    /// assert!(u.union(&a)? == u);            // idempotent
+    /// assert!(&a | &b == a.union(&b)?);      // the operator form
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "ZDD::Union")]
     pub fn union(&self, q: &Zdd) -> Result<Zdd> {
         self.op2(q, |dd, p, q| dd.zdd_union(p, q))
     }
 
-    /// Port of `ZDD::Intersect`.
+    /// Intersection of two families: the sets that are in both `self` and `q`.
+    ///
+    /// C: `Cudd_zddIntersect` (C++ `ZDD::Intersect`); the operators are `&` and
+    /// `*`. Note that this intersects families, not the sets in them. Errors:
+    /// see [`Bdd`](Bdd#errors).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::with_vars(0, 3);       // ZDD variables 0, 1, 2
+    /// let e = mgr.zdd_empty_set_family();    // {∅}
+    /// let a = e.change(0)?;                  // {{0}}
+    /// let b = e.change(1)?;                  // {{1}}
+    /// let ab = a.change(1)?;                 // {{0, 1}}
+    /// let p = a.union(&b)?;                 // {{0}, {1}}
+    /// let q = b.union(&ab)?;                 // {{1}, {0, 1}}
+    /// assert!(p.intersect(&q)? == b);        // {{1}}
+    /// let none = a.intersect(&ab)?;          // {0} ≠ {0, 1}: empty family
+    /// assert!(none == mgr.zdd_zero());
+    /// assert_eq!(none.count_double()?, 0.0);
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "ZDD::Intersect")]
     pub fn intersect(&self, q: &Zdd) -> Result<Zdd> {
         self.op2(q, |dd, p, q| dd.zdd_intersect(p, q))
     }
 
-    /// Port of `ZDD::Diff`: the sets of `self` that are not in `q`.
+    /// Difference of two families: the sets of `self` that are not in `q`.
+    /// C: `Cudd_zddDiff` (C++ `ZDD::Diff`); the operator is `-`. Errors: see
+    /// [`Bdd`](Bdd#errors).
     #[doc(alias = "ZDD::Diff")]
     pub fn diff(&self, q: &Zdd) -> Result<Zdd> {
         self.op2(q, |dd, p, q| dd.zdd_diff(p, q))
@@ -203,20 +261,23 @@ impl Zdd {
         (r != DD_NON_CONSTANT).then(|| Zdd::wrap(&self.mgr, r))
     }
 
-    /// Port of `ZDD::Subset1`: the sets that contain `var`, with `var`
-    /// removed.
+    /// The sets that contain `var`, with `var` removed (the positive cofactor
+    /// of the family). C: `Cudd_zddSubset1` (C++ `ZDD::Subset1`).
     #[doc(alias = "ZDD::Subset1")]
     pub fn subset1(&self, var: i32) -> Result<Zdd> {
         self.op_var(|dd, p| dd.zdd_subset1(p, var))
     }
 
-    /// Port of `ZDD::Subset0`: the sets that do not contain `var`.
+    /// The sets that do not contain `var` (the negative cofactor of the
+    /// family). C: `Cudd_zddSubset0` (C++ `ZDD::Subset0`).
     #[doc(alias = "ZDD::Subset0")]
     pub fn subset0(&self, var: i32) -> Result<Zdd> {
         self.op_var(|dd, p| dd.zdd_subset0(p, var))
     }
 
-    /// Port of `ZDD::Change`: toggles `var` in every set.
+    /// Toggles `var` in every set: adds it where absent, removes it where
+    /// present. C: `Cudd_zddChange` (C++ `ZDD::Change`). Applied to
+    /// [`Cudd::zdd_empty_set_family`] it builds the singleton `{{var}}`.
     #[doc(alias = "ZDD::Change")]
     pub fn change(&self, var: i32) -> Result<Zdd> {
         self.op_var(|dd, p| dd.zdd_change(p, var))

@@ -12,6 +12,13 @@ use crate::cudd::util_g1::LongDouble;
 /// Port of class `ADD`: an algebraic decision diagram that owns one reference to
 /// its node.
 ///
+/// An `Add` represents a function from assignments of the manager's variables
+/// to `f64` (C's `CUDD_VALUE_TYPE`), with one terminal node per distinct
+/// value. A 0-1 ADD (values 0 and 1 only) represents a Boolean function; convert
+/// with [`Bdd::to_add`] and [`Add::bdd_pattern`]. Equal functions have equal
+/// `Add`s (`==`). Errors of the `Result` methods are those listed for
+/// [`Bdd`](Bdd#errors).
+///
 /// Arithmetic operators: `+` (`Cudd_addPlus`), `*` (`Cudd_addTimes`), binary `-`
 /// (`Cudd_addMinus`), unary `-` (`Cudd_addNegate`). Logical operators on 0-1 ADDs:
 /// `&` (times), `|` (`Cudd_addOr`), `!` (`Cudd_addCmpl`, C++ `~`). `f <= g` is
@@ -97,7 +104,13 @@ impl Add {
         self.op2(cube, |dd, f, c| dd.add_or_abstract(f, c))
     }
 
-    /// Port of `ADD::Plus` (`Cudd_addPlus`).
+    /// Pointwise sum `self + g`.
+    ///
+    /// C: `Cudd_addApply(Cudd_addPlus, f, g)` (C++ `ADD::Plus`); the operator
+    /// is `+`. Errors: see [`Bdd`](Bdd#errors). Other pointwise operators
+    /// ([`Add::times`], [`Add::minus`], [`Add::maximum`], ...) work the same
+    /// way; the C-style [`DdManager::add_apply`] takes the operator as a
+    /// [`DdAop`] value.
     ///
     /// # Examples
     ///
@@ -115,7 +128,29 @@ impl Add {
         self.apply(DdAop::Plus, g)
     }
 
-    /// Port of `ADD::Times` (`Cudd_addTimes`).
+    /// Pointwise product `self · g`. On 0-1 ADDs it is the conjunction.
+    ///
+    /// C: `Cudd_addApply(Cudd_addTimes, f, g)` (C++ `ADD::Times`); the
+    /// operators are `*` and `&`. Errors: see [`Bdd`](Bdd#errors).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.add_var(0)?; // 1 where x = 1, 0 elsewhere
+    /// let y = mgr.add_var(1)?;
+    /// let c = mgr.constant(3.0)?;
+    /// let f = x.times(&c)?;    // 3 where x = 1, else 0
+    /// assert_eq!(f.find_max()?.value(), Some(3.0));
+    /// assert_eq!(f.find_min()?.value(), Some(0.0));
+    /// // On 0-1 ADDs, times is the conjunction.
+    /// let bx = mgr.bdd_var(0)?;
+    /// let by = mgr.bdd_var(1)?;
+    /// assert!(x.times(&y)? == (&bx & &by).to_add()?);
+    /// assert!(mgr.constant(2.0)?.times(&c)? == mgr.constant(6.0)?);
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "ADD::Times")]
     pub fn times(&self, g: &Add) -> Result<Add> {
         self.apply(DdAop::Times, g)
