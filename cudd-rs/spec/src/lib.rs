@@ -40,6 +40,7 @@ pub mod approx;
 pub mod bdd;
 pub mod bdd_util;
 pub mod dddmp;
+pub mod extra;
 pub mod io;
 pub mod mgr;
 pub mod order;

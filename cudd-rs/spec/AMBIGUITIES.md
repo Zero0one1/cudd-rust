@@ -16,10 +16,12 @@ generalized cofactors (`spec::bdd_util`), `A-n` ADD (`spec::add`), `Z-n` ZDD
 (`spec::zdd`), `P-n` approximation, subsetting, clipping, decomposition (`spec::approx`),
 `O-n` variable reordering and the order API (`spec::order`), `D-n` dddmp
 (`spec::dddmp`), `I-n` printing and dumping (`spec::io`), `M-n` manager, limits, hooks,
-parameters (`spec::mgr`). Spec items reference these IDs in their doc comments.
+parameters (`spec::mgr`), `X-n` the remaining documented functions: readers, daVinci,
+zddPrintCover, reordering reports, dddmp prefix/BLIF/SMV, conversion, CNF array load
+(`spec::extra`). Spec items reference these IDs in their doc comments.
 
-Summary: G 3, B 23, U 28, A 27, Z 26, P 15, O 11, D 7, I 10, M 9 entries; 25 of them are
-(at least partly) open.
+Summary: G 3, B 23, U 28, A 27, Z 26, P 15, O 11, D 7, I 10, M 9, X 9 entries; 27 of them
+are (at least partly) open.
 
 ## General conventions (`G-n`)
 
@@ -991,3 +993,59 @@ Sizes below: `DagSize` = `Cudd_DagSize` (counts the constant node); "internal no
 - Issue: the function's name suggests the opposite ("is bound").
 - Spec choice: the doc text: 1 = can be sifted.
 - Status: open, kept as a deviation. C returns the `bindVar` flag (1 after `Cudd_bddBindVar`) (`bdd_var_is_bound`).
+
+## Remaining documented functions (`spec::extra`, IDs X-n)
+
+### X-1. Cudd_addRead / Cudd_bddRead: indices and unlisted entries
+- Doc says: "The first line of the input contains the numbers of rows and columns. ... Each foreground element is described by two integers, i.e., the row and column number, and a real number" and "On output, they hold the numbers of row and column variables actually used by the matrix" (cuddRead.c:91-104).
+- Issue: the doc does not say whether row and column numbers start at 0 or 1, how many variables "actually used" means, or what the ADD is at codes beyond the matrix (`m` not a power of 2).
+- Spec choice: indices from 0; `nx` is the smallest `k` with `2^k >= m` (0 for one row); the background everywhere that is not listed, including codes beyond the matrix.
+- Status: resolved from C code ("row and column numbers start from 0", cuddRead.c:172-176).
+
+### X-2. Cudd_DumpDaVinci: the term format and the edge colours
+- Doc says: "Writes a daVinci file representing the argument BDDs. ... uses a minimal unique subset of the hexadecimal address of a node as name for it." (cuddExport.c:571-577).
+- Issue: the daVinci term syntax is external, and the doc does not say how THEN/ELSE edges and complement arcs are shown.
+- Spec choice: `l(id, n("internal", [a("OBJECT", var), ...], [e("then", ...), e("else", ...)]))`, `n("constant", [a("OBJECT", value)])`, `r(id)` for a repeated node, one root `n("root", ...)` per output; a red edge is complemented (blue THEN, green regular ELSE). The read-back function is compared, not the text.
+- Status: resolved from C code (cuddExport.c:640-650, 1160-1205).
+
+### X-3. Cudd_zddPrintCover: encoding, and covers with redundant cubes
+- Doc says: "Prints a sum of products from a ZDD representing a cover." (cuddZddUtil.c:120).
+- Issue: the cover encoding is documented elsewhere (`Cudd_zddIsop`, `Cudd_MakeBddFromZddCover`: two ZDD variables per BDD variable); the doc does not say what is printed for a set of cubes where one cube contains another (a ZDD node with equal children).
+- Spec choice: ZDD variable 2i is the positive and 2i+1 the negative literal of BDD variable i; one line per cube, one character per BDD variable, value 1, for every set of cubes.
+- Status: partly open. C prints `@` ("should never happen") for a node with equal children (`zdd_print_cover`, deviation).
+
+### X-4. Reordering reports: format and sizes
+- Doc says: `Cudd_StdPreReordHook` "Prints on the manager's stdout reordering method and initial size."; `Cudd_StdPostReordHook` "Prints on the manager's stdout final size and reordering time." (cuddAPI.c:3602, 3694).
+- Issue: the text, the method names and the meaning of "size" are not documented.
+- Spec choice: `<BDD|ZDD> reordering with <method>: from <initial> to ... <final> nodes in <t> sec`, the method names of the C switch (`converging` prefix for the converging variants), sizes as `Cudd_ReadNodeCount` / `Cudd_zddReadNodeCount` before and after.
+- Status: resolved from C code (cuddAPI.c:3611-3720).
+
+### X-5. Enabling or disabling reporting twice
+- Doc says: "Enables reporting of reordering stats. ... Installs functions in the pre-reordering and post-reordering hooks." (cuddAPI.c:3726-3731); `Cudd_ReorderingReporting` "Returns 1 if reporting of reordering stats is enabled" (cuddAPI.c:3778).
+- Issue: a second enable installs nothing new (`Cudd_AddHook` returns 2 for a hook already present) and a disable without enable fails; the doc is silent on both.
+- Spec choice: only alternating sequences starting with enable are checked; the last call decides the state.
+- Status: resolved from C code (cuddAPI.c:3736-3790, Cudd_AddHook).
+
+### X-6. Default names of the dddmp prefix, BLIF and SMV stores
+- Doc says: "If the argument inputNames is non-null, it is assumed to hold the pointers to the names of the inputs. Similarly for outputNames." (dddmpStoreMisc.c:467-469).
+- Issue: the names used without them are not documented.
+- Spec choice: `inNode<i>` for variable index i, `outNode<i>` for root i.
+- Status: resolved from C code (dddmpStoreMisc.c:549, 571).
+
+### X-7. The prefix notation
+- Doc says: "(OR f (AND v T) (AND (NOT v) E)) ... Comments (COMMENT) are added at the beginning ... A buffer (BUF) is add on the output to cope with complemented functions." (dddmpStoreMisc.c:470-479).
+- Issue: constants are not described.
+- Spec choice: `vss` is 0 and `vdd` is 1 (`(OR node vss vdd)` for the constant 1); `(AND f a b)` and `(OR f a b)` define `f`.
+- Status: resolved from C code (dddmpStoreMisc.c:745-765).
+
+### X-8. "SMV notation"
+- Doc says: "Writes a dump file representing the argument BDD in a SMV notation." (dddmpStoreMisc.c:1167-1168).
+- Issue: SMV requires every `DEFINE` assignment to end with `;`; C writes `;` only after the constant's definition.
+- Spec choice: the expressions are read back leniently (`dddmp_store_smv`), and the terminator is checked separately (`dddmp_store_smv@syntax`).
+- Status: open, kept as a deviation (`dddmp_store_smv@syntax`).
+
+### X-9. Dddmp_Text2Bin / Dddmp_Bin2Text
+- Doc says: "Converts from ASCII to binary format. A BDD array is loaded and and stored to the target file." (dddmpConvert.c:66-69).
+- Issue: variable matching and the header of the result are not documented.
+- Spec choice: loading the result by IDs gives the stored roots in order, and the header names the target mode (`.mode B` / `.mode A`).
+- Status: resolved from C code (dddmpConvert.c:88-104: MATCHIDS load, `DDDMP_VARIDS` store).
