@@ -50,3 +50,12 @@ Where I am: see the last entry.
   thread only, thread ids restart per process, so concurrent rust_port processes shared
   target/spec-vs-c-files/c-in-t2 etc. Harness bug; fix: pid in the name (to commit after
   verification).
+
+## 2026-12-14 04:58 UTC rounds 2-3 done; wrap-up
+- Round 2: reruns 217/217; 30 salts 928/930 (F5: concurrent rust_port shared scratch files,
+  fixed 2d4ae3f); checked build (overflow + debug assertions) 10 salts 310/310.
+- Manager add-on: keys - dead -> check_counters_soft in g3 odd seeds, g1a ADD restrict, g4a
+  (CheckZeroRef inline): 39c1d4e. Round 3 (final branch) 397/398, the 1 = known F1 abort; the
+  g1a ADD tests at that salt pass individually. No strict-rule finding.
+- No port bug found; no core-fix. 0 timeouts over 2940 runs.
+- Report verif-sweep/REPORT.md. Remaining: workspace test gate, cargo clean.
