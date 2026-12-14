@@ -1,0 +1,630 @@
+# C defects of CUDD 3.0.0, round 2: re-verification of the late-audit candidates
+
+This file holds the round-2 results of the defect agent. They are to be folded into `C_DEFECTS.md`.
+
+- **What was checked:** the 26 provisional candidates CD-122 to CD-147 of SYNTH's addendum (`trans-v2-synth`, "Addendum:
+  late-audit candidates"). Each was checked against the C source and the reference libcudd with a standalone reproducer,
+  using the same standard as CD-001 to CD-121.
+- **Duplicate checks:**
+  - each candidate against the round-1 catalogue;
+  - the 14 C-side items of STRESS item by item (SYNTH had only mapped them by reading);
+  - AUDITC2's second trigger of CD-087.
+- **New IDs:** STRESS gave four new candidates, CD-148 to CD-151. These IDs continue SYNTH's numbering and are
+  provisional until the fold.
+
+Date: 2026-12-14 (04:40-05:40 UTC). Branch `trans-v2-defects2`, from trans-v2 4cec0b9.
+
+## Reproducing
+
+```
+CD_OUT=/path/to/scratch cudd-rs/c_defects/run_all.sh cd12 cd13 cd14 cd15 cd044b cd086b cd087b
+c_defects/build-c-debug.sh OUT && CUDD_DEBUG_PREFIX=OUT cudd-rs/c_defects/run_all.sh cd136   # DD_DEBUG build
+```
+
+**run_all.sh changes:**
+- **New `debug` build kind:** it links the `-DDD_DEBUG` library built by `c_defects/build-c-debug.sh`. When
+  `CUDD_DEBUG_PREFIX` is unset, those reproducers are skipped.
+- **Last run:** 32 passed, 0 failed, 2 skipped. The two skipped reproducers are the not-reproduced probes CD-148 and
+  CD-150, kept as evidence.
+
+**Dependencies:**
+- **valgrind:** some reproducers drive the C nanotrav, testcudd or testdddmp binaries of `.temp/cbuild` under it
+  (CD-137, CD-141, CD-142 b, CD-143).
+- **Sanitizer build:** memory-error reproducers use `.temp/cinstall-san`.
+
+**Pinning tests of the port:** 20 new tests, all passing with no warnings:
+- `cudd/tests/c_defects_r2_f1.rs` (8);
+- `cudd/tests/c_defects_r2_f2.rs` (3);
+- `cudd/tests/c_defects_r2_f4.rs` (2);
+- `ctests/tests/c_defects_r2_f3.rs` (3);
+- `nanotrav/tests/c_defects_r2_f3.rs` (4).
+
+Other entries cite existing tests: on trans-v2 by path, on unmerged branches marked "(unmerged)".
+
+## Counts
+
+**SYNTH's 26 candidates (CD-122 to CD-147):**
+- **24 VERIFIED.**
+- **1 DUPLICATE:** CD-131 is CD-130's rule applied to the root.
+- **1 REFUTED:** CD-140's use after free is not real, because `FREE` sets the pointer to NULL. Its memset-before-NULL-check
+  part is SOURCE-ONLY.
+- **0 not reached.**
+- **Sub-items:**
+  - CD-124 (c) is refuted as a C defect: it is a port-only CNF-id truncation.
+  - CD-124 (a) is re-scoped: an unknown `.mode` byte makes C call `cuddRef(NULL)`. Signedness was not the issue.
+  - CD-142 (d) was not reproduced: the read stays inside the array.
+
+**STRESS's 14 C-side items:**
+- 10 are duplicates of catalogued defects. Of these, CD-044 (two sites), CD-086 and CD-087 now have extra reproducers.
+- 2 are new and verified: CD-149 (`Cudd_addResidue` leaks `var`) and CD-151 (LCache one-key resize uses the wrong hash).
+- 2 are new but not reproduced: CD-148 and CD-150.
+- SYNTH's mapping was right except for one row: the NonSimCompose-reordering item is not CD-145, which is a leak. It is
+  CD-148, and STRESS's crash there is CD-046.
+
+**AUDITC2's vetoing pre-GC hook:** a duplicate of CD-087, now with a reproducer (SIGSEGV).
+
+**Severity of the 26 verified new defects** (24 from SYNTH plus CD-149 and CD-151): 0 high, 5 medium, 21 low.
+- Medium: CD-122, CD-126, CD-130, CD-132 and CD-135.
+- Low: mostly misuse, failure paths, test programs and nanotrav.
+
+**Corrections to the candidates:**
+- **CD-124 (a):** the real defect is that unknown modes are accepted and the loader then calls `cuddRef(NULL)`.
+- **CD-130:** the ZDD-sifting hang that AUDITZ reported does not happen in the minimal scenario. The stale `low` and the
+  split FIXED group do.
+- **CD-133:** for 29 variables the overflow is caught by UBSan, then the out-of-memory handler exits. For 30 to 32
+  variables the size wraps to a positive, too-small allocation.
+- **CD-134:** `Cudd_SetZddTree` has the same use after free.
+- **CD-044:** its `cuddConjunctsAux` site is in fact `BuildConjuncts`.
+
+## Summary table
+
+| ID | Title | C location | Category | Severity | Verdict (round 2) | Port | Reproducer |
+|---|---|---|---|---|---|---|---|
+| [CD-122](#cd-122) | Dddmp load with DDDMP_VAR_MATCHPERMIDS into a manager with fewer levels writes invconvertids[-1] | `src_c/dddmp/dddmpLoad.c:733-736` | memory safety | medium | VERIFIED | defined behaviour for UB | `cd122_dddmp_matchpermids_smaller.c` |
+| [CD-123](#cd-123) | SubsetShortPaths / SupersetShortPaths write past pathLengthArray when numVars is below a path length | `src_c/cudd/cuddSubsetSP.c:315` | memory safety | low | VERIFIED | defined behaviour for UB | `cd123_shortpaths_numvars_small.c` |
+| [CD-124](#cd-124) | dddmp loaders: unknown `.mode` byte dereferences a NULL root; CNF clause buffer overflow (the CNF-id item is port-only) | `(a) `src_c/dddmp/dddmpLoad.c:1316`` | memory safety | low | VERIFIED (a, b); REFUTED (c, port-only) | fixed in the port | `cd124_dddmp_unknown_mode.c, cd124_dddmp_cnf_clause_buffer.c` |
+| [CD-125](#cd-125) | Cudd_Init never initialises dd->hooks: Cudd_ReadApplicationHook on a fresh manager returns heap garbage | `src_c/cudd/cuddTable.c:348` | memory safety | low | VERIFIED | fixed in the port | `cd125_init_hooks_uninitialised.c` |
+| [CD-126](#cd-126) | Cudd_SolveEqn leaks the partial solutions G[j] when the recursion fails (retried after a reordering) | `src_c/cudd/cuddSolve.c:222-289` | ref leak | medium | VERIFIED | kept faithful | `cd126_solveeqn_leak_reorder.c` |
+| [CD-127](#cd-127) | Cudd_SubsetWithMaskVars: unchecked NULL from Cudd_Cofactor/Cudd_Support (SIGSEGV); weight[] overflow with more mask variables than manager variables | `src_c/cudd/cuddUtil.c:1701-1702` | crash | low | VERIFIED | fixed in the port | `cd127_subsetmask_unchecked.c` |
+| [CD-128](#cd-128) | Cudd_ApaPrintExponential drops the leading digit when rounding carries past it (9999999 prints "e+06") | `src_c/cudd/cuddApa.c:713-722` | wrong result | low | VERIFIED | kept faithful | `cd128_apa_exponential_carry.c` |
+| [CD-129](#cd-129) | Mtr_MakeGroup for an existing group nests a duplicate group instead of returning it | `src_c/mtr/mtrGroup.c:203-207` | doc mismatch | low | VERIFIED | kept faithful | `c_defects/repro/cd129_mtr_makegroup_duplicate.c` |
+| [CD-130](#cd-130) | bddFixTree (after ZDD reordering with BDD realignment) sets group lows from the creation index: stale tree, root past the last level, next BDD sifting splits groups | `src_c/cudd/cuddReorder.c:1946-1964` | wrong result | medium | VERIFIED | kept faithful | `c_defects/repro/cd130_bdd_fix_tree_stale_low.c` |
+| [CD-131](#cd-131) | (duplicate of CD-130) bddFixTree/zddFixTree recompute the root's low: root above level 0 and past size, Cudd_PrintGroupedOrder reads invperm out of range | `src_c/cudd/cuddReorder.c:1946-1964` | memory safety | low | DUPLICATE of CD-130 | trans-v2: the port panics on the index in `Cudd_PrintGroupedOrder` | `c_defects/repro/cd130_bdd_fix_tree_stale_low.c` |
+| [CD-132](#cd-132) | RANDOM, ANNEALING and GENETIC reordering loop forever on a one-level range; RANDOM_PIVOT swaps a non-existent level | `src_c/cudd/cuddReorder.c:609-612` | crash | medium | VERIFIED | kept faithful | `c_defects/repro/cd132_one_level_range_random_hang.c` |
+| [CD-133](#cd-133) | cuddExact getMatrix: cols * rows overflows int for 29 or more variables | `src_c/cudd/cuddExact.c:411` | UB | low | VERIFIED | trans-v2: panics on the overflow in debug builds, tries a ~10 GB allocation in release | `c_defects/repro/cd133_exact_matrix_size_overflow.c` |
+| [CD-134](#cd-134) | Cudd_SetTree(dd, Cudd_ReadTree(dd)) frees the tree it then keeps (use after free); same in Cudd_SetZddTree | `src_c/cudd/cuddAPI.c:2399-2405` | memory safety | low | VERIFIED | defined behaviour for UB | `c_defects/repro/cd134_settree_same_tree_uaf.c` |
+| [CD-135](#cd-135) | Cudd_EpdCountMinterm / Cudd_EpdPrintMinterm of an ADD with a background (zero) leaf abort in EpdMultiply | `src_c/cudd/cuddUtil.c:3637-3653` | crash | medium | VERIFIED | fixed in the port on trans-v2-cov | `cd135_epd_minterm_zero_leaf.c` |
+| [CD-136](#cd-136) | DD_DEBUG assertion keys - isolated == size of ddPermuteWindow3/4 fails after linear sifting | `src_c/cudd/cuddWindow.c:396-398` | accounting | low | VERIFIED (-DDD_DEBUG build) | trans-v2: kept as `debug_assert!` | `c_defects/repro/cd136_window3_debug_assert_after_linear.c` |
+| [CD-137](#cd-137) | nanotrav Ntr_getStateCube uses uninitialised sink-state characters for an empty or short sink file | `src_c/nanotrav/ntr.c:1469-1474` | memory safety | low | VERIFIED | defined behaviour for UB | `cd137_nanotrav_getstatecube_uninit.c` |
+| [CD-138](#cd-138) | nanotrav Bellman-Ford shortest paths stop one round early and report a spurious "Negative cycle" | `src_c/nanotrav/ntrShort.c:303-305` | wrong result | low | VERIFIED | kept faithful | `cd138_nanotrav_bellman_bound.c` |
+| [CD-139](#cd-139) | nanotrav Bnet_bddDump writes past its outputs array when a latch input is also a primary output | `src_c/nanotrav/bnet.c:856-860` | memory safety | low | VERIFIED | defined behaviour for UB | `cd139_nanotrav_bdddump_outputs_overflow.c` |
+| [CD-140](#cd-140) | nanotrav Bnet_ReadNetwork: read of the freed savestring (refuted); memset before the NULL check (source-only) | `src_c/nanotrav/bnet.c:405` | memory safety | low | REFUTED (use after free); SOURCE-ONLY (memset of a NULL ALLOC) | n/a for the refuted part | `cd140_nanotrav_readnetwork_savestring.c` |
+| [CD-141](#cd-141) | nanotrav -f <options file> leaves argv[0] of the new argument vector uninitialised and prints it | `src_c/nanotrav/main.c:1066-1067` | UB | low | VERIFIED | defined behaviour for UB | `cd141_nanotrav_optfile_argv0.c` |
+| [CD-142](#cd-142) | testcudd: -d - closes stdout; uninitialised m/n after a failed read; Cudd_Ref(NULL) in testHamming (testXor item not reproduced) | `src_c/cudd/testcudd.c:609-611` | crash | low | VERIFIED (a, b, c); NOT REPRODUCED (d) | Rust testcudd: | `cd142_testcudd_defects.c` |
+| [CD-143](#cd-143) | testdddmp "bc": unchecked sscanf("%d-%d") leaves vi0/vi1 uninitialised and sizes an allocation with them | `src_c/dddmp/testdddmp.c:572-573` | UB | low | VERIFIED | the testdddmp port | `cd143_testdddmp_sscanf_uninit.c` |
+| [CD-144](#cd-144) | Cudd_bddConstrainDecomp leaks the components already computed when the decomposition fails | `src_c/cudd/cuddGenCof.c:362-368` | ref leak | low | VERIFIED | kept faithful | `cd144_constraindecomp_failure_leak.c` |
+| [CD-145](#cd-145) | Cudd_addNonSimCompose leaks the cube when building the replacement relation fails | `src_c/cudd/cuddCompose.c:698-711` | ref leak | low | VERIFIED | kept faithful | `cd145_nonsimcompose_failure_leak.c` |
+| [CD-146](#cd-146) | cuddAddIteRecur takes cuddT/cuddE of a constant condition that is not 0 or 1 | `src_c/cudd/cuddAddIte.c:484-486` | memory safety | low | VERIFIED | defined behaviour for UB | `cd146_addite_nonbinary_condition.c` |
+| [CD-147](#cd-147) | Cudd_bddSetPairIndex does not check pairIndex; lazy sifting then reads perm[pairIndex] out of bounds | `src_c/cudd/cuddAPI.c:4462-4471` | memory safety | low | VERIFIED | defined behaviour for UB | `cd147_setpairindex_unchecked.c` |
+| [CD-148](#cd-148) | cuddAddNonSimComposeRecur calls Cudd_addIthVar, whose retry loop absorbs a reordering (suspected) | `src_c/cudd/cuddCompose.c:1494` | wrong result | low | NOT REPRODUCED | see entry | - |
+| [CD-149](#cd-149) | Cudd_addResidue does not release its projection function when Cudd_addIte fails | `src_c/cudd/cuddAddWalsh.c:213-224` | ref leak | low | VERIFIED | kept faithful | `cd149_addresidue_failure_leaks_var.c` |
+| [CD-150](#cd-150) | Cudd_DumpDDcal computes its address mask before Cudd_VectorSupport, which can reorder (suspected name collisions) | `src_c/cudd/cuddExport.c:745-771` | nondeterminism | low | NOT REPRODUCED | n/a | - |
+| [CD-151](#cd-151) | One-key local hash tables lose entries on resize (rehash uses ddLCHash2(k,k), lookups use ddLCHash1(k)) | `src_c/cudd/cuddLCache.c:1346` | accounting | low | VERIFIED | kept faithful | `cd151_lcache_resize_onekey_hash.c` |
+
+## STRESS's C-side items
+
+Source: `trans-v2-stress:cudd-rs/journal/stress.md` "Findings" (14 rows) and PROGRESS "V-stress".
+SYNTH's mapping was a reading only; each row below was checked against the C source and, where noted, re-run.
+
+| # | STRESS item | Verdict | CD id | Evidence |
+|---|---|---|---|---|
+| 1 | GC veto inside reordering (`ddReorderPreprocess`, cuddReorder.c:1783) | DUPLICATE (verified) | CD-087 | same unchecked `cuddGarbageCollect`; new reproducer `cd087b_gc_veto_inside_reordering.c`: SIGSEGV with a vetoing pre-GC hook, control clean. SYNTH's mapping correct |
+| 2 | `Cudd_addResidue` leaks var (cuddAddWalsh.c:215-224) | NEW, VERIFIED | CD-149 | `cd149_addresidue_failure_leaks_var.c`: 103 of 106 injected failures leak 1 reference. Not CD-048 (TC bug) |
+| 3 | `addWalshInt` u/t typo (cuddAddWalsh.c:357-365) | DUPLICATE (now reproduced) | CD-044 | `cd044b_failure_paths_fault_injection.c` (a): 2 SIGSEGV in 15 injected failures |
+| 4 | `Cudd_SolveEqn` leaks G[j] on retry (cuddSolve.c:122-125) | DUPLICATE | CD-126 | same leak as AUDIT6 (verified by fork r2f1, `cd126_solveeqn_leak_reorder.c`) |
+| 5 | addMinus/negate reordering (dead counter underflow) | DUPLICATE | CD-045 | same site cuddAddApply.c:318; round-1 reproducer `cd045_addapply_terminal_null.c` (SIGSEGV) |
+| 6 | `cuddAddPermuteRecur` leak (cuddCompose.c:1077) | DUPLICATE | CD-058 | same site and mechanism |
+| 7 | NonSimCompose swallows reordering (Cudd_addIthVar inside the recursion, cuddCompose.c:1494) | NOT REPRODUCED (new candidate) | CD-148 | mechanism real in the source; 82 runs with a reordering inside the call stayed correct. STRESS's C crash is explained by CD-046: a probe without the lastsub guard crashed 64/150 only because sifting moved an unsubstituted variable above a substituted one. Not CD-145 (leak) |
+| 8 | Squeeze NULL (cuddGenCof.c ~2063/2086) | DUPLICATE | CD-044 | same c-remap sites; not re-run here (round-1 probe with autodyn did not reach it; STRESS reached it under linear sifting via SupersetCompress) |
+| 9 | CharToVect clean-up (cuddGenCof.c:502-504) | DUPLICATE | CD-035 | same site; round-1 reproducer crashes C |
+| 10 | DumpDDcal mask (cuddExport.c:745-759 before :771) | NOT REPRODUCED (new candidate) | CD-150 | ordering defect real; 121 runs with a reordering inside the dump, 0 name collisions |
+| 11 | BuildConjuncts double deref (cuddDecomp.c:1881-1886) | DUPLICATE (now reproduced) | CD-044 | `cd044b` (b): 6 SIGSEGV + 104 corrupt managers in 436 injected failures of `Cudd_bddGenConjDecomp`. CD-044 names the function wrongly (cuddConjunctsAux; it is BuildConjuncts) |
+| 12 | `cuddUniqueConst` key drift (cuddTable.c:1570-1574) | DUPLICATE | CD-003 | same site |
+| 13 | LCache one-key resize hash (cuddLCache.c:1346) | NEW, VERIFIED | CD-151 | `cd151_lcache_resize_onekey_hash.c`: 128 of 200 entries not found after resizes |
+| 14 | Linear-sifting preconditions | DUPLICATE root cause (verified) | CD-086 | `cd086b_linear_sifting_projection_functions.c`: `Cudd_bddIthVar(3)`, `(4)` are not variable nodes after LINEAR (DagSize 3). Extend CD-086 |
+
+Quirks listed by STRESS (not separate defects):
+- autodyn with fewer than 10 live nodes returns NULL without an error code: CD-012;
+- a vetoed reordering does the same (`reordered = 2`, cuddTable.c:1201): same NULL-without-error behaviour as CD-012, a second trigger;
+- `Cudd_BddToAdd` never calls the timeout handler (cuddBridge.c:318): minor inconsistency, not catalogued.
+
+Summary: 14 items -> 2 new verified (CD-149, CD-151), 2 new candidates not reproduced (CD-148, CD-150),
+10 duplicates (CD-003, CD-035, CD-044 x3, CD-045, CD-058, CD-086, CD-087, CD-126), of which CD-044 (two sites),
+CD-086 and CD-087 got new reproducers. SYNTH's "likely duplicates" were all correct except that NonSimCompose's
+reordering item is not CD-145 (CD-145 is a leak).
+
+## Additions to round-1 entries
+
+**CD-087 — second trigger: a vetoing pre-GC hook (AUDITC2, STRESS).** Verdict: DUPLICATE of CD-087 (same root
+cause: `ddReorderPreprocess`, cuddReorder.c:1783, and also cuddReorder.c:1227, cuddZddReord.c:340/1343, ignore a
+failed `cuddGarbageCollect`; here it fails because a pre-GC hook returns 0, cuddTable.c:769-772). Reproducer
+`c_defects/repro/cd087b_gc_veto_inside_reordering.c` (plain): 10 variables, 5081 dead of 5301 keys, a pre-GC hook
+returning 0, `Cudd_ReduceHeap(SIFT)`. Control (no hook): `Cudd_ReduceHeap(SIFT) -> 1, keys 215 dead 0`, DebugCheck 0.
+With the veto: the child is `killed by signal 11 (Segmentation fault)` inside the reordering. AUDITC2 saw C's result
+vary between runs (472 vs 496 keys; address-dependent). Port: kept faithful; pinned by
+`trans-v2-stress:cudd-rs/difftest/tests/stress_hooks.rs::c_bug_gc_veto_inside_reordering` (unmerged);
+`trans-v2-auditc2:cudd-rs/difftest/tests/audit_core_c2.rs` does not compare it (address-dependent).
+
+**CD-086 — second consequence: linear sifting breaks "variable" preconditions (STRESS "linear-sifting
+preconditions").** Verdict: DUPLICATE of CD-086 (same root cause: `cuddLinearInPlace` rewrites the projection
+functions `dd->vars[i]`). Reproducer `c_defects/repro/cd086b_linear_sifting_projection_functions.c` (plain): after
+`Cudd_ReduceHeap(LINEAR)` on h = (x0^x3)(x1^x4) + x2x5, `Cudd_bddIthVar(3)` and `Cudd_bddIthVar(4)` have
+`Cudd_bddIsVar = 0, DagSize = 3`. Every function that expects a variable or a cube of variables from
+`Cudd_bddIthVar` then gets an XOR: STRESS lists `Cudd_Support` (its "does not reorder" comment), SubsetWithMaskVars
+(cuddUtil.c:1719), SolveEqn (cuddSolve.c:213, out of bounds; the port panics on a bounds check in solve.rs),
+MaximallyExpand, and SplitSet (`mintermsFromUniverse` recurses until the stack overflows, cuddSplit.c:564). Suggest
+renaming CD-086 to "Linear sifting rewrites the projection functions" with both consequences.
+
+**CD-044 — two sites now reproduced by fault injection (STRESS: addWalshInt u/t typo; BuildConjuncts double
+deref).** Verdict: DUPLICATE of CD-044 (status can move from SOURCE-ONLY to partly VERIFIED). Reproducer
+`c_defects/repro/cd044b_failure_paths_fault_injection.c` (plain; free list cut to k nodes + termination callback,
+one child per k): (a) `Cudd_addWalsh(x, y, 4)`: `15 failing calls, 2 crashed` (SIGSEGV at k = 8; DebugCheck errors
+after a failed ADD call are not counted because CD-003 also causes them); (b) `Cudd_bddGenConjDecomp` on a random
+10-variable f: `436 failing calls, 6 crashed, 104 left DebugCheck errors` ("live node has dead children", ref
+count errors), consistent with the double deref of `factorsNv->g` / `factorsNnv->h` (other failure paths of
+cuddDecomp.c may contribute). Correction to CD-044's text: the site cuddDecomp.c:1882-1892 is in `BuildConjuncts`
+(called by cuddConjunctsAux), not in cuddConjunctsAux itself. Port: fixed in the port for Walsh; the BuildConjuncts
+double deref kept; `difftest/tests/fault_injection.rs` (trans-v2).
+
+## Detailed entries
+
+<a id="cd-122"></a>
+
+### CD-122: Dddmp load with DDDMP_VAR_MATCHPERMIDS into a manager with fewer levels writes invconvertids[-1]
+
+- **C location:** `src_c/dddmp/dddmpLoad.c:733-736` (`convertids[..] = Cudd_ReadInvPerm(ddMgr, Hdr->permids[i])`, -1 not checked), `:859-861` (`invconvertids[convertids[i]] = i`)
+- **Category / severity:** memory safety / medium
+- **Status:** VERIFIED — `c_defects/repro/cd122_dddmp_matchpermids_smaller.c` (san)
+- **Verdict (round 2):** VERIFIED (new; not covered by CD-107, which is about ids read from the file: here the file is valid and the manager is smaller)
+- **Found by:** AUDIT5 (trans-v2-audit5 journal, finding 4; `difftest/tests/audit5_g6.rs` avoids the case)
+- **Trigger:** f = x3 stored in text mode from a 4-variable manager, loaded with `DDDMP_VAR_MATCHPERMIDS` into a 2-variable manager
+- **Expected:** the load fails cleanly (or creates the missing levels); no access outside `invconvertids`
+- **Actual (libcudd 3.0.0, 2026-12-14):** `AddressSanitizer: heap-buffer-overflow ... WRITE of size 4 ... in DddmpCuddDdArrayLoad dddmpLoad.c:860`, 4 bytes before the `invconvertids` block (`Cudd_ReadInvPerm(dd, 3)` = -1)
+- **Port:** defined behaviour for UB: the port panics on the index (`index out of bounds`, cudd/src/dddmp/load.rs:550); pinned by `cudd/tests/c_defects_r2_f1.rs::cd122_matchpermids_into_smaller_manager_panics`
+- **Suggested fix:** check `Cudd_ReadInvPerm` for -1 and fail with "variable position not in manager" (or create the levels)
+
+<a id="cd-123"></a>
+
+### CD-123: SubsetShortPaths / SupersetShortPaths write past pathLengthArray when numVars is below a path length
+
+- **C location:** `src_c/cudd/cuddSubsetSP.c:315` (`ALLOC(unsigned int, numVars+1)`), `:936-945` (`CreateBotDist`: `pathLengthArray[len]++/--`); doc `:170-174`
+- **Category / severity:** memory safety / low
+- **Status:** VERIFIED — `c_defects/repro/cd123_shortpaths_numvars_small.c` (san)
+- **Verdict (round 2):** VERIFIED (new; CD-090/CD-091 are different ShortPaths bugs). Caller error in the sense of spec P-3 (numVars below the support size), but the doc only says numVars "should be as close as possible to the size of the support"
+- **Found by:** AUDIT5 (trans-v2-audit5 journal, finding 4); V-panic listed the same precondition for the obj layer
+- **Trigger:** f = x0 & x1 & ... & x7 (one path of length 8), `Cudd_SubsetShortPaths(dd, f, 2, 4, 0)`
+- **Expected:** a subset of f, or NULL with an error code; no out-of-bounds access
+- **Actual (libcudd 3.0.0, 2026-12-14):** `AddressSanitizer: heap-buffer-overflow ... READ of size 4 ... in CreateBotDist cuddSubsetSP.c:945` (array of 3 entries indexed by path lengths up to 8)
+- **Port:** defined behaviour for UB: the port panics on the index (cudd/src/cudd/subset_sp.rs:495); the obj layer rejects such num_vars (trans-v2-panic, unmerged); pinned by `cudd/tests/c_defects_r2_f1.rs::cd123_short_paths_num_vars_below_path_length_panics`
+- **Suggested fix:** size the array by the support size (or `max(numVars, Cudd_SupportSize(f))`) or return NULL with CUDD_INVALID_ARG
+
+<a id="cd-124"></a>
+
+### CD-124: dddmp loaders: unknown `.mode` byte dereferences a NULL root; CNF clause buffer overflow (the CNF-id item is port-only)
+
+- **C location:** (a) `src_c/dddmp/dddmpLoad.c:1316` (`Hdr->mode = buf[0]`, unchecked), `:890` (`switch (mode)` without default), `:1108` (`cuddRef` of the NULL root); (b) `src_c/dddmp/dddmpLoadCnf.c:802` (`clause = DDDMP_ALLOC(int, 2*Hdr->nVarsCnf+1)`), `:832` (`clause[j++] = var`, no bound)
+- **Category / severity:** memory safety / low
+- **Status:** (a) VERIFIED — `c_defects/repro/cd124_dddmp_unknown_mode.c` (plain); (b) VERIFIED — `c_defects/repro/cd124_dddmp_cnf_clause_buffer.c` (san); (c) REFUTED as a C defect
+- **Verdict (round 2):** split into three sub-items. (a) `.mode` "character signedness": the signedness is irrelevant; the real C defect is that any `.mode` other than `A`/`B` is accepted with DDDMP_MODE_DEFAULT and crashes the loader: VERIFIED (re-scoped). (b) CNF clause buffer: VERIFIED (same class as CD-107, "loaders trust the file", but a different site). (c) CNF ids >= 2^30 losing the top bit: REFUTED as a C defect, it is port-only (the port packs `id << 1` into a `u32` handle field, cudd/src/dddmp/node_cnf.rs:132/155; C keeps it in a pointer-sized field)
+- **Found by:** AUDIT5 (SYNTH summary of its dddmp notes); re-scoped here
+- **Trigger:** (a) store f = x0 & x2 in text mode, change `.mode A` to `.mode X` (or byte 0xC1), load with DDDMP_MODE_DEFAULT; (b) a CNF file with header `p cnf 1 1` and the clause `1 1 1 1 1 0` loaded with `Dddmp_cuddBddLoadCnf` (Dddmp_Assert is compiled out without DDDMP_DEBUG)
+- **Expected:** (a) the load fails ("unknown mode"); (b) the clause is read (duplicate literals are legal DIMACS) or the file is rejected
+- **Actual (libcudd 3.0.0, 2026-12-14):** (a) `.mode byte 0x58: child killed by signal 11`, same for 0xc1 (ASan: `SEGV ... dddmpLoad.c:1108`, UBSan: member access within null pointer); (b) `AddressSanitizer: heap-buffer-overflow ... in DddmpReadCnfClauses dddmpLoadCnf.c:833`
+- **Port:** (a) fixed in the port: the load returns `None`, pinned by `cudd/tests/c_defects_r2_f1.rs::cd124_unknown_mode_byte_fails_the_load`; (b) fixed in the port (the clause vector grows), pinned by `cudd/tests/c_defects_r2_f1.rs::cd124_cnf_clause_with_repeated_literals_loads`; (c) port-only limit, not pinned here
+- **Suggested fix:** (a) reject a header mode other than A/B; (b) bound `j` by the buffer size (or grow it)
+
+<a id="cd-125"></a>
+
+### CD-125: Cudd_Init never initialises dd->hooks: Cudd_ReadApplicationHook on a fresh manager returns heap garbage
+
+- **C location:** `src_c/cudd/cuddTable.c:348` (`unique = ALLOC(DdManager,1)`, `hooks` never set; no other assignment than `Cudd_SetApplicationHook`), `src_c/cudd/cuddAPI.c:3945`
+- **Category / severity:** memory safety / low
+- **Status:** VERIFIED — `c_defects/repro/cd125_init_hooks_uninitialised.c` (plain)
+- **Verdict (round 2):** VERIFIED (new)
+- **Found by:** AUDIT6 (trans-v2-audit6, valgrind on `capi/ctests/t_audit6.c`)
+- **Trigger:** fill a freed heap block of `sizeof(DdManager)` (1056) bytes with 0xA5, then `Cudd_Init` (glibc returns the same block) and `Cudd_ReadApplicationHook`
+- **Expected:** NULL (no hook has been set)
+- **Actual (libcudd 3.0.0, 2026-12-14):** `Cudd_ReadApplicationHook(fresh manager) = 0xa5a5a5a5a5a5a5a5`; valgrind on a plain Cudd_Init + read reports "Conditional jump or move depends on uninitialised value(s)"
+- **Port:** fixed in the port (the hook is an `Option`, `None` at creation; the C ABI shim returns NULL); pinned by `cudd/tests/c_defects_r2_f1.rs::cd125_fresh_manager_has_no_application_hook` and `trans-v2-audit6:cudd-rs/capi/tests/audit6.rs` (unmerged)
+- **Suggested fix:** `unique->hooks = NULL;` in cuddInitTable
+
+<a id="cd-126"></a>
+
+### CD-126: Cudd_SolveEqn leaks the partial solutions G[j] when the recursion fails (retried after a reordering)
+
+- **C location:** `src_c/cudd/cuddSolve.c:222-289` (failure returns of `cuddSolveEqnRecur` release Fm1/Fn/Fv/Fvbar/w/T but not `G[i+1..n-1]`, set at :294), retry loop `:123-126`
+- **Category / severity:** ref leak / medium
+- **Status:** VERIFIED — `c_defects/repro/cd126_solveeqn_leak_reorder.c` (plain)
+- **Verdict (round 2):** VERIFIED (new; STRESS reported the same leak, merged here)
+- **Found by:** AUDIT6 (trans-v2-audit6, `capi/ctests/t_audit6.c`); STRESS (trans-v2-stress); merged duplicates: both
+- **Trigger:** 60 `Cudd_SolveEqn` calls on random F over 12 variables with 6 unknowns, sifting enabled and `Cudd_SetNextReordering(dd, 1)` before each call; the caller releases the result and every G[i]
+- **Expected:** `Cudd_CheckZeroRef` = 0 after the loop (it is 0 without reordering)
+- **Actual (libcudd 3.0.0, 2026-12-14):** `without reordering: CheckZeroRef = 0`; `with sifting: CheckZeroRef = 70 (reorderings 110)`
+- **Port:** kept faithful (the port leaks exactly 70 too); pinned by `cudd/tests/c_defects_r2_f1.rs::cd126_solve_eqn_under_autodyn_leaks_like_c` and `trans-v2-audit6:cudd-rs/cudd/tests/obj_audit6.rs::solve_eqn_under_autodyn_leaks_partial_solutions` (ignored, unmerged)
+- **Suggested fix:** on failure, release `G[j]` for j > i (and clear them) before returning NULL
+
+<a id="cd-127"></a>
+
+### CD-127: Cudd_SubsetWithMaskVars: unchecked NULL from Cudd_Cofactor/Cudd_Support (SIGSEGV); weight[] overflow with more mask variables than manager variables
+
+- **C location:** `src_c/cudd/cuddUtil.c:1701-1702` (`Cudd_Support`, `cuddRef` without check), `:1717-1726` (`Cudd_Cofactor`, `cuddRef` without check; `weight[i]` for i < mvars with `weight` of `dd->size` entries)
+- **Category / severity:** crash / low
+- **Status:** VERIFIED — `c_defects/repro/cd127_subsetmask_unchecked.c` (san)
+- **Verdict (round 2):** VERIFIED. (a) the missing NULL checks are new; (b) the weight[] overflow comes from the same mask-position indexing as CD-033 (related, same line), listed here as a second effect
+- **Found by:** AUDIT7 (trans-v2-audit7 PROGRESS, "New C defects")
+- **Trigger:** (a) f = x0 | x1, `maskVars = {Cudd_ReadOne(dd)}`: `Cudd_Cofactor(f, 0)` fails ("Invalid restriction") and returns NULL; (b) 2-variable manager, `maskVars = {x0, x1, x0, x1}` (mvars = 4)
+- **Expected:** NULL with an error code (invalid argument / out of memory); no access outside `weight`
+- **Actual (libcudd 3.0.0, 2026-12-14):** (a) `runtime error: member access within null pointer` and `AddressSanitizer: SEGV ... cuddUtil.c:1724`; (b) `AddressSanitizer: heap-buffer-overflow ... cuddUtil.c:1720` and `:1725`
+- **Port:** fixed in the port for (a): returns `None` (support/cofactor failures propagate), pinned by `cudd/tests/c_defects_r2_f1.rs::cd127_subset_with_mask_vars_constant_mask_is_none` and `trans-v2-audit7:cudd-rs/difftest/tests/audit7_util.rs::audit7_subset_with_mask_vars_out_of_nodes_rust_only` (unmerged); (b) the port panics on the index (defined behaviour for UB, per AUDIT7)
+- **Suggested fix:** check every result for NULL; index `weight` by `maskVars[i]->index` (CD-033) and reject constants
+
+<a id="cd-128"></a>
+
+### CD-128: Cudd_ApaPrintExponential drops the leading digit when rounding carries past it (9999999 prints "e+06")
+
+- **C location:** `src_c/cudd/cuddApa.c:713-722` (carry added to `decimal[first-1]`, `first` not moved back), `:724-735` (printing from `first`)
+- **Category / severity:** wrong result / low
+- **Status:** VERIFIED — `c_defects/repro/cd128_apa_exponential_carry.c` (plain)
+- **Verdict (round 2):** VERIFIED (new; CD-022 is a different bug in the same function, negative precision)
+- **Found by:** AUDIT7 (trans-v2-audit7, `support-difftest/tests/audit7_support.rs`)
+- **Trigger:** `Cudd_ApaPrintExponential(fp, 1, {9999999}, p)` for p = 1..6 (also reached through `Cudd_ApaPrintMintermExp` / `Cudd_PrintSummary` mode 1 for such counts; not exercised here)
+- **Expected:** `1e+07` for every precision (the value rounds up to 10^7)
+- **Actual (libcudd 3.0.0, 2026-12-14):** `precision 1: "e+06"` ... `precision 6: "e+06"` (returns 1 each time); 6 of 6 precisions wrong
+- **Port:** kept faithful (prints `e+06`); pinned by `cudd/tests/c_defects_r2_f1.rs::cd128_apa_exponential_carry_like_c` and `trans-v2-audit7:cudd-rs/support-difftest/tests/audit7_support.rs::audit7_apa_exponential_carry_past_first_digit_matches_c` (unmerged)
+- **Suggested fix:** after the carry loop, if `decimal[first-1]` became non-zero set `first--` and increase the exponent accordingly
+
+<a id="cd-129"></a>
+
+### CD-129: Mtr_MakeGroup for an existing group nests a duplicate group instead of returning it
+
+- **C location:** `src_c/mtr/mtrGroup.c:203-207` (`Mtr_MakeGroup`, contained-in-`first` case recurses into the existing group) and `:164-175` (leaf case allocates the duplicate); doc at `:128-129`
+- **Category / severity:** doc mismatch / low
+- **Status:** VERIFIED — `c_defects/repro/cd129_mtr_makegroup_duplicate.c` (plain)
+- **Verdict (round 2):** VERIFIED
+- **Found by:** AUDIT7 (trans-v2-audit7, Deviations/V-audit7; source + probe). Related to CD-019 (partial overlap accepted) and CD-089 (index unset); a different code path.
+- **Trigger:** `t = Mtr_InitGroupTree(0, 8)`, then `Mtr_MakeGroup(t, 2, 3, MTR_DEFAULT)` twice.
+- **Expected:** "If the group already exists, the pointer to its root is returned" (mtrGroup.c:128-129): the second call returns the first group.
+- **Actual (libcudd 3.0.0, 2026-12-14):** `first call -> 0x...2e0 (low 2 size 3)`; `second call -> 0x...320 (low 2 size 3), parent is the first group`; tree `(0(2(2,4)4)7)`.
+- **Port:** kept faithful; pinned by `cudd/tests/c_defects_r2_f2.rs::cd129_make_group_twice_nests_a_duplicate` (new)
+- **Suggested fix:** In the contained case, return `first` when `low == first->low && size == first->size` (and likewise for root).
+
+<a id="cd-130"></a>
+
+### CD-130: bddFixTree (after ZDD reordering with BDD realignment) sets group lows from the creation index: stale tree, root past the last level, next BDD sifting splits groups
+
+- **C location:** `src_c/cudd/cuddReorder.c:1946-1964` (`bddFixTree`: `low = perm[index]`), called at `:1244` (`cuddBddAlignToZdd`); ZDD twin `src_c/cudd/cuddZddReord.c:1561-1579` (`zddFixTree`, called at `:345`)
+- **Category / severity:** wrong result / medium
+- **Status:** VERIFIED — `c_defects/repro/cd130_bdd_fix_tree_stale_low.c` (plain)
+- **Verdict (round 2):** VERIFIED
+- **Found by:** AUDITZ round 2 (trans-v2-auditz, lockstep `realign_fix_tree_stale_low`); COV (trans-v2-cov) reported the root/PrintGroupedOrder symptom separately (CD-131, merged here). BDD-side twin of the zddFixTree note behind CD-082/CD-083.
+- **Trigger:** 6 BDD variables, `Cudd_zddVarsFromBddVars(dd, 2)`, BDD tree (0,6) > {(0,3), (3,2) FIXED}, `Cudd_zddShuffleHeap` putting the ZDD pair of x1 above the pair of x0, `Cudd_bddRealignEnable`, `Cudd_zddReduceHeap(SIFT)`; then `Cudd_ReduceHeap(SIFT)`.
+- **Expected:** After realignment each group's `low` is the top level of its variables (group {x0,x1,x2} at levels 0..2, root 0..5); later BDD sifting keeps groups contiguous.
+- **Actual (libcudd 3.0.0, 2026-12-14):** BDD order `1 0 2 3 4 5`; tree `(low 1 size 6 index 0) > (low 1 size 3 index 0), (low 3 size 2 FIXED)`: group {x0,x1,x2} has low 1 although its top level is 0, the root spans levels 1..6 on a 6-variable manager; `Cudd_PrintGroupedOrder` prints `(((0,2,3),(3,4|F)0))` (reads `invperm[6]`); the next `Cudd_ReduceHeap(SIFT)` gives perm `3 0 2 1 4 5`: x3 moved into the {x0,x1,x2} block and the FIXED group {x3,x4} split (levels 0 and 4). AUDITZ also saw the following ZDD sifting loop forever in its scenario (not in this one).
+- **Port:** kept faithful; pinned by `cudd/tests/c_defects_r2_f2.rs::cd130_bdd_fix_tree_leaves_a_stale_low` (new; same stale tree as C) and `trans-v2-auditz:cudd-rs/difftest/tests/auditz_zdd_reorder.rs::realign_fix_tree_stale_low` (unmerged, C lockstep)
+- **Suggested fix:** Compute each group's `low` as the minimum level of its variables (or keep the BDD tree in sync with Mtr_ReorderGroups as BDD reordering does) instead of `perm[index]`.
+
+<a id="cd-131"></a>
+
+### CD-131: (duplicate of CD-130) bddFixTree/zddFixTree recompute the root's low: root above level 0 and past size, Cudd_PrintGroupedOrder reads invperm out of range
+
+- **C location:** `src_c/cudd/cuddReorder.c:1946-1964` (`bddFixTree`), `src_c/cudd/cuddZddReord.c:1561-1579` (`zddFixTree`); symptom in `src_c/mtr/mtrGroup.c` (`Mtr_PrintGroupedOrder`)
+- **Category / severity:** memory safety / low
+- **Status:** DUPLICATE of CD-130 — symptom shown by `c_defects/repro/cd130_bdd_fix_tree_stale_low.c`
+- **Verdict (round 2):** DUPLICATE of CD-130
+- **Found by:** COV (trans-v2-cov, Design issues: "bddFixTree / zddFixTree also recompute the ROOT group's low"). Same root cause as CD-130 (low = perm[index]); the root is just the outermost group.
+- **Trigger:** The CD-130 scenario.
+- **Expected:** The root group starts at level 0 and covers levels 0..size-1.
+- **Actual (libcudd 3.0.0, 2026-12-14):** Root `(low 1 size 6)` on a 6-variable manager; `Cudd_PrintGroupedOrder` prints `(((0,2,3),(3,4|F)0))`: the trailing `0` is `invperm[6]`, past the variables (not caught by ASan because `invperm` is allocated with slack).
+- **Port:** trans-v2: the port panics on the index in `Cudd_PrintGroupedOrder`; trans-v2-cov be22dd4 prints levels past `size` as the level (defined), pinned by `trans-v2-cov:cudd-rs/cudd/tests/print_grouped_order_past_size.rs::root_moved_by_bdd_fix_tree_prints_without_panic` (unmerged); stale tree itself pinned by `c_defects_r2_f2.rs::cd130_bdd_fix_tree_leaves_a_stale_low`
+- **Suggested fix:** As CD-130 (keep the root at level 0).
+
+<a id="cd-132"></a>
+
+### CD-132: RANDOM, ANNEALING and GENETIC reordering loop forever on a one-level range; RANDOM_PIVOT swaps a non-existent level
+
+- **C location:** `src_c/cudd/cuddReorder.c:609-612` (`cuddSwapping`: `do y = ... while (x == y)`), `:585-606` (RANDOM_PIVOT), `src_c/cudd/cuddAnneal.c:175` (`while (x == y)`), `src_c/cudd/cuddGenetic.c:776` (`while (cut1 == cut2)`); one-level range from `ddFindNodeHiLo` (`src_c/cudd/cuddGroup.c`, upper clamped to `size - 1`), `ddReorderChildren` guards only `upper == -1`
+- **Category / severity:** crash / medium
+- **Status:** VERIFIED — `c_defects/repro/cd132_one_level_range_random_hang.c` (plain; hangs observed in forked children with an alarm)
+- **Verdict (round 2):** VERIFIED
+- **Found by:** AUDITR (merged on trans-v2; PROGRESS Deviations/V-auditr, `difftest/tests/audit_reorder.rs`); PANIC (trans-v2-panic journal: fuzz_api salt 91003 seed 24, annealing spinning with nvars == 1 under a partly existing leaf group) is the same route (merged here). The trigger group is the CD-072 kind (group past the last variable); CD-073 is the window-method consequence of the same one-level range.
+- **Trigger:** 4 variables, `Cudd_MakeTreeNode(dd, 3, 2, MTR_DEFAULT)` (levels 3..4, only level 3 exists), one BDD over x0, x1, x3, then `Cudd_ReduceHeap(dd, m, 0)` for m = RANDOM, ANNEALING, GENETIC, RANDOM_PIVOT.
+- **Expected:** A one-level range needs no reordering: the methods return 1 at once (as SIFT does).
+- **Actual (libcudd 3.0.0, 2026-12-14):** RANDOM, ANNEALING, GENETIC: `child did not finish within the alarm (hang)` (5 s each); RANDOM_PIVOT returns 1 after printing `Permutation corrupted: invperm[0] = 0 perm[0] = 2` (swap of level 3 with the non-existent level 4).
+- **Port:** kept faithful (the port loops too); documented and excluded by `difftest/tests/audit_reorder.rs::one_level_partial_group` (RANDOM/RANDOM_PIVOT/ANNEALING/GENETIC not run there)
+- **Suggested fix:** In ddReorderChildren (and cuddZddTreeSifting's twin) return 1 when `lower == upper`; or make the random draws require `upper > lower`.
+
+<a id="cd-133"></a>
+
+### CD-133: cuddExact getMatrix: cols * rows overflows int for 29 or more variables
+
+- **C location:** `src_c/cudd/cuddExact.c:411` and `:414` (`getMatrix`: `cols*rows` in `int`), called at `:179`/`:185` with `getMaxBinomial(size - unused)` rows
+- **Category / severity:** UB / low
+- **Status:** VERIFIED — `c_defects/repro/cd133_exact_matrix_size_overflow.c` (san; UBSan)
+- **Verdict (round 2):** VERIFIED
+- **Found by:** AUDITR (merged on trans-v2; PROGRESS Deviations/V-auditr, source review). Related to CD-075 (other cuddExact memory bugs).
+- **Trigger:** 29 variables all used (x0 & ... & x28), `Cudd_ReduceHeap(dd, CUDD_REORDER_EXACT, 0)`: rows = getMaxBinomial(29) = 77558760, cols = 29.
+- **Expected:** Exact reordering of 29 variables is impractical, but the library should fail cleanly (return 0, CUDD_MEMORY_OUT) without UB.
+- **Actual (libcudd 3.0.0, 2026-12-14):** UBSan: `cuddExact.c:411:13: runtime error: signed integer overflow: 29 * 77558760 cannot be represented in type 'int'`; the wrapped negative size becomes an allocation of 18446744065526498592 bytes and the default out-of-memory handler exits the process (`CUDD: out of memory allocating 18446744065526498592 bytes`, exit 1). For n = 30..32 the product wraps to a positive, too-small size (e.g. 358558304 entries instead of 4653525600), so the row pointers would run past the allocation (computed, not run: it needs ~5 GB).
+- **Port:** trans-v2: panics on the overflow in debug builds, tries a ~10 GB allocation in release (AUDITR note); no dedicated test
+- **Suggested fix:** Compute the size in `size_t` with an overflow check and fail with CUDD_MEMORY_OUT.
+
+<a id="cd-134"></a>
+
+### CD-134: Cudd_SetTree(dd, Cudd_ReadTree(dd)) frees the tree it then keeps (use after free); same in Cudd_SetZddTree
+
+- **C location:** `src_c/cudd/cuddAPI.c:2399-2405` (`Cudd_SetTree`: `Mtr_FreeTree(dd->tree)` without checking `tree != dd->tree`, then `fixVarTree(tree, ...)`), `:2462-2468` (`Cudd_SetZddTree`)
+- **Category / severity:** memory safety / low
+- **Status:** VERIFIED — `c_defects/repro/cd134_settree_same_tree_uaf.c` (san)
+- **Verdict (round 2):** VERIFIED
+- **Found by:** AUDITR (merged on trans-v2; source + probe).
+- **Trigger:** `Cudd_MakeTreeNode(dd, 0, 2, MTR_DEFAULT)`; `Cudd_SetTree(dd, Cudd_ReadTree(dd))`.
+- **Expected:** Setting the current tree again is a no-op (or documented as invalid).
+- **Actual (libcudd 3.0.0, 2026-12-14):** ASan: `heap-use-after-free ... READ of size 4 in fixVarTree cuddAPI.c:4696` called from `Cudd_SetTree cuddAPI.c:2405`; freed by `Mtr_FreeTree` from `Cudd_SetTree cuddAPI.c:2400`. The manager keeps the dangling tree for later reorderings and frees it again in Cudd_Quit.
+- **Port:** defined behaviour for UB (the freed arena slot is detected: panic "use of a freed MtrNode"); pinned by `cudd/tests/c_defects_r2_f2.rs::cd134_set_tree_with_its_own_tree_panics` (new)
+- **Suggested fix:** `if (tree == dd->tree) { fixVarTree(...); return; }` before freeing (same for treeZ).
+
+<a id="cd-135"></a>
+
+### CD-135: Cudd_EpdCountMinterm / Cudd_EpdPrintMinterm of an ADD with a background (zero) leaf abort in EpdMultiply
+
+- **C location:** `src_c/cudd/cuddUtil.c:3637-3653` (`ddEpdCountMintermAux`: `EpdMakeZero` for the background leaf, then `EpdMultiply(&minT, 0.5)`); `src_c/epd/epd.c:172` (`EpdMultiply` assert)
+- **Category / severity:** crash / medium
+- **Verdict (round 2):** VERIFIED
+- **Status:** VERIFIED — `c_defects/repro/cd135_epd_minterm_zero_leaf.c` (plain)
+- **Found by:** COV round 2 (trans-v2-cov beedbe5); SYNTH addendum. Related to CD-021 (EpdCountMinterm(0) of a BDD gives a tiny non-zero), a different path: here an ADD leaf equal to the background becomes the EPD zero, whose exponent field is not EPD_MAX_BIN, and the next EpdMultiply/EpdAdd3 assertion fails.
+- **Trigger:** `x = Cudd_addIthVar(dd, 0)` (a 0-1 ADD, leaves 1 and the background 0), `Cudd_EpdPrintMinterm(dd, x, 1)`. Every ADD with a zero leaf (every 0-1 ADD) hits it; BDDs never do.
+- **Expected:** prints the minterm count 1 (of 2) and returns 1.
+- **Actual (libcudd 3.0.0, 2026-12-14):** `epd.c:172: EpdMultiply: Assertion 'epd1->type.bits.exponent == EPD_MAX_BIN' failed.`, child killed by signal 6 (Aborted). In an NDEBUG build the zero would instead be normalised to a tiny non-zero number (see CD-021).
+- **Port:** fixed in the port on trans-v2-cov (core-fix beedbe5: a zero half stays zero, only non-zero halves are added; exact counts); pinned by `trans-v2-cov:cudd-rs/cudd/tests/obj_cov.rs::epd_count_of_an_add_with_a_zero_leaf` (unmerged). On trans-v2 (4cec0b9) the port still follows C (debug builds panic on the EPD assertion).
+- **Suggested fix:** return the EPD zero for the background leaf and skip `EpdMultiply`/`EpdAdd3` on zero halves (or make `EpdMultiply` accept zero).
+
+<a id="cd-136"></a>
+
+### CD-136: DD_DEBUG assertion keys - isolated == size of ddPermuteWindow3/4 fails after linear sifting
+
+- **C location:** `src_c/cudd/cuddWindow.c:396-398` (`ddPermuteWindow3`), `:795-797` (`ddPermuteWindow4`)
+- **Category / severity:** accounting / low
+- **Status:** VERIFIED with a -DDD_DEBUG libcudd — `c_defects/repro/cd136_window3_debug_assert_after_linear.c` (`//@ build: debug`: run with `CUDD_DEBUG_PREFIX` set to the output of `c_defects/build-c-debug.sh`; skipped otherwise)
+- **Verdict (round 2):** VERIFIED (-DDD_DEBUG build)
+- **Found by:** COV (trans-v2-cov, Design issues; seed 631755711118 of cov_reorder; COV built its own DD_DEBUG library). Re-checked here with a fresh -DDD_DEBUG build of the same sources (`c_defects/build-c-debug.sh`, 89 objects).
+- **Trigger:** 8 variables, 4 random sums of 6 random cubes (LCG seed 1 in the reproducer), `Cudd_ReduceHeap(LINEAR_CONVERGE)`, then `Cudd_ReduceHeap(WINDOW3_CONV)`. Control: the same BDDs without the linear step.
+- **Expected:** The DD_DEBUG invariants hold (C's own debug build does not abort on valid input).
+- **Actual (libcudd 3.0.0, 2026-12-14):** Control: `WINDOW3_CONV -> 1`, normal exit. After linear sifting: `cuddWindow.c:397: ddPermuteWindow3: Assertion 'table->keys - table->isolated == (unsigned) size' failed.` (SIGABRT). 3 of the first 30 (seed, n) pairs of a sweep abort the same way. Release builds skip the check, so after linear sifting the window code's size bookkeeping (`keys - isolated`) and the actual table disagree.
+- **Port:** trans-v2: kept as `debug_assert!` (window.rs:267, :432), so debug builds of the port panic like C's DD_DEBUG build and release builds behave like release C; trans-v2-cov 2e2f565 removes both asserts, pinned by `trans-v2-cov:cudd-rs/difftest/tests/cov_reorder.rs::bdd_window_after_linear_lockstep` (unmerged)
+- **Suggested fix:** Find why `isolated` changes across the window permutation after linear transforms (projection-function references from the linear step), or drop the assertion.
+
+<a id="cd-137"></a>
+
+### CD-137: nanotrav Ntr_getStateCube uses uninitialised sink-state characters for an empty or short sink file
+
+- **C location:** `src_c/nanotrav/ntr.c:1469-1474` (read loop stores `c[0]` also on EOF and breaks without a length check), `:1486` (echo), `:1496` (switch on `state[i]`)
+- **Category / severity:** memory safety / low
+- **Verdict (round 2):** VERIFIED
+- **Status:** VERIFIED — `c_defects/repro/cd137_nanotrav_getstatecube_uninit.c` (plain, runs valgrind on cbuild/nanotrav/.libs/nanotrav)
+- **Found by:** AUDITN (trans-v2-auditn journal, fork "mflow"); SYNTH addendum.
+- **Trigger:** `nanotrav -p 1 -maxflow -sink empty.txt cnt_2.blif` (2 latches, empty sink file) and `-sink short.txt` holding `1` on a 3-latch network.
+- **Expected:** the sink file is rejected, or every latch gets a defined value.
+- **Actual (libcudd 3.0.0, 2026-12-14):** valgrind: `Conditional jump or move depends on uninitialised value(s)` at `Ntr_getStateCube (ntr.c:1496)` (2 reports per run, also at :1486); the echo shows `Sink(s): ` (empty) and `Sink(s): 11` (the stale `1` repeated, third latch uninitialised).
+- **Port:** defined behaviour for UB (Rust nanotrav: the state buffer is initialised, same echo, no uninitialised read); pinned by `nanotrav/tests/c_defects_r2_f3.rs::empty_sink_file_is_defined` (new).
+- **Suggested fix:** check that `nlatches` characters were read; do not store `c[0]` when `fscanf` returns EOF.
+
+<a id="cd-138"></a>
+
+### CD-138: nanotrav Bellman-Ford shortest paths stop one round early and report a spurious "Negative cycle"
+
+- **C location:** `src_c/nanotrav/ntrShort.c:303-305` (loop `i = 1 .. i < 2^vars`), `:340-343` (negative-cycle test when `i == 2^vars` and `diff` is not +inf)
+- **Category / severity:** wrong result / low
+- **Verdict (round 2):** VERIFIED
+- **Status:** VERIFIED — `c_defects/repro/cd138_nanotrav_bellman_bound.c` (plain, runs cbuild/nanotrav/nanotrav)
+- **Found by:** AUDITN (trans-v2-auditn journal); SYNTH addendum.
+- **Trigger:** 2-bit counter `cnt_2.blif` (4 states in one chain from 00), `nanotrav -p 1 -shortpaths bellman cnt_2.blif`.
+- **Expected:** no negative cycle (all arcs have weight 1); `Terminating after 4 iterations`.
+- **Actual (libcudd 3.0.0, 2026-12-14):** `Negative cycle` with bellman; `floyd` and `square` on the same network, and bellman on a network whose states are all one arc from the initial state, report none. The loop runs 2^vars - 1 relaxation rounds; a longest shortest path of 2^vars - 1 arcs needs one more round to detect convergence.
+- **Port:** kept faithful (Rust nanotrav prints the same `Negative cycle`); pinned by `nanotrav/tests/c_defects_r2_f3.rs::bellman_reports_the_spurious_negative_cycle_like_c` (new).
+- **Suggested fix:** run up to `i <= 2^vars` relaxation rounds (n rounds plus the convergence check).
+
+<a id="cd-139"></a>
+
+### CD-139: nanotrav Bnet_bddDump writes past its outputs array when a latch input is also a primary output
+
+- **C location:** `src_c/nanotrav/bnet.c:856-860` (ALLOC `noutputs` entries), `:864-877` (stores `nlatches + npos` entries); `bnet.c:430-448` (Bnet_ReadNetwork counts such a signal once in `noutputs`)
+- **Category / severity:** memory safety / low
+- **Verdict (round 2):** VERIFIED
+- **Status:** VERIFIED — `c_defects/repro/cd139_nanotrav_bdddump_outputs_overflow.c` (plain, runs the ASan build cbuild-san/nanotrav/.libs/nanotrav)
+- **Found by:** AUDITN (trans-v2-auditn PROGRESS, bnet.c:864-877); SYNTH addendum.
+- **Trigger:** `.outputs n0` plus `.latch n0 s0 0`, then `nanotrav -p 1 -dumpfile d.out po.blif` (any dump format).
+- **Expected:** the output dumped once (or under both names), no out-of-bounds write.
+- **Actual (libcudd 3.0.0, 2026-12-14):** ASan: `heap-buffer-overflow ... WRITE of size 8` in `Bnet_bddDump bnet.c:872`, the block allocated at `bnet.c:858`.
+- **Port:** defined behaviour for UB (Rust nanotrav dumps normally); pinned by `nanotrav/tests/c_defects_r2_f3.rs::dump_with_latch_input_as_output` (new).
+- **Suggested fix:** allocate `nlatches + npos` entries, or skip latch inputs already listed as outputs as Bnet_ReadNetwork does.
+
+<a id="cd-140"></a>
+
+### CD-140: nanotrav Bnet_ReadNetwork: read of the freed savestring (refuted); memset before the NULL check (source-only)
+
+- **C location:** `src_c/nanotrav/bnet.c:405` (`if ((!savestring) || savestring[0] != '.')`), `src_c/util/util.h:172` (`#define FREE(obj) (free(obj), (obj) = 0)`); memset-before-check at `bnet.c:205-206`, `:219-220`, `:280-281`, `:321-322`
+- **Category / severity:** memory safety / low
+- **Verdict (round 2):** REFUTED (use after free); SOURCE-ONLY (memset of a NULL ALLOC)
+- **Status:** REFUTED (use after free); SOURCE-ONLY (memset of a NULL ALLOC) — `c_defects/repro/cd140_nanotrav_readnetwork_savestring.c` (plain, runs the ASan nanotrav; expects `CD-140 REFUTED`)
+- **Found by:** AUDITN (trans-v2-auditn journal, "reads freed savestring after .inputs/.outputs/.exdc (line 405)"); SYNTH addendum.
+- **Trigger:** a BLIF with two `.inputs`, two `.outputs`, `.wire_load_slope` and an `.exdc` section, read by the ASan build of nanotrav.
+- **Expected:** (claim) a heap-use-after-free at bnet.c:405.
+- **Actual (libcudd 3.0.0, 2026-12-14):** no ASan report, exit 0. CUDD's `FREE` macro sets the pointer to NULL, so after `FREE(savestring)` the test `!savestring` is true and nothing freed is read. The second half of the report is real: `newnode = ALLOC(BnetNode,1); memset(newnode, 0, ...); if (newnode == NULL) goto failure;` dereferences NULL when malloc fails (not reachable without allocation failure).
+- **Port:** n/a for the refuted part (Rust nanotrav uses owned strings); allocation failure aborts in Rust.
+- **Suggested fix:** (memset part) test for NULL before the memset.
+
+<a id="cd-141"></a>
+
+### CD-141: nanotrav -f <options file> leaves argv[0] of the new argument vector uninitialised and prints it
+
+- **C location:** `src_c/nanotrav/main.c:1066-1067` (`slot = ALLOC(char *,1024); index = 1;`, slot[0] never set), `:1012-1014` (echo loop from `i = 0`)
+- **Category / severity:** UB / low
+- **Verdict (round 2):** VERIFIED
+- **Status:** VERIFIED — `c_defects/repro/cd141_nanotrav_optfile_argv0.c` (plain, runs valgrind on cbuild/nanotrav/.libs/nanotrav)
+- **Found by:** AUDITN (trans-v2-auditn journal); SYNTH addendum. Related to CD-119 (argv[argc] read), a different site.
+- **Trigger:** `nanotrav -f opts.txt` with `opts.txt` = `-p 1 cnt_2.blif`.
+- **Expected:** the echo shows the program name (or only the options).
+- **Actual (libcudd 3.0.0, 2026-12-14):** valgrind: `Conditional jump or move depends on uninitialised value(s)` in `ntrReadOptions (main.c:1014)`; the echo reads `# (null) -p 1 cnt_2.blif` only because the fresh block happened to be zero.
+- **Port:** defined behaviour for UB (Rust nanotrav echoes the program path); pinned by `nanotrav/tests/c_defects_r2_f3.rs::options_file_echo_is_defined` (new).
+- **Suggested fix:** set `slot[0] = (*argv)[0]` in ntrReadOptionsFile.
+
+<a id="cd-142"></a>
+
+### CD-142: testcudd: -d - closes stdout; uninitialised m/n after a failed read; Cudd_Ref(NULL) in testHamming (testXor item not reproduced)
+
+- **C location:** `src_c/cudd/testcudd.c:609-611` (`fclose(dfp)` with dfp == stdout), `:291` (prints `m`, `n` before checking `ok`), `:1007-1008` (`Cudd_Ref` of an unchecked `Cudd_bddPickOneMinterm`), `:924` (`dd->vars[nvars/2]`)
+- **Category / severity:** crash / low
+- **Verdict (round 2):** VERIFIED (a, b, c); NOT REPRODUCED (d)
+- **Status:** VERIFIED — `c_defects/repro/cd142_testcudd_defects.c` (plain, runs cbuild/cudd/.libs/testcudd (b under valgrind))
+- **Found by:** AUDITN (trans-v2-auditn, fork "ctests"); SYNTH addendum. Not a duplicate of CD-121 (testobj filter).
+- **Trigger:** (a) `testcudd -p 1 -d - r7x8.1.mat`; (b) `testcudd -p 1 empty.mat` (empty file); (c) `testcudd -p 1 full.mat` with the 2x2 matrix whose 4 entries are 1; (d) a 1x1 matrix with `-n 0`.
+- **Expected:** (a) the Walsh phase and statistics still printed; (b) no uninitialised read; (c) the Hamming test skipped or failing cleanly; (d) no read of an unset variable.
+- **Actual (libcudd 3.0.0, 2026-12-14):** (a) the final statistics (`Context switch ...`, 70 lines for r7x8.1.mat) are missing with `-d -`; (b) valgrind: 4 uninitialised-value reports at `main (testcudd.c:291)`, which prints `:name: empty.mat: 0 rows 0 columns` by chance; (c) SIGSEGV (`Cudd_Ref` at cuddRef.c:102 from `testHamming testcudd.c:1008`); (d) `dd->vars[0]` lies inside the vars array (maxSize >= 10) and f is constant, so nothing is visible (valgrind silent).
+- **Port:** Rust testcudd: (a) fixed (stdout stays open), (b) defined (`0 rows 0 columns`), (c) panics with the message `Cudd_bddPickOneMinterm` (exit 101) instead of a segfault; pinned by `ctests/tests/c_defects_r2_f3.rs` (`dump_to_stdout_keeps_the_rest_of_the_output`, `failed_read_prints_defined_dimensions`, `full_pattern_matrix_fails_with_a_message`, new).
+- **Suggested fix:** (a) do not fclose stdout; (b) test `ok` before printing; (c) check the PickOneMinterm result.
+
+<a id="cd-143"></a>
+
+### CD-143: testdddmp "bc": unchecked sscanf("%d-%d") leaves vi0/vi1 uninitialised and sizes an allocation with them
+
+- **C location:** `src_c/dddmp/testdddmp.c:572-573` (`sscanf(row, "%d-%d", &vi0, &vi1); nv = vi1-vi0+1;`), `:576-579` (DDDMP_ALLOC(nv) and the `Cudd_bddIthVar(vi0+i)` loop)
+- **Category / severity:** UB / low
+- **Verdict (round 2):** VERIFIED
+- **Status:** VERIFIED — `c_defects/repro/cd143_testdddmp_sscanf_uninit.c` (plain, runs valgrind on cbuild/dddmp/.libs/testdddmp under ulimit -v)
+- **Found by:** AUDITN (trans-v2-auditn, fork "ctests"); SYNTH addendum.
+- **Trigger:** stdin `mi`, `4`, `bc`, `0`, `x` (a range that does not match `%d-%d`), `2`, `mq`, `quit`.
+- **Expected:** the bad range is rejected.
+- **Actual (libcudd 3.0.0, 2026-12-14):** valgrind: uninitialised values used in `BddCreate (testdddmp.c:577)`; with the garbage range one run created 6.6 million variables (15 GB) before the timeout, so the probe runs under `ulimit -v`.
+- **Port:** the testdddmp port (`cudd/tests/dddmp_testdddmp.rs`) drives scripted commands only and has no interactive `bc` with free-form input; no pinning test.
+- **Suggested fix:** check that sscanf returned 2 and that vi0 <= vi1.
+
+<a id="cd-144"></a>
+
+### CD-144: Cudd_bddConstrainDecomp leaks the components already computed when the decomposition fails
+
+- **C location:** `src_c/cudd/cuddGenCof.c:362-368` (`Cudd_bddConstrainDecomp`: `if (res == 0) { FREE(decomp); ...` without `Cudd_IterDerefBdd` of the non-NULL entries)
+- **Category / severity:** ref leak / low
+- **Status:** VERIFIED — `c_defects/repro/cd144_constraindecomp_failure_leak.c` (plain)
+- **Verdict (round 2):** VERIFIED (new)
+- **Found by:** AUDIT2 (trans-v2-audit2, merged: `difftest/tests/audit2_algo.rs::audit2_out_of_nodes_at_every_allocation`)
+- **Trigger:** random f over 8 variables; the free list is cut to k nodes and a termination callback makes every allocation from the empty free list fail; `Cudd_bddConstrainDecomp(dd, f)` for k = 0, 1, 2, ...
+- **Expected:** after a failed call (NULL), `Cudd_CheckZeroRef` equals its value before the call
+- **Actual (libcudd 3.0.0, 2026-12-14):** `67 failed calls, 46 of them leave extra referenced nodes (max 31); expected 0`
+- **Port:** kept faithful (same CheckZeroRef count as C after each injected failure); pinned by `difftest/tests/audit2_algo.rs::audit2_out_of_nodes_at_every_allocation`
+- **Suggested fix:** release the non-NULL entries of `decomp` (as the retry loop already does) before `FREE(decomp)`.
+
+<a id="cd-145"></a>
+
+### CD-145: Cudd_addNonSimCompose leaks the cube when building the replacement relation fails
+
+- **C location:** `src_c/cudd/cuddCompose.c:698-711` (`Cudd_addNonSimCompose`: the `piece == NULL` and the second `tmp == NULL` returns release `key`/`piece` but not `cube`)
+- **Category / severity:** ref leak / low
+- **Status:** VERIFIED — `c_defects/repro/cd145_nonsimcompose_failure_leak.c` (plain)
+- **Verdict (round 2):** VERIFIED (new; distinct from CD-046 overflow and CD-047 cache key)
+- **Found by:** AUDIT2 (trans-v2-audit2, merged)
+- **Trigger:** f = x0 + 2x2 + 4x4 over 6 ADD variables, vector x0 := x1*x3, x2 := x5, x4 := x1 (others identity); allocation failure injected at every point (free list cut to k nodes + termination callback)
+- **Expected:** a failed call leaves `Cudd_CheckZeroRef` unchanged
+- **Actual (libcudd 3.0.0, 2026-12-14):** `33 failed calls, 21 of them leave extra referenced nodes (max 2); expected 0`. The source shows the `cube` leak in the two key-building paths; failures inside the recursion may contribute to the count.
+- **Port:** kept faithful (same CheckZeroRef counts as C); pinned by `difftest/tests/audit2_algo.rs::audit2_out_of_nodes_at_every_allocation`
+- **Suggested fix:** `Cudd_RecursiveDeref(dd, cube)` in both paths.
+
+<a id="cd-146"></a>
+
+### CD-146: cuddAddIteRecur takes cuddT/cuddE of a constant condition that is not 0 or 1
+
+- **C location:** `src_c/cudd/cuddAddIte.c:484-486` (`cuddAddIteRecur`, cofactors of f when topf <= v); doc `:92` ("assumes that f is a 0-1 ADD"); reached also from `Cudd_addXeqy`, `Cudd_addWalsh`, `Cudd_addComputeCube` with non-0/1 ADD arguments
+- **Category / severity:** memory safety / low
+- **Status:** VERIFIED — `c_defects/repro/cd146_addite_nonbinary_condition.c` (san)
+- **Verdict (round 2):** VERIFIED (new; misuse of a documented precondition, but the callers that forward their arguments do not state or check it)
+- **Found by:** PANIC (trans-v2-panic 74c0ec6, fuzzer marks it UB; unmerged)
+- **Trigger:** `Cudd_addIte(dd, const 2, const 3, const 4)`
+- **Expected:** rejected (NULL / error code) or a defined result
+- **Actual (libcudd 3.0.0, 2026-12-14):** `AddressSanitizer: SEGV on unknown address ... in cuddAddIteRecur cuddAddIte.c:457` (the constant's value bits are used as child pointers; recursion from :502)
+- **Port:** defined behaviour for UB: the port decodes the value bits as a handle and panics on the arena index for this input (`index out of bounds: the len is 1023 but the index is 67108864`); for other constant values the decoded handle could fall inside the arena, so the port is memory-safe but not guaranteed to panic. Pinned by `cudd/tests/c_defects_r2_f4.rs::cd146_add_ite_with_non_01_constant_condition_panics`
+- **Suggested fix:** return NULL with CUDD_INVALID_ARG when f is a constant other than 0/1 (cheap test before the cofactors).
+
+<a id="cd-147"></a>
+
+### CD-147: Cudd_bddSetPairIndex does not check pairIndex; lazy sifting then reads perm[pairIndex] out of bounds
+
+- **C location:** `src_c/cudd/cuddAPI.c:4462-4471` (`Cudd_bddSetPairIndex` checks only `index`); `src_c/cudd/cuddGroup.c:1629-1630` (`ddGroupSiftingBackward`: `table->perm[Cudd_bddReadPairIndex(table, index)]`)
+- **Category / severity:** memory safety / low
+- **Status:** VERIFIED — `c_defects/repro/cd147_setpairindex_unchecked.c` (san)
+- **Verdict (round 2):** VERIFIED (new)
+- **Found by:** PANIC (trans-v2-panic 74c0ec6; unmerged)
+- **Trigger:** 8 variables, a random BDD, `Cudd_bddSetPairIndex(dd, i, 100000 + i)` for all i (returns 1), `Cudd_ReduceHeap(dd, CUDD_REORDER_LAZY_SIFT, 0)`
+- **Expected:** the setter rejects an out-of-range pair index (returns 0), or lazy sifting ignores it
+- **Actual (libcudd 3.0.0, 2026-12-14):** `AddressSanitizer: SEGV ... in ddGroupSiftingBackward cuddGroup.c:1629` (from cuddTreeSifting / Cudd_ReduceHeap)
+- **Port:** setter kept faithful (accepts the value); lazy sifting panics on the index (`index out of bounds: the len is 10 but the index is 100004`, group.rs). Pinned by `cudd/tests/c_defects_r2_f4.rs::cd147_out_of_range_pair_index_then_lazy_sift_panics`
+- **Suggested fix:** check `0 <= pairIndex < dd->size` in Cudd_bddSetPairIndex.
+
+<a id="cd-148"></a>
+
+### CD-148: cuddAddNonSimComposeRecur calls Cudd_addIthVar, whose retry loop absorbs a reordering (suspected)
+
+- **C location:** `src_c/cudd/cuddCompose.c:1494` (`Cudd_addIthVar` inside `cuddAddNonSimComposeRecur`); outer retry loop `:722-731`
+- **Category / severity:** wrong result / low
+- **Status:** NOT REPRODUCED — probe `c_defects/repro/cd148_nonsimcompose_swallows_reordering.c` (`//@ skip`)
+- **Verdict (round 2):** NOT REPRODUCED (the mechanism is real in the source; the crash STRESS observed is explained by CD-046)
+- **Found by:** STRESS (trans-v2-stress 874aba1, PROGRESS V-stress: "NonSimCompose swallows reordering ... C crashes on a NULL entry"; Rust-only test `nonsim_compose_reordering_inside_recursion`, unmerged)
+- **Trigger:** random 0-1 ADD f over 8 variables, odd variables substituted by functions of the even ones (so CD-047 cannot interfere) and the highest index substituted (lastsub = N, so the CD-046 overflow cannot happen); automatic sifting with the threshold swept over the first 50 allocations of the call; controls: no reordering, and an explicit sifting before the call
+- **Expected:** the correct composition and a consistent manager
+- **Actual (libcudd 3.0.0, 2026-12-14):** `control (no autodyn): 0 crashes, 0 wrong ...`; `control (sifting before the call): 0 ...`; `autodyn inside the call: 0 crashes, 0 wrong results, 0 DebugCheck failures` (82 of 150 runs reordered inside the call). A first version of the probe without the lastsub guard crashed in 64 of 150 runs with heap corruption (`malloc(): ... assertion failed`), but its controls show the cause: sifting moves an unsubstituted variable above a substituted one, which is the CD-046 heap overflow, not the swallowed reordering.
+- **Port:** the port returns NULL, a wrong result or panics on a bounds check under the same trigger (STRESS, Rust-only test, unmerged); no C comparison possible
+- **Suggested fix:** use the internal `cuddUniqueInter` (and propagate `dd->reordered`) instead of the public `Cudd_addIthVar` inside the recursion.
+
+<a id="cd-149"></a>
+
+### CD-149: Cudd_addResidue does not release its projection function when Cudd_addIte fails
+
+- **C location:** `src_c/cudd/cuddAddWalsh.c:213-224` (`Cudd_addResidue`, `tmp == NULL` path releases both layer arrays but not `var`, referenced at :211)
+- **Category / severity:** ref leak / low
+- **Status:** VERIFIED — `c_defects/repro/cd149_addresidue_failure_leaks_var.c` (plain)
+- **Verdict (round 2):** VERIFIED (new; CD-048 is a different Residue bug)
+- **Found by:** STRESS (trans-v2-stress 874aba1: `difftest/tests/stress_hooks.rs::c_bug_add_residue_leaks_var_on_failure`, unmerged)
+- **Trigger:** `Cudd_addResidue(dd, 6, 5, CUDD_RESIDUE_DEFAULT, 0)` with allocation failure injected at every point (free list cut to k nodes + termination callback)
+- **Expected:** a failed call leaves `Cudd_CheckZeroRef` unchanged
+- **Actual (libcudd 3.0.0, 2026-12-14):** `106 failed calls, 103 of them leave extra referenced nodes (max 1); expected 0`
+- **Port:** kept faithful (C == Rust on the leak); pinned by `trans-v2-stress:cudd-rs/difftest/tests/stress_hooks.rs::c_bug_add_residue_leaks_var_on_failure` (unmerged)
+- **Suggested fix:** `Cudd_RecursiveDeref(dd, var)` in the `tmp == NULL` path.
+
+<a id="cd-150"></a>
+
+### CD-150: Cudd_DumpDDcal computes its address mask before Cudd_VectorSupport, which can reorder (suspected name collisions)
+
+- **C location:** `src_c/cudd/cuddExport.c:745-759` (mask from node addresses), `:771` (`Cudd_VectorSupport`, uses `Cudd_bddAnd`, may trigger automatic reordering), `:802` (dump with the old mask)
+- **Category / severity:** nondeterminism / low
+- **Status:** NOT REPRODUCED — probe `c_defects/repro/cd150_dumpddcal_mask_before_reorder.c` (`//@ skip`)
+- **Verdict (round 2):** NOT REPRODUCED (ordering defect is real in the source; no visible effect found)
+- **Found by:** STRESS (trans-v2-stress 874aba1, PROGRESS V-stress)
+- **Trigger:** three random BDDs over 12 variables plus garbage, sifting enabled with the threshold one node away, `Cudd_DumpDDcal` of the three; 200 trials
+- **Expected:** every node name defined once
+- **Actual (libcudd 3.0.0, 2026-12-14):** `200 trials, 121 with a reordering inside DumpDDcal, 0 of those with duplicate names`: the re-created nodes stayed inside the masked address range
+- **Port:** not applicable (the port names nodes by arena index; names never collide)
+- **Suggested fix:** compute the mask after the support (or disable reordering during the dump).
+
+<a id="cd-151"></a>
+
+### CD-151: One-key local hash tables lose entries on resize (rehash uses ddLCHash2(k,k), lookups use ddLCHash1(k))
+
+- **C location:** `src_c/cudd/cuddLCache.c:1340-1350` (`cuddHashTableResize`, keysize 1) vs `:762` (`cuddHashTableInsert1`) and `:800` (`cuddHashTableLookup1`)
+- **Category / severity:** accounting / low
+- **Status:** VERIFIED — `c_defects/repro/cd151_lcache_resize_onekey_hash.c` (plain, internal API)
+- **Verdict (round 2):** VERIFIED (new)
+- **Found by:** STRESS (trans-v2-stress 874aba1, PROGRESS V-stress); the port's resize quirk was already noted in PROGRESS Deviations/P0-core (`DdHashTable keeps C's resize quirk`)
+- **Trigger:** `cuddHashTableInit(dd, 1, 2)`, insert the 200 projection functions with `cuddHashTableInsert1` (the table resizes several times), look each up with `cuddHashTableLookup1`
+- **Expected:** every inserted key is found
+- **Actual (libcudd 3.0.0, 2026-12-14):** `200 one-key entries inserted (the table resized from 2 buckets), 128 not found again (expected 0)`. Users (permute and vector-compose memo tables) silently recompute; which entries are lost depends on the node addresses, so C's amount of work (and, under automatic reordering, when a reordering fires) is address-dependent.
+- **Port:** kept faithful (lcache.rs keeps the ddLCHash2(k,k) rehash; it loses entries according to handle bits, so C and the port recompute different subresults); no dedicated test
+- **Suggested fix:** rehash one-key items with `ddLCHash1(key[0], shift)`.
+
