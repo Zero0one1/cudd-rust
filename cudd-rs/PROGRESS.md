@@ -615,6 +615,42 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
       it runs `nwin = high - low; MMalloc(nwin*4)`.
     - 393fb74 matches `fscanf("%d %d %s")`.
     - synth changes only comments in cudd/src.
+- 2026-12-14 stack 2 MERGED: stress 874aba1, g1b-assert 055b322, auditz 9a82abc, audit7
+  a5adbe8, audit6 aa9d2d5, cov 3fa45be, audit5 95bdf0f, auditn 7a86709, deduct 5d8243c, auditc2
+  c144291 and spec4 9edf869, in queue order with one merge commit each. **panic 74c0ec6 dropped.**
+  - Resolutions:
+    - stress drops its duplicate run_hooks (e56faad), and auditz drops its duplicate
+      cudd_run_hooks (4baf3f1), in favour of trans-v2's b7bfb69. auditz keeps trans-v2's
+      reorder.rs, table.rs and zdd_reord.rs.
+    - audit7: mtr/group.rs keeps auditr's 393fb74. The auto-merge also kept audit7's identical
+      `c_isspace` and NUL cut, which is a duplicate fn (E0428); those are dropped.
+    - cov: obj_cov `manager_matrix_readers_match_the_c_style_calls` pinned the C++
+      Cudd::Read/Harwell reference leak that audit6's core-fix a771db5 removes. The test now
+      expects 0 leaked refs (assert_clean).
+  - panic dropped: its obj Err contract breaks obj_audit6 `cross_manager_operands_panic_everywhere`
+    and 3 obj_cov `*_match_the_c_style_calls` tests. Panic and usable now form one job,
+    obj-contract (USABLE). Also, a compose.rs `set_var_map` resolution to audit2's 08ac7a0 made
+    fuzz_c_style_api abort with a 16 GB allocation, because `collect` pre-allocates n entries; the
+    re-merge should keep panic's version, which slices x[..n] first.
+  - Gate (wt-next, single target dir; run on 2918063, then obj_cov re-run on the final head):
+    - verify at salt 86001: difftest 300/300, GC pressure 200/200, g3 200/200, g4a/g4b default and
+      salt, fingerprint identical (52 workloads). cudd and difftest release tests pass at the
+      default salt and 86001.
+    - Workspace at salt 86002: build 0 warnings, rustdoc 0. 530 passed; 2 failed, both explained:
+      - obj_cov: fixed above. On the final head: 23/23, build 0 warnings.
+      - stress_limits `termination_callback`, at salt 86002 only. Workload mixed:10:250:49841 under
+        Terminate(1): C terminates at op 221 (cube, e5); Rust does not. Salts 0, 84001, 86001 and
+        86010-86012 pass. No stack-2 branch touches the cube code, so this is a pre-existing
+        divergence exposed by the new test; routed to STRESS.
+    - Release with overflow checks at salt 86003, all pass: stress_timeout, cov_reorder,
+      tree_print_guard, audit_core, audit2_algo, audit_reorder, fault_injection, lockstep_g1a,
+      lockstep_g1b, lockstep_g5, reorder_g2, reorder_g4b and window_conv_mult.
+    - stress_timeout at salts 84001 and 86005: 6/6.
+    - spec `rust_port` 12/12 at SPEC_SEED=86004.
+    - nanotrav golden 13/13; stage1 486/486 identical.
+    - capi run_diff 8/8 identical; run_valgrind.sh 8/8 with no errors.
+    - verif-deduct: check_sync --selftest in sync, 0 of 5357 undetected. check_arity: 78
+      CacheOp variants, each with one arity.
 
 ## Work packages
 
