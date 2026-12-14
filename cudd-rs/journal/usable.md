@@ -52,3 +52,16 @@ drop workaround removed since e0db32f fixes deref_node). Trial gates: build 0 wa
 399 passed / 0 failed / 60 ignored. Plan change: PANIC dropped from stack 2; I own the combined obj contract on
 branch trans-v2-objcontract (from 6499cda). Waiting for origin/trans-v2 to move past 4cec0b9, then merge it, fix
 obj_audit6 cross_manager test + 4 obj_cov *_match_the_c_style_calls tests (investigate leaked-ref 0 vs 14).
+
+## 2026-12-14 05:44 UTC: obj-contract merge done
+origin/trans-v2 moved to 3f614f3 at ~05:28. Merged into trans-v2-objcontract (already holds 74c0ec6 + usable 7f76f71
+via 6499cda). Conflicts: compose.rs (kept PANIC's set_var_map slicing x[..n], per integrator: audit2's version
+pre-allocates and aborts with 16 GB in fuzz_c_style_api), DESIGN_OBJ.md (both bullets), PROGRESS.md (both, append-only),
+journal/panic.md add/add (PANIC's entries kept). Tests updated with the prepared scripts (py/fix_obj_cov.py,
+py/fix_obj_audit6.py). "0 vs 14" leaked refs: the matrix-reader leak fixed by audit6 a771db5 (a real C++ wrapper leak in
+add_read/bdd_read/harwell, not an Err-path leak); with it merged, obj_cov manager_matrix_readers passes with 0. The
+Err paths of the new checks are checked clean: audit6 cross_manager test runs debug_check/check_keys on all 4 managers,
+obj_cov assert_clean (CheckZeroRef, DebugCheck, CheckKeys) after the Err cases. Variant name stays
+`CuddError::DifferentManager` (singular, PANIC's, used by its fuzzers).
+Gates: build --workspace --all-targets 0 warnings; doc --workspace --no-deps 0 warnings; test --workspace 573 passed /
+0 failed / 64 ignored (incl. 47 doctests, fuzz_api/obj/files/blif at default salt); fresh salt 60617: all 4 fuzzers ok.
