@@ -10,6 +10,12 @@
  * range and cuddZddSymmSummary's do/while never terminates. The BDD version
  * (cuddSymmSiftingConv) uses ddMin(siftMaxVar, classes).
  *
+ * Update (V-cov follow-up): with the broken rings C also loops forever in
+ * the ring walks of zddGroupSiftingDown / cuddZddSymmSifting_up/_down and in
+ * group-sifting rounds that swap nothing (seed 27: zddGroupSiftingDown of the
+ * root group). The port now stops those loops where they provably never end
+ * (C_DEFECTS CD-085; cudd/tests/zdd_symm_conv_hang.rs).
+ *
  * Build: cc -O1 -I$CINSTALL/include -I$SRC_C/mtr zdd_symm_conv_hang.c $CINSTALL/lib/libcudd.a -lm
  * Run:   ./a.out SEED   (prints "done" or hangs; run under `timeout 5`)
  */

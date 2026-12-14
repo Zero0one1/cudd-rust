@@ -617,3 +617,184 @@ fn zdd_symmetric_reordering_lockstep() {
     }
     eprintln!("zdd: {} log lines compared", lines);
 }
+
+/* ------- ZDD SYMM_SIFT_CONV inside ZDD group trees (CD-085) ------- */
+
+/// Converging ZDD symmetric sifting with one or two ZDD groups (nested or
+/// disjoint). C can hang here (C_DEFECTS CD-085); the port stops only where
+/// C's loops never end (`cudd_zdd_symm_summary`, `zdd_ring_bottom`).
+fn zdd_conv_tree_scenario<S: Side>(s: &mut S, seed: u64) -> Vec<String> {
+    let mut rng = Rng(seed.wrapping_mul(0xA24B_AED4_963E_E407) | 1);
+    let n = s.size() as usize;
+    let mut log = Vec::new();
+    let pool = build(s, n, &mut rng);
+    log.push(format!("zddvars {}", s.zdd_vars(1)));
+    let zs: Vec<S::N> = pool
+        .iter()
+        .map(|&f| {
+            let z = s.zdd_port(f);
+            s.ref_(z);
+            z
+        })
+        .collect();
+    let size = 2 + rng.below(3) as u32;
+    let lo = rng.below(n - size as usize + 1) as u32;
+    let ok = s.zdd_tree_node(lo, size);
+    log.push(format!("zdd tree {} {} {}", lo, size, ok));
+    match rng.below(3) {
+        0 => {}
+        1 => {
+            // A second, disjoint group (may fail if it overlaps).
+            let lo2 = rng.below(n - 1) as u32;
+            let ok = s.zdd_tree_node(lo2, 2);
+            log.push(format!("zdd tree {} 2 {}", lo2, ok));
+        }
+        _ => {
+            // An enclosing group.
+            let lo2 = lo.saturating_sub(1);
+            let size2 = (size + 2).min(n as u32 - lo2);
+            let ok = s.zdd_tree_node(lo2, size2);
+            log.push(format!("zdd tree {} {} {}", lo2, size2, ok));
+        }
+    }
+    for round in 0..3 {
+        let r = s.zdd_reduce(R::SymmSiftConv);
+        let sizes: Vec<String> = zs.iter().map(|&z| s.zdd_dag(z).to_string()).collect();
+        let (zp, zc) = (s.zdd_perm(), s.zdd_node_count());
+        log.push(format!("z{} -> {} zperm {} sizes {} live {}", round, r, zp, sizes.join("/"), zc));
+    }
+    for z in zs {
+        s.zdd_deref(z);
+    }
+    for f in pool {
+        s.deref(f);
+    }
+    log.push(format!("checks {:?}", s.checks()));
+    log
+}
+
+const ZCONV_CHILD: &str = "COV_ZCONV_CHILD";
+const ZCONV_TEST: &str = "zdd_symm_conv_tree_lockstep";
+
+fn zconv_seeds() -> Vec<u64> {
+    seeds(60).collect()
+}
+
+fn zconv_n(seed: u64) -> u32 {
+    7 + (seed % 5) as u32
+}
+
+/// C side, run in a child process: prints `START i` and `C i <log>` per
+/// case; a watchdog thread ends the process with `HANG i` when a case runs
+/// longer than 10 s (C loops forever there).
+fn zconv_child(start: usize) {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let seeds = zconv_seeds();
+    let current = Arc::new(AtomicUsize::new(usize::MAX));
+    let watch = current.clone();
+    std::thread::spawn(move || {
+        let mut last = usize::MAX;
+        let mut since = std::time::Instant::now();
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let c = watch.load(Ordering::SeqCst);
+            if c != last {
+                last = c;
+                since = std::time::Instant::now();
+            } else if c != usize::MAX && since.elapsed().as_secs() >= 10 {
+                println!("HANG {}", c);
+                std::io::stdout().flush().unwrap();
+                std::process::exit(3);
+            }
+        }
+    });
+    let mut out = std::io::stdout();
+    for (i, &seed) in seeds.iter().enumerate().skip(start) {
+        current.store(i, Ordering::SeqCst);
+        writeln!(out, "START {}", i).unwrap();
+        out.flush().unwrap();
+        let log = zdd_conv_tree_scenario(&mut C::new(zconv_n(seed)), seed);
+        writeln!(out, "C {} {}", i, log.join(" | ")).unwrap();
+        out.flush().unwrap();
+    }
+    current.store(usize::MAX, Ordering::SeqCst);
+}
+
+#[test]
+fn zdd_symm_conv_tree_lockstep() {
+    if let Ok(start) = std::env::var(ZCONV_CHILD) {
+        zconv_child(start.parse().unwrap());
+        return;
+    }
+    let seeds = zconv_seeds();
+    let mut c_logs: Vec<Option<String>> = vec![None; seeds.len()];
+    let mut c_hung = Vec::new();
+    let mut c_crashed = Vec::new();
+    let mut start = 0;
+    while start < seeds.len() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", ZCONV_TEST, "--nocapture", "--test-threads=1"])
+            .env(ZCONV_CHILD, start.to_string())
+            .output()
+            .expect("spawn child");
+        let text = String::from_utf8_lossy(&out.stdout);
+        let (mut hung, mut started) = (None, None);
+        for l in text.lines() {
+            if let Some(rest) = l.strip_prefix("C ") {
+                let (i, log) = rest.split_once(' ').unwrap();
+                c_logs[i.parse::<usize>().unwrap()] = Some(log.to_string());
+            } else if let Some(rest) = l.strip_prefix("HANG ") {
+                hung = Some(rest.parse::<usize>().unwrap());
+            } else if let Some(rest) = l.strip_prefix("START ") {
+                started = Some(rest.parse::<usize>().unwrap());
+            }
+        }
+        if out.status.success() {
+            break;
+        }
+        // A hang (watchdog) or a crash of C (CD-085 also corrupts memory:
+        // segfaults seen) on case i: go on with i + 1.
+        let i = hung.or(started).expect("C child failed before its first case");
+        assert!(c_logs[i].is_none(), "C child failed after case {}: {:?}", i, out.status);
+        if hung.is_some() {
+            c_hung.push(i);
+        } else {
+            c_crashed.push(i);
+        }
+        start = i + 1;
+    }
+    let (mut compared, mut lines) = (0, 0);
+    for (i, &seed) in seeds.iter().enumerate() {
+        let Some(c) = &c_logs[i] else {
+            // C never returns here (or crashes). The port stops C's endless loops where it
+            // can prove them endless (zdd_symm_conv_hang.rs pins such seeds),
+            // but not in every case (see verif-cov/REPORT.md), so the port is
+            // not run on these seeds.
+            assert!(c_hung.contains(&i) || c_crashed.contains(&i), "seed {}: no C result", seed);
+            eprintln!("seed {}: C hangs or crashes (CD-085), not compared", seed);
+            continue;
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mgr = DdManager::init(zconv_n(seed), 0, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).unwrap();
+            let _ = tx.send(zdd_conv_tree_scenario(&mut Rs(mgr), seed));
+        });
+        let r = rx
+            .recv_timeout(std::time::Duration::from_secs(120))
+            .unwrap_or_else(|_| panic!("seed {}: the port did not return where C does", seed));
+        let c: Vec<String> = c.split(" | ").map(String::from).collect();
+        assert!(c.last().unwrap().starts_with("checks (0, "), "seed {}: C checks {:?}", seed, c.last());
+        lines += c.len();
+        compare(c, r, "zdd conv tree", seed);
+        compared += 1;
+    }
+    eprintln!(
+        "zdd conv tree: {} seeds equal to C ({} log lines), {} C hangs, {} C crashes (not compared)",
+        compared,
+        lines,
+        c_hung.len(),
+        c_crashed.len()
+    );
+}
