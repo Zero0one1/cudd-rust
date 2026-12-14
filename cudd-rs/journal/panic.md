@@ -82,3 +82,11 @@ error codes; fix class (a) panics, make the obj layer return graceful errors.
   fuzz_blif all ok (fuzz_api 18-36 s, obj 4-8 s, files 15-28 s, blif <1.1 s, under load ~45).
   92001-92010 (at 3d8b33a) all ok. Integrator salts 82005, 82007, 82010, 82011, 82012 and 91003,
   91007 re-run at the head: all four fuzzers ok (82009 ok at 3d8b33a). Difftest salt 93100: 24 ok.
+- 2026-12-14 (objfix, branch `trans-v2-objfix` from obj-contract 9b4e25f): integrator hold on
+  fuzz_api salt 89002, cudd_int.rs:558 [add_compose], 8 hits / 7 ub. The report only sampled the
+  first (ub) hit; it now samples the first non-UB hit, which was seed#87 step 7. Cause: g of
+  Cudd_addCompose was a pool ADD with leaves other than 0/1. C documents "g must be a 0-1 ADD";
+  cuddAddComposeRecur calls cuddAddIteRecur(g, f1, f0), which takes cuddT of such a constant
+  (cuddAddIte.c:484). Class (a), fuzzer tagging gap, not a port bug (same class as addXeqy in
+  54e4b42). Fixed in a14e119. Fuzzers at salts 0, 89002, 94001, 94002: all four ok; workspace
+  build 0 warnings, `cargo test --workspace` 123 suites ok.

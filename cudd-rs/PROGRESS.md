@@ -2577,6 +2577,11 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   `cargo test --workspace` 84 suites ok, difftest default salt ok and salt 93100 24 suites ok.
   Note for the integrator: difftest salt 91234 aborts in C (lockstep_g1a, mtrGroup.c:648 assertion
   in Mtr_PrintGroupedOrder): a C-side assert hit by the generator, independent of this branch.
+- 2026-12-14 (objfix, branch `trans-v2-objfix` on obj-contract 9b4e25f): fuzz_api salt 89002
+  [add_compose] non-UB hit (seed#87 step 7) was a fuzzer tagging gap: `Cudd_addCompose` requires
+  a 0-1 ADD g (cuddAddComposeRecur -> cuddAddIteRecur(g, ..) takes cuddT of another constant);
+  the fuzzer now marks it ub and its site report samples the first non-UB hit. No port change.
+  Fuzzers at salts 0 / 89002 / 94001 / 94002 ok; build 0 warnings; `cargo test --workspace` ok.
 - 2026-12-13 flakefix (`trans-v2-flakefix`): `lockstep_g1b_small_tables` and
   `lockstep_g5_16_vars_small_tables` failed ~3/5 runs at salt 70909 x3 (C's keys/dead vary from run
   to run because C's computed table hashes heap addresses; Rust is deterministic). Both harnesses now
