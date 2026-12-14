@@ -40,3 +40,14 @@ Resume: see the latest entry below for what is done; gates are build/doc/doc-tes
 - PROGRESS: row V-docs2 after V-deduct, log line at the end.
 - Next: merge origin/trans-v2 once it moves past 4cec0b9 (manager: PANIC obj changes 05:00-05:30),
   re-run gates, cargo clean.
+
+## 2026-12-14 05:44 UTC merged origin/trans-v2 (3f614f3), final gates, done
+- Merge f9f0658: only PROGRESS.md conflicted (appends on both sides; kept theirs then ours). PANIC
+  was dropped from the stack, so no obj argument-check changes arrived.
+- Post-merge gates: build 0 warnings, doc 0 warnings, missing_docs 0, cudd doc-tests 50/50,
+  `cargo test --workspace` 544 passed / 0 failed / 65 ignored.
+- Trial merge (git merge-tree) with trans-v2-usable 7f76f71: doc-comment conflicts in obj/abdd.rs
+  (count_minterm), add.rs (times_plus, triangle), bdd.rs (and_limit, compose), PROGRESS.md. Both
+  sides are docs; whoever merges second should keep USABLE's error text (its new argument checks)
+  plus this branch's examples.
+- cargo clean run afterwards.
