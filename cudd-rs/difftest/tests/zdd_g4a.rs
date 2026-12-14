@@ -41,3 +41,15 @@ fn zdd_group_tree_trials() {
     eprintln!("{:?}", st);
     assert!(st.with_mult_groups > 0 && st.with_bdd_tree > 0);
 }
+
+/// Regression (V-sweep, salt 471236): seed 471245 reaches an odd number of
+/// ZDD variables (Cudd_zddSupport, then Cudd_zddIsop creating only ZDD
+/// variable 2v), and its Complement at step 1699 used to read permZ[sizeZ]
+/// (unset in C, a panic in the port). Cover operations on an odd sizeZ are
+/// now skipped on both sides (`cover_op_c_ub` in ops_g4a.rs).
+#[test]
+fn zdd_lockstep_odd_size_z_covers_skipped() {
+    let cfg = ZConfig { seed: 471245, steps: 2000, verbose: false, check_every: 100 };
+    let st = run_lockstep(&cfg).unwrap_or_else(|m| panic!("{}", m));
+    assert_eq!(st.steps, 2000);
+}

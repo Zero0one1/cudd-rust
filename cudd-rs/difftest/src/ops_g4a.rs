@@ -314,6 +314,28 @@ fn ithvar_c_bug(i: usize, level: usize, sz: usize) -> bool {
     i + 1 < sz && level + 1 >= sz
 }
 
+/// True when a cover operation is undefined in C because the manager has an
+/// odd number of ZDD variables. The cover code pairs ZDD variables `2i` and
+/// `2i + 1`: `cuddZddGetCofactors3` (cuddZddFuncs.c:1341) and so
+/// `cuddZddProduct`, `cuddZddWeakDiv(F)` and `cuddMakeBddFromZddCover`
+/// (cuddZddIsop.c:797) read `permZ[cuddZddGetNegVarIndex(v)]` =
+/// `permZ[v | 1]` (cuddZddFuncs.c:1543-1549), which for `v = sizeZ - 1` is
+/// `permZ[sizeZ]`: an entry C never set (`cuddResizeTableZdd` initialises
+/// only `permZ[0..=index]`, cuddTable.c:2331), so C's result depends on heap
+/// garbage, and the port's `perm_z` has no such entry (it panics). The
+/// harness reaches an odd `sizeZ` with multiplicity 2: `Cudd_zddSupport`
+/// makes BDD variables for every ZDD index, and `Cudd_zddIsop` on such a BDD
+/// variable `v` creates only ZDD variable `2v` when the cover has only the
+/// positive literal (cuddZddIsop.c:493-508), giving `sizeZ = 2v + 1` (seen
+/// at salt 471236, seed 471245: Isop at step 1237 makes sizeZ 21,
+/// Complement at step 1699 reads permZ[21]). Such steps are skipped on
+/// both sides. (`Cudd_zddIsop` itself is kept: its products multiply a
+/// single literal, so they never reach the `2v` cofactor of both operands.)
+fn cover_op_c_ub(op: &ZOp, sz: usize) -> bool {
+    sz % 2 == 1
+        && matches!(op, ZOp::Product(..) | ZOp::WeakDiv(..) | ZOp::WeakDivF(..) | ZOp::Complement(_) | ZOp::MakeBdd(_))
+}
+
 /// Renames hexadecimal tokens (`0x...`) by order of first appearance.
 pub fn rename_hex(s: &str) -> String {
     let mut map: HashMap<String, usize> = HashMap::new();
@@ -548,6 +570,7 @@ impl ZCSide {
                 ZOp::IthVar(i) if ithvar_c_bug(i % sz, Cudd_ReadPermZdd(dd, (i % sz) as c_int) as usize, sz) => {
                     ZRes::Scalar("zddIthVar C UB case skipped".to_string())
                 }
+                _ if cover_op_c_ub(op, sz) => ZRes::Scalar("cover op with odd sizeZ skipped".to_string()),
                 ZOp::PrintMinterm(a) | ZOp::PrintCover(a) | ZOp::PrintDebug(a, _) | ZOp::Paths(a)
                     if Cudd_zddCountDouble(dd, self.z(a)) > PRINT_MAX_PATHS =>
                 {
@@ -855,6 +878,7 @@ impl ZRSide {
             ZOp::IthVar(i) if ithvar_c_bug(i % sz, self.dd.read_perm_zdd((i % sz) as i32) as usize, sz) => {
                 ZRes::Scalar("zddIthVar C UB case skipped".to_string())
             }
+            _ if cover_op_c_ub(op, sz) => ZRes::Scalar("cover op with odd sizeZ skipped".to_string()),
             ZOp::PrintMinterm(a) | ZOp::PrintCover(a) | ZOp::PrintDebug(a, _) | ZOp::Paths(a)
                 if self.dd.zdd_count_double(self.z(a)) > PRINT_MAX_PATHS =>
             {
