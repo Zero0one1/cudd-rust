@@ -99,7 +99,8 @@ git time is used (see "timestamp drift" below).
 | 04:10 | review2 and auditc2 done (auditc2: 0 port bugs; missed the hook walk); synth update round |
 | ~04:20 | panic done after its hold (74c0ec6: 2 more port fixes, all fuzzers clean at fresh salts) |
 | 04:42-04:55 | usable round 2 (obj API fixes), perf3 (Rust/C 0.92 over 52, no regression) and meta (about 450k law checks, no port bug) done; mut2, sweep and appdiff still running |
-| ~04:50 onwards | the integrator merges the late stack: audit, audit2, auditr and the first synth and deduct rounds by 04:56, the rest pending |
+| ~04:40-05:10 | defects round 2 re-verifies the 26 late candidates (24 verified, 1 duplicate, 1 refuted) plus STRESS's items; deduct round 3 (287 VCs) |
+| ~04:50 onwards | the integrator merges the late stack: audit, audit2, auditr and the first synth and deduct rounds were in trans-v2 at 05:12 (4cec0b9); the rest was still queued |
 
 ## Agents and tokens
 
@@ -136,8 +137,7 @@ How the rate moved:
 - **After 01:30**: back to 6-9%/h.
 
 The 02:17 projection was about 65%. Later projections ranged from 67% to 75%: 75% at 03:17, 67% at
-03:56. So the budget stayed under the 85-95% target, mostly because of the lost ticks. Final usage:
-pending (final pass).
+03:56. So the budget stayed under the 85-95% target, mostly because of the lost ticks. The last recorded sample in MANAGER.md is 55% at 03:56; the final figure is the manager's to add.
 
 ## What went wrong
 
