@@ -302,3 +302,96 @@ C's loop accepts a candidate `c` when `c` is odd and no odd `i ≥ 3` with `i*i 
 - **Cache keys:** correctness depends on the arity discipline, because lookup1 ignores `g`. It holds today and is now script-checked.
 - **Verus limitation:** `mut` params plus recursion break termination checking (repro `probe8.rs`).
 - **Kani limitation:** it cannot handle `StTable` (`Rc<dyn Fn>` plus the Vec slab plus `f64`) within 6 GB.
+
+## Round 3: correctness logic of the BDD core (`src/ite.rs`)
+
+Totals after round 3: 287 VCs, 0 errors, about 18 s with `--num-threads 4`.
+`check_sync.py`: 101 items, and its self-test detects all 5357 single-token mutations.
+
+### Model and TCB
+A handle denotes a Boolean function of an assignment `env: Seq<bool>`:
+
+```
+sem(n, env) = if comp_of(n) { !rsem(n.bits() & !1, env) } else { rsem(n.bits() & !1, env) }
+```
+
+`rsem` is an uninterpreted spec function of the regular part's bits. So complement means negation by construction, and nothing else about node structure is assumed. The assumptions are:
+
+- **A1 (`one_ok`, a precondition).** `DD_ONE` is regular and denotes `true`. ZERO is `!ONE`.
+- **A2 (`canon_a2`, target 3 only).** Every regular handle is `true` at the all-ones assignment `ones()`. This is the semantic form of CUDD's canonical-form invariant: then-edges are regular and the only terminal, ONE, is regular.
+- **A3 (target 3 only).** `cuddUniqueInter(i, t, e)` denotes `if x_i then t else e`, where `var_sem` is the uninterpreted projection.
+- **Stable meaning.** Handles keep their meaning during a call, i.e. no arena slot of a live node is reused. That is what referencing guarantees.
+- **Non-terminal remainders (targets 1–2).** The unverified remainder of each recursive function (`*_rest`, external_body) is assumed to meet the same spec. This is the inductive hypothesis of a modular proof, not a proof of the recursion.
+- **Standard TCB.** vstd's specs for `Option::map` and `std::mem::swap`, and the manual `DdNode` `PartialEq`/`PartialOrd` impls from round 1, which are `u32` comparisons.
+
+The results hold for every interpretation of `rsem` and `var_sem`, so they do not depend on what the unique table builds.
+
+**Non-vacuity check.** I hand-mutated four semantic points and each one breaks verification:
+- `ITE(1,G,H)` returning H;
+- `ITE(F,0,1)` returning F;
+- XOR of complements returning ZERO;
+- `h = r` instead of `h = r.not()` in the `ITE(F,G,!G)` swap.
+
+### R3.1 bddVarToCanonical / bddVarToCanonicalSimple: proved
+These are token-identical copies, together with `index_of`, `cudd_i`, `dd_one`, `CUDD_MAXINDEX` and `CUDD_CONST_INDEX` from cudd_int.rs. For all handles:
+
+- **Semantics preserved.** For every `env`, `ite(f',g',h')` XOR `comple` equals `ite(f,g,h)`, where `comple` is the returned flag. This covers every rewrite in the C comments:
+  - `ITE(F,1,H)=ITE(H,1,F)`;
+  - `ITE(F,0,H)=ITE(!H,0,!F)`;
+  - `ITE(F,G,0)=ITE(G,F,0)`;
+  - `ITE(F,G,1)=ITE(!G,!F,1)`;
+  - `ITE(F,G,!G)=ITE(G,F,!F)`;
+  - `ITE(!F,G,H)=ITE(F,H,G)`;
+  - `ITE(F,!G,H)=!ITE(F,G,!H)`.
+- **Canonical form.** `f'` and `g'` are regular on every path.
+- **Memory safety.** Arena and `perm` indexing are in bounds, given that the handles point into the arena (`hok`/`hok_var`). In the non-constant case `bddVarToCanonicalSimple` indexes `perm` directly.
+- **A1 is genuinely needed.** The `g == !ONE` and `h == ONE` rewrites hold only because ONE denotes `true`.
+
+**Not proved:** C's ordering condition, i.e. that the result is the *unique* representative of its equivalence class (`topf ≤ topg`, ties broken by pointer). Only "a semantically equal triple with f and g regular" is proved.
+
+### R3.2 Terminal cases of cuddBddIteRecur / cuddBddAndRecur / cuddBddXorRecur: proved
+Each port function is copied verbatim up to its first non-terminal statement:
+- ITE: up to `bddVarToCanonicalSimple`;
+- AND: up to `if f > g`;
+- XOR: up to the cache lookup.
+
+The copy then calls the assumed remainder. A new `check_sync.py` kind, `prefix`, checks the copy against the port prefix token by token. The closures in `res.map(|r| r.not())` carry Verus annotations that a new erasure rule strips.
+
+Every terminal `return` is proved semantically correct, given A1 and the callee specs:
+- **ITE:** returns `= ite(f,g,h)`:
+  - `ITE(1,G,H)`, `ITE(0,G,H)`;
+  - `F+H` through `!AND(!F,!H)`, `ITE(F,1,0)=F`;
+  - `!F*H`, `ITE(F,0,1)=!F`;
+  - `F*G`, `!F+G` through `!AND(F,!G)`;
+  - `ITE(F,G,G)=G`, `ITE(F,G,!G)=XOR(F,H)`.
+- **AND:** returns `= f∧g`: equal operands, complementary operands (ZERO), and ONE/ZERO operands on either side.
+- **XOR:** returns `= f⊕g`, including the swap and the double-complement normalisation before the remaining constant tests.
+
+The calls from ITE's terminal cases into AND and XOR use the verified AND/XOR copies, whose own non-terminal remainders are assumed.
+
+### R3.3 Regular then-edge at the cuddUniqueInter calls: proved as model laws, not token-checked
+- **ITE combine step** (`law_ite_then_regular`). The port, like C, calls `cuddUniqueInter(index, t, e)` with **no complement push**, where `t = ite(fv, gv, hv)`.
+  - fv and gv are regular: then-cofactors of regular nodes, or f and g themselves, which R3.1 proved regular.
+  - Under A2, any correct result `t` is then true at `ones()`, hence **regular**. So the then-edge invariant holds there without an explicit check.
+  - The link "fv, gv regular" is by inspection of the cofactor code, not by proof.
+- **ITE shortcut.** `ITE(F,G,H) = (v,G,H)` passes `g` as the then-edge, and `g` is regular by the R3.1 ensures.
+- **AND and XOR combine steps** (`law_complement_push`). The pattern `if t complemented { !UniqueInter(i,!t,!e) } else { UniqueInter(i,t,e) }`:
+  - always passes a regular then-edge (the `unique_inter_model` precondition holds);
+  - denotes `if x_i then t else e` (A3).
+  - This is a restatement of the port's code, not a checked copy.
+- **The `T==E` shortcut** (`r = t`) is trivially semantically correct under A3. It was not separately mechanised.
+
+### Obstacles
+- **Item 3 is not tied to the code.** Copying the non-terminal parts of the recursive functions means stubbing about 10 manager methods (cofactors, cache, ref/deref, give-up check, unique table). That did not fit the time box, so item 3 is proved as laws over the model.
+- **Closures need annotations.** Verus gives closures no specification unless one is written. `check_sync.py` was extended to erase `|x: T| -> (o: T) ensures … { body }` back to `|x| body`.
+- **Broadcast trigger choice matters.** The bit lemmas needed explicit `#![trigger x ^ 1u32]` and `#![trigger x & !1u32]`. With the default trigger, index facts about `f.not()` were not found.
+- **Thread limit.** With the full crate, Verus's `by(compute)` interpreter panicked (EAGAIN on thread spawn) under the 6 GiB `ulimit -v`. `run_verus.sh` now passes `--num-threads 4`.
+
+### Effort
+About 55 minutes in total:
+- R3.1: about 15 min;
+- R3.2: about 20 min, including the check_sync extensions;
+- R3.3: about 10 min;
+- the rest was the report.
+
+No port bug was found; the library is unchanged.
