@@ -88,6 +88,9 @@ rules, gates, hazards, conflict-avoidance).
 
 ## Lessons (process)
 
+- Agent memory lived only in transcripts and final reports. Make each agent keep a committed journal file from the start; it allows resuming and auditing.
+- Wait loops of the form `while pgrep -f X` match their own command line and never exit. Wait on a PID or a done file instead.
+
 - From the 2025 attempt: the agent's self-reports and self-reviews ("A+, no critical issues", 100%
   tests passing) hid a broken core invariant, wrong results and an infinite loop (see ../review.md). Never accept a package
   on its own report. Gates are re-run by a separate agent with fresh seeds.
@@ -443,6 +446,11 @@ rules, gates, hazards, conflict-avoidance).
 - 01:30 User online: usage 37% (about 1.2%/h since 22:50, low, the ticks were lost). 4.5 h left to 85–95% means about 11%/h, so scale up. Queued gaps then panic to the integrator.
   SPEC3 resumed: fix dump_blif, write REPORT.md, then P5 (uncovered functions). Launched COV (llvm-cov coverage and closing gaps, wt/cov),
   DEDUCT (Verus/Creusot feasibility on APA, handles, hashes; wt/deduct) and DEFECTS (re-verified C_DEFECTS.md catalogue with reproducers, wt/defects).
+- 01:50 User asked for: periodic hang/dead checks, a timer that survives, and per-agent records. Hang scan (python over /proc cwd) found no
+  leftovers, only active gates and the usage helper. Added COMMON.md rules: an append-only `cudd-rs/journal/<agent>.md` per agent, and every long
+  command gets a timeout with no self-matching pgrep wait loops (SAN and GAPS each left one running for hours). Told all 7 running agents.
+  Re-created the cron tick (fc8cfdb5) with a hang-check step. The final synthesis agent will also back-fill journals for finished agents
+  from PROGRESS, MANAGER and git logs.
 
 ## Lessons (verification)
 - Bigger, realistic workloads catch what small random lockstep sweeps miss (WINDOW_CONV debug pass: identical results, different
