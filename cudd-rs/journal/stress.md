@@ -1,8 +1,8 @@
 # V-stress journal (branch trans-v2-stress, worktree .temp/wt/stress)
 
 **Current status (round 3 + rustdoc gate, done):** the stress_timeout oracle is fixed (a3f132b),
-and the rustdoc links in stress/mod.rs are fixed, so \`cargo doc --workspace --no-deps\` has 0
-warnings. Tests: 398/0 in debug. Nothing pushed; \`cargo clean\` done.
+and the rustdoc links in stress/mod.rs are fixed, so `cargo doc --workspace --no-deps` has 0
+warnings. Tests: 398/0 in debug. Nothing pushed; `cargo clean` done.
 
 Resume notes:
 - Triage tools are in `.temp/scratch-stress/`: the instrumented C library `cinstr/`, logs, and
