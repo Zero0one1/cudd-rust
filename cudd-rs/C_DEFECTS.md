@@ -123,8 +123,8 @@ Re-verifying the defects changed some earlier claims:
 - **CD-043:** the suspected `Cudd_Complement` slip in `cuddEstimateCofactor` is real. A copy with a toggle gives the
   true cofactor size.
 
-Later audits (2026-12-14, 02:20-04:00 UTC) corrected this catalogue itself. The evidence is on branches that were
-not yet merged into trans-v2 when this was written:
+Later audits (2026-12-14, 02:20-05:00 UTC) corrected this catalogue itself. Each item names its branch. At 05:12
+audit2 and auditr were merged into trans-v2; the other branches were not:
 - **CD-044 (BuildConjuncts site) was wrong.** The catalogue said the `h2 == NULL` double deref
   (cuddDecomp.c:1881-1889) needs a memory-out and is unreachable in Rust. AUDIT5 reached it through reordering:
   `factorsNv->g` / `factorsNnv->h` are dereferenced a second time. At seed 323, salt 9001, step 990
@@ -135,8 +135,8 @@ not yet merged into trans-v2 when this was written:
   round 2). Round 2 also reproduced this site and the `addWalshInt` site standalone, by fault injection
   (`cd044b`, C_DEFECTS_R2.md).
 - **CD-044 (Decreasing site):** the entry says the port does not cache the NULL. AUDIT2 restored C's behaviour,
-  because not caching it changed observable cache behaviour (core-fix 046df70, trans-v2-audit2, unmerged). Once
-  that branch is merged, the port caches the interrupted NULL as C does.
+  because not caching it changed observable cache behaviour (core-fix 046df70, trans-v2-audit2, merged in
+  edf68a8), so the port now caches the interrupted NULL as C does.
 - **CD-089 was NOT REPRODUCED; it is now reproduced.** A raw `Mtr_MakeGroup` group tree (difftest `Op::Tree(0)`)
   combined with automatic reordering makes `ddGroupSiftingDown` (cuddGroup.c:1310) loop forever. C and Rust do so at
   the same step (seed 308, salt 77, step 1138). Found by AUDIT5 (trans-v2-audit5, unmerged). See the CD-089 entry.
@@ -146,9 +146,9 @@ not yet merged into trans-v2 when this was written:
 - **CD-073** is worse than "recurses forever". In the reference build, gcc -O2 deletes the recursive call. The
   remaining body writes `events[0]` into a `malloc(0)` block (cuddWindow.c:252/258; valgrind reports an invalid
   write of size 4). Later C calls then crash; this was seen at salts 31337 and 4096. The port returns 1 with the
-  order unchanged. Found by AUDITR triage (trans-v2-auditr c857c58, unmerged).
+  order unchanged. Found by AUDITR triage (trans-v2-auditr c857c58, merged in e244f1a).
 - **CD-074** is reachable with the default population: `popsize` is capped at 120, so any GENETIC run on more than
-  120 variables reads past the wheel (AUDITR, unmerged).
+  120 variables reads past the wheel (AUDITR, merged).
 - **CD-085:** the hang of ZDD `SYMM_SIFT_CONV` was found again inside a ZDD group tree (COV, reproducer
   `verif-cov/zdd_symm_conv_hang.c`, seed 27). COV round 2 (trans-v2-cov 3fa45be, unmerged) breaks the hang in the
   port only where C provably never returns. A residual hang class is shared with C.
