@@ -11,3 +11,8 @@ Plan: read each report (header, summary, analysis, relevant C), write 4-8 senten
 ## 2026-12-14T10:28:09Z CD-051..060 done
 Helper scripts in .temp/scratch-plain-b/ (extract.py reads a report minus diffs; insert.py inserts sections from a batch file).
 
+## 2026-12-14T10:29:54Z CD-061..070 done
+Correction in CD-063 (Summary + Analysis): the report said the reclaim takes the node "0 -> 1" / "revived with
+reference count 1". cuddReclaimZdd (cuddRef.c:591-626) ends with cuddSatDec(n->ref), so the root keeps ref 0 and is only
+taken off the dead counts; reworded to that. Conclusion (abort at GC) unchanged.
+
