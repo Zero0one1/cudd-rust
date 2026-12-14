@@ -43,6 +43,10 @@ ITEMS = [
     ("apa.rs", "apa.rs", "fn", "apa_compare"),
     ("apa.rs", "apa.rs", "fn", "c_double_to_uint"),
     ("apa.rs", "apa.rs", "fn", "apa_int_division"),
+    ("apa.rs", "apa.rs", "fn", "apa_add_in_place"),
+    ("apa.rs", "apa.rs", "fn", "apa_short_division_in_place"),
+    ("apa.rs", "apa.rs", "fn", "apa_shift_right_in_place"),
+    ("apa.rs", "apa.rs", "fn", "apa_power_of_two"),
     ("handles.rs", "cudd_int.rs", "const", "DD_MAX_ARENA_NODES"),
     ("handles.rs", "cudd_int.rs", "struct", "DdNode"),
     ("handles.rs", "cudd_int.rs", "const", "NULL"),
@@ -79,6 +83,9 @@ ITEMS = [
     ("random.rs", "util.rs", "const", "STAB_DIV"),
     ("random.rs", "util.rs", "fn", "random"),
     ("random.rs", "util.rs", "fn", "srandom"),
+    ("../kani/src/lib.rs", "apa.rs", "fn", "c_double_to_uint"),
+    ("../kani/src/lib.rs", "apa.rs", "fn", "apa_int_division"),
+    ("../kani/src/lib.rs", "apa.rs", "const", "DD_APA_BASE"),
 ]
 
 TOKEN_RE = re.compile(

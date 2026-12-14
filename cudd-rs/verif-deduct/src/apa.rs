@@ -606,4 +606,334 @@ pub fn apa_int_division(
     remainder
 }
 
+/// `Cudd_ApaAdd(digits, a, sum, sum)`: adds `a` to `sum` in place.
+pub fn apa_add_in_place(digits: i32, a: &[DdApaDigit], sum: &mut [DdApaDigit]) -> (carry: DdApaDigit)
+    requires
+        a.len() >= nd(digits),
+        old(sum).len() >= nd(digits),
+    ensures
+        final(sum).len() == old(sum).len(),
+        carry <= 1,
+        val(final(sum)@.subrange(0, nd(digits))) + carry * bpow(nd(digits) as nat)
+            == val(a@.subrange(0, nd(digits))) + val(old(sum)@.subrange(0, nd(digits))),
+        forall|j: int| nd(digits) <= j < final(sum).len() ==> final(sum)[j] == old(sum)[j],
+{
+    let mut partial: DdApaDoubleDigit = 0;
+    for i in it: (0..digits.max(0) as usize).rev()
+        invariant
+            a.len() >= nd(digits),
+            sum.len() == old(sum).len(),
+            sum.len() >= nd(digits),
+            it.seq().len() == nd(digits),
+            forall|k: int| 0 <= k < it.seq().len() ==> it.seq()[k] == nd(digits) - 1 - k,
+            0 <= it.index() <= nd(digits),
+            partial < 2 * 0x1_0000_0000,
+            val(sum@.subrange(nd(digits) - it.index(), nd(digits))) + (partial / 0x1_0000_0000) * bpow(it.index() as nat)
+                == val(a@.subrange(nd(digits) - it.index(), nd(digits))) + val(old(sum)@.subrange(nd(digits) - it.index(), nd(digits))),
+            forall|j: int| 0 <= j < nd(digits) - it.index() ==> sum[j] == old(sum)[j],
+            forall|j: int| nd(digits) <= j < sum.len() ==> sum[j] == old(sum)[j],
+    {
+        proof {
+            assert(i == nd(digits) - 1 - it.index());
+        }
+        let ghost k = it.index();
+        let ghost n = nd(digits);
+        let ghost c = partial / 0x1_0000_0000;
+        let ghost old_sum = sum@;
+        let ghost s_i = sum[i as int];
+        partial = dd_msdigit(partial) + a[i] as DdApaDoubleDigit + sum[i] as DdApaDoubleDigit;
+        sum[i] = dd_lsdigit(partial) as DdApaDigit;
+        proof {
+            let p = partial as nat;
+            let P = bpow(k as nat);
+            let ii = i as int;
+            assert(s_i == old(sum)[ii]);
+            assert(sum@.subrange(ii + 1, n) =~= old_sum.subrange(ii + 1, n));
+            lemma_val_prepend(sum@, ii, n);
+            lemma_val_prepend(a@, ii, n);
+            lemma_val_prepend(old(sum)@, ii, n);
+            assert(n - ii - 1 == k);
+            lemma_bpow_succ(k as nat);
+            assert((p % B()) * P + (p / B()) * (B() * P) == p * P) by (nonlinear_arith)
+                requires
+                    B() > 0,
+            {
+                assert(p == B() * (p / B()) + p % B());
+            }
+            assert(p * P == c * P + (a[ii] as nat) * P + (s_i as nat) * P) by (nonlinear_arith)
+                requires
+                    p == c + a[ii] as nat + s_i as nat,
+            ;
+        }
+    }
+    dd_msdigit(partial) as DdApaDigit
+}
+
+/// `Cudd_ApaShortDivision(digits, number, divisor, number)`.
+pub fn apa_short_division_in_place(digits: i32, number: &mut [DdApaDigit], divisor: DdApaDigit) -> (rem: DdApaDigit)
+    requires
+        old(number).len() >= nd(digits),
+        nd(digits) > 0 ==> divisor > 0,
+    ensures
+        final(number).len() == old(number).len(),
+        val(old(number)@.subrange(0, nd(digits)))
+            == val(final(number)@.subrange(0, nd(digits))) * divisor + rem,
+        divisor > 0 ==> rem < divisor,
+        forall|j: int| nd(digits) <= j < final(number).len() ==> final(number)[j] == old(number)[j],
+{
+    let mut remainder: DdApaDigit = 0;
+    proof {
+        assert(old(number)@.subrange(0, 0) =~= Seq::<u32>::empty());
+        assert(number@.subrange(0, 0) =~= Seq::<u32>::empty());
+        assert(0 * (divisor as nat) == 0) by (nonlinear_arith);
+    }
+    for i in it: 0..digits.max(0) as usize
+        invariant
+            number.len() == old(number).len(),
+            number.len() >= nd(digits),
+            nd(digits) > 0 ==> divisor > 0,
+            it.seq().len() == nd(digits),
+            forall|k: int| 0 <= k < it.seq().len() ==> it.seq()[k] == k,
+            0 <= it.index() <= nd(digits),
+            divisor > 0 ==> remainder < divisor,
+            val(old(number)@.subrange(0, it.index() as int))
+                == val(number@.subrange(0, it.index() as int)) * divisor + remainder,
+            forall|j: int| it.index() <= j < number.len() ==> number[j] == old(number)[j],
+    {
+        let ghost k = it.index() as int;
+        let ghost old_q = number@;
+        let ghost r0 = remainder as nat;
+        proof {
+            assert(i == k);
+            let r = remainder as nat;
+            let x = number[k] as nat;
+            assert(r * B() + x < B() * divisor) by (nonlinear_arith)
+                requires
+                    r + 1 <= divisor,
+                    x < B(),
+            ;
+            assert(r * B() + x <= 0xffff_ffff_ffff_ffff) by (nonlinear_arith)
+                requires
+                    r < B(),
+                    x < B(),
+            ;
+        }
+        let partial = remainder as DdApaDoubleDigit * DD_APA_BASE + number[i] as DdApaDoubleDigit;
+        proof {
+            let p = partial as nat;
+            assert(p / (divisor as nat) < B()) by (nonlinear_arith)
+                requires
+                    p < B() * divisor,
+                    divisor > 0,
+            ;
+        }
+        number[i] = (partial / divisor as DdApaDoubleDigit) as DdApaDigit;
+        remainder = (partial % divisor as DdApaDoubleDigit) as DdApaDigit;
+        proof {
+            let p = partial as nat;
+            let dv = divisor as nat;
+            let q = number[k] as nat;
+            let vq = val(old_q.subrange(0, k));
+            assert(number@.subrange(0, k) =~= old_q.subrange(0, k));
+            lemma_val_prefix_step(old(number)@, k);
+            lemma_val_prefix_step(number@, k);
+            assert(p == q * dv + remainder) by (nonlinear_arith)
+                requires
+                    q == p / dv,
+                    remainder as nat == p % dv,
+                    dv > 0,
+            ;
+            let xk = old(number)[k] as nat;
+            assert((vq * dv + r0) * B() + xk == (vq * B() + q) * dv + remainder) by (nonlinear_arith)
+                requires
+                    p == r0 * B() + xk,
+                    p == q * dv + remainder,
+            ;
+        }
+    }
+    remainder
+}
+
+/// `Cudd_ApaShiftRight(digits, in, number, number)`.
+pub fn apa_shift_right_in_place(digits: i32, in_: DdApaDigit, number: &mut [DdApaDigit])
+    requires
+        digits >= 1,
+        old(number).len() >= digits,
+    ensures
+        final(number).len() == old(number).len(),
+        2 * val(final(number)@.subrange(0, digits as int)) + (old(number)[digits - 1] & 1) as nat
+            == val(old(number)@.subrange(0, digits as int)) + ((in_ & 1) as nat) * bpow(digits as nat),
+        forall|j: int| digits <= j < final(number).len() ==> final(number)[j] == old(number)[j],
+{
+    let d = digits as isize;
+    let mut i = d - 1;
+    proof {
+        let n = digits as int;
+        assert(number@.subrange(n, n) =~= Seq::<u32>::empty());
+        assert(old(number)@.subrange(n, n) =~= Seq::<u32>::empty());
+        assert(bpow(0) == 1);
+        assert((old(number)[n - 1] & 1u32) as nat * 1 == (old(number)[n - 1] & 1u32) as nat);
+    }
+    while i > 0
+        invariant
+            d == digits,
+            0 <= i < digits,
+            number.len() == old(number).len(),
+            number.len() >= digits,
+            forall|j: int| 0 <= j <= i ==> number[j] == old(number)[j],
+            2 * val(number@.subrange(i + 1, digits as int)) + (old(number)[digits - 1] & 1) as nat
+                == val(old(number)@.subrange(i + 1, digits as int)) + ((old(number)[i as int] & 1) as nat) * bpow((digits - 1 - i) as nat),
+            forall|j: int| digits <= j < number.len() ==> number[j] == old(number)[j],
+        decreases i,
+    {
+        let iu = i as usize;
+        let ghost old_b = number@;
+        number[iu] = (number[iu] >> 1) | ((number[iu - 1] & 1) << (DD_APA_BITS - 1));
+        proof {
+            let a = old(number)@;
+            let n = digits as int;
+            let ii = iu as int;
+            let k = (n - 1 - ii) as nat;
+            let P = bpow(k);
+            assert(number@.subrange(ii + 1, n) =~= old_b.subrange(ii + 1, n));
+            lemma_shift_digit(a[ii], a[ii - 1]);
+            lemma_val_prepend(number@, ii, n);
+            lemma_val_prepend(a, ii, n);
+            lemma_bpow_succ(k);
+            assert((n - 1 - (ii - 1)) as nat == k + 1);
+            let x = a[ii] as nat;
+            let lx = (a[ii] & 1u32) as nat;
+            let ly = (a[ii - 1] & 1u32) as nat;
+            let bi = number[ii] as nat;
+            assert(2 * (bi * P) + lx * P == x * P + ly * (B() * P)) by (nonlinear_arith)
+                requires
+                    bi == x / 2 + ly * 0x8000_0000,
+                    x == 2 * (x / 2) + lx,
+                    B() == 0x1_0000_0000,
+            ;
+        }
+        i -= 1;
+    }
+    let ghost old_b = number@;
+    number[0] = (number[0] >> 1) | (in_ << (DD_APA_BITS - 1));
+    proof {
+        let a = old(number)@;
+        let n = digits as int;
+        assert(i == 0);
+        assert(number@.subrange(1, n) =~= old_b.subrange(1, n));
+        let P = bpow((n - 1) as nat);
+        let x0 = a[0];
+        assert(((x0 >> 1u32) | (in_ << 31u32)) == ((x0 >> 1u32) | ((in_ & 1u32) << 31u32))) by (bit_vector);
+        assert(number[0] == ((x0 >> 1u32) | (in_ << 31u32)));
+        lemma_shift_digit(a[0], in_);
+        lemma_val_prepend(number@, 0, n);
+        lemma_val_prepend(a, 0, n);
+        lemma_bpow_succ((n - 1) as nat);
+        assert(((n - 1) as nat + 1) as nat == n as nat);
+        let x = a[0] as nat;
+        let lx = (a[0] & 1u32) as nat;
+        let ly = (in_ & 1u32) as nat;
+        let bi = number[0] as nat;
+        assert(2 * (bi * P) + lx * P == x * P + ly * (B() * P)) by (nonlinear_arith)
+            requires
+                bi == x / 2 + ly * 0x8000_0000,
+                x == 2 * (x / 2) + lx,
+                B() == 0x1_0000_0000,
+        ;
+    }
+}
+
+/// `B^k = 2^(32k)`.
+proof fn lemma_bpow_pow2(k: nat)
+    ensures
+        bpow(k) == vstd::arithmetic::power2::pow2(32 * k),
+    decreases k,
+{
+    vstd::arithmetic::power2::lemma2_to64();
+    if k > 0 {
+        lemma_bpow_pow2((k - 1) as nat);
+        vstd::arithmetic::power2::lemma_pow2_adds(32, 32 * (k - 1) as nat);
+        assert(32 + 32 * (k - 1) as nat == 32 * k);
+    } else {
+        assert(bpow(0) == 1);
+    }
+}
+
+/// Sets an arbitrary precision integer to a power of two; to 0 if the power
+/// is too large to be represented.
+pub fn apa_power_of_two(digits: i32, number: &mut [DdApaDigit], power: i32)
+    requires
+        digits >= 0,
+        power >= 0,
+        old(number).len() >= digits,
+    ensures
+        final(number).len() == old(number).len(),
+        val(final(number)@.subrange(0, digits as int))
+            == (if power < 32 * digits { vstd::arithmetic::power2::pow2(power as nat) } else { 0 }),
+        forall|j: int| digits <= j < final(number).len() ==> final(number)[j] == old(number)[j],
+{
+    for i in it: 0..digits.max(0) as usize
+        invariant
+            digits >= 0,
+            number.len() == old(number).len(),
+            number.len() >= digits,
+            it.seq().len() == digits,
+            forall|k: int| 0 <= k < it.seq().len() ==> it.seq()[k] == k,
+            0 <= it.index() <= digits,
+            forall|j: int| 0 <= j < it.index() ==> number[j] == 0,
+            forall|j: int| digits <= j < number.len() ==> number[j] == old(number)[j],
+    {
+        proof {
+            assert(i == it.index());
+        }
+        number[i] = 0;
+    }
+    let i = digits - 1 - power / DD_APA_BITS;
+    if i < 0 {
+        proof {
+            let n = digits as int;
+            lemma_val_skip_zeros(number@, n, n);
+            assert(number@.subrange(n, n) =~= Seq::<u32>::empty());
+            assert(power >= 32 * digits);
+        }
+        return;
+    }
+    let index = power & (DD_APA_BITS - 1);
+    proof {
+        let p = power;
+        assert(p >= 0 ==> (p & 31i32) == p % 32 && 0 <= (p & 31i32) < 32) by (bit_vector);
+        vstd::bits::lemma_u32_pow2_no_overflow(index as nat);
+        vstd::bits::lemma_u32_shl_is_mul(1u32, index as u32);
+    }
+    let ghost before = number@;
+    number[i as usize] = (1 as DdApaDigit) << index;
+    proof {
+        let n = digits as int;
+        let ii = i as int;
+        let t = number@;
+        assert(number[ii] == (1u32 << (index as u32)));
+        assert(number[ii] as nat == vstd::arithmetic::power2::pow2(index as nat));
+        // val = val(t[0..ii]) * B^(n-ii) + val(t[ii..n]), with zeros around
+        lemma_val_split(t, 0, ii, n);
+        lemma_val_skip_zeros(t, ii, ii);
+        assert(t.subrange(ii, ii) =~= Seq::<u32>::empty());
+        lemma_val_prepend(t, ii, n);
+        let rest = t.subrange(ii + 1, n);
+        assert forall|j: int| 0 <= j < rest.len() implies #[trigger] rest[j] == 0 by {
+            assert(rest[j] == t[ii + 1 + j]);
+        }
+        lemma_val_skip_zeros(rest, rest.len() as int, rest.len() as int);
+        assert(rest.subrange(0, rest.len() as int) =~= rest);
+        assert(rest.subrange(rest.len() as int, rest.len() as int) =~= Seq::<u32>::empty());
+        let k = (n - ii - 1) as nat;
+        assert(k == (power / 32) as nat);
+        lemma_bpow_pow2(k);
+        vstd::arithmetic::power2::lemma_pow2_adds(index as nat, 32 * k);
+        assert(index as nat + 32 * k == power as nat);
+        assert(val(t.subrange(0, ii)) == 0);
+        assert(0 * bpow((n - ii) as nat) == 0) by (nonlinear_arith);
+        assert(power < 32 * digits);
+    }
+}
+
 } // verus!
