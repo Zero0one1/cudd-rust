@@ -99,6 +99,7 @@ rules, gates, hazards, conflict-avoidance).
 - When many agents fix bugs in parallel, keep a shared "pending fixes on unmerged branches" list. Without one, later agents re-fix the same bugs; the hook walk was fixed 3 times.
 
 - Agent memory lived only in transcripts and final reports. Make each agent keep a committed journal file from the start; it allows resuming and auditing.
+- An output-identical diff test cannot catch memory corruption in FFI glue (the capi realloc heap overflow). Run the C-ABI tests under valgrind or ASan as a gate.
 - Wait loops of the form `while pgrep -f X` match their own command line and never exit. Wait on a PID or a done file instead.
 
 - From the 2025 attempt: the agent's self-reports and self-reviews ("A+, no critical issues", 100%
@@ -495,6 +496,20 @@ rules, gates, hazards, conflict-avoidance).
 - Lesson: the integrator merges in the main checkout, so the manager must not `git pull` there while a merge is in progress (a collision happened at 02:55, nothing lost).
 - 03:05 spec3 merged (8190c57) and defects merged (2a58e8f); trans-v2 is at ef721fd. The integrator is now gating stress, then audit (keeping a single run_hooks). g1b-assert fixed the 82003 C-assert harness issue (faaa812); it was asked to also guard the main lockstep loop.
 
+- 02:50 (real clock; the "03:05" label in the previous entry ran ahead of `date -u`). Usage 47% (about 7%/h since 02:17; projecting about 70%). **AUDIT2 done**: about 200 functions, every one of the 140 cache tags matches C, 1 new port bug (Cudd_Decreasing caches an interrupted NULL, 046df70), 1 duplicate (n<0), and 2 newly documented C leaks (ConstrainDecomp, NonSimCompose). Queued after audit. Reused the agent for AUDIT7 (support libs st/mtr/epd/util plus cuddUtil/Apa/Read/Harwell/LevelQ/Init/Export, wt/audit7). Launched AUDIT6 (obj layer vs cuddObj, and capi unsafe soundness) and SWEEP (whole C-comparison suite at 30+ fresh salts, triage of salt-dependent failures). APPDIFF's 6-way campaign is still running (python workers active).
+- 03:00 **DEDUCT done** (305k): Verus 0.2026.12.06 proves 183 obligations, 0 errors, for all inputs and lengths, over 63 token-for-token copies of the port.
+  Proved: APA add/sub/shortdiv/shift/compare/literal/pow2; the handle algebra and the 2^28 cap; hash ranges and the rehash split; Cudd_Random invariants; and the cuddUniqueInter insertion walk (sorted plus canonical).
+  ApaIntDivision is exact iff divisor <= 2^21 (a paper proof plus 6M tests; Kani timed out on f64). Effort: about 2080 annotation lines for about 320 code lines, about 45 minutes of agent time. No port bug.
+  Its install self-updated the shared rustup from 1.29.1 to 1.29.3 (harmless). The manager saved verif-deduct/REPORT.md (128613b); queued after synth. Round 2: util_qsort, cache-key injectivity, st as a map, Cudd_Prime.
+- 03:10 **AUDITR done** (308k): 144 reordering and mtr functions. 3 new port bugs fixed: the MakeTreeNode MAXHIGH signedness; ddWindowConv2 one-level ranges, where the reference binary returns 1 while the C source recurses forever; and Mtr_ReadGroups fscanf separators. It found the hook walk a 4th time. It also documented RANDOM/ANNEALING/GENETIC hanging on one-level ranges, genetic overflowing its wheel above 120 vars, and the exact int overflow at 29 or more vars. Queued after audit2.
+  **stress HOLD**: a stress_timeout oracle bug at salt 84001 (order-dependent ops vs the reference after autodyn; C equals Rust). Sent back to STRESS. The integrator merges audit on its own first.
+- 03:25 **g1b-assert done** (055b322): the shared skip_tree_print guard in every runner (C mtrGroup.c:648); a 2nd aborting salt, 91234, was found and is now guarded. Queued. Ran its target cleanup (5 GB). **AUDITZ round 2 done** (9a82abc): the env parsers now panic on malformed values; 7 ZDD-reordering lockstep tests (nested/fixed/partial trees, RANDOM*, symmetry groups 2-4 and CONV, early stops, multiplicity realignment, odd sizeZ cover ops). No port bugs. New C defect: bddFixTree after cuddBddAlignToZdd leaves stale lows, and the next ZDD sift hangs on both sides. Queued. The integrator's stacked trial (audit, audit2, auditr, synth, deduct) passed verify with an identical fingerprint; gate2 running.
+- 03:17 Usage 51% (about 9%/h; projecting about 75%). Launched AUDITN (nanotrav, ctests and obj test-program ports, line by line; wt/auditn) and MUT2 (re-runs the original mutant set on current trans-v2, plus a new about-250-mutant set weighted to bug-dense files; wt/mut2). All active agents committed in the last 30 min, no hung processes, 113G free, queue empty. The stress gate set finished: besides the 84001 oracle bug it has 5 rustdoc warnings, to fix on resubmission.
+- 03:30 **AUDIT7 done** (313k): the support libs plus cuddUtil/Apa/Read/Harwell/LevelQ/Init/Export. 4 port bugs, each with a lockstep test: Mtr_ReadGroups separators (rediscovering auditr's), the readers' %lf parsing (hex floats, dangling e), CStringStream, and util_file_search modes. 3 new C defects (SubsetWithMaskVars NULL, ApaPrintExponential carry, Mtr_MakeGroup duplicate nest). Queued after auditz. **STRESS resubmitted** at 874aba1 (oracle fixed, plus a clock-dependent early-stop insight; rustdoc 0). The combined trial hit a C assertion in auditr's audit_reorder at salt 85002; sent to AUDITR to triage.
+- 03:35 **AUDIT6 done** (294k): all 244 obj DD members compared with cuddObj.cc, every capi `unsafe` block reviewed. **Real memory-safety bug in capi**: the vars_out realloc used the 4-byte handle size instead of 8 bytes, so every matrix read overflowed the heap. run_diff missed it because the outputs stayed identical; valgrind showed 22 errors. Fixed in 237267a, plus a new run_valgrind.sh (8/8 clean). Also fixed: capi side tables surviving Cudd_Quit, the OOM-callback unregister, ReadTimeoutHandler, and obj matrix-reader ref leaks (a771db5). 2 new C defects: SolveEqn leaks partial solutions on retry, and Cudd_Init leaves dd->hooks uninitialised. Documented termination-callback re-entrancy as formal aliasing UB in capi. Queued after audit7.
+  The integrator found that two worktrees sharing one CARGO_TARGET_DIR gave stale test binaries; it now uses one trial worktree (cleanup3 ran).
+- 03:37 Usage 53% (about 6%/h; projecting about 67%). Launched AUDITC2 (a second, unanchored audit of the core against invariants: table/ref/cache/ite/swap), META (oracle-free metamorphic algebraic-law tests at scale under reordering) and USABLE (a new-user usability trial from the docs only). Reports due about 05:15.
+
 ## Lessons (verification)
 
 - Independent rediscovery is strong evidence. The hook-list bug was found by both a stress fuzzer and an unanchored code audit, and the WINDOW_CONV bug by both bench
@@ -547,6 +562,8 @@ rules, gates, hazards, conflict-avoidance).
 | 21:30 | 28% | 3%/h recently, 4.9%/h average; projecting about 70%. Added PERF2 and GAPS. |
 | 21:50 | 30% | 6%/h; projecting about 79%. 6 agents active. Plan a final synthesis agent around 01:00 if still under. |
 | 22:10 | 32% | 6%/h; projecting about 79%. Added PANIC. |
+| 03:17 | 51% | ~9%/h → ~75%. Added AUDITN, MUT2. |
+| 03:37 | 53% | ~6%/h → ~67%. Added AUDITC2, META, USABLE. |
 | 02:17 | 43% | ~6%/h → ~65%. Added AUDITR, AUDIT5, SYNTH. |
 | 01:57 | 41% | ~9%/h → ~77%. Added AUDIT2, AUDITZ. |
 | 01:30 | 37% (user) | ~1.2%/h since 22:50; need ~11%/h to reach 85% by 06:00. Added COV, DEDUCT, DEFECTS; SPEC3 resumed. |
