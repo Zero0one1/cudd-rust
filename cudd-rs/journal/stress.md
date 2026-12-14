@@ -1,8 +1,8 @@
 # V-stress journal (branch trans-v2-stress, worktree .temp/wt/stress)
 
-**Current status (2026-12-14 03:08 UTC, round 3):** fixing the stress_timeout oracle (integrator
-hold, salt 84001). origin/trans-v2 merged; fix done; salts clean; `cargo test --workspace` running,
-then commit, report and `cargo clean`.
+**Current status (2026-12-14 03:21 UTC, round 3 done):** the stress_timeout oracle is fixed
+(a3f132b) on top of the origin/trans-v2 merge (fb95152). `cargo test --workspace` (debug):
+398 passed, 0 failed; 0 warnings. Reported, then `cargo clean`. Nothing pushed.
 
 Resume notes:
 - Triage tools are in `.temp/scratch-stress/`: the instrumented C library `cinstr/`, logs, and
@@ -171,3 +171,9 @@ ZDD regimes (9a2661f):
   - Debug build ok.
   - The other stress tests are clean at salts 271828, 314159 and 161803.
   - Workspace builds with 0 warnings.
+
+## 2026-12-14 03:21 UTC — round 3 gates
+
+- `cargo test --workspace` (debug): 398 passed, 0 failed. The log is in
+  `.temp/scratch-stress/r3-test-debug.log`.
+- Workspace build: 0 warnings. Next: `cargo clean` (disk rule).
