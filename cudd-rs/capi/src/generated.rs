@@ -197,13 +197,6 @@ pub unsafe extern "C" fn Cudd_UnregisterTerminationCallback(unique: *mut DdManag
     dd.unregister_termination_callback();
 }
 
-/// `void Cudd_UnregisterOutOfMemoryCallback(DdManager * unique)` (cudd.h).
-#[no_mangle]
-pub unsafe extern "C" fn Cudd_UnregisterOutOfMemoryCallback(unique: *mut DdManagerC) {
-    let (dd, _) = unsafe { mgr(unique) };
-    dd.unregister_out_of_memory_callback();
-}
-
 /// `void Cudd_AutodynEnable(DdManager * unique, Cudd_ReorderingType method)` (cudd.h).
 #[no_mangle]
 pub unsafe extern "C" fn Cudd_AutodynEnable(unique: *mut DdManagerC, method: c_int) {

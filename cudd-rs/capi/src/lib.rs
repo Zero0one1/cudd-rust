@@ -28,7 +28,7 @@
 //!   (`mgr`, `cmgr`, `mgr_of_node`, `mgr_free`), arrays (`nodes_in`,
 //!   `arr_in`, `arr_out`, ...), strings (`cstr`, `names_in`) and
 //!   out-parameters (`put`, `get`). `DdNode *` values are never dereferenced.
-//! * `generated.rs`: 376 exported `unsafe extern "C"` functions; their
+//! * `generated.rs`: 375 exported `unsafe extern "C"` functions; their
 //!   `unsafe {}` blocks only call the [`ffi`] helpers.
 //! * `manual.rs`: the hand-written exports; besides [`ffi`] calls it has
 //!   `Box::into_raw`/`from_raw` for `DdGen *` and `DdTlcInfo *`, 4
