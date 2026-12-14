@@ -416,7 +416,9 @@ impl Ctx {
     fn cube(&mut self, rng: &mut Rng) -> DdNode {
         let n = self.n as usize;
         let vars: Vec<DdNode> = (0..1 + rng.below(n)).map(|_| self.dd.bdd_ith_var(rng.below(n) as i32).unwrap()).collect();
-        let c = self.dd.bdd_compute_cube(&vars, None, vars.len() as i32).unwrap();
+        // May fail like any construction (limits, time limit): then the
+        // first variable, a cube of one literal.
+        let c = self.dd.bdd_compute_cube(&vars, None, vars.len() as i32).unwrap_or(vars[0]);
         self.dd.ref_(c);
         self.bdds.push(c);
         c
@@ -451,6 +453,13 @@ macro_rules! ub_if {
             $c.ub = true;
         }
     };
+}
+
+/// Annealing and genetic reordering never end on a range of one variable
+/// (C retries for a second distinct position), which C reaches through a
+/// group tree whose leaf group only partly exists.
+fn spins_on_one_variable(c: &Ctx, m: CuddReorderingType) -> bool {
+    matches!(m, CuddReorderingType::Annealing | CuddReorderingType::Genetic) && c.dd.read_tree().is_some()
 }
 
 /// Counts above this would make Rust (and C) allocate gigabytes before the
@@ -586,6 +595,14 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
             let minsize = c.size(rng);
             // C defect (see shuffle_heap).
             ub_if!(c, c.dd.read_time_limit() != u64::MAX);
+            // C defect, not run: with a group tree a leaf group that only
+            // partly exists is clamped to one variable (ddFindNodeHiLo), and
+            // annealing / genetic then retry forever for a second distinct
+            // position (cuddAnneal.c:173 `while (x == y)`, cuddGenetic.c:776
+            // `while (cut1 == cut2)`); the port does the same.
+            if spins_on_one_variable(c, m) {
+                return;
+            }
             let _ = c.dd.reduce_heap(m, minsize);
         }
         13 => {
@@ -1289,9 +1306,14 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
                         c.ub = true;
                         c.dd.bdd_squeeze(f, g)
                     } else {
-                        let l = c.dd.bdd_and(f, g).unwrap();
+                        // Both may fail (node or memory limit, time limit,
+                        // termination callback): C returns NULL.
+                        let Some(l) = c.dd.bdd_and(f, g) else { return };
                         c.dd.ref_(l);
-                        let u = c.dd.bdd_or(f, g).unwrap();
+                        let Some(u) = c.dd.bdd_or(f, g) else {
+                            c.dd.recursive_deref(l);
+                            return;
+                        };
                         c.dd.ref_(u);
                         let r = c.dd.bdd_squeeze(l, u);
                         c.keep(r);
@@ -1344,7 +1366,12 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
         }
         55 => {
             c.op = "autodyn_enable";
-            let m = CuddReorderingType::from_i32(rng.below(22) as i32).unwrap();
+            let mut m = CuddReorderingType::from_i32(rng.below(22) as i32).unwrap();
+            // The tree may be made after this call, so the methods that can
+            // spin (see reduce_heap) are not enabled for automatic runs.
+            if matches!(m, CuddReorderingType::Annealing | CuddReorderingType::Genetic) {
+                m = CuddReorderingType::Sift;
+            }
             if rng.below(2) == 0 {
                 c.dd.autodyn_enable(m);
             } else {
