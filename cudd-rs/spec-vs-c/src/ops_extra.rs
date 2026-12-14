@@ -97,13 +97,17 @@ pub trait ExtraOps: DddmpOps {
 }
 
 /// A file name for the conversion checks: under the workspace `target` directory (no
-/// system temporary directory), one per thread and tag, overwritten by later calls (so the
-/// directory does not grow from run to run).
+/// system temporary directory), one per process, thread and tag, overwritten by later calls
+/// of the same thread. The process id is part of the name because thread ids restart in
+/// every process: two test processes running at once (e.g. `rust_port` at two `SPEC_SEED`s)
+/// used to share `c-in-t2` etc., and one process then converted the other's file
+/// (`dddmp_bin2text`/`dddmp_text2bin` failed on one side only, V-sweep). `cargo clean`
+/// removes the directory.
 pub fn scratch_file(tag: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/spec-vs-c-files");
     std::fs::create_dir_all(&dir).expect("create the scratch directory");
     let thread: String = format!("{:?}", std::thread::current().id()).chars().filter(char::is_ascii_digit).collect();
-    dir.join(format!("{tag}-t{thread}"))
+    dir.join(format!("{tag}-p{}-t{thread}", std::process::id()))
 }
 
 // ---------------------------------------------------------------------------
