@@ -59,6 +59,9 @@ pub trait ExtraOps: DddmpOps {
     fn add_read(&mut self, data: &[u8], b: [i32; 4]) -> ReadResult<Self::Add>;
     /// `Cudd_bddRead(fp, dd, &E, &x, &y, &nx = 0, &ny = 0, &m, &n, bx, sx, by, sy)`.
     fn bdd_read(&mut self, data: &[u8], b: [i32; 4]) -> ReadResult<Self::Bdd>;
+    /// `Cudd_addHarwell(fp, dd, &E, &x, &y, &xn, &yn, &nx = 0, &ny = 0, &m, &n, bx, sx, by,
+    /// sy, pr = 0)`.
+    fn add_harwell(&mut self, data: &[u8], b: [i32; 4]) -> ReadResult<Self::Add>;
     /// `Cudd_DumpDaVinci`.
     fn dump_da_vinci(&mut self, fs: &[Self::Bdd], inames: Option<&[String]>, onames: Option<&[String]>) -> (i32, String);
     /// `Cudd_zddPrintCover` (stdout captured).
@@ -73,6 +76,8 @@ pub trait ExtraOps: DddmpOps {
     fn std_pre_reord_hook(&mut self, kind: &str, method: usize) -> i32;
     /// `Cudd_StdPostReordHook(dd, kind, 0)`.
     fn std_post_reord_hook(&mut self, kind: &str) -> i32;
+    /// `Cudd_PrintGroupedOrder(dd, "BDD", NULL)` (stdout captured).
+    fn print_grouped_order(&mut self) -> (i32, String);
     /// `Cudd_ReadNodeCount`.
     fn read_node_count(&mut self) -> i64;
     /// `Cudd_zddReadNodeCount`.
@@ -138,11 +143,30 @@ extern "C" {
         by: c_int,
         sy: c_int,
     ) -> c_int;
+    fn Cudd_addHarwell(
+        fp: *mut c_void,
+        dd: *mut DdManager,
+        e: *mut *mut DdNode,
+        x: *mut *mut *mut DdNode,
+        y: *mut *mut *mut DdNode,
+        xn: *mut *mut *mut DdNode,
+        yn: *mut *mut *mut DdNode,
+        nx: *mut c_int,
+        ny: *mut c_int,
+        m: *mut c_int,
+        n: *mut c_int,
+        bx: c_int,
+        sx: c_int,
+        by: c_int,
+        sy: c_int,
+        pr: c_int,
+    ) -> c_int;
     fn Cudd_DumpDaVinci(dd: *mut DdManager, n: c_int, f: *mut *mut DdNode, i: *const *const c_char, o: *const *const c_char, fp: *mut c_void) -> c_int;
     fn Cudd_zddPrintCover(dd: *mut DdManager, node: *mut DdNode) -> c_int;
     fn Cudd_EnableReorderingReporting(dd: *mut DdManager) -> c_int;
     fn Cudd_DisableReorderingReporting(dd: *mut DdManager) -> c_int;
     fn Cudd_ReorderingReporting(dd: *mut DdManager) -> c_int;
+    fn Cudd_PrintGroupedOrder(dd: *mut DdManager, s: *const c_char, data: *mut c_void) -> c_int;
     fn Cudd_StdPreReordHook(dd: *mut DdManager, s: *const c_char, data: *mut c_void) -> c_int;
     fn Cudd_StdPostReordHook(dd: *mut DdManager, s: *const c_char, data: *mut c_void) -> c_int;
     fn Dddmp_cuddBddStorePrefix(
@@ -323,6 +347,35 @@ fn path_cstring(p: &std::path::Path) -> CString {
 }
 
 impl CImpl {
+    fn c_add_read(&mut self, data: &[u8], b: [i32; 4], harwell: bool) -> ReadResult<CNode> {
+        let inp = MemFile::reader(data);
+        let mut e: *mut DdNode = std::ptr::null_mut();
+        let (mut x, mut y, mut xn, mut yn): (*mut *mut DdNode, *mut *mut DdNode, *mut *mut DdNode, *mut *mut DdNode) =
+            (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+        let (mut nx, mut ny, mut m, mut n) = (0, 0, -1, -1);
+        // SAFETY: valid manager, stream and out-pointers; the arrays start NULL (C
+        // reallocates them).
+        let ret = unsafe {
+            if harwell {
+                Cudd_addHarwell(inp.fp, self.dd, &mut e, &mut x, &mut y, &mut xn, &mut yn, &mut nx, &mut ny, &mut m, &mut n, b[0], b[1], b[2], b[3], 0)
+            } else {
+                Cudd_addRead(inp.fp, self.dd, &mut e, &mut x, &mut y, &mut xn, &mut yn, &mut nx, &mut ny, &mut m, &mut n, b[0], b[1], b[2], b[3])
+            }
+        };
+        // SAFETY: on return the arrays hold nx / ny referenced nodes (or are NULL).
+        let (xv, yv, xnv, ynv) = unsafe {
+            (
+                take_nodes(self, x, nx.max(0) as usize),
+                take_nodes(self, y, ny.max(0) as usize),
+                take_nodes(self, xn, nx.max(0) as usize),
+                take_nodes(self, yn, ny.max(0) as usize),
+            )
+        };
+        let e = if ret == 1 { self.adopt(e) } else { None };
+        self.after_new_vars();
+        ReadResult { ret, e, dims: (nx, ny, m, n), x: xv, y: yv, xn: xnv, yn: ynv }
+    }
+
     fn after_new_vars(&mut self) {
         // SAFETY: valid manager.
         let n = unsafe { Cudd_ReadSize(self.dd) } as usize;
@@ -342,28 +395,10 @@ impl ExtraOps for CImpl {
         (r, text)
     }
     fn add_read(&mut self, data: &[u8], b: [i32; 4]) -> ReadResult<CNode> {
-        let inp = MemFile::reader(data);
-        let mut e: *mut DdNode = std::ptr::null_mut();
-        let (mut x, mut y, mut xn, mut yn): (*mut *mut DdNode, *mut *mut DdNode, *mut *mut DdNode, *mut *mut DdNode) =
-            (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
-        let (mut nx, mut ny, mut m, mut n) = (0, 0, -1, -1);
-        // SAFETY: valid manager, stream and out-pointers; the arrays start NULL (C
-        // reallocates them).
-        let ret = unsafe {
-            Cudd_addRead(inp.fp, self.dd, &mut e, &mut x, &mut y, &mut xn, &mut yn, &mut nx, &mut ny, &mut m, &mut n, b[0], b[1], b[2], b[3])
-        };
-        // SAFETY: on return the arrays hold nx / ny referenced nodes (or are NULL).
-        let (xv, yv, xnv, ynv) = unsafe {
-            (
-                take_nodes(self, x, nx.max(0) as usize),
-                take_nodes(self, y, ny.max(0) as usize),
-                take_nodes(self, xn, nx.max(0) as usize),
-                take_nodes(self, yn, ny.max(0) as usize),
-            )
-        };
-        let e = if ret == 1 { self.adopt(e) } else { None };
-        self.after_new_vars();
-        ReadResult { ret, e, dims: (nx, ny, m, n), x: xv, y: yv, xn: xnv, yn: ynv }
+        self.c_add_read(data, b, false)
+    }
+    fn add_harwell(&mut self, data: &[u8], b: [i32; 4]) -> ReadResult<CNode> {
+        self.c_add_read(data, b, true)
     }
     fn bdd_read(&mut self, data: &[u8], b: [i32; 4]) -> ReadResult<CNode> {
         let inp = MemFile::reader(data);
@@ -414,6 +449,10 @@ impl ExtraOps for CImpl {
         let k = CString::new(kind).expect("no NUL");
         // SAFETY: valid manager and string; the start time is 0.
         unsafe { Cudd_StdPostReordHook(self.dd, k.as_ptr(), std::ptr::null_mut()) }
+    }
+    fn print_grouped_order(&mut self) -> (i32, String) {
+        // SAFETY: valid manager; the hook ignores its data argument.
+        self.capture_stdout(|c| unsafe { Cudd_PrintGroupedOrder(c.dd, c"BDD".as_ptr(), std::ptr::null_mut()) })
     }
     fn read_node_count(&mut self) -> i64 {
         // SAFETY: valid manager.
@@ -537,12 +576,14 @@ pub fn checks<I: ExtraOps>() -> Vec<Check> {
     vec![
         ("add_read", check_add_read::<I>),
         ("bdd_read", check_bdd_read::<I>),
+        ("add_harwell", check_add_harwell::<I>),
         ("dump_da_vinci", check_da_vinci::<I>),
         ("zdd_print_cover", check_zdd_print_cover::<I>),
         ("reordering_reporting", check_reporting_flag::<I>),
         ("reorder_report", check_reorder_report::<I>),
         ("reorder_report@zdd", check_reorder_report_zdd::<I>),
         ("std_reord_hooks", check_std_hooks::<I>),
+        ("print_grouped_order", check_print_grouped_order::<I>),
         ("dddmp_store_prefix", |c, s| check_store_misc::<I>(c, s, MiscFormat::Prefix)),
         ("dddmp_store_blif", |c, s| check_store_misc::<I>(c, s, MiscFormat::Blif)),
         ("dddmp_store_smv", |c, s| check_store_misc::<I>(c, s, MiscFormat::Smv)),
@@ -606,6 +647,73 @@ fn check_add_read<I: ExtraOps>(cfg: &Cfg, st: &mut Stats) {
             && vars_ok
             && got.as_ref() == Some(&want);
         st.record("add_read", ok, || {
+            format!(
+                "{tag} layout {b:?}, {pre} vars before: ret={} (nx,ny,m,n)={:?} want {:?}; ADD {:?} want {:?}; input {text:?}",
+                res.ret,
+                res.dims,
+                (kx, ky, m, n),
+                got.map(|g| g.values().to_vec()),
+                want.values()
+            )
+        });
+    });
+}
+
+/// A Harwell-Boeing `RUA` file (no right-hand side) for a matrix given by its entries,
+/// 1-based in the file, columns in order.
+fn harwell_text(m: usize, n: usize, entries: &[(usize, usize, f64)]) -> String {
+    let mut cols: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n];
+    for &(i, j, v) in entries {
+        cols[j].push((i, v));
+    }
+    let mut ptr = vec![1usize];
+    for c in &cols {
+        ptr.push(ptr.last().copied().unwrap_or(1) + c.len());
+    }
+    let nnz = entries.len();
+    let join = |v: Vec<String>| v.join(" ");
+    let ptrs = join(ptr.iter().map(|p| p.to_string()).collect());
+    let rows = join(cols.iter().flatten().map(|(i, _)| (i + 1).to_string()).collect());
+    let vals = join(cols.iter().flatten().map(|(_, v)| v.to_string()).collect());
+    format!(
+        "{:<72}{:<8}\n{:>14}{:>14}{:>14}{:>14}{:>14}\n{:<14}{:>14}{:>14}{:>14}{:>14}\n{:<16}{:<16}{:<20}\n{ptrs}\n{rows}\n{vals}\n",
+        "spec-vs-c test matrix",
+        "SPECVSC",
+        3,
+        1,
+        1,
+        1,
+        0,
+        "RUA",
+        m,
+        n,
+        nnz,
+        0,
+        "(16I5)",
+        "(16I5)",
+        "(5E16.8)"
+    )
+}
+
+fn check_add_harwell<I: ExtraOps>(cfg: &Cfg, st: &mut Stats) {
+    for_cases::<I>(cfg, st, "add_harwell", 0, 4, |_| 0, |_, r, st, tag| {
+        // the documented order x[0] y[0] x[1] y[1] ..., or another layout
+        let b = if r.chance(0.5) { [0, 2, 1, 2] } else { layout(r) };
+        let (m, n, ps) = positions(r, 12);
+        let vals = [1.0, -2.25, 0.5, 3.0, 7.75, -1.0];
+        let entries: Vec<(usize, usize, f64)> = ps.iter().map(|&(i, j)| (i, j, vals[r.below(6) as usize])).collect();
+        let text = harwell_text(m, n, &entries);
+        let pre = r.below(7) as usize;
+        let mut d = I::new(pre, 0);
+        let res = d.add_harwell(text.as_bytes(), b);
+        let (kx, ky) = (s::index_bits(m), s::index_bits(n));
+        let xs = s::read_var_indices(kx, b[0] as usize, b[1] as usize);
+        let ys = s::read_var_indices(ky, b[2] as usize, b[3] as usize);
+        let size = d.nvars();
+        let got = res.e.map(|e| d.add_to_fn(e));
+        let want = s::add_harwell(size, &entries, &xs, &ys);
+        let ok = res.ret == 1 && res.dims == (kx as i32, ky as i32, m as i32, n as i32) && got.as_ref() == Some(&want);
+        st.record("add_harwell", ok, || {
             format!(
                 "{tag} layout {b:?}, {pre} vars before: ret={} (nx,ny,m,n)={:?} want {:?}; ADD {:?} want {:?}; input {text:?}",
                 res.ret,
@@ -791,6 +899,33 @@ fn check_std_hooks<I: ExtraOps>(cfg: &Cfg, st: &mut Stats) {
         let rep = s::parse_report(&text);
         let ok = rets == (1, 1) && rep.as_ref().is_some_and(|x| s::report_ok(x, kind, method, count, count));
         st.record("std_reord_hooks", ok, || format!("{tag} {kind} method {method} count {count}: returned {rets:?}, printed {text:?}"));
+    });
+}
+
+fn check_print_grouped_order<I: ExtraOps>(cfg: &Cfg, st: &mut Stats) {
+    for_cases::<I>(cfg, st, "print_grouped_order", 0, 4, |_| 0, |_, r, st, tag| {
+        let n = 1 + r.below(6) as usize;
+        let mut d = I::new(n, 0);
+        let _ = random_bdds(&mut d, r);
+        // disjoint groups of consecutive variables (identity order), some fixed
+        let mut groups: Vec<(Vec<usize>, bool)> = Vec::new();
+        let mut i = 0;
+        while i < n {
+            let size = 1 + r.below((n - i) as u64) as usize;
+            if r.chance(0.5) {
+                let fixed = r.chance(0.3);
+                if d.make_tree_node(i, size, fixed) {
+                    groups.push(((i..i + size).collect(), fixed));
+                }
+            }
+            i += size;
+        }
+        let sifted = r.chance(0.5) && d.reduce_heap(4, 0) == 1;
+        let order = d.order();
+        let (ret, text) = d.print_grouped_order();
+        let g = s::parse_grouped_order(&text);
+        let ok = ret == 1 && g.as_ref().is_some_and(|g| s::grouped_order_ok(g, &order, &groups));
+        st.record("print_grouped_order", ok, || format!("{tag} n={n} groups {groups:?} sifted={sifted} order {order:?}: ret={ret} printed {text:?}"));
     });
 }
 

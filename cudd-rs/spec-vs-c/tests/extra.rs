@@ -14,6 +14,12 @@ const KNOWN_DEVIATIONS: &[(&str, &str)] = &[
          the printer maps to '@' ('should never happen', cuddZddUtil.c:1040-1041, 1055-1058)",
     ),
     (
+        "print_grouped_order",
+        "C bug: Mtr_PrintGroupedOrder omits the ',' after a group when exactly one level of the parent follows \
+         it ('(0,(1,2)(3))'): the test is `level < root->low + root->size - 1` instead of `< root->low + \
+         root->size` (src_c/mtr/mtrGroup.c:658)",
+    ),
+    (
         "dddmp_store_smv@syntax",
         "C deviates from its doc: the 'SMV notation' written by Dddmp_cuddBdd[Array]StoreSmv ends only the \
          constant's DEFINE line with ';' (node and output definitions have none, dddmpStoreMisc.c:1357-1362, 1509-1513), \
@@ -44,6 +50,12 @@ fn strict(op: &str) {
 #[ignore = "C bug: Cudd_zddPrintCover prints '@' for nodes with equal children"]
 fn deviation_zdd_print_cover() {
     strict("zdd_print_cover");
+}
+
+#[test]
+#[ignore = "C bug: Cudd_PrintGroupedOrder omits a ',' after some groups"]
+fn deviation_print_grouped_order() {
+    strict("print_grouped_order");
 }
 
 #[test]

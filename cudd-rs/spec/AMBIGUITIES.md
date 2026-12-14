@@ -20,7 +20,7 @@ parameters (`spec::mgr`), `X-n` the remaining documented functions: readers, daV
 zddPrintCover, reordering reports, dddmp prefix/BLIF/SMV, conversion, CNF array load
 (`spec::extra`). Spec items reference these IDs in their doc comments.
 
-Summary: G 3, B 23, U 28, A 27, Z 26, P 15, O 11, D 7, I 10, M 9, X 9 entries; 27 of them
+Summary: G 3, B 23, U 28, A 27, Z 26, P 15, O 11, D 7, I 10, M 9, X 11 entries; 27 of them
 are (at least partly) open.
 
 ## General conventions (`G-n`)
@@ -1049,3 +1049,15 @@ Sizes below: `DagSize` = `Cudd_DagSize` (counts the constant node); "internal no
 - Issue: variable matching and the header of the result are not documented.
 - Spec choice: loading the result by IDs gives the stored roots in order, and the header names the target mode (`.mode B` / `.mode A`).
 - Status: resolved from C code (dddmpConvert.c:88-104: MATCHIDS load, `DDDMP_VARIDS` store).
+
+### X-10. Cudd_addHarwell: indices and variable order
+- Doc says: "Reads in a matrix in the format of the Harwell-Boeing benchmark suite. The variables are ordered as follows: x\[0\] y\[0\] x\[1\] y\[1\] ... 0 is the most significant bit." (cuddHarwell.c:87-94).
+- Issue: the function also takes `bx, sx, by, sy` like `Cudd_addRead`, which contradicts a fixed interleaving. The doc does not say which Harwell-Boeing types are accepted, nor that the file's 1-based indices become 0-based codes.
+- Spec choice: the variable of x\[i\] is `bx + i*sx` and of y\[i\] `by + i*sy`; the documented order is the case `bx = 0, sx = 2, by = 1, sy = 2`. Only `RUA` matrices without right-hand sides are checked, row i of the file being code i-1, and absent entries are 0.
+- Status: resolved from C code (cuddHarwell.c:196-201 type checks, 303-350 variable creation, 405 `rowind[i] = u - 1`).
+
+### X-11. Cudd_PrintGroupedOrder: the list syntax
+- Doc says: "Prints on the manager's stdout a parenthesized list that describes the variable groups." (cuddAPI.c:3799-3800); `Mtr_PrintGroupedOrder`: "After each group, the group's flag are printed, preceded by a `|'." (mtrGroup.c:614).
+- Issue: the separator between members and the place of the flags are not documented.
+- Spec choice: members (variable indices by level, or groups) separated by `,`; flags `|F`, `|N`, `|S` inside the group's parentheses, before `)`; no tree: one flat list.
+- Status: resolved from C code (cuddAPI.c:3819-3828, mtrGroup.c:643-690). C omits the `,` after a group that is followed by exactly one level (`print_grouped_order`, deviation).

@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::io::Write;
 use std::rc::Rc;
 
-use cudd::cudd::api::{std_post_reord_hook, std_pre_reord_hook};
+use cudd::cudd::api::{print_grouped_order, std_post_reord_hook, std_pre_reord_hook};
 use cudd::cudd::read::CFile;
 use cudd::dddmp::{self as dd, DddmpFile};
 use cudd::DdNode;
@@ -40,6 +40,27 @@ fn cnf_store_mode(m: usize) -> dd::DddmpDecompCnfStoreType {
 }
 
 impl RustImpl {
+    fn r_add_read(&mut self, data: &[u8], b: [i32; 4], harwell: bool) -> ReadResult<DdNode> {
+        let mut src: &[u8] = data;
+        let mut fp = CFile::new(&mut src);
+        let mut e = self.bdd_one();
+        let (mut x, mut y, mut xn, mut yn) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut nx, mut ny, mut m, mut n) = (0, 0, -1, -1);
+        let dd = self.dd.get_mut();
+        let ret = if harwell {
+            dd.add_harwell(&mut fp, &mut e, &mut x, &mut y, &mut xn, &mut yn, &mut nx, &mut ny, &mut m, &mut n, b[0], b[1], b[2], b[3], 0)
+        } else {
+            dd.add_read(&mut fp, &mut e, &mut x, &mut y, &mut xn, &mut yn, &mut nx, &mut ny, &mut m, &mut n, b[0], b[1], b[2], b[3])
+        };
+        let (kx, ky) = (nx.max(0) as usize, ny.max(0) as usize);
+        x.truncate(kx);
+        xn.truncate(kx);
+        y.truncate(ky);
+        yn.truncate(ky);
+        self.after_new_vars();
+        ReadResult { ret, e: (ret == 1).then_some(e), dims: (nx, ny, m, n), x, y, xn, yn }
+    }
+
     fn after_new_vars(&mut self) {
         let n = self.m().read_size() as usize;
         self.set_n(n);
@@ -56,19 +77,10 @@ impl ExtraOps for RustImpl {
         (r, text)
     }
     fn add_read(&mut self, data: &[u8], b: [i32; 4]) -> ReadResult<DdNode> {
-        let mut src: &[u8] = data;
-        let mut fp = CFile::new(&mut src);
-        let mut e = self.bdd_one();
-        let (mut x, mut y, mut xn, mut yn) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let (mut nx, mut ny, mut m, mut n) = (0, 0, -1, -1);
-        let ret = self.dd.get_mut().add_read(&mut fp, &mut e, &mut x, &mut y, &mut xn, &mut yn, &mut nx, &mut ny, &mut m, &mut n, b[0], b[1], b[2], b[3]);
-        let (kx, ky) = (nx.max(0) as usize, ny.max(0) as usize);
-        x.truncate(kx);
-        xn.truncate(kx);
-        y.truncate(ky);
-        yn.truncate(ky);
-        self.after_new_vars();
-        ReadResult { ret, e: (ret == 1).then_some(e), dims: (nx, ny, m, n), x, y, xn, yn }
+        self.r_add_read(data, b, false)
+    }
+    fn add_harwell(&mut self, data: &[u8], b: [i32; 4]) -> ReadResult<DdNode> {
+        self.r_add_read(data, b, true)
     }
     fn bdd_read(&mut self, data: &[u8], b: [i32; 4]) -> ReadResult<DdNode> {
         let mut src: &[u8] = data;
@@ -105,6 +117,9 @@ impl ExtraOps for RustImpl {
     }
     fn std_post_reord_hook(&mut self, kind: &str) -> i32 {
         std_post_reord_hook(self.dd.get_mut(), kind, 0)
+    }
+    fn print_grouped_order(&mut self) -> (i32, String) {
+        self.capture_stdout(|d| print_grouped_order(d.dd.get_mut(), "BDD", 0))
     }
     fn read_node_count(&mut self) -> i64 {
         self.dd.get_mut().read_node_count()

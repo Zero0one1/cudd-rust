@@ -1,6 +1,6 @@
-//! The remaining documented functions (priority 5): the matrix readers `Cudd_addRead` and
-//! `Cudd_bddRead`, `Cudd_DumpDaVinci`, `Cudd_zddPrintCover`, the reordering reports
-//! (`Cudd_StdPreReordHook`, `Cudd_StdPostReordHook`, `Cudd_EnableReorderingReporting`,
+//! The remaining documented functions (priority 5): the matrix readers `Cudd_addRead`,
+//! `Cudd_bddRead` and `Cudd_addHarwell`, `Cudd_DumpDaVinci`, `Cudd_zddPrintCover`, the reordering reports
+//! (`Cudd_PrintGroupedOrder`, `Cudd_StdPreReordHook`, `Cudd_StdPostReordHook`, `Cudd_EnableReorderingReporting`,
 //! `Cudd_DisableReorderingReporting`, `Cudd_ReorderingReporting`), and the remaining dddmp
 //! formats (`Dddmp_cuddBddStorePrefix`, `Dddmp_cuddBddStoreBlif`, `Dddmp_cuddBddStoreSmv`
 //! and their array versions, `Dddmp_Text2Bin`, `Dddmp_Bin2Text`,
@@ -76,6 +76,24 @@ pub fn add_read(n: usize, entries: &[(usize, usize, f64)], xs: &[usize], ys: &[u
 /// The characteristic function of the arcs.
 pub fn bdd_read(n: usize, arcs: &[(usize, usize)], xs: &[usize], ys: &[usize]) -> Tt {
     Tt::from_fn(n, |mt| arcs.contains(&row_col(mt, xs, ys)))
+}
+
+/// `Cudd_addHarwell` on a real unsymmetric assembled (`RUA`) matrix without right-hand
+/// sides.
+///
+/// > "Reads in a matrix in the format of the Harwell-Boeing benchmark suite. The variables
+/// > are ordered as follows: x\[0\] y\[0\] x\[1\] y\[1\] ... 0 is the most significant
+/// > bit. On input, nx and ny hold the numbers of row and column variables already in
+/// > existence. ... On output, nx and ny hold the numbers of row and column variables
+/// > actually used by the matrix. m and n are set to the numbers of rows and columns of the
+/// > matrix. ... The ADD for the sparse matrix is returned in E" (src_c/cudd/cuddHarwell.c:87-103)
+///
+/// The ADD over `n` variables: the value of each entry (0-based row and column; the file
+/// is 1-based, `X-10`) and 0 elsewhere. The variable indices are `bx + i*sx` and
+/// `by + i*sy` as in [`add_read`] (the documented interleaving is `bx = 0, sx = 2, by = 1,
+/// sy = 2`).
+pub fn add_harwell(n: usize, entries: &[(usize, usize, f64)], xs: &[usize], ys: &[usize]) -> AddFn {
+    add_read(n, entries, xs, ys, 0.0)
 }
 
 /// The variable indices of the readers: "the index of x\[i\] is bx+i*sx, and the index of
@@ -354,6 +372,121 @@ pub fn report_ok(r: &Report, kind: &str, method: usize, before: i64, after: i64)
 /// (`false`) calls on a new manager: the last call wins (`X-5`).
 pub fn reordering_reporting(calls: &[bool]) -> bool {
     calls.last().copied().unwrap_or(false)
+}
+
+/// A parsed group of `Cudd_PrintGroupedOrder`: its members (variable indices or
+/// subgroups) and the flag letters printed after `|`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Group {
+    /// Members in order.
+    pub items: Vec<GroupItem>,
+    /// Flags (`F` fixed, `N` new node, `S` soft).
+    pub flags: String,
+}
+
+/// A member of a [`Group`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GroupItem {
+    /// A variable index.
+    Var(usize),
+    /// A subgroup.
+    Sub(Group),
+}
+
+/// Parses the parenthesized list of `Cudd_PrintGroupedOrder` (`X-11`): `(` members
+/// separated by `,` [`|` flags] `)`, a member being a variable index or a group; one line.
+pub fn parse_grouped_order(text: &str) -> Option<Group> {
+    let t: Vec<char> = text.strip_suffix('\n')?.chars().collect();
+    let mut p = 0;
+    let g = group(&t, &mut p)?;
+    (p == t.len()).then_some(g)
+}
+
+fn group(t: &[char], p: &mut usize) -> Option<Group> {
+    if t.get(*p) != Some(&'(') {
+        return None;
+    }
+    *p += 1;
+    let mut items = Vec::new();
+    let mut flags = String::new();
+    loop {
+        let item = if t.get(*p) == Some(&'(') {
+            GroupItem::Sub(group(t, p)?)
+        } else {
+            let st = *p;
+            while *p < t.len() && t[*p].is_ascii_digit() {
+                *p += 1;
+            }
+            GroupItem::Var(t[st..*p].iter().collect::<String>().parse().ok()?)
+        };
+        items.push(item);
+        match t.get(*p)? {
+            ',' => *p += 1,
+            '|' => {
+                *p += 1;
+                while *p < t.len() && t[*p].is_ascii_uppercase() {
+                    flags.push(t[*p]);
+                    *p += 1;
+                }
+                if t.get(*p) != Some(&')') {
+                    return None;
+                }
+                *p += 1;
+                return Some(Group { items, flags });
+            }
+            ')' => {
+                *p += 1;
+                return Some(Group { items, flags });
+            }
+            _ => return None,
+        }
+    }
+}
+
+impl Group {
+    /// The variable indices in printed order.
+    pub fn leaves(&self) -> Vec<usize> {
+        self.items
+            .iter()
+            .flat_map(|i| match i {
+                GroupItem::Var(v) => vec![*v],
+                GroupItem::Sub(g) => g.leaves(),
+            })
+            .collect()
+    }
+    /// Every subgroup (not the outermost list), as (sorted members, fixed).
+    pub fn subgroups(&self) -> Vec<(Vec<usize>, bool)> {
+        let mut out = Vec::new();
+        for i in &self.items {
+            if let GroupItem::Sub(g) = i {
+                let mut l = g.leaves();
+                l.sort_unstable();
+                out.push((l, g.flags.contains('F')));
+                out.extend(g.subgroups());
+            }
+        }
+        out
+    }
+}
+
+/// `Cudd_PrintGroupedOrder`.
+///
+/// > "Hook function to print the current variable order. It may be called before or after
+/// > reordering. Prints on the manager's stdout a parenthesized list that describes the
+/// > variable groups. @return 1 if successful; 0 otherwise." (src_c/cudd/cuddAPI.c:3797-3803);
+/// > `Mtr_PrintGroupedOrder`: "After each group, the group's flag are printed, preceded by a
+/// > `|'. For each flag (except MTR_TERMINAL) a character is printed. F: MTR_FIXED ..."
+/// > (src_c/mtr/mtrGroup.c:612-620)
+///
+/// Relation: the list parses (`X-11`), its variables are the current order (`order[level]
+/// = index`), and its subgroups are the groups made with `Cudd_MakeTreeNode` (as sets of
+/// indices, with their fixed flag).
+pub fn grouped_order_ok(g: &Group, order: &[usize], groups: &[(Vec<usize>, bool)]) -> bool {
+    let mut got = g.subgroups();
+    let mut want = groups.to_vec();
+    got.sort();
+    want.sort();
+    g.leaves() == order && got == want && g.flags.is_empty()
 }
 
 // ---------------------------------------------------------------------------
