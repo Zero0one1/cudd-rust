@@ -270,7 +270,15 @@ macro_rules! impl_abdd {
             /// Port of `ABDD::ShortestPath`: a shortest path to 1 as a cube, and
             /// its length. `support` (if given) receives the support of the path.
             #[doc(alias = "ABDD::ShortestPath")]
+            ///
+            /// # Errors
+            ///
+            /// `Err(CuddError::InvalidArg)` if `weight` or `support` has fewer
+            /// than `read_size()` entries.
             pub fn shortest_path(&self, weight: Option<&[i32]>, support: Option<&mut [i32]>) -> Result<(Bdd, i32)> {
+                let size = self.mgr.with(|dd| dd.read_size()) as usize;
+                self.mgr.require(weight.is_none_or(|w| w.len() >= size))?;
+                self.mgr.require(support.as_ref().is_none_or(|s| s.len() >= size))?;
                 let (r, length) = self.mgr.with(|dd| dd.shortest_path(self.node, weight, support));
                 let n = self.mgr.check(r)?;
                 Ok((Bdd::wrap(&self.mgr, n), length))
@@ -287,7 +295,13 @@ macro_rules! impl_abdd {
 
             /// Port of `ABDD::ShortestLength`.
             #[doc(alias = "ABDD::ShortestLength")]
+            ///
+            /// # Errors
+            ///
+            /// `Err(CuddError::InvalidArg)` if `weight` has fewer than
+            /// `read_size()` entries.
             pub fn shortest_length(&self, weight: Option<&[i32]>) -> Result<i32> {
+                self.mgr.require_per_var(weight.map_or(usize::MAX, |w| w.len()))?;
                 let r = self.mgr.with(|dd| dd.shortest_length(self.node, weight));
                 self.mgr.check_int(r != CUDD_OUT_OF_MEM)?;
                 Ok(r)
@@ -369,7 +383,7 @@ macro_rules! impl_abdd {
             /// in `g`.
             #[doc(alias = "ABDD::ClassifySupport")]
             pub fn classify_support(&self, g: &$t) -> Result<(Bdd, Bdd, Bdd)> {
-                self.mgr.check_same(&g.mgr);
+                self.mgr.try_same(&g.mgr)?;
                 let r = self.mgr.with(|dd| dd.classify_support(self.node, g.node));
                 match r {
                     Some((c, f, gg)) => {

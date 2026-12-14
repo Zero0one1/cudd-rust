@@ -71,8 +71,13 @@ methods of `cudd::obj` types: `BDD::ExistAbstract` is `Bdd::exist_abstract`.
   because the C++ wrapper throws. Use the named method when you want the
   error. An error handler installed with `set_handler` receives the same
   messages as the C++ one.
-- **Mixing managers.** Combining DDs from two managers panics. `==` between
-  them is `false`. Use `Bdd::transfer` to copy a BDD to another manager.
+- **Mixing managers.** Named methods given DDs from two managers return
+  `Err(CuddError::DifferentManagers)`; operators and `bool`-returning methods
+  such as `leq` panic. `==` between them is `false` and `partial_cmp` is
+  `None`. Use `Bdd::transfer` to copy a BDD to another manager.
+- **Argument checks.** Slices that C would read past the end (a `permute`
+  map or `eval` input shorter than `read_size()`, `swap_variables` slices of
+  different lengths, ...) give `Err(CuddError::InvalidArg)`.
 - **Threads.** A `Cudd` and its DDs are not `Send`, so use one manager per
   thread. `cudd/tests/obj_testmulti.rs` runs four managers in four threads.
 - **Dropping to the C API.** `mgr.manager()` borrows the `DdManager` for any

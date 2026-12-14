@@ -131,10 +131,11 @@
 //!   (`and`, `or`, `plus`, ...) to handle the error. The C++ error handlers
 //!   (`set_handler`, ...) are called before the `Err` is returned, except for
 //!   a node limit exceeded by a DD method (`and_limit`, ...), as in C++.
-//!   Argument errors are not all `Err`s: mixing DDs of two managers panics
-//!   (even in the named methods), and so do slices that are too short (a
-//!   `permute` array with no entry for a variable, `swap_variables` with
-//!   `y` shorter than `x`, ...); the methods concerned say so under "Panics".
+//!   The object layer checks the arguments that C would read out of bounds
+//!   (slices shorter than the number of variables, variable indices out of
+//!   range) and returns `Err(CuddError::InvalidArg)` without calling C.
+//!   Named methods given DDs of two managers return
+//!   `Err(CuddError::DifferentManagers)`; the operators panic.
 //! - Running out of memory aborts the process, as Rust allocation failures do.
 //!   C's `MMalloc`-returns-`NULL` paths are kept but unreachable; the manager's
 //!   own memory limit (`max_memory`, `set_max_memory`) works as in C.

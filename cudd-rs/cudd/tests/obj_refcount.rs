@@ -81,7 +81,7 @@ fn tt(f: &Bdd) -> u64 {
         for (i, x) in inputs.iter_mut().enumerate().take(NV) {
             *x = ((a >> i) & 1) as i32;
         }
-        if f.eval(&inputs).is_one() {
+        if f.eval(&inputs).unwrap().is_one() {
             t |= 1 << a;
         }
     }
@@ -226,7 +226,7 @@ fn add_val(f: &Add, a: usize) -> f64 {
     for (i, x) in inputs.iter_mut().enumerate().take(NV) {
         *x = ((a >> i) & 1) as i32;
     }
-    let leaf = f.eval(&inputs);
+    let leaf = f.eval(&inputs).unwrap();
     let v = leaf.manager().manager().v(leaf.node());
     v
 }

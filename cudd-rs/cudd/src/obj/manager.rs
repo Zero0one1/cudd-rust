@@ -23,6 +23,16 @@ fn raw<D: DdHandle>(mgr: &Cudd, v: &[D]) -> Vec<DdNode> {
         .collect()
 }
 
+/// [`raw`] that returns `Err(CuddError::DifferentManagers)` instead of panicking.
+fn try_raw<D: DdHandle>(mgr: &Cudd, v: &[D]) -> Result<Vec<DdNode>> {
+    v.iter()
+        .map(|d| {
+            mgr.try_same(d.cudd())?;
+            Ok(d.node())
+        })
+        .collect()
+}
+
 impl Default for Cudd {
     /// `Cudd()` with all default arguments.
     fn default() -> Cudd {
@@ -685,11 +695,13 @@ impl Cudd {
     /// Port of `Cudd::ShuffleHeap`: reorders the variables so that
     /// `permutation[i]` is the index of the variable at level `i`.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// If `permutation` has fewer than `read_size()` entries.
+    /// `Err(CuddError::InvalidArg)` if the first `read_size()` entries of
+    /// `permutation` are not a permutation of `0..read_size()`.
     #[doc(alias = "Cudd::ShuffleHeap")]
     pub fn shuffle_heap(&self, permutation: &[i32]) -> Result<()> {
+        self.require_permutation(permutation, false)?;
         let r = self.with(|dd| dd.shuffle_heap(permutation));
         self.mgr_check_int(r != 0)
     }
@@ -712,8 +724,14 @@ impl Cudd {
 
     /// Port of `Cudd::zddShuffleHeap`: reorders the ZDD variables so that
     /// `permutation[i]` is the index of the ZDD variable at level `i`.
+    ///
+    /// # Errors
+    ///
+    /// `Err(CuddError::InvalidArg)` if the first `read_zdd_size()` entries of
+    /// `permutation` are not a permutation of `0..read_zdd_size()`.
     #[doc(alias = "Cudd::zddShuffleHeap")]
     pub fn zdd_shuffle_heap(&self, permutation: &[i32]) -> Result<()> {
+        self.require_permutation(permutation, true)?;
         let r = self.with(|dd| dd.zdd_shuffle_heap(permutation));
         self.mgr_check_int(r != 0)
     }
@@ -1381,7 +1399,8 @@ impl Cudd {
     /// Port of `Cudd::Walsh` (`Cudd_addWalsh`).
     #[doc(alias = "Cudd::Walsh")]
     pub fn walsh(&self, x: &[Add], y: &[Add]) -> Result<Add> {
-        let (xs, ys) = (raw(self, x), raw(self, y));
+        let (xs, ys) = (try_raw(self, x)?, try_raw(self, y)?);
+        self.require(ys.len() >= xs.len())?;
         let r = self.with(|dd| dd.add_walsh(&xs, &ys, xs.len() as i32));
         self.mk_add(r)
     }
@@ -1397,7 +1416,8 @@ impl Cudd {
     /// the intermediate variables of the C interface).
     #[doc(alias = "Cudd::Xgty")]
     pub fn xgty(&self, z: &[Bdd], x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
-        let (zs, xs, ys) = (raw(self, z), raw(self, x), raw(self, y));
+        let (zs, xs, ys) = (try_raw(self, z)?, try_raw(self, x)?, try_raw(self, y)?);
+        self.require(xs.len() >= zs.len() && ys.len() >= zs.len())?;
         let r = self.with(|dd| dd.xgty(zs.len() as i32, &zs, &xs, &ys));
         self.mk_bdd(r)
     }
@@ -1405,7 +1425,8 @@ impl Cudd {
     /// Port of `Cudd::Xeqy(vector<BDD>, vector<BDD>)`: `x = y`.
     #[doc(alias = "Cudd::Xeqy")]
     pub fn xeqy(&self, x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
-        let (xs, ys) = (raw(self, x), raw(self, y));
+        let (xs, ys) = (try_raw(self, x)?, try_raw(self, y)?);
+        self.require(ys.len() >= xs.len())?;
         let r = self.with(|dd| dd.xeqy(xs.len() as i32, &xs, &ys));
         self.mk_bdd(r)
     }
@@ -1413,7 +1434,8 @@ impl Cudd {
     /// Port of `Cudd::Xeqy(vector<ADD>, vector<ADD>)`: the 0-1 ADD of `x = y`.
     /// (C++ passes `x` twice; this passes `x` and `y`.)
     pub fn add_xeqy(&self, x: &[Add], y: &[Add]) -> Result<Add> {
-        let (xs, ys) = (raw(self, x), raw(self, y));
+        let (xs, ys) = (try_raw(self, x)?, try_raw(self, y)?);
+        self.require(ys.len() >= xs.len())?;
         let r = self.with(|dd| dd.add_xeqy(xs.len() as i32, &xs, &ys));
         self.mk_add(r)
     }
@@ -1421,7 +1443,8 @@ impl Cudd {
     /// Port of `Cudd::Dxygtdxz`.
     #[doc(alias = "Cudd::Dxygtdxz")]
     pub fn dxygtdxz(&self, x: &[Bdd], y: &[Bdd], z: &[Bdd]) -> Result<Bdd> {
-        let (xs, ys, zs) = (raw(self, x), raw(self, y), raw(self, z));
+        let (xs, ys, zs) = (try_raw(self, x)?, try_raw(self, y)?, try_raw(self, z)?);
+        self.require(ys.len() >= xs.len() && zs.len() >= xs.len())?;
         let r = self.with(|dd| dd.dxygtdxz(xs.len() as i32, &xs, &ys, &zs));
         self.mk_bdd(r)
     }
@@ -1429,7 +1452,8 @@ impl Cudd {
     /// Port of `Cudd::Dxygtdyz`.
     #[doc(alias = "Cudd::Dxygtdyz")]
     pub fn dxygtdyz(&self, x: &[Bdd], y: &[Bdd], z: &[Bdd]) -> Result<Bdd> {
-        let (xs, ys, zs) = (raw(self, x), raw(self, y), raw(self, z));
+        let (xs, ys, zs) = (try_raw(self, x)?, try_raw(self, y)?, try_raw(self, z)?);
+        self.require(ys.len() >= xs.len() && zs.len() >= xs.len())?;
         let r = self.with(|dd| dd.dxygtdyz(xs.len() as i32, &xs, &ys, &zs));
         self.mk_bdd(r)
     }
@@ -1437,7 +1461,8 @@ impl Cudd {
     /// Port of `Cudd::Inequality`: `x - y >= c`.
     #[doc(alias = "Cudd::Inequality")]
     pub fn inequality(&self, c: i32, x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
-        let (xs, ys) = (raw(self, x), raw(self, y));
+        let (xs, ys) = (try_raw(self, x)?, try_raw(self, y)?);
+        self.require(ys.len() >= xs.len())?;
         let r = self.with(|dd| dd.inequality(xs.len() as i32, c, &xs, &ys));
         self.mk_bdd(r)
     }
@@ -1445,7 +1470,8 @@ impl Cudd {
     /// Port of `Cudd::Disequality`: `x - y != c`.
     #[doc(alias = "Cudd::Disequality")]
     pub fn disequality(&self, c: i32, x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
-        let (xs, ys) = (raw(self, x), raw(self, y));
+        let (xs, ys) = (try_raw(self, x)?, try_raw(self, y)?);
+        self.require(ys.len() >= xs.len())?;
         let r = self.with(|dd| dd.disequality(xs.len() as i32, c, &xs, &ys));
         self.mk_bdd(r)
     }
@@ -1453,7 +1479,7 @@ impl Cudd {
     /// Port of `Cudd::Interval`: `lower_b <= x <= upper_b`.
     #[doc(alias = "Cudd::Interval")]
     pub fn interval(&self, x: &[Bdd], lower_b: u32, upper_b: u32) -> Result<Bdd> {
-        let xs = raw(self, x);
+        let xs = try_raw(self, x)?;
         let r = self.with(|dd| dd.bdd_interval(xs.len() as i32, &xs, lower_b, upper_b));
         self.mk_bdd(r)
     }
@@ -1470,7 +1496,7 @@ impl Cudd {
     /// shared nodes counted once.
     #[doc(alias = "Cudd::SharingSize")]
     pub fn sharing_size<D: DdHandle>(&self, nodes: &[D]) -> Result<i32> {
-        let ns = raw(self, nodes);
+        let ns = try_raw(self, nodes)?;
         let r = self.with(|dd| dd.sharing_size(&ns));
         self.mgr_check_int(ns.is_empty() || r > 0)?;
         Ok(r)
@@ -1479,7 +1505,7 @@ impl Cudd {
     /// Port of `Cudd::nodeCount`: like [`Cudd::sharing_size`] for BDDs.
     #[doc(alias = "Cudd::nodeCount")]
     pub fn node_count(&self, roots: &[Bdd]) -> Result<i32> {
-        let ns = raw(self, roots);
+        let ns = try_raw(self, roots)?;
         let r = self.with(|dd| dd.sharing_size(&ns));
         self.mgr_check_int(r > 0)?;
         Ok(r)
@@ -1489,7 +1515,7 @@ impl Cudd {
     /// of any of `roots`.
     #[doc(alias = "Cudd::VectorSupport")]
     pub fn vector_support<D: Abdd>(&self, roots: &[D]) -> Result<Bdd> {
-        let ns = raw(self, roots);
+        let ns = try_raw(self, roots)?;
         let r = self.with(|dd| dd.vector_support(&ns));
         self.mk_bdd(r)
     }
@@ -1505,7 +1531,7 @@ impl Cudd {
     /// Port of `Cudd::VectorSupportSize`.
     #[doc(alias = "Cudd::VectorSupportSize")]
     pub fn vector_support_size<D: Abdd>(&self, roots: &[D]) -> Result<i32> {
-        let ns = raw(self, roots);
+        let ns = try_raw(self, roots)?;
         let r = self.with(|dd| dd.vector_support_size(&ns));
         self.mgr_check_int(r != CUDD_OUT_OF_MEM)?;
         Ok(r)
@@ -1514,20 +1540,27 @@ impl Cudd {
     /// Port of `Cudd::bddComputeCube`: the cube of `vars`, with `phase[i] == 0`
     /// for complemented literals (`None`: all positive).
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// If `phase` is shorter than `vars`.
+    /// `Err(CuddError::InvalidArg)` if `phase` is shorter than `vars`.
     #[doc(alias = "Cudd::bddComputeCube")]
     pub fn bdd_compute_cube(&self, vars: &[Bdd], phase: Option<&[i32]>) -> Result<Bdd> {
-        let vs = raw(self, vars);
+        let vs = try_raw(self, vars)?;
+        self.require(phase.is_none_or(|p| p.len() >= vs.len()))?;
         let r = self.with(|dd| dd.bdd_compute_cube(&vs, phase, vs.len() as i32));
         self.mk_bdd(r)
     }
 
-    /// Port of `Cudd::addComputeCube`.
+    /// Port of `Cudd::addComputeCube`: the 0-1 ADD of the cube of `vars`,
+    /// with `phase[i] == 0` for complemented literals (`None`: all positive).
+    ///
+    /// # Errors
+    ///
+    /// `Err(CuddError::InvalidArg)` if `phase` is shorter than `vars`.
     #[doc(alias = "Cudd::addComputeCube")]
     pub fn add_compute_cube(&self, vars: &[Add], phase: Option<&[i32]>) -> Result<Add> {
-        let vs = raw(self, vars);
+        let vs = try_raw(self, vars)?;
+        self.require(phase.is_none_or(|p| p.len() >= vs.len()))?;
         let r = self.with(|dd| dd.add_compute_cube(&vs, phase, vs.len() as i32));
         self.mk_add(r)
     }
@@ -1536,7 +1569,7 @@ impl Cudd {
     /// the positive cube of `vars`, a BDD or an ADD like the inputs.
     #[doc(alias = "Cudd::computeCube")]
     pub fn compute_cube<D: Abdd>(&self, vars: &[D]) -> Result<D> {
-        let vs = raw(self, vars);
+        let vs = try_raw(self, vars)?;
         let r = self.with(|dd| D::compute_cube_raw(dd, &vs, None));
         let n = self.mgr_check(r)?;
         Ok(D::wrap_node(self, n))
@@ -1622,10 +1655,10 @@ impl Cudd {
             &mut i32,
         ) -> i32,
     ) -> Result<(Add, i32, i32)> {
-        let mut xa = raw(self, x);
-        let mut xna = raw(self, &xn[..x.len()]);
-        let mut ya = raw(self, y);
-        let mut yna = raw(self, &yn_[..y.len()]);
+        let mut xa = try_raw(self, x)?;
+        let mut xna = try_raw(self, &xn[..x.len()])?;
+        let mut ya = try_raw(self, y)?;
+        let mut yna = try_raw(self, &yn_[..y.len()])?;
         let (mut nx, mut ny) = (x.len() as i32, y.len() as i32);
         let (mut m, mut n) = (0, 0);
         let mut e = DdNode::NULL;
@@ -1659,8 +1692,8 @@ impl Cudd {
         by: i32,
         sy: i32,
     ) -> Result<(Bdd, i32, i32)> {
-        let mut xa = raw(self, x);
-        let mut ya = raw(self, y);
+        let mut xa = try_raw(self, x)?;
+        let mut ya = try_raw(self, y)?;
         let (mut nx, mut ny) = (x.len() as i32, y.len() as i32);
         let (mut m, mut n) = (0, 0);
         let mut e = DdNode::NULL;
@@ -1736,7 +1769,7 @@ impl Cudd {
     /// outputs (`None`: C's `NULL`).
     #[doc(alias = "Cudd::DumpDot")]
     pub fn dump_dot<D: DdHandle>(&self, nodes: &[D], inames: Option<&[&str]>, onames: Option<&[&str]>) -> Result<()> {
-        let f = raw(self, nodes);
+        let f = try_raw(self, nodes)?;
         let r = self.with_out(|dd, out| dump_dot_raw::<D>(dd, &f, inames, onames, out));
         self.mgr_check_int(r != 0)
     }
@@ -1749,7 +1782,7 @@ impl Cudd {
         onames: Option<&[&str]>,
         fp: &mut dyn Write,
     ) -> Result<()> {
-        let f = raw(self, nodes);
+        let f = try_raw(self, nodes)?;
         let r = self.with(|dd| dump_dot_raw::<D>(dd, &f, inames, onames, fp));
         self.mgr_check_int(r != 0)
     }
@@ -1757,7 +1790,7 @@ impl Cudd {
     /// Port of `Cudd::DumpDaVinci` (BDDs or ADDs) with `fp = stdout`.
     #[doc(alias = "Cudd::DumpDaVinci")]
     pub fn dump_da_vinci<D: Abdd>(&self, nodes: &[D], inames: Option<&[&str]>, onames: Option<&[&str]>) -> Result<()> {
-        let f = raw(self, nodes);
+        let f = try_raw(self, nodes)?;
         let r = self.with_out(|dd, out| dd.dump_da_vinci(f.len() as i32, &f, inames, onames, out));
         self.mgr_check_int(r != 0)
     }
@@ -1770,7 +1803,7 @@ impl Cudd {
         onames: Option<&[&str]>,
         fp: &mut dyn Write,
     ) -> Result<()> {
-        let f = raw(self, nodes);
+        let f = try_raw(self, nodes)?;
         let r = self.with(|dd| dd.dump_da_vinci(f.len() as i32, &f, inames, onames, fp));
         self.mgr_check_int(r != 0)
     }
@@ -1787,7 +1820,7 @@ impl Cudd {
         mname: Option<&str>,
         mv: bool,
     ) -> Result<()> {
-        let f = raw(self, nodes);
+        let f = try_raw(self, nodes)?;
         let r = self.with_out(|dd, out| dd.dump_blif(f.len() as i32, &f, inames, onames, mname, out, mv as i32));
         self.mgr_check_int(r != 0)
     }
@@ -1802,7 +1835,7 @@ impl Cudd {
         fp: &mut dyn Write,
         mv: bool,
     ) -> Result<()> {
-        let f = raw(self, nodes);
+        let f = try_raw(self, nodes)?;
         let r = self.with(|dd| dd.dump_blif(f.len() as i32, &f, inames, onames, mname, fp, mv as i32));
         self.mgr_check_int(r != 0)
     }
@@ -1810,7 +1843,7 @@ impl Cudd {
     /// Port of `Cudd::DumpDDcal` with `fp = stdout`.
     #[doc(alias = "Cudd::DumpDDcal")]
     pub fn dump_ddcal(&self, nodes: &[Bdd], inames: Option<&[&str]>, onames: Option<&[&str]>) -> Result<()> {
-        let f = raw(self, nodes);
+        let f = try_raw(self, nodes)?;
         let r = self.with_out(|dd, out| dd.dump_ddcal(f.len() as i32, &f, inames, onames, out));
         self.mgr_check_int(r != 0)
     }
@@ -1823,7 +1856,7 @@ impl Cudd {
         onames: Option<&[&str]>,
         fp: &mut dyn Write,
     ) -> Result<()> {
-        let f = raw(self, nodes);
+        let f = try_raw(self, nodes)?;
         let r = self.with(|dd| dd.dump_ddcal(f.len() as i32, &f, inames, onames, fp));
         self.mgr_check_int(r != 0)
     }
@@ -1831,7 +1864,7 @@ impl Cudd {
     /// Port of `Cudd::DumpFactoredForm` with `fp = stdout`.
     #[doc(alias = "Cudd::DumpFactoredForm")]
     pub fn dump_factored_form(&self, nodes: &[Bdd], inames: Option<&[&str]>, onames: Option<&[&str]>) -> Result<()> {
-        let f = raw(self, nodes);
+        let f = try_raw(self, nodes)?;
         let r = self.with_out(|dd, out| dd.dump_factored_form(f.len() as i32, &f, inames, onames, out));
         self.mgr_check_int(r != 0)
     }
@@ -1844,7 +1877,7 @@ impl Cudd {
         onames: Option<&[&str]>,
         fp: &mut dyn Write,
     ) -> Result<()> {
-        let f = raw(self, nodes);
+        let f = try_raw(self, nodes)?;
         let r = self.with(|dd| dd.dump_factored_form(f.len() as i32, &f, inames, onames, fp));
         self.mgr_check_int(r != 0)
     }

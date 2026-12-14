@@ -25,7 +25,7 @@ impl_dd!(
 
 impl Zdd {
     fn op2(&self, g: &Zdd, f: impl FnOnce(&mut DdManager, DdNode, DdNode) -> Option<DdNode>) -> Result<Zdd> {
-        self.mgr.check_same(&g.mgr);
+        self.mgr.try_same(&g.mgr)?;
         let r = self.mgr.with(|dd| f(dd, self.node, g.node));
         self.mk(r)
     }
@@ -93,11 +93,29 @@ impl Zdd {
 
     /// Port of `ZDD::Count`: the number of minterms (paths to one) of the ZDD.
     ///
-    /// The count is an `i32`, as in C, and it wraps around silently beyond
-    /// `i32::MAX` (a family of `2^40` sets gives 0). Use [`Zdd::count_u64`]
-    /// or [`Zdd::count_double`] for large families.
+    /// # Errors
+    ///
+    /// `Err(CuddError::InvalidArg)` if the count does not fit in an `i32`
+    /// (C's `int` count overflows: a family of `2^40` sets gave 0). This is a
+    /// deviation from C++, chosen because no other variant fits better: the
+    /// argument is too large for this function. [`Zdd::count_u64`] and
+    /// [`Zdd::count_double`] handle large families.
+    ///
+    /// ```
+    /// use cudd::obj::{Cudd, CuddError};
+    /// let mgr = Cudd::with_vars(0, 40);
+    /// assert_eq!(mgr.zdd_one(30)?.count()?, 1024);
+    /// assert_eq!(mgr.zdd_one(0)?.count(), Err(CuddError::InvalidArg));
+    /// assert_eq!(mgr.zdd_one(0)?.count_u64(), Some(1 << 40));
+    /// # Ok::<(), CuddError>(())
+    /// ```
     #[doc(alias = "ZDD::Count")]
     pub fn count(&self) -> Result<i32> {
+        // The double count is exact well beyond i32::MAX, so it tells whether
+        // the int count overflows.
+        let d = self.mgr.with(|dd| dd.zdd_count_double(self.node));
+        self.mgr.check_int(d != CUDD_OUT_OF_MEM as f64)?;
+        self.mgr.require(d <= i32::MAX as f64)?;
         let r = self.mgr.with(|dd| dd.zdd_count(self.node));
         self.mgr.check_int(r != CUDD_OUT_OF_MEM)?;
         Ok(r)
@@ -168,8 +186,8 @@ impl Zdd {
     /// Port of `ZDD::Ite`.
     #[doc(alias = "ZDD::Ite")]
     pub fn ite(&self, g: &Zdd, h: &Zdd) -> Result<Zdd> {
-        self.mgr.check_same(&g.mgr);
-        self.mgr.check_same(&h.mgr);
+        self.mgr.try_same(&g.mgr)?;
+        self.mgr.try_same(&h.mgr)?;
         let r = self.mgr.with(|dd| dd.zdd_ite(self.node, g.node, h.node));
         self.mk(r)
     }

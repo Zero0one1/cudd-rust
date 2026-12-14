@@ -37,11 +37,31 @@
 //! [`Zdd::count_u64`], [`Bdd::is_tautology`]); see "Rust conveniences beyond
 //! cuddObj" in `src/obj/DESIGN_OBJ.md`.
 //!
-//! **Several managers.** DDs of different managers cannot be combined: the
-//! operators and the named methods (`and`, `leq`, `<=`, ...) panic with
-//! "Operands come from different manager." after calling the error handler,
-//! and `==` is `false`. [`Bdd::transfer`] copies a BDD into another manager
-//! (variables are matched by index).
+//! **Several managers.** DDs of different managers cannot be combined. The
+//! named methods that return a `Result` (`and`, `ite`, `swap_variables`, ...)
+//! return `Err(CuddError::DifferentManagers)` after calling the error
+//! handler; the operators (`&`, `|`, ...) and the methods that return a
+//! plain value (`leq`, `correlation`, ...) panic with "Operands come from
+//! different manager.". `==` is `false`, and `partial_cmp` is `None` (so
+//! `<=`, `<`, `>=`, `>` are `false`). [`Bdd::transfer`] copies a BDD into
+//! another manager (variables are matched by index).
+//!
+//! ```
+//! use cudd::obj::{Cudd, CuddError};
+//! let (m1, m2) = (Cudd::new(), Cudd::new());
+//! let (x, y) = (m1.bdd_var(0)?, m2.bdd_var(0)?);
+//! assert_eq!(x.and(&y).err(), Some(CuddError::DifferentManagers));
+//! assert!(x != y && x.partial_cmp(&y).is_none());
+//! assert!(x.transfer(&m2)? == y);
+//! # Ok::<(), CuddError>(())
+//! ```
+//!
+//! **Argument checks.** Where C would read past the end of an array (a
+//! `permute` map or `eval` input shorter than `read_size()`, `swap_variables`
+//! with slices of different lengths, a `phase` shorter than the variables,
+//! a `shuffle_heap` order that is not a permutation, ...), the object layer
+//! returns `Err(CuddError::InvalidArg)` before calling C. The manager is left
+//! unchanged.
 //!
 //! **Threads.** `Cudd` and the DD types are `!Send`. A manager belongs to one thread.
 //! For parallel work, create one `Cudd` per thread inside that thread.
@@ -100,7 +120,10 @@ pub enum CuddError {
     },
     /// `CUDD_TERMINATION`: the termination callback asked to stop. "Terminated."
     Termination,
-    /// `CUDD_INVALID_ARG`: "Invalid argument."
+    /// `CUDD_INVALID_ARG`: "Invalid argument." Also returned by the object
+    /// layer's own argument checks (a slice too short, an index out of range;
+    /// the manager is not called) and by [`Zdd::count`] when the count does
+    /// not fit in an `i32`.
     InvalidArg,
     /// `CUDD_INTERNAL_ERROR`: "Internal error."
     InternalError,
@@ -108,6 +131,11 @@ pub enum CuddError {
     Unexpected,
     /// `ZDD::print` failed: "print failed".
     PrintFailed,
+    /// The operands of a named method belong to different managers:
+    /// "Operands come from different manager." Not in C++, which throws from
+    /// `checkSameManager`. The operators (`&`, `|`, ...) still panic with this
+    /// message.
+    DifferentManagers,
 }
 
 impl fmt::Display for CuddError {
@@ -122,6 +150,7 @@ impl fmt::Display for CuddError {
             CuddError::InternalError => write!(f, "Internal error."),
             CuddError::Unexpected => write!(f, "Unexpected error."),
             CuddError::PrintFailed => write!(f, "print failed"),
+            CuddError::DifferentManagers => write!(f, "Operands come from different manager."),
         }
     }
 }
@@ -289,6 +318,66 @@ impl Cudd {
             (self.p.error_handler.get())(msg);
             panic!("{}", msg);
         }
+    }
+
+    /// `check_same` as an error: calls the error handler and returns
+    /// `Err(CuddError::DifferentManagers)` if the managers differ.
+    pub(crate) fn try_same(&self, other: &Cudd) -> Result<()> {
+        if self.same(other) {
+            Ok(())
+        } else {
+            (self.p.error_handler.get())("Operands come from different manager.");
+            Err(CuddError::DifferentManagers)
+        }
+    }
+
+    /// An argument rejected by the object layer before calling C (a slice
+    /// too short, an index out of range): calls the error handler with
+    /// "Invalid argument." and returns `Err(CuddError::InvalidArg)`. The
+    /// manager is not called, and its error code is not changed.
+    pub(crate) fn require(&self, ok: bool) -> Result<()> {
+        if ok {
+            Ok(())
+        } else {
+            (self.p.error_handler.get())("Invalid argument.");
+            Err(CuddError::InvalidArg)
+        }
+    }
+
+    /// `require(len >= read_size())`: a slice with one entry per BDD/ADD variable.
+    pub(crate) fn require_per_var(&self, len: usize) -> Result<()> {
+        let n = self.with(|dd| dd.read_size()) as usize;
+        self.require(len >= n)
+    }
+
+    /// `require` that every node is a non-constant node of this manager (C
+    /// reads `node->index` to index arrays of `read_size()` entries).
+    pub(crate) fn require_nonconstant(&self, nodes: &[DdNode]) -> Result<()> {
+        let ok = self.with(|dd| nodes.iter().all(|&n| dd.is_constant(n) == 0));
+        self.require(ok)
+    }
+
+    /// `require` that `perm[..n]` is a permutation of `0..n` (`n` the number of
+    /// BDD variables, or of ZDD variables if `zdd`).
+    pub(crate) fn require_permutation(&self, perm: &[i32], zdd: bool) -> Result<()> {
+        let n = self.with(|dd| if zdd { dd.read_zdd_size() } else { dd.read_size() }) as usize;
+        let mut seen = vec![false; n];
+        let ok = perm.len() >= n
+            && perm[..n].iter().all(|&v| {
+                let fresh = v >= 0 && (v as usize) < n && !seen[v as usize];
+                if fresh {
+                    seen[v as usize] = true;
+                }
+                fresh
+            });
+        self.require(ok)
+    }
+
+    /// `require` that `permut` has one entry per variable, each a variable
+    /// index (`Cudd_bddPermute` indexes `dd->vars` with them).
+    pub(crate) fn require_var_map(&self, permut: &[i32]) -> Result<()> {
+        let n = self.with(|dd| dd.read_size());
+        self.require(permut.len() >= n as usize && permut[..n as usize].iter().all(|&v| v >= 0 && v < n))
     }
 
     pub(crate) fn verbose(&self) -> bool {

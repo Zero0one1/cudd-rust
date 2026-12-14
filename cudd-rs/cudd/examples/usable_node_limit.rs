@@ -9,8 +9,9 @@
 //! * The error handler (`set_handler`) is not called for this error.
 //! * The manager's error code (`read_error_code`) stays set after a failure,
 //!   until `clear_error_code`.
-//! * DDs of two managers cannot be combined: `and`, `|`, `<=` and the other
-//!   operations panic (the C++ wrapper throws), and `==` is `false`.
+//! * DDs of two managers cannot be combined: the named methods (`and`, ...)
+//!   return `Err(CuddError::DifferentManagers)`, the operators (`&`, `|`,
+//!   ...) panic, `==` is `false` and `<=` is `false` both ways.
 //!   `transfer` copies a BDD into another manager.
 //!
 //! ```text
@@ -66,7 +67,9 @@ fn main() -> Result<(), CuddError> {
     let other = Cudd::new();
     let y: Vec<Bdd> = (0..2).map(|_| other.bdd_new_var()).collect::<Result<_, _>>()?;
     assert!(x[0] != y[0]); // different managers: never equal
-    // x[0].and(&y[0]) or &x[0] & &y[0] would panic here. Copy first:
+    assert!(!(x[0] <= y[0]) && !(y[0] <= x[0])); // and not comparable
+    assert_eq!(x[0].and(&y[0]).err(), Some(CuddError::DifferentManagers));
+    // &x[0] & &y[0] would panic here. Copy first:
     let x0 = x[0].transfer(&other)?;
     assert!(x0 == y[0]); // the same variable index in `other`
     let both = &x0 & &y[1];

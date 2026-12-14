@@ -627,7 +627,7 @@ impl Add {
     /// let mut buf = Vec::new();
     /// f.store_to(&mut buf, &StoreOptions::default())?;
     /// let g = Cudd::new().add_load_from(&mut &buf[..], &LoadOptions::default())?;
-    /// assert_eq!(g.eval(&[1]).value(), Some(3.5));
+    /// assert_eq!(g.eval(&[1])?.value(), Some(3.5));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn store(&self, path: impl AsRef<Path>, opts: &StoreOptions) -> DResult<()> {

@@ -47,7 +47,7 @@ fn entry(mgr: &Cudd, f: &Add, rows: &[Add], cols: &[Add], r: usize, c: usize) ->
         inputs[rows[i].node_read_index() as usize] = ((r >> i) & 1) as i32;
         inputs[cols[i].node_read_index() as usize] = ((c >> i) & 1) as i32;
     }
-    f.eval(&inputs).value().expect("eval gives a constant")
+    f.eval(&inputs).expect("one input per variable").value().expect("eval gives a constant")
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
