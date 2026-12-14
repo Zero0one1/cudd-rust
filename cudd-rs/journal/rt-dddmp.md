@@ -64,3 +64,12 @@
   CD-044-dddmp's NULL handling is in (guard added in the combined tree; notes added to CD-096, CD-107,
   CD-044-dddmp). Combined tree: suite 7/7 plain and ASan/UBSan, 0 sanitizer messages; all 20 reproducers give
   the same output as with their single fix (CD-143 too, under valgrind).
+
+## 2026-12-14 11:44 UTC done
+- Cleanup queued: .temp/review_queue/rt-dddmp-cleanup-builds.py (+ .md): 153 paths, ~750 MB of build trees,
+  prefixes, suite work dirs and binaries in scratch-rt-dddmp; sources, scripts, specs, diffs, text outputs kept.
+- For the manager: README index needs CD-044-dddmp (new) and CD-108's new title; UPSTREAM_STATUS/csv rows for the
+  19 dddmp ids can become STILL PRESENT on cuddorg/dddmp main 4c9e9e1 (CD-108 behaviour changed: crash).
+- Possible extra upstream items (not written as reports): dddmp CMake install(EXPORT cuddTargets) breaks
+  configure against an installed cudd; dddmpInt.h needs cudd's uninstalled cuddInt.h; tests/exp expected files
+  still say DDDMP-2.0 (6/7 scripts fail on unmodified main); DDDMP_BUILD_TESTS unused.
