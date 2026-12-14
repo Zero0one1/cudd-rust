@@ -20,6 +20,10 @@ extern "C" {
     fn cuddUniqueInter(dd: *mut CMgr, index: c_int, t: *mut CNode, e: *mut CNode) -> *mut CNode;
     fn fault_free_list_len(dd: *const CMgr) -> usize;
     fn Cudd_SetLooseUpTo(dd: *mut CMgr, lut: std::os::raw::c_uint);
+    fn Cudd_AutodynEnable(dd: *mut CMgr, method: c_int);
+    fn Cudd_SetNextReordering(dd: *mut CMgr, next: std::os::raw::c_uint);
+    fn Cudd_addConst(dd: *mut CMgr, c: f64) -> *mut CNode;
+    fn cuddDestroySubtables(dd: *mut CMgr, n: c_int) -> c_int;
 }
 
 const C_REORDER_SIFT: c_int = 4;
@@ -408,9 +412,14 @@ fn gc_during_recursion() {
                     let k = rng.below(len - nv as usize) + nv as usize;
                     let cn = c.pool.swap_remove(k);
                     let rn = r.pool.swap_remove(k);
-                    if rng.below(2) == 0 {
+                    let how = rng.below(3);
+                    if how == 0 {
                         ffi::Cudd_IterDerefBdd(c.dd, cn);
                         r.dd.iter_deref_bdd(rn);
+                    } else if how == 1 {
+                        // death row: dereferenced later, cleared by GC
+                        ffi::Cudd_DelayedDerefBdd(c.dd, cn);
+                        r.dd.delayed_deref_bdd(rn);
                     } else {
                         ffi::Cudd_RecursiveDeref(c.dd, cn);
                         r.dd.recursive_deref(rn);
@@ -540,5 +549,126 @@ fn swap_in_place_after_deaths() {
                 }
             }
         }
+    }
+}
+
+/// Dynamic reordering triggered inside `cuddUniqueInter` in the middle of
+/// recursions (the `reordered` retry loops of the public wrappers), with
+/// deaths in between. Results and orders strict; counters with the soft rule.
+#[test]
+fn auto_reordering_inside_recursions() {
+    for round in 0..3u64 {
+        let seed = 0xa7_0d1 + round + salt().wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mut rng = Rng::new(seed);
+        let nv = 9;
+        let mut c = CSide::with_sizes(nv, 16, 256);
+        let mut r = RSide::with_sizes(nv, 16, 256);
+        let mut diverged: Option<usize> = None;
+        // SAFETY: plain C calls on live, referenced nodes.
+        unsafe {
+            Cudd_AutodynEnable(c.dd, C_REORDER_SIFT);
+            r.dd.autodyn_enable(CUDD_REORDER_SIFT);
+            Cudd_SetNextReordering(c.dd, 60);
+            r.dd.set_next_reordering(60);
+            for v in 0..nv as c_int {
+                let (cv, rv) = (ffi::Cudd_bddIthVar(c.dd, v), r.dd.bdd_ith_var(v).unwrap());
+                push_cmp(&mut c, &mut r, cv, rv, "var");
+            }
+            for step in 0..400 {
+                let ctx = format!("seed {seed} step {step}");
+                let len = c.pool.len();
+                if len > 14 && rng.below(4) == 0 {
+                    let k = rng.below(len - nv as usize) + nv as usize;
+                    ffi::Cudd_RecursiveDeref(c.dd, c.pool.swap_remove(k));
+                    r.dd.recursive_deref(r.pool.swap_remove(k));
+                } else {
+                    let (i, j, k) = (rng.below(len), rng.below(len), rng.below(len));
+                    let neg = rng.below(2) == 1;
+                    let (ca, ra) =
+                        if neg { ((ci(&c, i) as usize ^ 1) as *mut CNode, r.pool[i].not()) } else { (ci(&c, i), r.pool[i]) };
+                    let (cn, rn) = match rng.below(3) {
+                        0 => (ffi::Cudd_bddAnd(c.dd, ca, ci(&c, j)), r.dd.bdd_and(ra, r.pool[j])),
+                        1 => (ffi::Cudd_bddXor(c.dd, ca, ci(&c, j)), r.dd.bdd_xor(ra, r.pool[j])),
+                        _ => (ffi::Cudd_bddIte(c.dd, ca, ci(&c, j), ci(&c, k)), r.dd.bdd_ite(ra, r.pool[j], r.pool[k])),
+                    };
+                    push_cmp(&mut c, &mut r, cn, rn.unwrap(), &ctx);
+                    if c.pool.len() > 30 {
+                        ffi::Cudd_RecursiveDeref(c.dd, c.pool.remove(nv as usize));
+                        r.dd.recursive_deref(r.pool.remove(nv as usize));
+                    }
+                }
+                check(&c, &mut r, false, &ctx);
+                difftest::check_counters_soft(&c, &mut r, step, &mut diverged).unwrap_or_else(|e| panic!("{ctx}: {e}"));
+            }
+            let reord = ffi::Cudd_ReadReorderings(c.dd);
+            assert_eq!(reord, r.dd.read_reorderings(), "seed {seed}: reorderings");
+            assert!(reord >= 2, "seed {seed}: only {reord} reorderings");
+            eprintln!("auto_reordering seed {seed}: {reord} reorderings, diverged at {diverged:?}");
+        }
+    }
+}
+
+/// Constant table: many ADD constants (rehash of the constant subtable,
+/// `cuddUniqueConst`'s epsilon match), their deaths (`constants.dead`) and
+/// collection, then re-creation. Strict.
+#[test]
+fn constant_table_rehash_and_gc() {
+    let mut c = CSide::with_sizes(2, 8, 256);
+    let mut r = RSide::with_sizes(2, 8, 256);
+    // SAFETY: plain C calls; constants are referenced while in the pools.
+    unsafe {
+        for round in 0..3 {
+            for k in 0..700 {
+                let v = (k as f64) * 0.37 - 50.0 + round as f64 * 1e-13; // within epsilon of round 0
+                let cn = Cudd_addConst(c.dd, v);
+                let rn = r.dd.add_const(v).unwrap();
+                push_cmp(&mut c, &mut r, cn, rn, &format!("const {round} {k}"));
+            }
+            check(&c, &mut r, true, &format!("constants round {round}"));
+            // Kill every other constant created this round.
+            let base = c.pool.len() - 700;
+            for k in (0..700).rev().step_by(2) {
+                ffi::Cudd_RecursiveDeref(c.dd, c.pool.remove(base + k));
+                r.dd.recursive_deref(r.pool.remove(base + k));
+            }
+            check(&c, &mut r, true, &format!("constants dead {round}"));
+            if round == 1 {
+                assert_eq!(ffi::cuddGarbageCollect(c.dd, 1), r.dd.garbage_collect());
+                check(&c, &mut r, true, "constants collected");
+            }
+        }
+    }
+}
+
+/// `cuddDestroySubtables` success path after `cuddInsertSubtables`, with
+/// the variable map destroyed and the cache flushed. Strict.
+#[test]
+fn insert_then_destroy_subtables() {
+    let mut c = CSide::with_sizes(4, 8, 256);
+    let mut r = RSide::with_sizes(4, 8, 256);
+    // SAFETY: plain C calls on live, referenced nodes.
+    unsafe {
+        let f_c = ffi::Cudd_bddAnd(c.dd, ffi::Cudd_bddIthVar(c.dd, 0), ffi::Cudd_bddIthVar(c.dd, 3));
+        let f_r = {
+            let (a, b) = (r.dd.bdd_ith_var(0).unwrap(), r.dd.bdd_ith_var(3).unwrap());
+            r.dd.bdd_and(a, b).unwrap()
+        };
+        push_cmp(&mut c, &mut r, f_c, f_r, "f");
+        for l in [0, 2, 1] {
+            let cn = ffi::Cudd_bddNewVarAtLevel(c.dd, l);
+            let rn = r.dd.bdd_new_var_at_level(l).unwrap();
+            assert_eq!(ffi::Cudd_NodeReadIndex(cn), r.dd.node_read_index(rn));
+        }
+        check(&c, &mut r, true, "inserted");
+        let (a, b) = (cuddDestroySubtables(c.dd, 3), r.dd.cudd_destroy_subtables(3));
+        assert_eq!((a, b), (1, 1));
+        check(&c, &mut r, true, "destroyed");
+        let cn = ffi::Cudd_bddNewVarAtLevel(c.dd, 1);
+        let rn = r.dd.bdd_new_var_at_level(1).unwrap();
+        push_cmp(&mut c, &mut r, cn, rn, "new var after destroy");
+        let cg = ffi::Cudd_bddXor(c.dd, ci(&c, 0), ci(&c, 1));
+        let rg = r.dd.bdd_xor(r.pool[0], r.pool[1]).unwrap();
+        push_cmp(&mut c, &mut r, cg, rg, "xor after destroy");
+        check(&c, &mut r, true, "end");
     }
 }
