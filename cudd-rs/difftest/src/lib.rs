@@ -155,6 +155,25 @@ pub struct Counters {
     pub garbage_collections: i32,
     pub peak_node_count: i64,
     pub perm: Vec<i32>,
+    /// `Cudd_ReadMemoryInUse` minus the computed table's share,
+    /// `(Cudd_ReadCacheSlots + 1) * sizeof(DdCache)` (V-gaps). The cache
+    /// size itself is soft (resizing follows the address-dependent hit
+    /// rate); everything else in `memused` (node chunks, unique subtables,
+    /// variable arrays) must match C exactly.
+    pub memory_in_use_wo_cache: usize,
+}
+
+extern "C" {
+    /// `sizeof(DdCache)` of the C build (difftest/csrc/fault_shim.c).
+    fn fault_sizeof_ddcache() -> usize;
+}
+
+/// Memory in use without the computed table (see
+/// [`Counters::memory_in_use_wo_cache`]).
+fn memory_wo_cache(memory_in_use: usize, cache_slots: u32) -> usize {
+    // SAFETY: returns a constant.
+    let entry = unsafe { fault_sizeof_ddcache() };
+    memory_in_use.wrapping_sub((cache_slots as usize + 1) * entry)
 }
 
 /// Counters that legitimately depend on hash values of node addresses
@@ -389,6 +408,7 @@ impl CSide {
                 garbage_collections: ffi::Cudd_ReadGarbageCollections(dd),
                 peak_node_count: ffi::Cudd_ReadPeakNodeCount(dd) as i64,
                 perm: (0..size).map(|i| ffi::Cudd_ReadPerm(dd, i)).collect(),
+                memory_in_use_wo_cache: memory_wo_cache(ffi::Cudd_ReadMemoryInUse(dd), ffi::Cudd_ReadCacheSlots(dd)),
             }
         }
     }
@@ -736,6 +756,7 @@ impl RSide {
             garbage_collections: dd.read_garbage_collections(),
             peak_node_count: dd.read_peak_node_count(),
             perm: (0..size).map(|i| dd.read_perm(i)).collect(),
+            memory_in_use_wo_cache: memory_wo_cache(dd.read_memory_in_use(), dd.read_cache_slots()),
         }
     }
 

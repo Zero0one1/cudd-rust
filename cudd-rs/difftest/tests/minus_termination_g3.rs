@@ -297,7 +297,7 @@ fn state_to_text(st: &SoftRuleState) -> String {
     let k = &st.counters;
     let perm: Vec<String> = k.perm.iter().map(|p| p.to_string()).collect();
     format!(
-        "{} {} {} {} {} {} {} {} {} {} {} {} {}",
+        "{} {} {} {} {} {} {} {} {} {} {} {} {} {}",
         k.size,
         k.keys,
         k.dead,
@@ -310,13 +310,14 @@ fn state_to_text(st: &SoftRuleState) -> String {
         st.cache_stats.1,
         st.cache_stats.2,
         st.debug_check,
-        st.check_zero_ref
+        st.check_zero_ref,
+        k.memory_in_use_wo_cache
     )
 }
 
 fn state_from_text(t: &str) -> SoftRuleState {
     let f: Vec<&str> = t.split(' ').collect();
-    assert_eq!(f.len(), 13, "bad state line {:?}", t);
+    assert_eq!(f.len(), 14, "bad state line {:?}", t);
     let perm = if f[7] == "-" { Vec::new() } else { f[7].split(',').map(|x| x.parse().unwrap()).collect() };
     SoftRuleState {
         counters: Counters {
@@ -328,6 +329,7 @@ fn state_from_text(t: &str) -> SoftRuleState {
             garbage_collections: f[5].parse().unwrap(),
             peak_node_count: f[6].parse().unwrap(),
             perm,
+            memory_in_use_wo_cache: f[13].parse().unwrap(),
         },
         cache_stats: (f[8].parse().unwrap(), f[9].parse().unwrap(), f[10].parse().unwrap()),
         debug_check: f[11].parse().unwrap(),

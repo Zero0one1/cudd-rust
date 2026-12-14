@@ -14,7 +14,16 @@ categories = ["data-structures", "algorithms", "mathematics"]
 # are not part of the package.
 exclude = ["tests/"]
 
+[features]
+# Test-only fault injection (`DdManager::fault_*`, cudd/src/cudd/fault.rs).
+# Never enabled by normal builds; the crate's own integration tests enable
+# it through the dev-dependency below.
+fault-injection = []
+
 [dependencies]
+
+[dev-dependencies]
+cudd = { path = ".", features = ["fault-injection"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] } # VERIF-1

@@ -1828,6 +1828,13 @@ pub fn run_g1b(cfg: &RunConfig, g1b_percent: usize) -> Result<(RunStats, G1bStat
 /// fresh managers, and the over- (direction 1) and under-approximations
 /// (direction 0) are checked against the exact conjunction (and existential
 /// abstraction) on each side. Returns `(cases, identical results)`.
+///
+/// V-gaps: reference counts are checked after every call too. Once the
+/// result, the exact function and the cube are released, `Cudd_CheckZeroRef`
+/// must be back to its value before the call on each side (a missing deref
+/// inside the clipping recursion leaves a referenced node behind), and the
+/// two managers are compared with [`crate::check_counters_soft`] (exact
+/// until the clipping caches make them diverge, then the live state).
 pub fn clipping_semantic(seed: u64, cases: usize, nvars: usize) -> Result<(usize, usize), String> {
     let mut rng = Rng::new(seed);
     let mut same = 0;
@@ -1851,8 +1858,10 @@ pub fn clipping_semantic(seed: u64, cases: usize, nvars: usize) -> Result<(usize
             r.apply(&op);
         }
         let rows = assignments(nvars, seed ^ case as u64);
-        for _ in 0..20 {
+        let mut diverged_at = None;
+        for step in 0..20 {
             let (a, b, h) = (rng.below(1 << 16), rng.below(1 << 16), rng.below(1 << 16));
+            let (czr, rzr) = (c.check_zero_ref(), r.check_zero_ref());
             let depth = rng.below(8) as i32;
             let dir = rng.below(2) as i32;
             let abs = rng.below(2) == 1;
@@ -1909,6 +1918,23 @@ pub fn clipping_semantic(seed: u64, cases: usize, nvars: usize) -> Result<(usize
             if cx != rx {
                 return Err(format!("case {}: exact results differ", case));
             }
+            let (czr2, rzr2) = (c.check_zero_ref(), r.check_zero_ref());
+            if (czr2, rzr2) != (czr, rzr) {
+                return Err(format!(
+                    "case {} step {}: clipping{} (depth {}, dir {}) leaks references: CheckZeroRef C {} -> {}, Rust {} -> {}",
+                    case,
+                    step,
+                    if abs { "AndAbstract" } else { "And" },
+                    depth,
+                    dir,
+                    czr,
+                    czr2,
+                    rzr,
+                    rzr2
+                ));
+            }
+            crate::check_counters_soft(&c, &mut r, step, &mut diverged_at)
+                .map_err(|m| format!("case {} step {}: {}", case, step, m))?;
             for (side, t) in [("C", &ct), ("Rust", &rt)] {
                 let ok = t.iter().zip(&cx).all(|(&res, &ex)| if dir == 1 { !ex || res } else { !res || ex });
                 if !ok {
