@@ -24,18 +24,18 @@ Written 2026-12-14 by agents UPSTREAM-A (CD-001..050), UPSTREAM-B (CD-051..100) 
 ## Counts
 - **146 reports.** Not written (5): CD-042, CD-111, CD-148, CD-150 (not reproduced), CD-131 (duplicate of
   CD-130). CD-140 covers only its memset part (its use-after-free part was refuted).
-- **Severity:** 15 high, 46 medium, 85 low.
+- **Severity:** 16 high, 46 medium, 84 low.
 - **Evidence:** 143 reproduced, 1 partly (CD-044: some sites by source reading only), 2 source reading only
   (CD-092, CD-120). Several catalogue entries marked source-only or not reproduced were reproduced while
   writing these (CD-044 partly, CD-071, CD-084 BDD case, CD-088, CD-089, CD-103, CD-118, CD-140).
 - **Patch tested:** 125 yes; 9 documentation-only; 11 design decisions with options (CD-032, 047, 070,
   077, 079, 086, 088, 094, 113, 129, 136); 1 no reproducer (CD-120, `make check` passes).
 
-## High severity (15)
-CD-004, CD-013, CD-045, CD-046, CD-049, CD-050, CD-051, CD-061, CD-062, CD-063, CD-064, CD-075, CD-077,
+## High severity (16)
+CD-004, CD-013, CD-029, CD-045, CD-046, CD-049, CD-050, CD-051, CD-061, CD-062, CD-063, CD-064, CD-075, CD-077,
 CD-095, CD-097: wrong results from computed-table keys that omit an argument (049, 050, 051), crashes and
 heap overflows (013, 045, 046, 062, 064), reference-count / garbage-collection corruption (061, 063, 097),
-lost canonicity of constants (004, 095), non-optimal "exact" reordering (075), and ZDD reordering that
+lost canonicity of constants (004, 095), an out-of-bounds read that crashes after any reordering (029), non-optimal "exact" reordering (075), and ZDD reordering that
 changes the represented families (077).
 
 ## Applying several patches
@@ -57,8 +57,7 @@ Each report lists the options; the patch implements the one named first.
   triggering operation returns NULL).
 - **Fix design:** CD-012, 013 (keeps existing hash values), 024, 045, 047, 050 (internal signature change),
   130 (exact only while groups stay contiguous), 136.
-- **Severity disagreements with the catalogue:** CD-027, 029, 044, 103 (raised). The catalogue itself was
-  not edited; corrections are in the journals.
+- **Severity raised while writing:** CD-027, 029, 044, 103; the catalogue (`../C_DEFECTS*.md`) now agrees.
 
 ## Seen while writing, not reported (no CD id yet)
 - `EpdNormalize` mishandles subnormals; `EpdGetString(+NaN)` prints 2.696540e+308.
@@ -103,7 +102,7 @@ Each report lists the options; the patch implements the one named first.
 | [CD-026](CD-026.md) | Cudd_Inequality / Cudd_Disequality evaluate undefined shifts | undefined behaviour (negative shift exponent, left shift of a negative value) | low | reproduced | yes |
 | [CD-027](CD-027.md) | Cudd_Inequality / Cudd_Disequality return a wrong constant for N = 31 (`1 << N` overflows) | wrong result (caused by signed integer overflow, undefined behaviour) | medium | reproduced | yes |
 | [CD-028](CD-028.md) | Cudd_bddClosestCube with an empty argument converts 2^31 to int | undefined behaviour (floating-point to integer conversion out of range) | low | reproduced | yes |
-| [CD-029](CD-029.md) | Cudd_FindTwoLiteralClauses reads past its clause arrays when variable 0 is not at the top of the order | crash / heap buffer over-read | medium | reproduced | yes |
+| [CD-029](CD-029.md) | Cudd_FindTwoLiteralClauses reads past its clause arrays when variable 0 is not at the top of the order | crash / heap buffer over-read | high | reproduced | yes |
 | [CD-030](CD-030.md) | Cudd_FindTwoLiteralClauses misses clauses when the variable order is not the identity | wrong result (incomplete clause set) | low | reproduced | yes |
 | [CD-031](CD-031.md) | Cudd_CofMinterm on a constant reads past a one-element array | heap buffer over-read / wrong result | medium | reproduced | yes |
 | [CD-032](CD-032.md) | Cudd_bddNPAnd returns 1 for NPAnd(f, f), and its result can depend on variables not in f | wrong result (f == g) and misleading documentation | medium | reproduced | no (design decision) |
@@ -117,7 +116,7 @@ Each report lists the options; the patch implements the one named first.
 | [CD-040](CD-040.md) | Cudd_SplitSet leaks references (result of selectMintermsFromUniverse referenced twice) | memory leak (reference count leak) | medium | reproduced | yes |
 | [CD-041](CD-041.md) | Cudd_MinHammingDist can return less than the true minimum distance | wrong result | medium | reproduced | yes |
 | [CD-043](CD-043.md) | cuddEstimateCofactor sets the complement bit where it should toggle it | wrong result (estimate larger than needed; no crash) | low | reproduced | yes |
-| [CD-044](CD-044.md) | Failure paths with wrong or missing NULL checks (Walsh, Xeqy, OuterSum, BuildConjuncts, Squeeze, Decreasing, dddmp loader) | crash (NULL dereference) / reference-count corruption, on failure paths | low | reproduced (partly) | yes |
+| [CD-044](CD-044.md) | Failure paths with wrong or missing NULL checks (Walsh, Xeqy, OuterSum, BuildConjuncts, Squeeze, Decreasing, dddmp loader) | crash (NULL dereference) / reference-count corruption, on failure paths | medium | reproduced (partly) | yes |
 | [CD-045](CD-045.md) | Cudd_addApply crashes when an operator's terminal case fails (Minus with reordering, constant operators out of nodes) | crash (segmentation fault) | high | reproduced | yes |
 | [CD-046](CD-046.md) | Cudd_addNonSimCompose writes past its cofactor vectors (heap buffer overflow) | undefined behaviour (heap buffer overflow) | high | reproduced | yes |
 | [CD-047](CD-047.md) | Cudd_addNonSimCompose returns wrong results when a substituted function depends on a substituted variable | wrong result | medium | reproduced | no (design decision) |
