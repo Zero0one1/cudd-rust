@@ -1715,6 +1715,15 @@ impl Cudd {
     /// variables for each BDD variable.
     #[doc(alias = "Cudd::zddVarsFromBddVars")]
     pub fn zdd_vars_from_bdd_vars(&self, multiplicity: i32) -> Result<()> {
+        // Without a BDD group tree, C groups all ZDD variables in one tree
+        // node and walks a mask of `size` entries over `sizeZ / multiplicity`
+        // of them: extra ZDD variables write past the mask.
+        let ok = self.with(|dd| {
+            let (size, size_z) = (dd.read_size(), dd.read_zdd_size());
+            multiplicity < 1
+                || size.checked_mul(multiplicity).is_some_and(|n| multiplicity == 1 || dd.read_tree().is_some() || size_z <= n)
+        });
+        self.require(ok)?;
         let r = self.with(|dd| dd.zdd_vars_from_bdd_vars(multiplicity));
         self.mgr_check_int(r != 0)
     }

@@ -316,3 +316,75 @@ fn clipping_depth_and_empty_divisor_are_errors() {
     assert!(p.weak_div(&z[1]).is_ok());
     assert!(logged().iter().all(|m| m == "Invalid argument."));
 }
+
+// C (`Cudd_addRead` with "-2147483648 3" and "3 -2147483648" / "0 0 1"):
+// `m - 1` wraps, giving 31 row bits; results r=1 nx=31 ny=2 and r=0 nx=2
+// ny=31, size 31 (probe: c/rdmin.c). The port overflowed.
+#[test]
+fn add_read_with_int_min_dimensions_like_c() {
+    for (k, text, want) in [(0, "-2147483648 3\n", (1, 31, 2, i32::MIN, 3)), (1, "3 -2147483648\n0 0 1\n", (0, 2, 31, 3, i32::MIN))] {
+        let mut dd = new_dd(0);
+        let (mut x, mut y, mut xn, mut yn) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut nx, mut ny, mut m, mut n) = (0, 0, 0, 0);
+        let mut e = cudd::DdNode::default();
+        let mut rd = text.as_bytes();
+        let mut fp = cudd::cudd::read::CFile::new(&mut rd);
+        let r = dd.add_read(&mut fp, &mut e, &mut x, &mut y, &mut xn, &mut yn, &mut nx, &mut ny, &mut m, &mut n, 0, 1, 0, 1);
+        assert_eq!((r, nx, ny, m, n), want, "case {k}");
+        assert_eq!(dd.read_size(), 31, "case {k}");
+    }
+}
+
+/// Loads `text` as a BDD dump with the C-style and the obj loaders.
+fn load_both(text: &str) -> (i32, bool) {
+    use cudd::dddmp::*;
+    let mut dd = new_dd(4);
+    dd.set_stderr(Box::new(std::io::sink()));
+    let mut fp = DddmpFile::from_bytes(text.as_bytes().to_vec());
+    let (n, _) = cudd_bdd_array_load(&mut dd, DDDMP_ROOT_MATCHLIST, None, DDDMP_VAR_MATCHIDS, None, None, None, DDDMP_MODE_DEFAULT, None, Some(&mut fp));
+    let mgr = Cudd::new();
+    let obj = mgr.bdd_load_from(&mut text.as_bytes(), &cudd::obj::LoadOptions::default()).is_ok();
+    (n, obj)
+}
+
+const DUMP_HEAD: &str = ".ver DDDMP-2.0\n.mode A\n.varinfo 0\n.nnodes 3\n.nvars 2\n.nsuppvars 2\n.ids 0 1\n.permids 0 1\n";
+
+// Malformed dddmp dumps on which C reads out of bounds or through an
+// uninitialized pointer (child ids not read yet, root ids past the nodes,
+// missing .ids, an ADD constant under a BDD node) fail to load in both
+// layers instead of panicking or overflowing the stack.
+#[test]
+fn malformed_dddmp_dumps_fail_to_load() {
+    let ok = format!("{DUMP_HEAD}.nroots 1\n.rootids 3\n.nodes\n1 T 1 0 0\n2 1 1 1 -1\n3 0 0 2 1\n.end\n");
+    assert_eq!(load_both(&ok), (1, true));
+    for bad in [
+        // Node 2 refers to node 3, not read yet.
+        format!("{DUMP_HEAD}.nroots 1\n.rootids 3\n.nodes\n1 T 1 0 0\n2 1 1 3 -1\n3 0 0 2 1\n.end\n"),
+        // A child id past the nodes, and INT_MIN.
+        format!("{DUMP_HEAD}.nroots 1\n.rootids 3\n.nodes\n1 T 1 0 0\n2 1 1 1 -99\n3 0 0 2 1\n.end\n"),
+        format!("{DUMP_HEAD}.nroots 1\n.rootids 3\n.nodes\n1 T 1 0 0\n2 1 1 1 -2147483648\n3 0 0 2 1\n.end\n"),
+        // Root ids past the nodes.
+        format!("{DUMP_HEAD}.nroots 1\n.rootids 4\n.nodes\n1 T 1 0 0\n2 1 1 1 -1\n3 0 0 2 1\n.end\n"),
+        format!("{DUMP_HEAD}.nroots 1\n.rootids -2147483648\n.nodes\n1 T 1 0 0\n2 1 1 1 -1\n3 0 0 2 1\n.end\n"),
+        // An ADD constant under a BDD node.
+        format!("{DUMP_HEAD}.nroots 1\n.rootids 3\n.nodes\n1 T 5 0 0\n2 1 1 1 -1\n3 0 0 2 1\n.end\n"),
+        // No .ids.
+        ok.replace(".ids 0 1\n", ""),
+    ] {
+        assert_eq!(load_both(&bad), (0, false), "{bad}");
+    }
+}
+
+// Without a BDD group tree, C's Cudd_zddVarsFromBddVars groups all ZDD
+// variables and walks a mask of `size` entries over sizeZ / multiplicity of
+// them: with extra ZDD variables it writes past the mask. InvalidArg.
+#[test]
+fn zdd_vars_from_bdd_vars_with_extra_zdd_variables_is_an_error() {
+    let mgr = mgr_with_log();
+    let _v: Vec<Bdd> = (0..2).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    assert!(mgr.zdd_vars_from_bdd_vars(2).is_ok());
+    let _z = mgr.zdd_var(9).unwrap();
+    assert_eq!(mgr.zdd_vars_from_bdd_vars(2), Err(CuddError::InvalidArg));
+    assert!(mgr.zdd_vars_from_bdd_vars(1).is_ok());
+    assert!(mgr.zdd_vars_from_bdd_vars(5).is_ok());
+}
