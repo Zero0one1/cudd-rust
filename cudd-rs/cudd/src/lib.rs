@@ -150,6 +150,10 @@
 //!   `Cudd_addHarwell` fail with `CUDD_MEMORY_OUT` or a load error when an
 //!   allocation sized by an argument or a file fails, as in C; malformed
 //!   dddmp files fail to load in both layers.
+//!   On such a failure the port first calls the `MMoutOfMemory` handler
+//!   (`cudd::api::install_out_of_memory_handler`), as C's `MMalloc` does:
+//!   the default handler prints a message and exits with status 1; install
+//!   `util::out_of_mem_silent` to get the error result instead.
 //!
 //! # Status
 //!

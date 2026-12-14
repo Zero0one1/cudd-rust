@@ -136,7 +136,10 @@ the arguments for which this is cheap, so that misuse gives an error instead:
   through `manager()`. Requests for huge sizes (for example `bdd_var(2_000_000_000)`,
   `add_residue` with a huge modulus) allocate accordingly: the unique table and the
   dddmp and Harwell readers fail with `CUDD_MEMORY_OUT` / a load error when the
-  allocation fails, as C does, but other allocations abort the process. Reordering
+  allocation fails, as C does (after calling the `MMoutOfMemory` handler, whose default
+  exits the process as in C; `Cudd_OutOfMemSilent` makes it return), but other
+  allocations abort the process. ZDD `product`, `weak_div` and `weak_div_f` also need
+  an even number of ZDD variables (`Err(InvalidArg)` otherwise). Reordering
   (`reduce_heap`, `shuffle_heap`) after the time limit has expired works on a table
   with dead nodes (a C defect: `cuddGarbageCollect` returns at once); debug builds
   stop at the `DD_DEBUG` assertion of `cuddSwapInPlace`. ADD loads can leave wrong
