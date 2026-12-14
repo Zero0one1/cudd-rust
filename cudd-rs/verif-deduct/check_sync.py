@@ -111,6 +111,7 @@ ITEMS = [
     ("cache_keys.rs", "cudd_int.rs", "const", "DD_VARS_SYMM_BEFORE_TAG"),
     ("cache_keys.rs", "cudd_int.rs", "const", "DD_VARS_SYMM_BETWEEN_TAG"),
     ("cache_keys.rs", "cache.rs", "enum", "CacheOp"),
+    ("prime.rs", "table.rs", "fn", "cudd_prime"),
     ("cache_keys.rs", "cache.rs", "fn", "h"),
     ("cache_keys.rs", "cache.rs", "snippet", "let uf = uptr(f.ptr()) | (op & 0xe) as u32;"),
     ("cache_keys.rs", "cache.rs", "snippet", "let ug = uptr(g.ptr()) | (op >> 4) as u32;"),

@@ -9,3 +9,7 @@ publish = false
 
 [lib]
 path = "src/lib.rs"
+
+[dependencies]
+# The st-table harnesses (src/st_map.rs) check the library code itself.
+cudd = { path = "../../cudd" }

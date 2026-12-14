@@ -11,3 +11,4 @@ pub mod random;
 pub mod unique;
 pub mod qsort;
 pub mod cache_keys;
+pub mod prime;
