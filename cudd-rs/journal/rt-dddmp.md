@@ -33,3 +33,34 @@
   CD-124(b) (UBSan now also reports the out-of-bounds int store/load: exact malloc sizes).
 - All 20 diffs (incl. CD-044's dddmp hunk) apply with git apply --check after mapping dddmp/x -> src/x,
   dddmp.h -> include/cudd/dddmp.h, testdddmp.c -> tests/testdddmp.c (offset -9).
+
+## 2026-12-14 11:44 UTC all 19 dddmp reports retargeted + new CD-044-dddmp.md
+- Method (scratch): rep/CD-*/files = UPCHECK's extracted reproducers; run4.sh rewrites the compile line for the
+  install layout (-I$PREFIX/include/cudd -I$PREFIX/include, libdddmp.a + libcudd.a); ptest.sh applies one diff to a
+  clean dddmp-w, regenerates the diff (rep/CD/final.diff), rebuilds plain + ASan/UBSan, reruns the reproducer and
+  the suite; do.sh rebuilds a report from the 957f4f9 original: reflines.py (3.0.0 -> 4.0.0 line refs in prose
+  and output blocks), then rt.py with specs/CD-*.py (table rows, Steps build block, Actual header, fix diff,
+  REPL edits, test note). checkall.py: every report's diff applies to pristine main and equals the tested diff.
+- Per report: patch tested yes for all 20 (reproducer as expected + suite 7/7 plain and ASan/UBSan, 0 sanitizer
+  messages). Diffs: all regenerated against main (offset -9); whitespace of added lines cleaned in CD-109 and
+  the CD-044 dddmp hunk. No diff needed a real rebase.
+- Facts changed on cuddorg/dddmp: CD-108 (load crashes with SIGSEGV in Cudd_Ref(NULL) at src/dddmpLoadCnf.c:985
+  after reading rel[-2], because DDDMP_ALLOC is plain malloc and the 2^64-4 byte malloc returns NULL; 3.0.0 exits
+  via MMalloc's out-of-memory handler; title changed to "... asks for 2^64-4 bytes and crashes", README index
+  needs the new title); CD-107 (ASan says heap-use-after-free instead of heap-buffer-overflow for the same
+  out-of-bounds read, plus a UBSan line; related cuddorg/dddmp issue #1); CD-124(b) (UBSan now also reports the
+  overflow: with plain malloc the compiler knows the object size; correction of my first entry, it is not about
+  rounding); CD-143 (garbage range: under valgrind this build creates variables until stopped, no OOM exit).
+- Report corrections (also wrong for 3.0.0): CD-097 said Cudd_DebugCheck errs "after the first load"; it returns 0
+  after the first load and errs (then crashes) after the second (checked on 3.0.0 and 4.0.0). CD-124 cited
+  dddmpLoadCnf.c:832 for the overflowing store; it is :833 in 3.0.0 (:824 on main), as ASan says.
+- Not re-run on 4.0.0 (marked "CUDD 3.0.0" in the text): CD-103's RLIMIT_FSIZE test, CD-109's 300-function sweep.
+- CD-044-dddmp.md (new, RT-A owns CD-044.md): the dddmp site was source-only in CD-044; now reproduced with the
+  public API (n extra Cudd_bddNewVar to use up the free list + termination callback): 12 of 2100 loads crash at
+  src/dddmpLoad.c:1099 cuddRef(NULL) on main and on 3.0.0; with the CD-044 dddmp hunk: 12 return NULL, 0 crash.
+- All diffs together on one main copy: 18 apply in order with git apply, CD-044-dddmp needs patch offsets, CD-107's
+  last hunk conflicts with CD-099 (context line rootids[i] -> rootids[j]; applied with that context). Semantic
+  interaction: CD-096 adds cuddRef/cuddDeref(pnodes[i]) after Cudd_addIte, which needs a NULL guard once
+  CD-044-dddmp's NULL handling is in (guard added in the combined tree; notes added to CD-096, CD-107,
+  CD-044-dddmp). Combined tree: suite 7/7 plain and ASan/UBSan, 0 sanitizer messages; all 20 reproducers give
+  the same output as with their single fix (CD-143 too, under valgrind).
