@@ -875,12 +875,81 @@ fn laws_approx(c: &mut Ctx) {
 
 // ---------------------------------------------------------------- reordering invariance
 
-fn rebuild_size(n: usize, inv_perm: &[i32], f: &F) -> i32 {
+/// Structural diagnosis of a BDD: order violations, redundant and duplicate nodes.
+fn dag_diag(mgr: &Cudd, f: &Bdd) -> String {
+    let dd = mgr.manager();
+    let mut seen = std::collections::HashSet::new();
+    let mut keys = std::collections::HashMap::new();
+    let mut stack = vec![f.node().regular()];
+    let mut out = Vec::new();
+    while let Some(n) = stack.pop() {
+        if !seen.insert(n) {
+            continue;
+        }
+        if dd.is_constant(n) != 0 {
+            if n != dd.read_one() {
+                out.push(format!("constant {n:?} (one is {:?})", dd.read_one()));
+            }
+            continue;
+        }
+        let (t, e) = (dd.t(n), dd.e(n));
+        let lv = dd.read_perm(dd.node_read_index(n) as i32);
+        for ch in [t, e] {
+            let r = ch.regular();
+            if dd.is_constant(r) == 0 {
+                let lc = dd.read_perm(dd.node_read_index(r) as i32);
+                if lc <= lv {
+                    out.push(format!("order: node idx {} lvl {lv} child idx {} lvl {lc}", dd.node_read_index(n), dd.node_read_index(r)));
+                }
+            }
+            stack.push(r);
+        }
+        if t == e {
+            out.push(format!("redundant node idx {}", dd.node_read_index(n)));
+        }
+        if t.is_complement() {
+            out.push(format!("complemented then-edge at idx {}", dd.node_read_index(n)));
+        }
+        if let Some(o) = keys.insert((dd.node_read_index(n), t, e), n) {
+            out.push(format!("duplicate nodes {o:?} {n:?} idx {}", dd.node_read_index(n)));
+        }
+    }
+    let perm: Vec<i32> = (0..dd.read_size()).map(|i| dd.read_perm(i)).collect();
+    let inv: Vec<i32> = (0..dd.read_size()).map(|l| dd.read_inv_perm(l)).collect();
+    for (l, &i) in inv.iter().enumerate() {
+        if perm[i as usize] != l as i32 {
+            out.push(format!("perm/invperm inconsistent at level {l}: invperm {i}, perm {}", perm[i as usize]));
+        }
+    }
+    let mut idx_at: Vec<String> = Vec::new();
+    for &n in &seen {
+        if dd.is_constant(n) == 0 {
+            idx_at.push(format!("{}@{}", dd.node_read_index(n), dd.read_perm(dd.node_read_index(n) as i32)));
+        }
+    }
+    idx_at.sort();
+    out.push(format!("nodes idx@lvl {idx_at:?}"));
+    format!("{} nodes seen, {} problems: {:?}; perm {:?}", seen.len(), out.len(), &out[..out.len().min(6)], perm)
+}
+
+fn rebuild_size(n: usize, inv_perm: &[i32], f: &F, orig: &Bdd) -> (i32, String) {
     let m = Cudd::with_vars(n as u32, 0);
     let vars: Vec<Bdd> = (0..n).map(|i| m.bdd_var(i as i32).unwrap()).collect();
     m.shuffle_heap(inv_perm).unwrap();
     let b = f.build(&m, &vars);
-    b.node_count()
+    if b.node_count() == orig.node_count() {
+        return (b.node_count(), String::new());
+    }
+    let inv2: Vec<i32> = (0..n as i32).map(|l| m.read_inv_perm(l)).collect();
+    let tr = orig.transfer(&m).unwrap();
+    let info = format!(
+        "fresh order ok {}, transfer == rebuild {}, transfer size {}; fresh: {}",
+        inv2 == inv_perm,
+        tr == b,
+        tr.node_count(),
+        dag_diag(&m, &b)
+    );
+    (b.node_count(), info)
 }
 
 fn laws_reorder(c: &mut Ctx) {
@@ -915,13 +984,21 @@ fn laws_reorder(c: &mut Ctx) {
             // Linear sifting changes what Cudd_Eval sees, in C too
             // (difftest/tests/meta_linear_c.rs): counted, not failed.
             c.known("reorder.truth.linear", "linear-eval (new)", ok);
+            // Inside the manager the transformed world is consistent: rebuilding
+            // from the projection functions gives the same handle.
+            let again = fa.build(&c.mgr, &c.vars);
+            c.eq("reorder.rebuild_handle.linear", &again, fb);
         } else {
             c.record("reorder.truth", ok, || format!("method {m:?}"));
         }
         if !lin {
-            let r = rebuild_size(c.n, &inv, fa);
+            // Rebuilding the previous formula in this manager can trigger an
+            // automatic reordering: read the order again for each function.
+            let inv: Vec<i32> = (0..c.n as i32).map(|l| c.mgr.read_inv_perm(l)).collect();
+            let (r, info) = rebuild_size(c.n, &inv, fa, fb);
             let s = fb.node_count();
-            c.record("reorder.size_vs_rebuild", r == s, || format!("method {m:?}: {s} vs rebuild {r}"));
+            let diag = if r != s { format!("{info}; {}", dag_diag(&c.mgr, fb)) } else { String::new() };
+            c.record("reorder.size_vs_rebuild", r == s, || format!("method {m:?}: {s} vs rebuild {r}; {diag}"));
             // Canonicity after reorder: rebuilding in place gives the same handle.
             let again = fa.build(&c.mgr, &c.vars);
             c.eq("reorder.rebuild_handle", &again, fb);
