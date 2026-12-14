@@ -31,3 +31,23 @@ zddtest, bddtest) and ctests (testcudd, testextra) + obj tests. Scratch: .temp/s
 - C UB noted (not port bugs): Bnet_ReadNetwork reads freed savestring after .inputs/.outputs/.exdc
   (line 405); missing option value -> C segfault (port: usage error); cyclic network -> both crash
   (stack overflow); -f leaves argv[0] uninitialised.
+
+## 2026-12-14 03:35 UTC: sub-audits merged, more fixes
+- Fork "mflow" (ntrMflow, ntrShort, ntrHeap, ntrZddTest + callers; ~140 targeted runs): no port
+  bugs; rediscovered the two getStateCube bugs; new: `-sink <directory>` (C fopen succeeds,
+  fscanf EOF; port "Unable to open") -> fixed a19008a with golden pair sink_dir.
+  Proposed new C defects: getStateCube reads uninitialised `c`/`state[i+1..]` on an empty/short
+  sink file (ntr.c:1470, echo shows garbage); Bellman (ntrShort.c:291) stops at i < 2^vars so a
+  counter whose longest shortest path is 2^vars-1 prints a spurious "Negative cycle" (C and
+  port agree). Known: CD-117 (NULL results), CD-118 (neW[MAXLAYER]).
+- ntr-fix ae79eac: nanotrav atof now converts hex floats like glibc strtod (-clip 0x1p-2 was 0
+  in the port: clipping test skipped). Unit test values from glibc %a; golden pair clip_hex.
+- Fork "ctests" (testcudd, testextra, golden runner, testobj/testmulti, testdddmp): 4 observable
+  divergences fixed in 910fe1f (atoi saturation, testextra %d truncation, -g outside 0..9,
+  perror text) with ctests/tests/regress_auditn.rs (C behaviour re-checked by hand).
+  C UB documented only: testcudd `-d -` fclose(stdout) then writes (C loses 70 lines);
+  uninitialised m/n when addRead fails early; testHamming Cudd_Ref(NULL) on a full pattern;
+  testXor reads vars[nvars/2] with 0 vars; testdddmp sscanf "%d-%d" mismatch leaves vi0/vi1
+  uninitialised. CD-121 (test_obj sed) already catalogued.
+- Lexer state across the two networks (-second after '.end .model' on the same line): same.
+- nanotrav golden 13/13 (release). Running `cargo test --workspace` (debug) for the gates.
