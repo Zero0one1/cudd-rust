@@ -46,3 +46,23 @@ passed; fN = per-batch patched copies; tools/build-san.sh = ASan/UBSan libcudd.a
     segfaults in debugFindParent when a constant has a ref error; installed dddmp.h needs config.h/util.h.
     CD-094 design decision.
 - Skipped: none. Status: drafts complete; next = my review pass (format, privacy, combined patch check).
+
+## 2026-12-14 09:58 UTC — review pass and combined check; DONE
+
+- Structure check: all 50 reports have the brief's table rows and sections in order; no local paths,
+  user names or internal references (only the one closing line).
+- Combined check: every inline diff of the 50 reports extracted and applied to one fresh pristine copy
+  (skipping CD-063 = CD-062's patch, CD-064 = included in CD-065, CD-079 option 1 doc diff). Only
+  conflict: CD-062's DD_ZDD_DIFF_CONST_TAG 0xaa line next to CD-051's 0xa6 (applies with fuzz 3; both
+  reports mention it). Build clean (same 3 warnings as baseline), `make check` 30/30 PASS.
+- Catalogue reproducers against the combined library (plain + ASan): 40 of 48 no longer reproduce;
+  still reproduce as expected: 052, 068, 076 (doc-only), 070, 086/086b, 094 (design decisions, no code
+  diff) and cd098. cd098 is a probe artefact: its unreferenced Cudd_bddAnd(x0,x1) makes DebugCheck
+  fail once x0&x1 is no longer a loaded root; roots are right, and F5's standalone CD-098 repro is clean
+  (CheckZeroRef 0, DebugCheck 0 in modes 1 and 2). cd074 under ASan shows only cuddGenetic.c:647
+  (CD-014, pre-existing hash overflow).
+- Totals: 50 written, 0 skipped. Patch tested yes 40; n/a doc-only 4 (052, 068, 076, 089); design
+  decision 6 (070, 079 [code option tested], 086, 088, 094; 060 partly doc). Status changes vs
+  catalogue: CD-071 and CD-088 (SOURCE-ONLY) and CD-089 (NOT REPRODUCED) are now reproduced standalone.
+- Cleanup: review_queue/upstream-b-scratch-cleanup.py (+ .md) frees ~1.2 GB, keeps patched src copies,
+  diffs and repro sources.
