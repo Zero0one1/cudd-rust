@@ -9,11 +9,12 @@
 //!   to `f64`, for matrices, costs and probabilities;
 //! - **ZDDs** (zero-suppressed decision diagrams): families of sets.
 //!
-//! This crate is a line-by-line port of the C library (and of its C++ wrapper
+//! This crate is a function-by-function port of the C library (and of its C++ wrapper
 //! and the `dddmp` storage package), not a redesign. The same operations in
 //! the same variable order build the same graphs as C, with the same node
-//! counts, reordering results and printed output, and this is checked by
-//! differential tests against the C library. The crate has no `unsafe` code
+//! counts, reordering results and printed output (apart from address-dependent
+//! output; see "Deviations from C"), and this is checked by differential tests
+//! against the C library on random operation sequences. The crate has no `unsafe` code
 //! (`#![forbid(unsafe_code)]`) and no dependencies.
 //!
 //! # Quick start
@@ -90,7 +91,8 @@
 //! `Option<&[&str]>` or a slice of `Option<String>`. Functions that return
 //! `int` status codes still do (1 for success, 0 for failure, as in C).
 //! Printing functions write to the manager's output stream (C's `dd->out`,
-//! [`DdManager::set_stdout`]) and produce the same text as C.
+//! [`DdManager::set_stdout`]) and produce the same text as C, except for
+//! address-dependent node names.
 //!
 //! # Reference counting in the C-style layer
 //!
@@ -146,14 +148,14 @@
 //!
 //! | Package | C files | Status |
 //! |---|---|---|
-//! | Core | cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI, cuddBddIte, cuddUtil, cuddLCache | verified; 256/256 |
+//! | Core | cuddInit, cuddTable, cuddRef, cuddCache, cuddCheck, cuddAPI, cuddBddIte, cuddUtil (part) | verified; 256/256 |
 //! | Support | st, mtr, epd, util, cuddApa | verified; 130/139 (the rest are C allocation helpers) |
-//! | BDD operations | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr | verified; 198/206 (the other 8 are C memory and `st` callback helpers that owned Rust values replace) |
+//! | BDD operations | cuddBddAbs, cuddAndAbs, cuddCof, cuddCompose, cuddGenCof, cuddSat, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil (part) | verified; 198/206 (the other 8 are C memory and `st` callback helpers that owned Rust values replace) |
 //! | BDD reordering | cuddReorder, cuddWindow, cuddSymmetry, cuddGroup, cuddLinear, cuddAnneal, cuddGenetic, cuddExact, cuddInteract, cuddLevelQ | verified; all 21 methods, 142/142 |
-//! | ADDs | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge, cuddRead | verified; 77/77 |
+//! | ADDs | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | verified; 77/77 |
 //! | ZDD algebra | cuddZddSetop, cuddZddFuncs, cuddZddCount, cuddZddIsop, cuddZddPort, cuddZddMisc, cuddZddUtil | verified; 140/140 for all ZDD files |
 //! | ZDD reordering | cuddZddReord, cuddZddGroup, cuddZddLin, cuddZddSymm | verified; [`DdManager::zdd_reduce_heap`], ZDD auto-reordering, `Cudd_zddShuffleHeap`, `Cudd_zddSymmProfile`, `Cudd_MakeZddTreeNode`, and `Cudd_zddVarsFromBddVars` with existing ZDD variables |
-//! | Approximation, decomposition, export | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddExport | verified; 103/105 |
+//! | Approximation, decomposition, export | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddExport, cuddLCache, cuddRead | verified; 103/105 |
 //! | dddmp | dddmp/*.c | ported, verified against C (byte-identical files); 111/111 |
 //! | C++ wrapper | cuddObj.hh, cuddObj.cc | ported: 490/496 (449 matched by `coverage.py`, plus 41 constructors and overloads whose C++ names rustdoc cannot alias); not ported on purpose: the empty DDs and `DD::operator bool`; plus Rust conveniences (dddmp store/load, `from_referenced`, `Zdd::count_u64`, ...). testobj matches the C++ binary on all 602 filtered lines |
 //! | Applications | nanotrav, testcudd, testextra | done, in the workspace crates `nanotrav` (13/13 golden configurations) and `ctests` (testcudd 319/319, testextra 31/31 golden lines) |
