@@ -87,3 +87,91 @@ mod harness {
         assert!(q == [0, 0] && r == 0);
     }
 }
+
+/// Plain tests (`cargo test --release` in this crate): evidence for the
+/// D <= 2^21 bound where the Kani proof is too expensive, and the
+/// boundary above it.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn step_ok(rem: u32, x: u32, d: u32) -> bool {
+        let (q, r) = int_division_step(rem, x, d as f64);
+        let partial = ((rem as u64) << 32) | x as u64;
+        r < d && (q as u64) * (d as u64) + r as u64 == partial
+    }
+
+    /// xorshift64*, fixed seed.
+    fn rng(s: &mut u64) -> u64 {
+        *s ^= *s >> 12;
+        *s ^= *s << 25;
+        *s ^= *s >> 27;
+        s.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+
+    #[test]
+    fn exact_for_divisors_up_to_2_21() {
+        let mut s = 0x9e37_79b9_7f4a_7c15u64;
+        let mut n = 0u64;
+        // adversarial: largest remainder (fraction (D-1)/D closest to 1),
+        // extreme digits, every divisor near the bound and many random ones
+        let mut ds: Vec<u32> = (1..=4096).collect();
+        ds.extend(((1u32 << 21) - 4096)..=(1u32 << 21));
+        for _ in 0..20000 {
+            ds.push((rng(&mut s) % (1 << 21)) as u32 + 1);
+        }
+        for &d in &ds {
+            for rem in [0, 1, d / 2, d - 2, d - 1] {
+                if rem >= d {
+                    continue;
+                }
+                for x in [0u32, 1, 0x7fff_ffff, 0x8000_0000, 0xffff_fffe, 0xffff_ffff, rng(&mut s) as u32] {
+                    assert!(step_ok(rem, x, d), "rem={rem} x={x} d={d}");
+                    n += 1;
+                }
+            }
+        }
+        for _ in 0..5_000_000 {
+            let d = (rng(&mut s) % (1 << 21)) as u32 + 1;
+            let rem = (rng(&mut s) % d as u64) as u32;
+            let x = rng(&mut s) as u32;
+            assert!(step_ok(rem, x, d), "rem={rem} x={x} d={d}");
+            n += 1;
+        }
+        eprintln!("exact_for_divisors_up_to_2_21: {n} steps checked");
+    }
+
+    /// 2-digit reproducer at the boundary: 0x00200000_ffffffff / 0x200001.
+    #[test]
+    fn boundary_reproducer() {
+        let n: u64 = 0x0020_0000_ffff_ffff;
+        let d: u32 = 0x20_0001;
+        let mut q = [0u32; 2];
+        let r = apa_int_division(2, &[0x0020_0000, 0xffff_ffff], d, &mut q);
+        let got_q = ((q[0] as u64) << 32) | q[1] as u64;
+        eprintln!("boundary: got q={got_q:#x} r={r:#x}; exact q={:#x} r={:#x}", n / d as u64, n % d as u64);
+        assert!(got_q != n / d as u64 || r as u64 != n % d as u64);
+        // one less in the divisor: exact
+        let d2 = 0x20_0000u32;
+        let mut q2 = [0u32; 2];
+        let r2 = apa_int_division(2, &[0x001f_ffff, 0xffff_ffff], d2, &mut q2);
+        let n2: u64 = 0x001f_ffff_ffff_ffff;
+        assert_eq!((((q2[0] as u64) << 32) | q2[1] as u64, r2 as u64), (n2 / d2 as u64, n2 % d2 as u64));
+    }
+
+    /// Where exactness first breaks above 2^21, on the adversarial inputs
+    /// rem = D-1, x = 0xffffffff (scanning D upward).
+    #[test]
+    fn first_failure_above_2_21() {
+        let mut first = None;
+        for d in (1u32 << 21)..(1u32 << 23) {
+            if !step_ok(d - 1, 0xffff_ffff, d) {
+                first = Some(d);
+                break;
+            }
+        }
+        eprintln!("first failing divisor (rem=D-1, x=0xffffffff): {first:?}");
+        let d = first.expect("a failure exists below 2^23");
+        assert!(d > (1 << 21));
+    }
+}
