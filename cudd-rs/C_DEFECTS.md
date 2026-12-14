@@ -123,14 +123,14 @@ Re-verifying the defects changed some earlier claims:
 - **CD-043:** the suspected `Cudd_Complement` slip in `cuddEstimateCofactor` is real. A copy with a toggle gives the
   true cofactor size.
 
-Later audits (2026-12-14, 02:20-05:00 UTC) corrected this catalogue itself. Each item names its branch. At 05:12
-audit2 and auditr were merged into trans-v2; the other branches were not:
+Later audits (2026-12-14, 02:20-05:00 UTC) corrected this catalogue itself. Each item names its branch. All of these
+branches were merged into trans-v2 by 05:30 (stack 2, 3f614f3):
 - **CD-044 (BuildConjuncts site) was wrong.** The catalogue said the `h2 == NULL` double deref
   (cuddDecomp.c:1881-1889) needs a memory-out and is unreachable in Rust. AUDIT5 reached it through reordering:
   `factorsNv->g` / `factorsNnv->h` are dereferenced a second time. At seed 323, salt 9001, step 990
   (`GenConjDecomp`), `Cudd_DebugCheck` fails on both sides with a reference count of 4294967295. At seed 326, salt 77,
   C aborts in garbage collection 9 steps later. The port reproduces this faithfully. Test:
-  `gen_conj_decomp_double_deref_under_reordering` (difftest, trans-v2-audit5, unmerged). See the CD-044 entry.
+  `gen_conj_decomp_double_deref_under_reordering` (difftest, trans-v2-audit5, merged). See the CD-044 entry.
   The site is in `BuildConjuncts`, which `cuddConjunctsAux` calls, not in `cuddConjunctsAux` itself (DEFECTS
   round 2). Round 2 also reproduced this site and the `addWalshInt` site standalone, by fault injection
   (`cd044b`, C_DEFECTS_R2.md).
@@ -139,8 +139,8 @@ audit2 and auditr were merged into trans-v2; the other branches were not:
   edf68a8), so the port now caches the interrupted NULL as C does.
 - **CD-089 was NOT REPRODUCED; it is now reproduced.** A raw `Mtr_MakeGroup` group tree (difftest `Op::Tree(0)`)
   combined with automatic reordering makes `ddGroupSiftingDown` (cuddGroup.c:1310) loop forever. C and Rust do so at
-  the same step (seed 308, salt 77, step 1138). Found by AUDIT5 (trans-v2-audit5, unmerged). See the CD-089 entry.
-- **CD-011** is refined by the Verus proof of DEDUCT round 2 (trans-v2-deduct aef702a, unmerged). The port's
+  the same step (seed 308, salt 77, step 1138). Found by AUDIT5 (trans-v2-audit5, merged). See the CD-089 entry.
+- **CD-011** is refined by the Verus proof of DEDUCT round 2 (trans-v2-deduct aef702a, merged). The port's
   `Cudd_Prime` is correct for every p <= 4294836197. It returns 1 for p > 4294967279, as C does, where C reaches
   that result through signed int overflow (UB). 2 is never returned.
 - **CD-073** is worse than "recurses forever". In the reference build, gcc -O2 deletes the recursive call. The
@@ -150,7 +150,7 @@ audit2 and auditr were merged into trans-v2; the other branches were not:
 - **CD-074** is reachable with the default population: `popsize` is capped at 120, so any GENETIC run on more than
   120 variables reads past the wheel (AUDITR, merged).
 - **CD-085:** the hang of ZDD `SYMM_SIFT_CONV` was found again inside a ZDD group tree (COV, reproducer
-  `verif-cov/zdd_symm_conv_hang.c`, seed 27). COV round 2 (trans-v2-cov 3fa45be, unmerged) breaks the hang in the
+  `verif-cov/zdd_symm_conv_hang.c`, seed 27). COV round 2 (trans-v2-cov 3fa45be, merged) breaks the hang in the
   port only where C provably never returns. A residual hang class is shared with C.
 
 The new defects these audits found are listed in the [addendum](#addendum) at the end, with the round-2 verdicts
@@ -930,7 +930,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
   - `src_c/cudd/cuddAddWalsh.c:357-358` (`addWalshInt`): `t = Cudd_addIte(..); if (u == NULL)` tests the wrong variable;
   - `src_c/cudd/cuddPriority.c:413-414` (`Cudd_addXeqy`): `u = Cudd_addIte(dd, x[i], v, w); if (w == NULL)` tests the wrong variable, then `cuddRef(u)`;
   - `src_c/cudd/cuddMatMult.c:635-636`, `:646-647` (`cuddAddOuterSumRecur`): `cuddRef` of the results of `cuddUniqueConst` / `Cudd_addApply` without NULL checks;
-  - `src_c/cudd/cuddDecomp.c:1882-1892` (`BuildConjuncts`, called by `cuddConjunctsAux`, `h2 == NULL`): the clean-up dereferences nodes that are also released by the caller's path (double deref). **Correction:** this is not memory-out only. AUDIT5 reached it through reordering (cuddDecomp.c:1881-1889, `factorsNv->g` / `factorsNnv->h` dereferenced twice). At seed 323, salt 9001, step 990, `Cudd_DebugCheck` fails on both sides (ref 4294967295). At seed 326, salt 77, C aborts in GC 9 steps later. Test: `gen_conj_decomp_double_deref_under_reordering` (trans-v2-audit5, unmerged);
+  - `src_c/cudd/cuddDecomp.c:1882-1892` (`BuildConjuncts`, called by `cuddConjunctsAux`, `h2 == NULL`): the clean-up dereferences nodes that are also released by the caller's path (double deref). **Correction:** this is not memory-out only. AUDIT5 reached it through reordering (cuddDecomp.c:1881-1889, `factorsNv->g` / `factorsNnv->h` dereferenced twice). At seed 323, salt 9001, step 990, `Cudd_DebugCheck` fails on both sides (ref 4294967295). At seed 326, salt 77, C aborts in GC 9 steps later. Test: `gen_conj_decomp_double_deref_under_reordering` (trans-v2-audit5, merged);
   - `src_c/cudd/cuddSat.c:446-452` (`Cudd_Decreasing`, also `Cudd_Increasing`): a NULL from the recursion (termination / timeout via `checkWhetherToGiveUp`) is inserted into the computed table;
   - `src_c/dddmp/dddmpLoad.c:1091-1108` (`DddmpCuddDdArrayLoad`): NULL from `Cudd_bddIthVar` / `Cudd_bddIte` / `Cudd_addIte` goes to `cuddRef(pnodes[i])`
 - **Port:** fixed in the port where it changes nothing else: Squeeze and OuterSum return NULL, Walsh/Xeqy test the right variable, Decreasing does not cache NULL, the dddmp loader takes the failure path; the ConjunctsAux double deref is kept faithful. It was first thought unreachable in Rust, but it is reachable through reordering, and the port then shows the same refcount underflow as C (see the correction above). Most paths are unreachable in Rust (allocation aborts); fault-injection coverage in `difftest/tests/fault_injection.rs` (from trans-v2-gaps, merged into trans-v2 08e76c6)
@@ -1564,7 +1564,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 
 - **C location:** `src_c/mtr/mtrGroup.c:137` (Mtr_MakeGroup (index not set; Cudd_MakeTreeNode sets it, cuddGroup.c:170-175))
 - **Category / severity:** crash / low
-- **Status:** NOT REPRODUCED by the standalone probe below. **Reproduced since** by AUDIT5 in lockstep: a raw `Mtr_MakeGroup` tree plus automatic reordering loops forever in `ddGroupSiftingDown` (cuddGroup.c:1310), in C and Rust at the same step (seed 308, salt 77, step 1138; trans-v2-audit5, unmerged)
+- **Status:** NOT REPRODUCED by the standalone probe below. **Reproduced since** by AUDIT5 in lockstep: a raw `Mtr_MakeGroup` tree plus automatic reordering loops forever in `ddGroupSiftingDown` (cuddGroup.c:1310), in C and Rust at the same step (seed 308, salt 77, step 1138; trans-v2-audit5, merged)
 - **Found by:** G2-reorder (harness note: core gen_op Op::Tree(0); C asserted in Mtr_PrintGroupedOrder, and with seed 30000090 Cudd_ReduceHeap never returned)
 - **Trigger:** `Mtr_MakeGroup(Cudd_ReadTree(dd), low, size, MTR_DEFAULT)` directly (instead of Cudd_MakeTreeNode), then reorder.
 - **Expected:** Either Mtr_MakeGroup on a CUDD tree is documented as unsupported, or the index is initialised.
