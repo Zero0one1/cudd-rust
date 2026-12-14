@@ -67,6 +67,18 @@ ITEMS = [
     ("hashes.rs", "cudd_int.rs", "fn", "dd_chash"),
     ("hashes.rs", "cudd_int.rs", "fn", "dd_chash2"),
     ("hashes.rs", "cache.rs", "fn", "cudd_compute_floor_log2"),
+    ("random.rs", "cudd_int.rs", "const", "STAB_SIZE"),
+    ("random.rs", "util.rs", "const", "MODULUS1"),
+    ("random.rs", "util.rs", "const", "LEQA1"),
+    ("random.rs", "util.rs", "const", "LEQQ1"),
+    ("random.rs", "util.rs", "const", "LEQR1"),
+    ("random.rs", "util.rs", "const", "MODULUS2"),
+    ("random.rs", "util.rs", "const", "LEQA2"),
+    ("random.rs", "util.rs", "const", "LEQQ2"),
+    ("random.rs", "util.rs", "const", "LEQR2"),
+    ("random.rs", "util.rs", "const", "STAB_DIV"),
+    ("random.rs", "util.rs", "fn", "random"),
+    ("random.rs", "util.rs", "fn", "srandom"),
 ]
 
 TOKEN_RE = re.compile(
