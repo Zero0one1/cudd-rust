@@ -109,7 +109,8 @@ impl DdManager {
     #[doc(alias = "Cudd_addSwapVariables")]
     pub fn add_swap_variables(&mut self, f: DdNode, x: &[DdNode], y: &[DdNode], n: i32) -> Option<DdNode> {
         let mut permut: Vec<i32> = (0..self.size).collect();
-        for i in 0..n as usize {
+        /* C: `for (i = 0; i < n; i++)`, no iteration for n <= 0. */
+        for i in 0..n.max(0) as usize {
             let j = self.index_of(x[i]) as usize;
             let k = self.index_of(y[i]) as usize;
             permut[j] = k as i32;
@@ -197,7 +198,7 @@ impl DdManager {
         }
         let size = self.size as usize;
         let idx: Vec<(u32, u32)> =
-            (0..n as usize).map(|i| (self.index_of(x[i]), self.index_of(y[i]))).collect();
+            (0..n.max(0) as usize).map(|i| (self.index_of(x[i]), self.index_of(y[i]))).collect();
         let map = self.map.as_mut().unwrap();
         /* Initialize the map to the identity. */
         for (i, m) in map.iter_mut().enumerate().take(size) {
@@ -217,7 +218,8 @@ impl DdManager {
     #[doc(alias = "Cudd_bddSwapVariables")]
     pub fn bdd_swap_variables(&mut self, f: DdNode, x: &[DdNode], y: &[DdNode], n: i32) -> Option<DdNode> {
         let mut permut: Vec<i32> = (0..self.size).collect();
-        for i in 0..n as usize {
+        /* C: `for (i = 0; i < n; i++)`, no iteration for n <= 0. */
+        for i in 0..n.max(0) as usize {
             let j = self.index_of(x[i]) as usize;
             let k = self.index_of(y[i]) as usize;
             permut[j] = k as i32;
