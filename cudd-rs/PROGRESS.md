@@ -651,6 +651,22 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
     - capi run_diff 8/8 identical; run_valgrind.sh 8/8 with no errors.
     - verif-deduct: check_sync --selftest in sync, 0 of 5357 undetected. check_arity: 78
       CacheOp variants, each with one arity.
+- 2026-12-14 stack 3 MERGED: analysis cb59012, perf3 7e88e39, meta 67d59bc, defects2 380503c,
+  sweep ed74744 and synth 9ab6fd8 (review2), with one merge commit each. **usable 7f76f71
+  excluded**: 68 conflict hunks with panic's obj argument checks; it moves to the obj-contract job.
+  - Only documentation, bench, test and difftest-harness (g1a/g3/g4a) changes. The only
+    conflicts were PROGRESS/journal unions. synth and perf3 auto-merged bench/RESULTS.md.
+  - Gate, without synth: build 0, rustdoc 0.
+    - verify at salt 87002: difftest 300/300, 200/200, g3 200/200, g4a/g4b, cudd and difftest
+      release tests at the default salt and 87002. Fingerprint identical, including perf3's bench
+      changes.
+    - Workspace at salt 87001: 555 passed, 1 failed (pre-existing, below).
+    - capi run_diff 8/8 identical; run_valgrind.sh 8/8 clean.
+  - After synth: build 0, rustdoc 0, cudd doctests 38/38.
+  - Pre-existing finding, routed to STRESS: stress_autodyn `runners_linear_anneal_genetic` at
+    salt 87001 only (salts 0, 87003 and 87004 pass). Linear storm seed 1188962419, g5, step 421,
+    NewVar: the filtered dump differs, and the failure is reproducible rather than C
+    address-dependent. It reproduces identically on 3f614f3, before stack 3.
 
 ## Work packages
 
