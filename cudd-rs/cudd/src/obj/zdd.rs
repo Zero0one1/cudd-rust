@@ -41,6 +41,15 @@ impl Zdd {
     /// `Cudd_zddWeakDivF`) looks up `permZ` of a level as if it were an
     /// index: after `Cudd_zddShuffleHeap` or a ZDD reordering C computes
     /// wrong cofactors and corrupts the unique table (and crashes).
+    /// `Err(InvalidArg)` when `g` is the empty family: C's divisions take
+    /// the index of that constant as a variable and read past the
+    /// permutation.
+    fn check_divisor(&self, g: &Zdd) -> Result<()> {
+        self.mgr.check_same(&g.mgr)?;
+        let empty = self.mgr.with(|dd| g.node == dd.read_zero());
+        self.mgr.require(!empty)
+    }
+
     fn check_cover_order(&self) -> Result<()> {
         let ok = self.mgr.with(|dd| (0..dd.read_zdd_size()).all(|i| dd.read_perm_zdd(i) == i));
         self.mgr.require(ok)
@@ -153,7 +162,7 @@ impl Zdd {
     /// Port of `ZDD::WeakDiv`: weak division of covers.
     #[doc(alias = "ZDD::WeakDiv")]
     pub fn weak_div(&self, g: &Zdd) -> Result<Zdd> {
-        self.mgr.check_same(&g.mgr)?;
+        self.check_divisor(g)?;
         self.check_cover_order()?;
         self.op2(g, |dd, f, g| dd.zdd_weak_div(f, g))
     }
@@ -161,13 +170,14 @@ impl Zdd {
     /// Port of `ZDD::Divide`: division of unate covers.
     #[doc(alias = "ZDD::Divide")]
     pub fn divide(&self, g: &Zdd) -> Result<Zdd> {
+        self.check_divisor(g)?;
         self.op2(g, |dd, f, g| dd.zdd_divide(f, g))
     }
 
     /// Port of `ZDD::WeakDivF`: modified weak division of covers.
     #[doc(alias = "ZDD::WeakDivF")]
     pub fn weak_div_f(&self, g: &Zdd) -> Result<Zdd> {
-        self.mgr.check_same(&g.mgr)?;
+        self.check_divisor(g)?;
         self.check_cover_order()?;
         self.op2(g, |dd, f, g| dd.zdd_weak_div_f(f, g))
     }
@@ -175,6 +185,7 @@ impl Zdd {
     /// Port of `ZDD::DivideF`: modified division of unate covers.
     #[doc(alias = "ZDD::DivideF")]
     pub fn divide_f(&self, g: &Zdd) -> Result<Zdd> {
+        self.check_divisor(g)?;
         self.op2(g, |dd, f, g| dd.zdd_divide_f(f, g))
     }
 

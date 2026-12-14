@@ -117,7 +117,8 @@ fn invalid_arguments_are_errors() {
     // Vectors of variables.
     assert_eq!(mgr.xgty(&[], &[], &[]).map(|_| ()), inv);
     assert_eq!(mgr.xeqy(&v[..2], &v[2..3]).map(|_| ()), inv);
-    assert_eq!(mgr.inequality(i32::MIN, &v[..2], &v[2..]).map(|_| ()), inv);
+    // `inequality(i32::MIN, ..)` is the constant one, as in C (see
+    // `extreme_constants_in_priority_functions_like_c`).
     assert_eq!(mgr.bdd_compute_cube(&v, Some(&[1, 0])).map(|_| ()), inv);
     // Counts.
     assert_eq!(f.count_minterm(i32::MIN).map(|_| ()), inv);
@@ -265,4 +266,53 @@ fn non_result_methods_panic_with_a_message() {
     assert!(m.starts_with("Invalid argument:"), "{m}");
     let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].min_hamming_dist(&[0], 2); })));
     assert!(m.starts_with("Invalid argument:"), "{m}");
+}
+
+// C (`Cudd_Inequality`, `Cudd_Disequality` with c = INT_MIN / INT_MAX and
+// N = 1, 4, 30): `c - 1` and `c + 1` wrap before the terminal-case check and
+// the results are the constants (probe: c/ineq.c). The port overflowed.
+#[test]
+fn extreme_constants_in_priority_functions_like_c() {
+    let mut dd = new_dd(62);
+    let x: Vec<_> = (0..31).map(|i| dd.bdd_ith_var(2 * i).unwrap()).collect();
+    let y: Vec<_> = (0..31).map(|i| dd.bdd_ith_var(2 * i + 1).unwrap()).collect();
+    let one = dd.read_one();
+    for n in [1, 4, 30] {
+        assert_eq!(dd.inequality(n, i32::MIN, &x, &y), Some(one));
+        assert_eq!(dd.inequality(n, i32::MAX, &x, &y), Some(one.not()));
+        assert_eq!(dd.disequality(n, i32::MIN, &x, &y), Some(one));
+        assert_eq!(dd.disequality(n, i32::MAX, &x, &y), Some(one));
+    }
+    let mgr = mgr_with_log();
+    let v: Vec<Bdd> = (0..62).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    // Interleaved: x - y is exponential in the order x..., y....
+    let x: Vec<Bdd> = v.iter().step_by(2).cloned().collect();
+    let y: Vec<Bdd> = v.iter().skip(1).step_by(2).cloned().collect();
+    assert!(mgr.inequality(i32::MIN, &x[..4], &y[..4]).unwrap().is_one());
+    assert!(mgr.disequality(i32::MAX, &x[..4], &y[..4]).unwrap().is_one());
+    // With 31 bits there is no terminal case and C overflows `c + 2`.
+    assert_eq!(mgr.disequality(i32::MAX, &x, &y).map(|_| ()), Err(CuddError::InvalidArg));
+    assert!(mgr.disequality(5, &x, &y).is_ok());
+}
+
+// Clipping with depth INT_MIN (C decrements it) and division by the empty
+// ZDD (C takes the constant's index as a variable) are InvalidArg.
+#[test]
+fn clipping_depth_and_empty_divisor_are_errors() {
+    let mgr = mgr_with_log();
+    let inv = Err(CuddError::InvalidArg);
+    let v: Vec<Bdd> = (0..3).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let f = v[0].or(&v[1]).unwrap();
+    assert_eq!(f.clipping_and(&v[2], i32::MIN, 0).map(|_| ()), inv);
+    assert_eq!(f.clipping_and_abstract(&v[2], &v[1], i32::MIN, 1).map(|_| ()), inv);
+    assert_eq!(f.clipping_and(&v[2], i32::MAX, 0).unwrap(), f.and(&v[2]).unwrap());
+    let z: Vec<_> = (0..3).map(|i| mgr.zdd_var(i).unwrap()).collect();
+    let p = z[0].union(&z[1]).unwrap();
+    let e = mgr.zdd_zero();
+    assert_eq!(p.divide(&e).map(|_| ()), inv);
+    assert_eq!(p.divide_f(&e).map(|_| ()), inv);
+    assert_eq!(p.weak_div(&e).map(|_| ()), inv);
+    assert_eq!(p.weak_div_f(&e).map(|_| ()), inv);
+    assert!(p.weak_div(&z[1]).is_ok());
+    assert!(logged().iter().all(|m| m == "Invalid argument."));
 }

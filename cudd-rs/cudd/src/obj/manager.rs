@@ -1438,8 +1438,8 @@ impl Cudd {
     #[doc(alias = "Cudd::Inequality")]
     pub fn inequality(&self, c: i32, x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
         let (xs, ys) = (raw(self, x)?, raw(self, y)?);
-        // C asserts `N < 32` (debug) and negates `c`.
-        self.require(ys.len() >= xs.len() && xs.len() < 32 && c != i32::MIN)?;
+        // C asserts `N < 32` (debug).
+        self.require(ys.len() >= xs.len() && xs.len() < 32)?;
         let r = self.with(|dd| dd.inequality(xs.len() as i32, c, &xs, &ys));
         self.mk_bdd(r)
     }
@@ -1448,8 +1448,9 @@ impl Cudd {
     #[doc(alias = "Cudd::Disequality")]
     pub fn disequality(&self, c: i32, x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
         let (xs, ys) = (raw(self, x)?, raw(self, y)?);
-        // C asserts `N < 32` (debug) and negates `c`.
-        self.require(ys.len() >= xs.len() && xs.len() < 32 && c != i32::MIN)?;
+        // C asserts `N < 32` (debug); with 31 bits there is no terminal
+        // case and the loop computes `c + 2`.
+        self.require(ys.len() >= xs.len() && xs.len() < 32 && (xs.len() < 31 || c < i32::MAX - 1))?;
         let r = self.with(|dd| dd.disequality(xs.len() as i32, c, &xs, &ys));
         self.mk_bdd(r)
     }

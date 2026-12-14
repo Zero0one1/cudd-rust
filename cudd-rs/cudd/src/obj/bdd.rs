@@ -360,6 +360,9 @@ impl Bdd {
     /// for `direction == 0`).
     #[doc(alias = "BDD::ClippingAnd")]
     pub fn clipping_and(&self, g: &Bdd, max_depth: i32, direction: i32) -> Result<Bdd> {
+        // C decrements the depth before recurring.
+        self.mgr.check_same(&g.mgr)?;
+        self.mgr.require(max_depth != i32::MIN)?;
         self.op2(g, |dd, f, g| dd.bdd_clipping_and(f, g, max_depth, direction))
     }
 
@@ -367,6 +370,7 @@ impl Bdd {
     #[doc(alias = "BDD::ClippingAndAbstract")]
     pub fn clipping_and_abstract(&self, g: &Bdd, cube: &Bdd, max_depth: i32, direction: i32) -> Result<Bdd> {
         self.check_abstract_cube(g, cube)?;
+        self.mgr.require(max_depth != i32::MIN)?;
         self.op3(g, cube, |dd, f, g, c| dd.bdd_clipping_and_abstract(f, g, c, max_depth, direction))
     }
 
