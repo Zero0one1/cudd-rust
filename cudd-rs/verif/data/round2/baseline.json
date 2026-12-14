@@ -1,0 +1,339 @@
+{
+ "targets": {
+  "ctests:ctests_lib": {
+   "status": "pass",
+   "secs": 0.02,
+   "info": ""
+  },
+  "ctests:golden": {
+   "status": "pass",
+   "secs": 0.66,
+   "info": ""
+  },
+  "ctests:testcudd_lib": {
+   "status": "pass",
+   "secs": 0.01,
+   "info": ""
+  },
+  "ctests:testextra_lib": {
+   "status": "pass",
+   "secs": 0.04,
+   "info": ""
+  },
+  "cudd:cudd_lib": {
+   "status": "pass",
+   "secs": 0.04,
+   "info": ""
+  },
+  "cudd:dddmp_testdddmp": {
+   "status": "pass",
+   "secs": 1.04,
+   "info": ""
+  },
+  "cudd:obj_ergo": {
+   "status": "pass",
+   "secs": 0.5,
+   "info": ""
+  },
+  "cudd:obj_refcount": {
+   "status": "pass",
+   "secs": 0.22,
+   "info": ""
+  },
+  "cudd:obj_testmulti": {
+   "status": "pass",
+   "secs": 1.69,
+   "info": ""
+  },
+  "cudd:obj_testobj": {
+   "status": "pass",
+   "secs": 0.16,
+   "info": ""
+  },
+  "cudd:oracle_bdd_ite": {
+   "status": "pass",
+   "secs": 0.51,
+   "info": ""
+  },
+  "cudd:oracle_g1a": {
+   "status": "pass",
+   "secs": 1.04,
+   "info": ""
+  },
+  "cudd:oracle_g1a_add": {
+   "status": "pass",
+   "secs": 0.52,
+   "info": ""
+  },
+  "cudd:oracle_g1b": {
+   "status": "pass",
+   "secs": 0.5,
+   "info": ""
+  },
+  "cudd:oracle_g2": {
+   "status": "pass",
+   "secs": 2.1,
+   "info": ""
+  },
+  "cudd:oracle_g3": {
+   "status": "pass",
+   "secs": 0.22,
+   "info": ""
+  },
+  "cudd:oracle_g3_reorder": {
+   "status": "pass",
+   "secs": 0.18,
+   "info": ""
+  },
+  "cudd:oracle_g4a": {
+   "status": "pass",
+   "secs": 0.17,
+   "info": ""
+  },
+  "cudd:oracle_g4b": {
+   "status": "pass",
+   "secs": 0.59,
+   "info": ""
+  },
+  "cudd:oracle_g5": {
+   "status": "pass",
+   "secs": 0.46,
+   "info": ""
+  },
+  "cudd:oracle_g6": {
+   "status": "pass",
+   "secs": 1.01,
+   "info": ""
+  },
+  "cudd:oracle_mutation_gaps": {
+   "status": "pass",
+   "secs": 1.33,
+   "info": ""
+  },
+  "cudd:oracle_v_gaps": {
+   "status": "pass",
+   "secs": 0.03,
+   "info": ""
+  },
+  "cudd:smoke": {
+   "status": "pass",
+   "secs": 0.02,
+   "info": ""
+  },
+  "cudd:support_mtr": {
+   "status": "pass",
+   "secs": 0.18,
+   "info": ""
+  },
+  "cudd:support_st": {
+   "status": "pass",
+   "secs": 0.02,
+   "info": ""
+  },
+  "cudd:testcudd_g3": {
+   "status": "pass",
+   "secs": 0.01,
+   "info": ""
+  },
+  "cudd:verif_c_defects": {
+   "status": "pass",
+   "secs": 7.78,
+   "info": ""
+  },
+  "difftest:add_inf_leaves": {
+   "status": "pass",
+   "secs": 0.01,
+   "info": ""
+  },
+  "difftest:dddmp_g6": {
+   "status": "pass",
+   "secs": 1.21,
+   "info": ""
+  },
+  "difftest:destroy_subtables": {
+   "status": "pass",
+   "secs": 0.02,
+   "info": ""
+  },
+  "difftest:difftest_g3_lib": {
+   "status": "pass",
+   "secs": 0.01,
+   "info": ""
+  },
+  "difftest:difftest_g4a_lib": {
+   "status": "pass",
+   "secs": 0.01,
+   "info": ""
+  },
+  "difftest:difftest_g4b_lib": {
+   "status": "pass",
+   "secs": 0.01,
+   "info": ""
+  },
+  "difftest:difftest_lib": {
+   "status": "pass",
+   "secs": 0.01,
+   "info": ""
+  },
+  "difftest:fault_injection": {
+   "status": "pass",
+   "secs": 1.81,
+   "info": ""
+  },
+  "difftest:lockstep": {
+   "status": "pass",
+   "secs": 5.57,
+   "info": ""
+  },
+  "difftest:lockstep_g1a": {
+   "status": "pass",
+   "secs": 41.97,
+   "info": ""
+  },
+  "difftest:lockstep_g1b": {
+   "status": "pass",
+   "secs": 4.94,
+   "info": ""
+  },
+  "difftest:lockstep_g3": {
+   "status": "pass",
+   "secs": 2.29,
+   "info": ""
+  },
+  "difftest:lockstep_g5": {
+   "status": "pass",
+   "secs": 18.19,
+   "info": ""
+  },
+  "difftest:minus_termination_g3": {
+   "status": "pass",
+   "secs": 0.93,
+   "info": ""
+  },
+  "difftest:node_accessors": {
+   "status": "pass",
+   "secs": 0.07,
+   "info": ""
+  },
+  "difftest:print_info": {
+   "status": "pass",
+   "secs": 0.02,
+   "info": ""
+  },
+  "difftest:readers_g3": {
+   "status": "pass",
+   "secs": 2.15,
+   "info": ""
+  },
+  "difftest:reorder_g2": {
+   "status": "pass",
+   "secs": 20.85,
+   "info": ""
+  },
+  "difftest:reorder_g4b": {
+   "status": "pass",
+   "secs": 10.19,
+   "info": ""
+  },
+  "difftest:timeout_handler": {
+   "status": "pass",
+   "secs": 0.15,
+   "info": ""
+  },
+  "difftest:window_conv_mult": {
+   "status": "pass",
+   "secs": 4.14,
+   "info": ""
+  },
+  "difftest:zdd_g4a": {
+   "status": "pass",
+   "secs": 19.5,
+   "info": ""
+  },
+  "spec-vs-c:conformance_lib": {
+   "status": "pass",
+   "secs": 0.01,
+   "info": ""
+  },
+  "spec-vs-c:rust_port": {
+   "status": "pass",
+   "secs": 30.41,
+   "info": ""
+  },
+  "support-difftest:diff_apa": {
+   "status": "pass",
+   "secs": 1.43,
+   "info": ""
+  },
+  "support-difftest:diff_epd": {
+   "status": "pass",
+   "secs": 4.91,
+   "info": ""
+  },
+  "support-difftest:diff_mtr": {
+   "status": "pass",
+   "secs": 0.55,
+   "info": ""
+  },
+  "support-difftest:diff_st": {
+   "status": "pass",
+   "secs": 0.4,
+   "info": ""
+  },
+  "support-difftest:diff_util": {
+   "status": "pass",
+   "secs": 4.77,
+   "info": ""
+  },
+  "support-difftest:support_difftest_lib": {
+   "status": "pass",
+   "secs": 0.01,
+   "info": ""
+  },
+  "nanotrav:golden": {
+   "status": "pass",
+   "secs": 76.92,
+   "info": ""
+  },
+  "capi:run_diff": {
+   "status": "pass",
+   "secs": 3.4,
+   "info": ""
+  }
+ },
+ "build_secs": {
+  "cudd": 1.7,
+  "difftest": 0.3,
+  "other": 8.8
+ },
+ "capi_ref": {
+  "t_add": {
+   "rc": 0,
+   "flt": "V(c3)=3 V(c5)=5.5 zero=0 one=1\nf=sum(i+1)xi: dag=63 minterms=63 paths=64 leaves=22\n000001  6\n000010  5\n000011  11\n000100  4\n000101  10\n000110  9\n000111  15\n001000  3\n001001  9\n001010  8\n001011  14\n001100  7\n001101  13\n001110  12\n001111  18\n010000  2\n010001  8\n010010  7\n010011  13\n010100  6\n010101  12\n010110  11\n010111  17\n011000  5\n011001  11\n011010  10\n011011  16\n011100  9\n011101  15\n011110  14\n011111  20\n100000  1\n100001  7\n100010  6\n100011  12\n100100  5\n100101  11\n100110  10\n100111  16\n101000  4\n101001  10\n101010  9\n101011  15\n101100  8\n101101  14\n101110  13\n101111  19\n110000  3\n110001  9\n110010  8\n110011  14\n110100  7\n110101  13\n110110  12\n110111  18\n111000  6\n111001  12\n111010  11\n111011  17\n111100  10\n111101  16\n111110  15\n111111  21\n  max=21 min=0\ng=ite(x0,3,5.5): dag=3 minterms=64 paths=2 leaves=2\n0-----  5.5\n1-----  3\n  max=5.5 min=3\nf-g: dag=95 minterms=63 paths=64 leaves=38\n000000 -5.5\n000001  0.5\n000010 -0.5\n000011  5.5\n000100 -1.5\n000101  4.5\n000110  3.5\n000111  9.5\n001000 -2.5\n001001  3.5\n001010  2.5\n001011  8.5\n001100  1.5\n001101  7.5\n001110  6.5\n001111  12.5\n010000 -3.5\n010001  2.5\n010010  1.5\n010011  7.5\n010100  0.5\n010101  6.5\n010110  5.5\n010111  11.5\n011000 -0.5\n011001  5.5\n011010  4.5\n011011  10.5\n011100  3.5\n011101  9.5\n011110  8.5\n011111  14.5\n100000 -2\n100001  4\n100010  3\n100011  9\n100100  2\n100101  8\n100110  7\n100111  13\n101000  1\n101001  7\n101010  6\n101011  12\n101100  5\n101101  11\n101110  10\n101111  16\n110001  6\n110010  5\n110011  11\n110100  4\n110101  10\n110110  9\n110111  15\n111000  3\n111001  9\n111010  8\n111011  14\n111100  7\n111101  13\n111110  12\n111111  18\n  max=18 min=-5.5\nmax: dag=68 minterms=64 paths=64 leaves=20\n000000  5.5\n000001  6\n000010  5.5\n000011  11\n000100  5.5\n000101  10\n000110  9\n000111  15\n001000  5.5\n001001  9\n001010  8\n001011  14\n001100  7\n001101  13\n001110  12\n001111  18\n010000  5.5\n010001  8\n010010  7\n010011  13\n010100  6\n010101  12\n010110  11\n010111  17\n011000  5.5\n011001  11\n011010  10\n011011  16\n011100  9\n011101  15\n011110  14\n011111  20\n100000  3\n100001  7\n100010  6\n100011  12\n100100  5\n100101  11\n100110  10\n100111  16\n101000  4\n101001  10\n101010  9\n101011  15\n101100  8\n101101  14\n101110  13\n101111  19\n110000  3\n110001  9\n110010  8\n110011  14\n110100  7\n110101  13\n110110  12\n110111  18\n111000  6\n111001  12\n111010  11\n111011  17\n111100  10\n111101  16\n111110  15\n111111  21\n  max=21 min=3\nmin: dag=30 minterms=63 paths=25 leaves=7\n000001  5.5\n000010  5\n000011  5.5\n000100  4\n000101  5.5\n00011-  5.5\n001000  3\n001001  5.5\n00101-  5.5\n0011--  5.5\n010000  2\n010001  5.5\n01001-  5.5\n0101--  5.5\n011000  5\n011001  5.5\n01101-  5.5\n0111--  5.5\n100000  1\n100001  3\n10001-  3\n1001--  3\n101---  3\n11----  3\n  max=5.5 min=0\nf/g: dag=94 minterms=63 paths=64 leaves=37\n000001  1.09091\n000010  0.909091\n000011  2\n000100  0.727273\n000101  1.81818\n000110  1.63636\n000111  2.72727\n001000  0.545455\n001001  1.63636\n001010  1.45455\n001011  2.54545\n001100  1.27273\n001101  2.36364\n001110  2.18182\n001111  3.27273\n010000  0.363636\n010001  1.45455\n010010  1.27273\n010011  2.36364\n010100  1.09091\n010101  2.18182\n010110  2\n010111  3.09091\n011000  0.909091\n011001  2\n011010  1.81818\n011011  2.90909\n011100  1.63636\n011101  2.72727\n011110  2.54545\n011111  3.63636\n100000  0.333333\n100001  2.33333\n100010  2\n100011  4\n100100  1.66667\n100101  3.66667\n100110  3.33333\n100111  5.33333\n101000  1.33333\n101001  3.33333\n101010  3\n101011  5\n101100  2.66667\n101101  4.66667\n101110  4.33333\n101111  6.33333\n110000  1\n110001  3\n110010  2.66667\n110011  4.66667\n110100  2.33333\n110101  4.33333\n110110  4\n110111  6\n111000  2\n111001  4\n111010  3.66667\n111011  5.66667\n111100  3.33333\n111101  5.33333\n111110  5\n111111  7\n  max=7 min=0\nthr: dag=68 minterms=57 paths=64 leaves=20\n000001  6\n000011  11\n000101  10\n000110  9\n000111  15\n001001  9\n001010  8\n001011  14\n001100  7\n001101  13\n001110  12\n001111  18\n010001  8\n010010  7\n010011  13\n010100  6\n010101  12\n010110  11\n010111  17\n011001  11\n011010  10\n011011  16\n011100  9\n011101  15\n011110  14\n011111  20\n100001  7\n100010  6\n100011  12\n100100  5\n100101  11\n100110  10\n100111  16\n101000  4\n101001  10\n101010  9\n101011  15\n101100  8\n101101  14\n101110  13\n101111  19\n110000  3\n110001  9\n110010  8\n110011  14\n110100  7\n110101  13\n110110  12\n110111  18\n111000  6\n111001  12\n111010  11\n111011  17\n111100  10\n111101  16\n111110  15\n111111  21\n  max=21 min=0\ndiff: dag=35 minterms=63 paths=29 leaves=8\n000001  5.5\n000010  5\n000011  5.5\n000100  4\n000101  5.5\n00011-  5.5\n001000  3\n001001  5.5\n00101-  5.5\n0011--  5.5\n010000  2\n010001  5.5\n01001-  5.5\n0101--  5.5\n011000  5\n011001  5.5\n01101-  5.5\n0111--  5.5\n100000  1\n100001  3\n10001-  3\n1001--  3\n101---  3\n110000  inf\n110001  3\n11001-  3\n1101--  3\n111---  3\n  max=inf min=0\nagree: dag=8 minterms=1 paths=7 leaves=2\n110000  3\n  max=3 min=0\n1/0max: dag=10 minterms=56 paths=18 leaves=2\n0000-1  1\n000101  1\n00011-  1\n001001  1\n00101-  1\n0011--  1\n01-001  1\n01-01-  1\n01-1--  1\n1-0001  1\n1-001-  1\n1-01--  1\n1-1---  1\n  max=1 min=0\nsetnz: dag=63 minterms=64 paths=64 leaves=22\n000000  5.5\n000001  6\n000010  5\n000011  11\n000100  4\n000101  10\n000110  9\n000111  15\n001000  3\n001001  9\n001010  8\n001011  14\n001100  7\n001101  13\n001110  12\n001111  18\n010000  2\n010001  8\n010010  7\n010011  13\n010100  6\n010101  12\n010110  11\n010111  17\n011000  5\n011001  11\n011010  10\n011011  16\n011100  9\n011101  15\n011110  14\n011111  20\n100000  1\n100001  7\n100010  6\n100011  12\n100100  5\n100101  11\n100110  10\n100111  16\n101000  4\n101001  10\n101010  9\n101011  15\n101100  8\n101101  14\n101110  13\n101111  19\n110000  3\n110001  9\n110010  8\n110011  14\n110100  7\n110101  13\n110110  12\n110111  18\n111000  6\n111001  12\n111010  11\n111011  17\n111100  10\n111101  16\n111110  15\n111111  21\n  max=21 min=1\nlog g: dag=3 minterms=64 paths=2 leaves=2\n0-----  1.70475\n1-----  1.09861\n  max=1.70475 min=1.09861\n-f: dag=63 minterms=63 paths=64 leaves=22\n000001 -6\n000010 -5\n000011 -11\n000100 -4\n000101 -10\n000110 -9\n000111 -15\n001000 -3\n001001 -9\n001010 -8\n001011 -14\n001100 -7\n001101 -13\n001110 -12\n001111 -18\n010000 -2\n010001 -8\n010010 -7\n010011 -13\n010100 -6\n010101 -12\n010110 -11\n010111 -17\n011000 -5\n011001 -11\n011010 -10\n011011 -16\n011100 -9\n011101 -15\n011110 -14\n011111 -20\n100000 -1\n100001 -7\n100010 -6\n100011 -12\n100100 -5\n100101 -11\n100110 -10\n100111 -16\n101000 -4\n101001 -10\n101010 -9\n101011 -15\n101100 -8\n101101 -14\n101110 -13\n101111 -19\n110000 -3\n110001 -9\n110010 -8\n110011 -14\n110100 -7\n110101 -13\n110110 -12\n110111 -18\n111000 -6\n111001 -12\n111010 -11\n111011 -17\n111100 -10\n111101 -16\n111110 -15\n111111 -21\n  max=0 min=-21\n1/g: dag=3 minterms=64 paths=2 leaves=2\n0-----  0.181818\n1-----  0.333333\n  max=0.333333 min=0.181818\nleq(g,f)=0\n(x1|x2)^x3: dag=6 minterms=32 paths=6 leaves=2\n-001--  1\n-010--  1\n-1-0--  1\n  max=1 min=0\nnand: dag=4 minterms=48 paths=3 leaves=2\n-0----  1\n-10---  1\n  max=1 min=0\nnor: dag=4 minterms=16 paths=3 leaves=2\n-00---  1\n  max=1 min=0\nxnor: dag=5 minterms=32 paths=4 leaves=2\n-00---  1\n-11---  1\n  max=1 min=0\nsum x0..2: dag=15 minterms=64 paths=8 leaves=8\n---000  24\n---001  72\n---010  64\n---011  112\n---100  56\n---101  104\n---110  96\n---111  144\n  max=144 min=24\nprod x0..2: dag=15 minterms=56 paths=8 leaves=8\n---001  3.59251e+07\n---010  1.33056e+07\n---011  1.37225e+09\n---100  4.2336e+06\n---101  7.49549e+08\n---110  3.89189e+08\n---111  1.05489e+10\n  max=1.05489e+10 min=0\nor-abs: dag=3 minterms=32 paths=2 leaves=2\n----1-  1\n  max=1 min=0\nf>=7 (bdd): dag=13 minterms=50 paths=30 leaves=1\n000011  1\n000101  1\n00011-  1\n001001  1\n00101-  1\n0011--  1\n010-01  1\n010-1-  1\n011001  1\n01101-  1\n0111--  1\n1000-1  1\n100101  1\n10011-  1\n101001  1\n10101-  1\n1011--  1\n11-001  1\n11-01-  1\n11-1--  1\nback to add: dag=14 minterms=50 paths=30 leaves=2\n000011  1\n000101  1\n00011-  1\n001001  1\n00101-  1\n0011--  1\n010-01  1\n010-1-  1\n011001  1\n01101-  1\n0111--  1\n1000-1  1\n100101  1\n10011-  1\n101001  1\n10101-  1\n1011--  1\n11-001  1\n11-01-  1\n11-1--  1\n  max=1 min=0\n4<=f<=9: dag=15 minterms=22 paths=46 leaves=1\n000001  1\n000010  1\n0001-0  1\n001001  1\n001010  1\n001100  1\n010001  1\n010010  1\n010100  1\n011-00  1\n100001  1\n100010  1\n100100  1\n1010-0  1\n101100  1\n110001  1\n110010  1\n110100  1\n111000  1\nf>7: dag=14 minterms=46 paths=35 leaves=1\n000011  1\n000101  1\n00011-  1\n001-01  1\n001-1-  1\n0100-1  1\n010101  1\n01011-  1\n011001  1\n01101-  1\n0111--  1\n100011  1\n100101  1\n10011-  1\n101001  1\n10101-  1\n1011--  1\n110-01  1\n110-1-  1\n111001  1\n11101-  1\n1111--  1\npattern: dag=7 minterms=63 paths=7 leaves=1\n000001  1\n00001-  1\n0001--  1\n001---  1\n01----  1\n1-----  1\nbit2: dag=17 minterms=32 paths=48 leaves=1\n000001  1\n000010  1\n000100  1\n000111  1\n001011  1\n00110-  1\n001110  1\n01001-  1\n01010-  1\n011000  1\n011101  1\n01111-  1\n100001  1\n10001-  1\n100100  1\n101000  1\n101011  1\n101101  1\n101110  1\n110011  1\n11010-  1\n110110  1\n11100-  1\n11111-  1\nxeqy: dag=11 minterms=16 paths=12 leaves=2\n0-0-00  1\n0-1-01  1\n1-0-10  1\n1-1-11  1\n  max=1 min=0\nmatmul: dag=29 minterms=64 paths=16 leaves=14\n0000--  1\n0001--  5\n0010--  10\n0011--  14\n0100--  3\n0101--  7\n0110--  12\n0111--  16\n1000--  7\n1001--  11\n1010--  16\n1011--  20\n1100--  9\n1101--  13\n1110--  18\n1111--  22\n  max=22 min=1\ntimesplus: dag=29 minterms=64 paths=16 leaves=14\n0000--  1\n0001--  5\n0010--  10\n0011--  14\n0100--  3\n0101--  7\n0110--  12\n0111--  16\n1000--  7\n1001--  11\n1010--  16\n1011--  20\n1100--  9\n1101--  13\n1110--  18\n1111--  22\n  max=22 min=1\ntriangle: dag=23 minterms=64 paths=16 leaves=10\n0000--  2\n0001--  6\n0010--  3\n0011--  7\n0100--  4\n0101--  8\n0110--  5\n0111--  9\n1000--  1\n1001--  5\n1010--  4\n1011--  8\n1100--  3\n1101--  7\n1110--  6\n1111--  10\n  max=10 min=1\nhamming: dag=12 minterms=48 paths=16 leaves=3\n0001--  1\n0010--  1\n0100--  1\n0101--  2\n0110--  2\n0111--  1\n1000--  1\n1001--  2\n1010--  2\n1011--  1\n1101--  1\n1110--  1\n  max=2 min=0\nswapvars: dag=64 minterms=63 paths=64 leaves=22\n000001  6\n000010  5\n000011  11\n000100  3\n000101  9\n000110  8\n000111  14\n001000  4\n001001  10\n001010  9\n001011  15\n001100  7\n001101  13\n001110  12\n001111  18\n010000  1\n010001  7\n010010  6\n010011  12\n010100  4\n010101  10\n010110  9\n010111  15\n011000  5\n011001  11\n011010  10\n011011  16\n011100  8\n011101  14\n011110  13\n011111  19\n100000  2\n100001  8\n100010  7\n100011  13\n100100  5\n100101  11\n100110  10\n100111  16\n101000  6\n101001  12\n101010  11\n101011  17\n101100  9\n101101  15\n101110  14\n101111  20\n110000  3\n110001  9\n110010  8\n110011  14\n110100  6\n110101  12\n110110  11\n110111  17\n111000  7\n111001  13\n111010  12\n111011  18\n111100  10\n111101  16\n111110  15\n111111  21\n  max=21 min=0\ncompose: dag=48 minterms=62 paths=32 leaves=20\n-00001  7\n-00010  5\n-00011  12\n-00100  4\n-00101  11\n-00110  9\n-00111  16\n-01000  3\n-01001  10\n-01010  8\n-01011  15\n-01100  7\n-01101  14\n-01110  12\n-01111  19\n-10000  2\n-10001  9\n-10010  7\n-10011  14\n-10100  6\n-10101  13\n-10110  11\n-10111  18\n-11000  5\n-11001  12\n-11010  10\n-11011  17\n-11100  9\n-11101  16\n-11110  14\n-11111  21\n  max=21 min=0\nrestrict(f, x0|x3): dag=54 minterms=64 paths=48 leaves=20\n000-00  4\n000-01  10\n000-10  9\n000-11  15\n001-00  7\n001-01  13\n001-10  12\n001-11  18\n010-00  6\n010-01  12\n010-10  11\n010-11  17\n011-00  9\n011-01  15\n011-10  14\n011-11  20\n100000  1\n100001  7\n100010  6\n100011  12\n100100  5\n100101  11\n100110  10\n100111  16\n101000  4\n101001  10\n101010  9\n101011  15\n101100  8\n101101  14\n101110  13\n101111  19\n110000  3\n110001  9\n110010  8\n110011  14\n110100  7\n110101  13\n110110  12\n110111  18\n111000  6\n111001  12\n111010  11\n111011  17\n111100  10\n111101  16\n111110  15\n111111  21\n  max=21 min=1\nrestrict(g, x0|x3): dag=3 minterms=64 paths=2 leaves=2\n0-----  5.5\n1-----  3\n  max=5.5 min=3\nrestrict(f, x5): dag=41 minterms=64 paths=32 leaves=16\n00000-  6\n00001-  11\n00010-  10\n00011-  15\n00100-  9\n00101-  14\n00110-  13\n00111-  18\n01000-  8\n01001-  13\n01010-  12\n01011-  17\n01100-  11\n01101-  16\n01110-  15\n01111-  20\n10000-  7\n10001-  12\n10010-  11\n10011-  16\n10100-  10\n10101-  15\n10110-  14\n10111-  19\n11000-  9\n11001-  14\n11010-  13\n11011-  18\n11100-  12\n11101-  17\n11110-  16\n11111-  21\n  max=21 min=6\nrestrict(g, x1x2) disjoint: dag=3 minterms=64 paths=2 leaves=2\n0-----  5.5\n1-----  3\n  max=5.5 min=3\nroundoff: dag=63 minterms=63 paths=64 leaves=22\n000001  2\n000010  1.67\n000011  3.67\n000100  1.34\n000101  3.34\n000110  3\n000111  5\n001000  1\n001001  3\n001010  2.67\n001011  4.67\n001100  2.34\n001101  4.34\n001110  4\n001111  6\n010000  0.67\n010001  2.67\n010010  2.34\n010011  4.34\n010100  2\n010101  4\n010110  3.67\n010111  5.67\n011000  1.67\n011001  3.67\n011010  3.34\n011011  5.34\n011100  3\n011101  5\n011110  4.67\n011111  6.67\n100000  0.34\n100001  2.34\n100010  2\n100011  4\n100100  1.67\n100101  3.67\n100110  3.34\n100111  5.34\n101000  1.34\n101001  3.34\n101010  3\n101011  5\n101100  2.67\n101101  4.67\n101110  4.34\n101111  6.34\n110000  1\n110001  3\n110010  2.67\n110011  4.67\n110100  2.34\n110101  4.34\n110110  4\n110111  6\n111000  2\n111001  4\n111010  3.67\n111011  5.67\n111100  3.34\n111101  5.34\n111110  5\n111111  7\n  max=7 min=0\nepsilon=1e-12\n: 3 nodes 2 leaves 64 minterms\n0-----  5.5\n1-----  3\n\n[end] nodes=0 keys=896 dead=888 size=6 zsize=0 gc=0 reord=0\nCheckZeroRef=1 DebugCheck=1\nError: wrong number of dead nodes\nError: wrong number of dead nodes\n"
+  },
+  "t_bdd": {
+   "rc": 0,
+   "flt": "V(one)=1\nf: dag=9 minterms=175 paths=31 leaves=1\n0-0-0-11  1\n0-0-1011  1\n0-0-11--  1\n0-100-11  1\n0-101011  1\n0-1011--  1\n0-11----  1\n100-0-11  1\n100-1011  1\n100-11--  1\n10100-11  1\n10101011  1\n101011--  1\n1011----  1\n11------  1\n[after f] nodes=9 keys=32 dead=13 size=8 zsize=0 gc=0 reord=0\ng=ite(x0,x7,!x3): dag=4 minterms=128 paths=4 leaves=1\n0--0----  1\n1------1  1\nf^g: dag=15 minterms=137 paths=42 leaves=1\n0-000-0-  1\n0-000-10  1\n0-00100-  1\n0-001010  1\n0-010-11  1\n0-011011  1\n0-0111--  1\n0-100-0-  1\n0-100-10  1\n0-10100-  1\n0-101010  1\n0-11----  1\n100-0-01  1\n100-1001  1\n100-11-0  1\n10100-01  1\n10101001  1\n101011-0  1\n1011---0  1\n11-----0  1\nnand: dag=12 minterms=173 paths=28 leaves=1\n0--00-0-  1\n0--00-10  1\n0--0100-  1\n0--01010  1\n0--1----  1\n100-0-0-  1\n100-0-10  1\n100-100-  1\n100-1010  1\n100-11-0  1\n10100-0-  1\n10100-10  1\n1010100-  1\n10101010  1\n101011-0  1\n1011---0  1\n11-----0  1\nnor: dag=13 minterms=36 paths=21 leaves=1\n0-010-0-  1\n0-010-10  1\n0-01100-  1\n0-011010  1\n100-0--0  1\n100-10-0  1\n10100--0  1\n101010-0  1\nleq(f&g,f)=1 leq(f,g)=0\nsqueeze: dag=9 minterms=175 paths=31 leaves=1\n0-0-0-11  1\n0-0-1011  1\n0-0-11--  1\n0-100-11  1\n0-101011  1\n0-1011--  1\n0-11----  1\n100-0-11  1\n100-1011  1\n100-11--  1\n10100-11  1\n10101011  1\n101011--  1\n1011----  1\n11------  1\ncube xx2: dag=4 minterms=32 paths=4 leaves=1\n111-----  1\nexists: dag=1 minterms=256 paths=1 leaves=1\n--------  1\nforall: dag=5 minterms=112 paths=7 leaves=1\n----0-11  1\n----1011  1\n----11--  1\nandabs: dag=5 minterms=144 paths=7 leaves=1\n---00--1  1\n---010-1  1\n---011--  1\n---1---1  1\nxorexist: dag=6 minterms=216 paths=9 leaves=1\n---00-0-  1\n---00-10  1\n---0100-  1\n---01010  1\n---011-0  1\n---1----  1\ncofactor: dag=1 minterms=256 paths=1 leaves=1\n--------  1\nconstrain: dag=12 minterms=166 paths=19 leaves=1\n0---0-11  1\n0---1011  1\n0---11--  1\n100-0-1-  1\n100-101-  1\n100-11--  1\n10100-1-  1\n1010101-  1\n101011--  1\n1011----  1\n11------  1\nrestrict: dag=9 minterms=175 paths=31 leaves=1\n0-0-0-11  1\n0-0-1011  1\n0-0-11--  1\n0-100-11  1\n0-101011  1\n0-1011--  1\n0-11----  1\n100-0-11  1\n100-1011  1\n100-11--  1\n10100-11  1\n10101011  1\n101011--  1\n1011----  1\n11------  1\nlicomp: dag=9 minterms=175 paths=31 leaves=1\n0-0-0-11  1\n0-0-1011  1\n0-0-11--  1\n0-100-11  1\n0-101011  1\n0-1011--  1\n0-11----  1\n100-0-11  1\n100-1011  1\n100-11--  1\n10100-11  1\n10101011  1\n101011--  1\n1011----  1\n11------  1\ncompose x1:=g: dag=12 minterms=166 paths=26 leaves=1\n0-0-0-11  1\n0-0-1011  1\n0-0-11--  1\n0-100-11  1\n0-101011  1\n0-1011--  1\n0-11----  1\n1-0-0--1  1\n1-0-10-1  1\n1-0-11--  1\n1-100--1  1\n1-1010-1  1\n1-1011--  1\n1-11----  1\npermute(g): dag=5 minterms=128 paths=6 leaves=1\n0---0--0  1\n1---0---  1\n1---1--1  1\nswap(g): dag=5 minterms=128 paths=6 leaves=1\n---00--0  1\n---10--0  1\n---11---  1\nvectorcompose: dag=9 minterms=192 paths=12 leaves=1\n0-0-0-1-  1\n0-0-1---  1\n0-1-0-0-  1\n0-1-1---  1\n1-0-0---  1\n1-0-1-1-  1\n1-1-0---  1\n1-1-1-0-  1\nsupport(g): dag=4 minterms=32 paths=4 leaves=1\n1--1---1  1\nsupport indices (3): 0 3 7\nsupportsize(f)=8\ncommon: dag=4 minterms=32 paths=4 leaves=1\n1--1---1  1\nonlyF: dag=6 minterms=8 paths=6 leaves=1\n-11-111-  1\nonlyG: dag=1 minterms=256 paths=1 leaves=1\n--------  1\ncubes of g:\n02202222 1\n12222221 1\nnodes of f: c 7 6 5 4 3 2 1 0\nprimes of f&g within f:\n11222222\n22221122\n22222211\n22112222\nshortestpath: dag=3 minterms=64 paths=3 leaves=1\n11------  1\nlen=2\nlargestcube: dag=3 minterms=64 paths=3 leaves=1\n1------1  1\nlen=2\n11222222\npickoneminterm: dag=9 minterms=1 paths=9 leaves=1\n11001000  1\ndensity=19.4444 shortestlength=2\ninterval: dag=6 minterms=144 paths=6 leaves=1\n0011----  1\n01------  1\n10------  1\nxgty: dag=42 minterms=120 paths=65 leaves=1\n00010000  1\n0010000-  1\n0011000-  1\n00110010  1\n010000--  1\n010100--  1\n01010100  1\n011000--  1\n0110010-  1\n011100--  1\n0111010-  1\n01110110  1\n10000---  1\n10010---  1\n10011000  1\n10100---  1\n1010100-  1\n10110---  1\n1011100-  1\n10111010  1\n11000---  1\n110010--  1\n11010---  1\n110110--  1\n11011100  1\n11100---  1\n111010--  1\n1110110-  1\n11110---  1\n111110--  1\n1111110-  1\n11111110  1\ninequality: dag=40 minterms=105 paths=60 leaves=1\n00100000  1\n0011000-  1\n0100000-  1\n01000010  1\n010100--  1\n011000--  1\n01100100  1\n011100--  1\n0111010-  1\n100000--  1\n1000010-  1\n10000110  1\n10010---  1\n10100---  1\n10101000  1\n10110---  1\n1011100-  1\n11000---  1\n1100100-  1\n11001010  1\n11010---  1\n110110--  1\n11100---  1\n111010--  1\n11101100  1\n11110---  1\n111110--  1\n1111110-  1\n[end] nodes=1 keys=239 dead=223 size=8 zsize=0 gc=0 reord=0\nCheckZeroRef=0 DebugCheck=0\n"
+  },
+  "t_extra": {
+   "rc": 0,
+   "flt": "addRead=1 nx=2 ny=3 m=4 n=5 size=6\nat eof: 1\nE: dag=23 minterms=14 paths=19 leaves=6\n0000-0  1\n0001-1  2\n0010-1  3\n1001-0  1\n1010-0  2\n1011-1  7\n1100-0  5\nx[0]=0 xn[0]=0\nx[1]=2 xn[1]=2\ny[0]=1\ny[1]=3\ny[2]=5\nbad addRead=0 E2 set=1 m=2 n=2 left [x 2]\nbddRead=0 nx=2 ny=3\nB: dag=12 minterms=12 paths=16 leaves=1\n0000-0  1\n0010--  1\n1000-1  1\n1011-0  1\n1100-0  1\npriority xgty: dag=10 minterms=48 paths=16 leaves=1\n0000-0--  1\n0001-1--  1\n0010-1--  1\n1001-0--  1\n1010-0--  1\n1011-1--  1\npriority dxygtdxz: dag=11 minterms=48 paths=17 leaves=1\n0000-0--  1\n0001-1--  1\n0010-1--  1\n1010-0--  1\n1011-1--  1\n1100-0--  1\nclause 0: 6/1 2147483647/1\nclause 1: 0/0 3/0\n~6\n 0 |  3\n[end of read] nodes=25 keys=217 dead=187 size=8 zsize=0 gc=0 reord=0\nCheckZeroRef=24 DebugCheck=1\ndag before=31\ndag after=13\n[group_sift] order: 0 1 4 5 6 7 3 2\n[sift] order: 4 0 1 5 3 7 2 6\nCheckZeroRef=0 DebugCheck=0\nError: wrong number of dead nodes\n"
+  },
+  "t_misc": {
+   "rc": 0,
+   "flt": "f: dag=13 minterms=160 paths=48 leaves=1\n00-0--11  1\n00-10011  1\n00-101--  1\n00-11---  1\n0100--11  1\n01010011  1\n010101--  1\n01011---  1\n0110----  1\n011100--  1\n01110111  1\n01111-11  1\n1000--11  1\n10010011  1\n100101--  1\n10011---  1\n1010----  1\n101100--  1\n10110111  1\n10111-11  1\n11-0----  1\n11-100--  1\n11-10111  1\n11-11-11  1\ng: dag=7 minterms=96 paths=12 leaves=1\n011---0-  1\n011---10  1\n101---0-  1\n101---10  1\n11----0-  1\n11----10  1\n--- blif\n.model model\n.inputs x0 x1 x2 x3 x4 x5 x6 x7\n.outputs F G\n.names n0\n1\n.names x7 n0 n0 n1\n11- 1\n0-0 1\n.names x6 n1 n0 n2\n11- 1\n0-0 1\n.names x5 n2 n0 n3\n11- 1\n0-1 1\n.names x4 n2 n3 n4\n11- 1\n0-1 1\n.names x3 n4 n0 n5\n11- 1\n0-1 1\n.names x5 n0 n2 n6\n11- 1\n0-1 1\n.names x4 n0 n6 n7\n11- 1\n0-1 1\n.names x3 n7 n2 n8\n11- 1\n0-1 1\n.names x2 n5 n8 n9\n11- 1\n0-1 1\n.names x1 n5 n9 n10\n11- 1\n0-1 1\n.names x1 n9 n8 n11\n11- 1\n0-1 1\n.names x0 n10 n11 n12\n11- 1\n0-1 1\n.names x2 n2 n0 n13\n11- 1\n0-1 1\n.names x1 n2 n13 n14\n11- 1\n0-1 1\n.names x1 n13 n0 n15\n11- 1\n0-1 1\n.names x0 n14 n15 n16\n11- 1\n0-1 1\n.names n12 F\n1 1\n.names n16 G\n0 1\n.end\n--- dot\ndigraph \"DD\" {\nsize = \"7.5,10\"\ncenter = true;\nedge [dir = none];\n{ node [shape = plaintext];\n  edge [style = invis];\n  \"CONST NODES\" [style = invis];\n\" x0 \" -> \" x1 \" -> \" x2 \" -> \" x3 \" -> \" x4 \" -> \" x5 \" -> \" x6 \" -> \" x7 \" -> \"CONST NODES\"; \n}\n{ rank = same; node [shape = box]; edge [style = invis];\n\"  F  \" -> \"  G  \"; }\n{ rank = same; \" x0 \";\n\"\";\n\"\";\n}\n{ rank = same; \" x1 \";\n\"\";\n\"\";\n\"\";\n\"\";\n}\n{ rank = same; \" x2 \";\n\"\";\n\"\";\n}\n{ rank = same; \" x3 \";\n\"\";\n\"\";\n}\n{ rank = same; \" x4 \";\n\"\";\n\"\";\n}\n{ rank = same; \" x5 \";\n\"\";\n\"\";\n}\n{ rank = same; \" x6 \";\n\"\";\n}\n{ rank = same; \" x7 \";\n\"\";\n}\n{ rank = same; \"CONST NODES\";\n{ node [shape = box]; \"\";\n}\n}\n\"  F  \" -> \"\" [style = solid];\n\"  G  \" -> \"\" [style = dotted];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dotted];\n\"\" -> \"\";\n\"\" -> \"\" [style = dotted];\n\"\" [label = \"1\"];\n}\n--- factored\nF = x0 * (x1 * ((x4 * (x6 * x7) + !x4 * ((x6 * x7) + !x5() + !x3) + !x1 * (x2 * ((x4 * (x6 * x7) + !x4 * ((x6 * x7) + !x5() + !x3) + !x2 * (x3 * (x4 + (x5 + (x6 * x7(() + !x3 * (x6 * x7((() + !x0 * (x1 * (x2 * ((x4 * (x6 * x7) + !x4 * ((x6 * x7) + !x5() + !x3) + !x2 * (x3 * (x4 + (x5 + (x6 * x7(() + !x3 * (x6 * x7(() + !x1 * (x3 * (x4 + (x5 + (x6 * x7(() + !x3 * (x6 * x7(((\nG = !(x0 * (x1 * (x6 * x7) + !x1 * ((x6 * x7) + !x2() + !x0 * (((x6 * x7) + !x2) + !x1()\n--- davinci\n[l(\"F\",n(\"root\",[a(\"OBJECT\",\"F\")],[e(\"edge\",[a(\"EDGECOLOR\",\"blue\"),a(\"_DIR\",\"none\")],l(\"\",n(\"internal\",[a(\"OBJECT\",\"x0\"),a(\"_GO\",\"ellipse\")],[e(\"then\",[a(\"EDGECOLOR\",\"blue\"),a(\"_DIR\",\"none\")],l(\"\",n(\"internal\",[a(\"OBJECT\",\"x1\"),a(\"_GO\",\"ellipse\")],[e(\"then\",[a(\"EDGECOLOR\",\"blue\"),a(\"_DIR\",\"none\")],l(\"\",n(\"internal\",[a(\"OBJECT\",\"x3\"),a(\"_GO\",\"ellipse\")],[e(\"then\",[a(\"EDGECOLOR\",\"blue\"),a(\"_DIR\",\"none\")],l(\"\",n(\"internal\",[a(\"OBJECT\",\"x4\"),a(\"_GO\",\"ellipse\")],[e(\"then\",[a(\"EDGECOLOR\",\"blue\"),a(\"_DIR\",\"none\")],l(\"\",n(\"internal\",[a(\"OBJECT\",\"x6\"),a(\"_GO\",\"ellipse\")],[e(\"then\",[a(\"EDGECOLOR\",\"blue\"),a(\"_DIR\",\"none\")],l(\"\",n(\"internal\",[a(\"OBJECT\",\"x7\"),a(\"_GO\",\"ellipse\")],[e(\"then\",[a(\"EDGECOLOR\",\"blue\"),a(\"_DIR\",\"none\")],l(\"\",n(\"constant\",[a(\"OBJECT\",\"1\")],[]))),e(\"else\",[a(\"EDGECOLOR\",\"red\"),a(\"_DIR\",\"none\")],r(\"\"))]))),e(\"else\",[a(\"EDGECOLOR\",\"red\"),a(\"_DIR\",\"none\")],r(\"\"))]))),e(\"else\",[a(\"EDGECOLOR\",\"green\"),a(\"_DIR\",\"none\")],l(\"\",n(\"internal\",[a(\"OBJECT\",\"x5\"),a(\"_GO\",\"ellipse\")],[e(\"then\",[a(\"EDGECOLOR\",\"blue\"),a(\"_DIR\",\"none\")],r(\"\")),e(\"else\",[a(\"EDGECOLOR\",\"green\"),a(\"_DIR\",\"none\")],r(\"\"))])))]))),e(\"else\",[a(\"EDGECOLOR\",\"green\"),a(\"_DIR\",\"none\")],r(\"\"))]))),e(\"else\",[a(\"EDGECOLOR\",\"green\"),a(\"_DIR\",\"none\")],l(\"\",n(\"internal\",[a(\"OBJECT\",\"x2\"),a(\"_GO\",\"ellipse\")],[e(\"then\",[a(\"EDGECOLOR\",\"blue\"),a(\"_DIR\",\"none\")],r(\"\")),e(\"else\",[a(\"EDGECOLOR\",\"green\"),a(\"_DIR\",\"none\")],l(\"\",n(\"internal\",[a(\"OBJECT\",\"x3\"),a(\"_GO\",\"ellipse\")],[e(\"then\",[a(\"EDGECOLOR\",\"blue\"),a(\"_DIR\",\"none\")],l(\"\",n(\"internal\",[a(\"OBJECT\",\"x4\"),a(\"_GO\",\"ellipse\")],[e(\"then\",[a(\"EDGECOLOR\",\"blue\"),a(\"_DIR\",\"none\")],r(\"\")),e(\"else\",[a(\"EDGECOLOR\",\"green\"),a(\"_DIR\",\"none\")],l(\"\",n(\"internal\",[a(\"OBJECT\",\"x5\"),a(\"_GO\",\"ellipse\")],[e(\"then\",[a(\"EDGECOLOR\",\"blue\"),a(\"_DIR\",\"none\")],r(\"\")),e(\"else\",[a(\"EDGECOLOR\",\"green\"),a(\"_DIR\",\"none\")],r(\"\"))])))]))),e(\"else\",[a(\"EDGECOLOR\",\"green\"),a(\"_DIR\",\"none\")],r(\"\"))])))])))]))),e(\"else\",[a(\"EDGECOLOR\",\"green\"),a(\"_DIR\",\"none\")],l(\"\",n(\"internal\",[a(\"OBJECT\",\"x1\"),a(\"_GO\",\"ellipse\")],[e(\"then\",[a(\"EDGECOLOR\",\"blue\"),a(\"_DIR\",\"none\")],r(\"\")),e(\"else\",[a(\"EDGECOLOR\",\"green\"),a(\"_DIR\",\"none\")],r(\"\"))])))])))]))]\n\n--- ddcal\nx0 * x1 * x2 * x3 * x4 * x5 * x6 * x7\nn = 1\nn = x7 * n + x7' * n'\nn = x6 * n + x6' * n'\nn = x5 * n + x5' * n\nn = x4 * n + x4' * n\nn = x3 * n + x3' * n\nn = x5 * n + x5' * n\nn = x4 * n + x4' * n\nn = x3 * n + x3' * n\nn = x2 * n + x2' * n\nn = x1 * n + x1' * n\nn = x1 * n + x1' * n\nn = x0 * n + x0' * n\nF = n\n[F]\n--- string: !(x0 & (x1 & (x6 & x7) | !x1 & ((x6 & x7) | !x2)) | !x0 & (((x6 & x7) | !x2) | !x1))\n--- debug\n: 13 nodes 1 leaves 160 minterms\nID =  \tindex = 0\tT = \tE =  \nID =  \tindex = 1\tT = \tE =  \nID =  \tindex = 3\tT = \tE =  \nID =  \tindex = 6\tT = \tE = !1        \nID =  \tindex = 7\tT = 1        \tE = !1        \nID =  \tindex = 4\tT = 1        \tE =  \nID =  \tindex = 5\tT = 1        \tE =  \nID =  \tindex = 2\tT = \tE =  \nID =  \tindex = 3\tT = \tE =  1        \nID =  \tindex = 4\tT = \tE =  \nID =  \tindex = 5\tT = \tE =  1        \nID =  \tindex = 1\tT = \tE =  \n\n: 13 nodes 1 leaves 160 minterms\nsharing=17\n--- short names\ndigraph \"DD\" {\nsize = \"7.5,10\"\ncenter = true;\nedge [dir = none];\n{ node [shape = plaintext];\n  edge [style = invis];\n  \"CONST NODES\" [style = invis];\n\" p \" -> \" q \" -> \"CONST NODES\"; \n}\n{ rank = same; node [shape = box]; edge [style = invis];\n\"  S  \"; }\n{ rank = same; \" p \";\n\"\";\n}\n{ rank = same; \" q \";\n\"\";\n}\n{ rank = same; \"CONST NODES\";\n{ node [shape = box]; \"\";\n}\n}\n\"  S  \" -> \"\" [style = dotted];\n\"\" -> \"\";\n\"\" -> \"\" [style = dashed];\n\"\" -> \"\";\n\"\" -> \"\" [style = dotted];\n\"\" [label = \"1\"];\n}\n.model m2\n.inputs p q\n.outputs S\n.names n0\n1\n.names n17 n0 n0 n18\n11- 1\n0-0 1\n.names n19 n18 n0 n20\n11- 1\n0-1 1\n.names n20 S\n0 1\n.end\nS = !(q + !p)\nstring: !(q | !p)\napproxconj: 2 parts: 11 10\napproxdisj: 2 parts: 8 8\niterconj: 1 parts: 13\niterdisj: 1 parts: 13\ngenconj: 1 parts: 13\ngendisj: 2 parts: 3 8\nvarconj: 2 parts: 12 12\nvardisj: 2 parts: 12 12\napa digits=2: 687194767360 / 000000a000000000 / 6.87195e+11\nstring=687194767360\n687194767360\n6.87195e+11\n52861135950.769230\n1.076155e+361cofminterm: 0.6719 0.6719 0.6719 0.6250 0.6250 0.6250 0.7500 0.7500 0.6250\ncorrelation=0.46875\nsubsetHB: dag=4 minterms=32 paths=4 leaves=1\n11-0----  1\nsupersetHB: dag=6 minterms=232 paths=6 leaves=1\n00-0--11  1\n00-1----  1\n01------  1\n1-------  1\nsubsetSP: dag=7 minterms=56 paths=8 leaves=1\n10011---  1\n1010----  1\n11-0----  1\nunderapprox: dag=13 minterms=160 paths=48 leaves=1\n00-0--11  1\n00-10011  1\n00-101--  1\n00-11---  1\n0100--11  1\n01010011  1\n010101--  1\n01011---  1\n0110----  1\n011100--  1\n01110111  1\n01111-11  1\n1000--11  1\n10010011  1\n100101--  1\n10011---  1\n1010----  1\n101100--  1\n10110111  1\n10111-11  1\n11-0----  1\n11-100--  1\n11-10111  1\n11-11-11  1\nremapover: dag=11 minterms=172 paths=36 leaves=1\n00-0--11  1\n00-1----  1\n0100--11  1\n0101----  1\n0110----  1\n011100--  1\n01110111  1\n01111-11  1\n1000--11  1\n1001----  1\n1010----  1\n101100--  1\n10110111  1\n10111-11  1\n11-0----  1\n11-100--  1\n11-10111  1\n11-11-11  1\nbiasedunder: dag=8 minterms=112 paths=21 leaves=1\n00----11  1\n010---11  1\n0110----  1\n0111--11  1\n100---11  1\n1010----  1\n1011--11  1\n11-0----  1\n11-1--11  1\nclipand: dag=6 minterms=24 paths=6 leaves=1\n11-0--0-  1\n11-0--10  1\nsubsetcompress: dag=4 minterms=32 paths=4 leaves=1\n11-0----  1\ndecreasing x6: 0\nincreasing x6: 1\nvardependent=0 essential:essential(g): dag=1 minterms=256 paths=1 leaves=1\n--------  1\nconsistency: dag=1 minterms=0 paths=1 leaves=1\nyIndex[0]=6\nG: dag=2 minterms=128 paths=2 leaves=1\n1-------  1\nyIndex[1]=7\nG: dag=2 minterms=128 paths=2 leaves=1\n-------1  1\nverify: dag=1 minterms=0 paths=1 leaves=1\nrandom: 1676653250 1492775059 1308117974 1347228272 1456070983\npick: dag=9 minterms=1 paths=9 leaves=1\n11000101  1\npick: dag=9 minterms=1 paths=9 leaves=1\n10101110  1\npick: dag=9 minterms=1 paths=9 leaves=1\n01101100  1\npick: dag=9 minterms=1 paths=9 leaves=1\n00011110  1\nsplitset: dag=8 minterms=10 paths=10 leaves=1\n00-0--11  1\n00-11111  1\ntransferred: dag=10 minterms=160 paths=61 leaves=1\n110-00-0  1\n101-00-0  1\n-11-00-0  1\n110010-0  1\n101010-0  1\n-11010-0  1\n-00110-0  1\n010110-0  1\n001110-0  1\n1100-1-0  1\n1010-1-0  1\n-110-1-0  1\n-001-1-0  1\n0101-1-0  1\n0011-1-0  1\n110-0001  1\n101-0001  1\n-11-0001  1\n11001001  1\n10101001  1\n-1101001  1\n-0011001  1\n01011001  1\n00111001  1\n1100-101  1\n1010-101  1\n-110-101  1\n-001-101  1\n0101-101  1\n0011-101  1\n------11  1\n[d2] order: 7 6 5 4 3 2 1 0\nCheckZeroRef=0 DebugCheck=0\ncaptured 72 bytes:\n011---0-  1\n011---10  1\n101---0-  1\n101---10  1\n11----0-  1\n11----10  1\nerrorcode=0 terminated? calls>0=0\n[end] nodes=4 keys=210 dead=196 size=8 zsize=0 gc=0 reord=0\nCheckZeroRef=4 DebugCheck=0\n"
+  },
+  "t_reorder": {
+   "rc": 0,
+   "flt": "random           ret=1 dag 127 -> 19 minterms 3367/3367 swaps=-1\n[random] order: 9 3 1 8 2 5 11 0 7 6 4 10\n[random] nodes=19 keys=41 dead=8 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nrandom_pivot     ret=1 dag 127 -> 17 minterms 3367/3367 swaps=-1\n[random_pivot] order: 0 6 3 10 4 9 5 1 7 11 2 8\n[random_pivot] nodes=17 keys=37 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nsift             ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[sift] order: 6 0 7 1 8 2 9 3 10 4 11 5\n[sift] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nsift_conv        ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[sift_conv] order: 0 6 1 7 2 8 9 3 10 4 5 11\n[sift_conv] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nsymm_sift        ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[symm_sift] order: 2 8 3 9 0 6 1 7 4 10 5 11\n[symm_sift] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nsymm_sift_conv   ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[symm_sift_conv] order: 2 8 3 9 0 6 1 7 4 10 5 11\n[symm_sift_conv] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nwindow2          ret=1 dag 127 -> 65 minterms 3367/3367 swaps=-1\n[window2] order: 0 1 2 3 4 6 7 8 9 10 5 11\n[window2] nodes=65 keys=85 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nwindow3          ret=1 dag 127 -> 35 minterms 3367/3367 swaps=-1\n[window3] order: 0 1 2 3 6 7 8 9 10 4 5 11\n[window3] nodes=35 keys=55 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nwindow4          ret=1 dag 127 -> 21 minterms 3367/3367 swaps=-1\n[window4] order: 0 1 2 6 7 8 3 9 4 10 5 11\n[window4] nodes=21 keys=41 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nwindow2_conv     ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[window2_conv] order: 0 6 1 7 2 8 3 9 4 10 5 11\n[window2_conv] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nwindow3_conv     ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[window3_conv] order: 6 0 1 7 8 2 3 9 10 4 5 11\n[window3_conv] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nwindow4_conv     ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[window4_conv] order: 0 6 1 7 2 8 3 9 4 10 5 11\n[window4_conv] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\ngroup_sift       ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[group_sift] order: 0 6 1 7 5 11 4 10 3 9 2 8\n[group_sift] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\ngroup_sift_conv  ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[group_sift_conv] order: 5 11 4 10 3 9 2 8 0 6 1 7\n[group_sift_conv] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nannealing        ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[annealing] order: 6 0 7 1 8 2 9 3 10 4 11 5\n[annealing] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\ngenetic          ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[genetic] order: 0 6 1 7 2 8 9 3 10 4 5 11\n[genetic] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nlinear           ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[linear] order: 6 0 7 1 8 2 9 3 10 4 11 5\n[linear] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nlinear_conv      ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[linear_conv] order: 0 6 1 7 2 8 9 3 10 4 5 11\n[linear_conv] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nlazy_sift        ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[lazy_sift] order: 6 0 1 7 2 8 9 3 10 4 11 5\n[lazy_sift] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nexact            ret=1 dag 127 -> 13 minterms 3367/3367 swaps=-1\n[exact] order: 2 8 3 9 0 6 1 7 4 10 5 11\n[exact] nodes=13 keys=33 dead=6 size=12 zsize=0 gc=1 reord=1\nCheckZeroRef=0 DebugCheck=0\nshuffle ret=1\n[shuffle] order: 0 6 1 7 2 8 3 9 4 10 5 11\ndag=13\nautodyn=1 method=4\nmy_hook(BDD, method=4) size=12 keys=50\nauto: dag=13 reorderings=1 hook_calls=1\n[auto] order: 11 5 0 6 1 7 2 8 9 3 10 4\n[auto] nodes=13 keys=35 dead=8 size=12 zsize=0 gc=2 reord=1\nautodyn=0\nCheckZeroRef=0 DebugCheck=0\n"
+  },
+  "t_zdd": {
+   "rc": 0,
+   "flt": "zdd vars=10\n[init] zorder: 0 1 2 3 4 5 6 7 8 9\nisop bdd(f): dag=6 minterms=23 paths=11 leaves=1\n0-001  1\n0-01-  1\n0-1-1  1\n10001  1\n1001-  1\n101-1  1\n11---  1\nzf: zdag=5 count=3 countd=3 minterm=3\n1010000000 1\n0000011000 1\n0000000010 1\n11--- 1\n--01- 1\n----1 1\nbddIsop(g): dag=3 minterms=16 paths=4 leaves=1\n0--1-  1\n1--0-  1\nzg: zdag=4 count=2 countd=2 minterm=2\n1000000100 1\n0100001000 1\nunion: zdag=7 count=5 countd=5 minterm=5\n1010000000 1\n1000000100 1\n0100001000 1\n0000011000 1\n0000000010 1\nintersect: zdag=0 count=0 countd=0 minterm=0\ndiff: zdag=5 count=3 countd=3 minterm=3\n1010000000 1\n0000011000 1\n0000000010 1\nproduct: zdag=9 count=4 countd=4 minterm=4\n1010000100 1\n1000000110 1\n0100011000 1\n0100001010 1\nunateproduct: zdag=13 count=6 countd=6 minterm=6\n1110001000 1\n1010000100 1\n1000011100 1\n1000000110 1\n0100011000 1\n0100001010 1\nweakdiv: zdag=0 count=0 countd=0 minterm=0\ndivide: zdag=0 count=0 countd=0 minterm=0\ncomplement: zdag=5 count=4 countd=4 minterm=4\n0100100001 1\n0100000101 1\n0001100001 1\n0001000101 1\nsubset1: zdag=1 count=1 countd=1 minterm=1\n0010000000 1\nsubset0: zdag=3 count=2 countd=2 minterm=2\n0000011000 1\n0000000010 1\nchange: zdag=7 count=3 countd=3 minterm=3\n1011000000 1\n0001011000 1\n0001000010 1\nite: zdag=0 count=0 countd=0 minterm=0\nbddFromCover: dag=6 minterms=23 paths=11 leaves=1\n0-001  1\n0-01-  1\n0-1-1  1\n10001  1\n1001-  1\n101-1  1\n11---  1\nportFromBdd(g): zdag=12 count=512 countd=512 minterm=512\n1--0------ 1\n0--1------ 1\nportToBdd: dag=3 minterms=16 paths=4 leaves=1\n0--1------  1\n1--0------  1\npaths of zf:\n0222202212  ----1\n0222211222  --01-\n1212222222  11---\n: 5 nodes 3 minterms\n1010000000 1\n0000011000 1\n0000000010 1\n\n[end] nodes=1 keys=34 dead=20 size=10 zsize=10 gc=0 reord=0\nCheckZeroRef=0 DebugCheck=0\n"
+  },
+  "t_zddreord": {
+   "rc": 0,
+   "flt": "pairs: zdag=24 count=32\n10101001 1\n10100110 1\n1010010- 1\n10100001 1\n10011010 1\n10010110 1\n1001010- 1\n10010010 1\n10000110 1\n1000010- 1\n01101010 1\n0110100- 1\n01100-01 1\n01011010 1\n0101100- 1\n01010-10 1\n01001010 1\n0100100- 1\n00101001 1\n00100-01 1\n00011010 1\n00010-10 1\n[before] zorder: 0 1 2 3 4 5 6 7\n[sift] zorder: 5 4 1 0 3 2 7 6\npairs after sift: zdag=15 count=32\n01010110 1\n01100101 1\n10010101 1\n100101-0 1\n10-00101 1\n10-001-0 1\n00010110 1\n00100101 1\n01011001 1\n010110-0 1\n01-01001 1\n01-010-0 1\n-0011010 1\n-0101001 1\n01010010 1\n01100001 1\n-0010010 1\n-0100001 1\n[symmsift] zorder: 1 0 4 5 3 2 6 7\nzdd nodes=24\nTotal Symmetric = 0\nTotal Groups = 0\nzddShuffleHeap=1\n[shuffle] zorder: 7 6 5 4 3 2 1 0\npairs after shuffle: zdag=24 count=32\n10010101 1\n01100101 1\n-0100101 1\n10000101 1\n01011001 1\n01101001 1\n-0101001 1\n01001001 1\n01100001 1\n-0100001 1\n01010110 1\n-0010110 1\n10-00110 1\n01011010 1\n-0011010 1\n01-01010 1\n01010010 1\n-0010010 1\n10010100 1\n10-00100 1\n01011000 1\n01-01000 1\n[group_sift] zorder: 7 6 5 4 3 2 1 0\npairs after group sift: zdag=24 count=32\n10010101 1\n01100101 1\n-0100101 1\n10000101 1\n01011001 1\n01101001 1\n-0101001 1\n01001001 1\n01100001 1\n-0100001 1\n01010110 1\n-0010110 1\n10-00110 1\n01011010 1\n-0011010 1\n01-01010 1\n01010010 1\n-0010010 1\n10010100 1\n10-00100 1\n01011000 1\n01-01000 1\n[sift_conv] zorder: 6 7 2 3 5 4 1 0\nzdd nodes=24 reorderings=4\nCheckZeroRef=0 DebugCheck=0\n"
+  }
+ }
+}
