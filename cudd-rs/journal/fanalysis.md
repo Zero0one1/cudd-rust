@@ -5,7 +5,7 @@ workflow design, task validation / definition of done, other), refresh stale num
 and the source docs, and update Summary, Ranking (2.12), Lessons (§5). Brief:
 `.temp/briefs/FANALYSIS.md`. Branch `trans-v2-fanalysis`. Documents only.
 
-Status: started.
+Status: done (revision committed on trans-v2-fanalysis; see the last entry).
 
 ## 2026-12-14 09:00 UTC
 - Read brief, COMMON.md, the draft (439 lines). Plan: gather 2025 evidence from origin/main (notes.txt,

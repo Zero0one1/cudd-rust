@@ -1,5 +1,5 @@
 > **DRAFT for author review.** Written by the ANALYSIS agent on 2026-12-14 (about 04:20-05:10 UTC) and
-> revised by the FANALYSIS agent on 2026-12-14 (about 09:00-10:00 UTC). The revision adds §4 "Causes by
+> revised by the FANALYSIS agent on 2026-12-14 (about 09:00-09:15 UTC). The revision adds §4 "Causes by
 > dimension" (agent harness, task design, workflow design, task validation, other), corrects §2.1, and
 > brings the 2026 numbers up to the end of the run (trans-v2 1f637f2, everything merged). Sources are the
 > repository history and documents only; nothing was built or re-run. Numbers marked *(quoted)* come from
