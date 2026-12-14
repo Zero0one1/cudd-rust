@@ -15,6 +15,7 @@ use std::os::raw::{c_char, c_int, c_void};
 
 use cudd::cudd::apa::apa_print_exponential;
 use cudd::mtr::{MtrArena, MtrNode};
+use cudd::util::CStringStream;
 use support_difftest::*;
 
 /// A pointer field after serialisation.
@@ -222,4 +223,103 @@ fn audit7_apa_exponential_carry_past_first_digit_matches_c() {
         }
     }
     eprintln!("apa exponential carry: {n} cases");
+}
+
+#[allow(non_camel_case_types)]
+type cstringstream = *mut c_void;
+
+extern "C" {
+    fn newStringStream() -> cstringstream;
+    fn deleteStringStream(ss: cstringstream);
+    fn clearStringStream(ss: cstringstream) -> c_int;
+    fn copyStringStream(ss: cstringstream) -> cstringstream;
+    fn resizeStringStream(ss: cstringstream, n: usize) -> c_int;
+    fn sizeStringStream(ss: cstringstream, n: *mut usize) -> c_int;
+    fn getStringStream(ss: cstringstream, i: usize, c: *mut c_char) -> c_int;
+    fn appendCharStringStream(ss: cstringstream, c: c_char) -> c_int;
+    fn appendStringStringStream(ss: cstringstream, s: *const c_char) -> c_int;
+    fn appendIntStringStream(ss: cstringstream, d: c_int) -> c_int;
+    fn putStringStream(ss: cstringstream, i: usize, c: c_char) -> c_int;
+    fn stringFromStringStream(ss: cstringstream) -> *mut c_char;
+}
+
+/// `cstringstream` (util/cstringstream.c) against the port on random
+/// operation sequences: shrinking and growing again, clear, embedded NUL
+/// bytes, copy and the C string. `resize` only grows up to `def`, the
+/// number of bytes ever written (C leaves the others uninitialised).
+#[test]
+fn audit7_cstringstream_matches_c() {
+    let mut rng = Rng::seeded(0xa7_55);
+    let mut steps = 0;
+    for _ in 0..scaled(300) {
+        // SAFETY: the C stream is used only here and deleted at the end.
+        unsafe {
+            let mut c = newStringStream();
+            let mut r = CStringStream::new();
+            let mut def = 0usize;
+            let mut log: Vec<u64> = Vec::new();
+            for _ in 0..rng.range(1, 40) {
+                let mut csize = 0usize;
+                sizeStringStream(c, &mut csize);
+                let k = rng.below(9);
+                log.push(k);
+                match k {
+                    0 | 1 => {
+                        let ch = b"ab\0z"[rng.below(4) as usize];
+                        assert_eq!(appendCharStringStream(c, ch as c_char), r.append_char(ch));
+                        def = def.max(csize + 1);
+                    }
+                    2 => {
+                        let s = ["", "x", "hello", "-12"][rng.below(4) as usize];
+                        let cs = std::ffi::CString::new(s).unwrap();
+                        assert_eq!(appendStringStringStream(c, cs.as_ptr()), r.append_string(s));
+                        def = def.max(csize + s.len());
+                    }
+                    3 => {
+                        let d = [0, -7, 123456, i32::MIN][rng.below(4) as usize];
+                        assert_eq!(appendIntStringStream(c, d), r.append_int(d));
+                        def = def.max(csize + d.to_string().len());
+                    }
+                    4 => {
+                        let n = rng.range(0, def as i64) as usize; // inclusive
+                        assert_eq!(resizeStringStream(c, n), r.resize(n));
+                    }
+                    5 => assert_eq!(clearStringStream(c), r.clear()),
+                    6 => {
+                        let i = rng.range(0, csize as i64 + 2) as usize;
+                        let ch = b"Q\0"[rng.below(2) as usize];
+                        assert_eq!(putStringStream(c, i, ch as c_char), r.put(i, ch));
+                    }
+                    7 => {
+                        let cc = copyStringStream(c);
+                        deleteStringStream(c);
+                        c = cc;
+                        r = r.copy();
+                        // strncpy defines exactly inUse bytes of the copy.
+                        def = csize;
+                    }
+                    _ => {
+                        let p = stringFromStringStream(c);
+                        let cstr = std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned();
+                        free(p as *mut c_void);
+                        assert_eq!(cstr, r.string());
+                    }
+                }
+                sizeStringStream(c, &mut csize);
+                assert_eq!(csize, r.size());
+                for i in 0..csize + 1 {
+                    let mut ch: c_char = 0;
+                    let ok = getStringStream(c, i, &mut ch);
+                    let rr = r.get(i);
+                    assert_eq!(ok == 0, rr.is_some());
+                    if let Some(b) = rr {
+                        assert_eq!(ch as u8, b, "byte {i} after ops {log:?} (def {def})");
+                    }
+                }
+                steps += 1;
+            }
+            deleteStringStream(c);
+        }
+    }
+    eprintln!("cstringstream: {steps} steps");
 }

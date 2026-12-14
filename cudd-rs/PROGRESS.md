@@ -1538,6 +1538,16 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   round-to-nearest-even, including long mantissas and subnormals (read.rs). Regression
   `difftest/tests/audit7_readers.rs` (random number tokens vs glibc `fscanf`, 3023 cases at the
   default scale; fails before the fix).
+- V-audit7 core-fix (`cstringstream`): C keeps `capacity` apart from `inUse`, so after a shrink
+  or `clearStringStream` growing again within the capacity brings the old bytes back; `copy`
+  uses `strncpy` (bytes after a NUL become 0); `stringFromStringStream` is a C string (ends at
+  the first NUL); `appendStringStringStream` uses `strlen`. The port's `Vec` zero-filled, cloned
+  and returned everything. Now `CStringStream` keeps the allocated bytes and an `in_use`
+  count (util/cstringstream.rs). CUDD itself only appends ASCII (`Cudd_FactoredFormString`), so
+  only direct users of `cudd::util::CStringStream` saw this. Bytes beyond the old capacity are
+  0 (uninitialised in C); non-UTF-8 bytes are replaced in the returned `String`. Regression
+  `audit7_cstringstream_matches_c` (support-difftest/tests/audit7_support.rs, fails before
+  the fix) and the unit test.
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
