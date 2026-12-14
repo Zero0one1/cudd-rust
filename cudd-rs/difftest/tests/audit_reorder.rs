@@ -354,3 +354,36 @@ fn termination_callback_at_every_poll() {
     }
     eprintln!("{} termination-callback runs compared", checked);
 }
+
+/// A group of two variables whose second variable does not exist yet:
+/// `ddFindNodeHiLo` gives a one-level range (lower == upper) and
+/// `ddReorderChildren` runs the method on it. Excluded: RANDOM, ANNEALING
+/// and GENETIC loop forever on one level in C and Rust alike (they draw
+/// two distinct positions); RANDOM_PIVOT swaps a level that does not exist
+/// (C undefined behaviour).
+#[test]
+fn one_level_partial_group() {
+    let hang = [R::Random, R::RandomPivot, R::Annealing, R::Genetic];
+    for m in ALL_METHODS.iter().copied().chain([R::Exact]).filter(|m| !hang.contains(m)) {
+        let (cret, cstate) = unsafe {
+            let dd = ffi::Cudd_Init(4, 0, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0);
+            let a = ffi::Cudd_bddAnd(dd, ffi::Cudd_bddIthVar(dd, 0), ffi::Cudd_bddIthVar(dd, 3));
+            ffi::Cudd_Ref(a);
+            let g = Cudd_MakeTreeNode(dd, 3, 2, 0);
+            assert!(!g.is_null());
+            let ret = c2::Cudd_ReduceHeap(dd, m as i32, 0);
+            let s = format!("keys={} perm3={}", ffi::Cudd_ReadKeys(dd), ffi::Cudd_ReadPerm(dd, 3));
+            ffi::Cudd_RecursiveDeref(dd, a);
+            ffi::Cudd_Quit(dd);
+            (ret, s)
+        };
+        let mut dd = cudd::DdManager::init(4, 0, 256, 262144, 0).unwrap();
+        let (x0, x3) = (dd.bdd_ith_var(0).unwrap(), dd.bdd_ith_var(3).unwrap());
+        let a = dd.bdd_and(x0, x3).unwrap();
+        dd.ref_(a);
+        assert!(dd.make_tree_node(3, 2, 0).is_some());
+        let rret = dd.reduce_heap(m, 0);
+        let rs = format!("keys={} perm3={}", dd.read_keys(), dd.read_perm(3));
+        assert_eq!((cret, cstate), (rret, rs), "{:?}", m);
+    }
+}
