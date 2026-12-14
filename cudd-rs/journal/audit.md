@@ -1,9 +1,8 @@
 # AUDIT journal (branch trans-v2-audit, worktree .temp/wt/audit)
 
-Status (top lines = where I am): review of core C files done; difftest
-`difftest/tests/audit_core.rs` written and passing except the hook test,
-which confirms divergence D1 (hook lists). Next: core-fix for D1, gates,
-then read PROGRESS.md "Deviations", document, V-audit row, final report.
+Status (top lines = where I am): DONE. Review, tests, core-fix b7bfb69
+(hook lists), PROGRESS.md V-audit row/deviations/log (90f30d9) committed;
+gates green. Only the final report to the manager remains.
 
 ## 2026-12-14T01:40Z  start of journal (work began earlier this session)
 
@@ -82,3 +81,6 @@ final report.
   swap OOM restore were not -> newly documented.
 - Gates: build/doc 0 warnings; workspace 72 suites / 339 tests; fresh salt
   424242 difftest 20 suites / 64 tests; random salts 1-5 x50 green.
+
+Correction: the previous entry's timestamp should read 2026-12-14T01:56Z
+(date -u), not 02:40Z.
