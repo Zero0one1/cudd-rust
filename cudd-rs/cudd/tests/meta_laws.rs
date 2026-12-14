@@ -217,6 +217,8 @@ struct Ctx {
     scale: usize,
     /// True once a linear transformation may have been applied.
     linear: bool,
+    /// True once a linear method has run (explicitly or automatically).
+    linear_used: bool,
     st: Stats,
 }
 
@@ -238,6 +240,7 @@ impl Ctx {
             seed,
             scale,
             linear,
+            linear_used: linear,
             st: Stats::default(),
         }
     }
@@ -267,6 +270,7 @@ impl Ctx {
                         return;
                     }
                 }
+                self.linear_used |= is_linear(m);
                 self.mgr.reduce_heap(m, 1).unwrap();
             }
         }
@@ -891,6 +895,7 @@ fn laws_reorder(c: &mut Ctx) {
     c.mgr.reduce_heap(m, 1).unwrap();
     if is_linear(m) {
         c.linear = true;
+        c.linear_used = true;
     }
     let lin = c.linear;
     let inv: Vec<i32> = (0..c.n as i32).map(|l| c.mgr.read_inv_perm(l)).collect();
@@ -1218,7 +1223,6 @@ struct Totals {
     gcs: u64,
     mid: u64,
     auto: u64,
-    open: u64,
 }
 
 fn run_seed(seed: u64, scale: usize, t: &mut Totals) {
@@ -1277,10 +1281,15 @@ fn run_seed(seed: u64, scale: usize, t: &mut Totals) {
         common::assert_invariants(&mut ca.mgr.manager());
         let sta = std::mem::take(&mut ca.st);
         let amgr = ca.mgr.clone();
+        let alin = ca.linear_used;
         drop(ca);
         let za = amgr.manager().check_zero_ref();
         if za != 0 {
-            t.failures.push(format!("seed {seed} cfg {cfg_name}: ADD manager check_zero_ref {za}"));
+            if alin {
+                *t.known.entry("CD-086").or_insert(0) += 1;
+            } else {
+                t.failures.push(format!("seed {seed} cfg {cfg_name}: ADD manager check_zero_ref {za}"));
+            }
         }
         for (k, v) in sta.checks {
             *t.checks.entry(k.to_string()).or_insert(0) += v;
@@ -1293,6 +1302,7 @@ fn run_seed(seed: u64, scale: usize, t: &mut Totals) {
         // Drop all DDs: no reference may remain.
         let st = std::mem::take(&mut c.st);
         let mgr = c.mgr.clone();
+        let lin = c.linear_used;
         drop(c);
         let zm = z.mgr.clone();
         drop(z);
@@ -1305,16 +1315,11 @@ fn run_seed(seed: u64, scale: usize, t: &mut Totals) {
         for (k, v) in st.known {
             *t.known.entry(k).or_insert(0) += v;
         }
-        if zr != 0 || zz != 0 {
-            // OPEN (unclassified, see journal/meta.md): a few nodes stay
-            // referenced after the quant/subst/approx families. Reported, and
-            // a failure only with META_STRICT_ZERO_REF=1, until classified.
-            let msg = format!("seed {seed} cfg {cfg_name}: check_zero_ref {zr} / zdd {zz}");
-            eprintln!("META OPEN: {msg}");
-            t.open += 1;
-            if std::env::var_os("META_STRICT_ZERO_REF").is_some() {
-                t.failures.push(msg);
-            }
+        if zr != 0 && lin && zz == 0 {
+            // CD-086: Cudd_CheckZeroRef miscounts after linear sifting (C too).
+            *t.known.entry("CD-086").or_insert(0) += 1;
+        } else if zr != 0 || zz != 0 {
+            t.failures.push(format!("seed {seed} cfg {cfg_name}: check_zero_ref {zr} / zdd {zz}"));
         }
         t.gcs += st.gcs;
         t.mid += st.mid_reorders;
@@ -1327,7 +1332,7 @@ fn meta_laws() {
     let first = env_u64("META_SEED", 1);
     let seeds = env_u64("META_SEEDS", 20);
     let scale = env_u64("META_SCALE", 1).max(1) as usize;
-    let mut t = Totals { checks: BTreeMap::new(), known: BTreeMap::new(), failures: Vec::new(), gcs: 0, mid: 0, auto: 0, open: 0 };
+    let mut t = Totals { checks: BTreeMap::new(), known: BTreeMap::new(), failures: Vec::new(), gcs: 0, mid: 0, auto: 0 };
     let budget = env_u64("META_SECONDS", 0);
     let start = std::time::Instant::now();
     let mut last = first;
@@ -1350,7 +1355,7 @@ fn meta_laws() {
         t.auto,
         start.elapsed().as_secs_f64()
     );
-    eprintln!("meta_laws: catalogued C defects hit (not failures): {:?}; open zero-ref reports: {}", t.known, t.open);
+    eprintln!("meta_laws: catalogued C defects hit (not failures): {:?}", t.known);
     if std::env::var_os("META_VERBOSE").is_some() {
         for (k, v) in &t.checks {
             eprintln!("  {k:40} {v}");
@@ -1358,5 +1363,6 @@ fn meta_laws() {
     }
     assert!(t.failures.is_empty(), "{} law failures, first: {:?}", t.failures.len(), &t.failures[..t.failures.len().min(10)]);
 }
+
 
 

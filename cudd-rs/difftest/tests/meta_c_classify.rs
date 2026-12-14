@@ -1,4 +1,13 @@
-//! V-meta classification: after linear sifting (`CUDD_REORDER_LINEAR`,
+//! V-meta classification of two findings of the metamorphic harness
+//! (`cudd/tests/meta_laws.rs`) against the C library.
+//!
+//! 1. `countminterm_bdd_pollutes_constants`: CD-004 (`Cudd_CountMinterm` leaves
+//!    constants made with epsilon 0 in the constant table) is triggered by
+//!    counting the minterms of a plain BDD too, not only of an ADD; afterwards
+//!    `Cudd_addConst(0.0)` (or an ADD operation whose result is 0, such as
+//!    negating twice) can return one of those constants instead of `DD_ZERO`.
+//!
+//! 2. `linear_sifting_eval_matches_c`: after linear sifting (`CUDD_REORDER_LINEAR`,
 //! `CUDD_REORDER_LINEAR_CONVERGE`), does `Cudd_Eval` of a BDD still give the
 //! value of the function it was built from? The metamorphic harness
 //! (`cudd/tests/meta_laws.rs`) found points where it does not, in the port. Here
@@ -24,6 +33,7 @@ type CNode = *mut ffi::DdNode;
 
 extern "C" {
     fn Cudd_ReduceHeap(dd: CMgr, heuristic: c_int, minsize: c_int) -> c_int;
+    fn Cudd_addConst(dd: CMgr, c: std::os::raw::c_double) -> CNode;
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {
@@ -238,10 +248,48 @@ fn linear_sifting_eval_matches_c() {
         }
     }
     eprintln!(
-        "meta_linear_c: {runs} reorderings, {points} points: Eval != formula in C {bad_c}, in Rust {bad_r}; C/Rust size differences {size_diff}, Eval differences {eval_diff}"
+        "meta_c_classify linear: {runs} reorderings, {points} points: Eval != formula in C {bad_c}, in Rust {bad_r}; C/Rust size differences {size_diff}, Eval differences {eval_diff}"
     );
     assert_eq!((size_diff, eval_diff), (0, 0), "C and the port differ");
     assert_eq!(bad_c, bad_r);
     // The C behaviour this test pins: linear sifting changes what Eval returns.
     assert!(bad_c > 0, "expected Eval mismatches after linear sifting (C behaviour)");
+}
+
+#[test]
+fn countminterm_bdd_pollutes_constants() {
+    let salt = env_u64("CUDD_DIFFTEST_SALT", 0);
+    let scale = env_u64("CUDD_DIFFTEST_SCALE", 1).max(1);
+    let (mut hit_c, mut hit_r, mut runs) = (0u64, 0u64, 0u64);
+    for seed in 0..40 * scale {
+        let mut rng = Rng(seed ^ salt.wrapping_mul(0x0F1E_2D3C_4B5A_6978) ^ 0x4004);
+        let n = 20 + rng.below(30);
+        let l = 8 + rng.below(16);
+        let toks = gen(&mut rng, n, l);
+        let mgr = Cudd::with_params(n as u32, 0, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0);
+        let rf = {
+            let mut dd = mgr.manager();
+            build_raw(&mut dd, &toks)
+        };
+        let rf = Bdd::from_referenced(&mgr, rf);
+        unsafe {
+            let dd = ffi::Cudd_Init(n as u32, 0, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0);
+            let cf = build_c(dd, &toks);
+            let cc = ffi::Cudd_CountMinterm(dd, cf, n as c_int);
+            let rc = rf.count_minterm(n as i32).unwrap();
+            assert_eq!(cc, rc, "seed {seed}: counts");
+            let c0 = Cudd_addConst(dd, 0.0);
+            let c_polluted = c0 != ffi::Cudd_ReadZero(dd);
+            let r_polluted = mgr.constant(0.0).unwrap() != mgr.add_zero();
+            assert_eq!(c_polluted, r_polluted, "seed {seed}: C and the port differ");
+            hit_c += c_polluted as u64;
+            hit_r += r_polluted as u64;
+            runs += 1;
+            ffi::Cudd_RecursiveDeref(dd, cf);
+            ffi::Cudd_Quit(dd);
+        }
+    }
+    eprintln!("meta_c_classify CD-004 on BDDs: {runs} runs, addConst(0.0) != ReadZero after CountMinterm: C {hit_c}, Rust {hit_r}");
+    assert_eq!(hit_c, hit_r);
+    assert!(hit_c > 0, "expected CD-004 to show on BDD counts (C behaviour)");
 }
