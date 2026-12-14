@@ -41,6 +41,12 @@ fn run(c: Vec<Check>, r: Vec<Check>) -> (Stats, Stats) {
     (run_checks(&cfg, &c), run_checks(&cfg, &r))
 }
 
+/// Whether the run uses the committed configuration (`Cfg::default()`, no `SPEC_*` override).
+fn committed_cfg() -> bool {
+    let (e, d) = (Cfg::from_env(), Cfg::default());
+    (e.seed, e.cases, e.nmax, e.nmax_slow) == (d.seed, d.cases, d.nmax, d.nmax_slow)
+}
+
 fn compare(cat: &str, c: &Stats, r: &Stats) {
     let fc: BTreeSet<&str> = c.failing().into_iter().collect();
     let fr: BTreeSet<&str> = r.failing().into_iter().collect();
@@ -53,11 +59,23 @@ fn compare(cat: &str, c: &Stats, r: &Stats) {
         }
     }
     // Documented differences of this category must still occur (keeps the list current).
+    // The documented C defects are input-dependent: e.g. the cuddZddGetCofactors2 dead-count
+    // defect behind zdd_divide (cuddZddFuncs.c:1437-1454, C_DEFECTS CD-061) only shows when a
+    // generated case makes the recursion revive a dead node, and at SPEC_SEED=702347 no
+    // zdd_divide case does, so C passes it too. Hence the "still occurs" check is made only
+    // with the committed configuration; with any other configuration the documented side may
+    // also pass, but the other side must still pass (the two sides failing the same item
+    // would otherwise go unnoticed).
+    let committed = committed_cfg();
     for (op, side, _) in DOCUMENTED_DIFFERENCES {
         if c.ops.contains_key(*op) {
-            let differs = if *side == "rust" { fr.contains(op) && !fc.contains(op) } else { fc.contains(op) && !fr.contains(op) };
+            let (doc_side_fails, other_fails) = if *side == "rust" { (fr.contains(op), fc.contains(op)) } else { (fc.contains(op), fr.contains(op)) };
+            let differs = if committed { doc_side_fails && !other_fails } else { !other_fails };
             if !differs {
-                bad.push(format!("{op}: documented as failing only on the {side} side, but that no longer holds; update DOCUMENTED_DIFFERENCES"));
+                bad.push(format!(
+                    "{op}: documented as failing only on the {side} side, but that no longer holds \
+                     ({side} fails: {doc_side_fails}, other side fails: {other_fails}); update DOCUMENTED_DIFFERENCES"
+                ));
             }
         }
     }
