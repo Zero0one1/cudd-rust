@@ -122,3 +122,15 @@ fn sink_state_file_nul_byte_is_accepted() {
     let args: Vec<String> = args.chain([data("sink_nul"), src_c_nanotrav("s27.blif")]).collect();
     run_case("sink_nul", &args);
 }
+
+/// `-sink <directory>`: C's `fopen` succeeds and `fscanf` returns `EOF` (the
+/// read fails with `EISDIR`), so the state is all don't cares (C reads an
+/// uninitialised character here; the reference binary agrees with the port).
+/// The port used to fail with "Unable to open" and "Maxflow computation
+/// failed.". Found independently by the AUDITN mflow sub-audit.
+#[test]
+fn sink_state_file_directory_reads_as_eof() {
+    let args = ["-p", "0", "-sink"].iter().map(|s| s.to_string());
+    let args: Vec<String> = args.chain([data(""), src_c_nanotrav("s27.blif")]).collect();
+    run_case("sink_dir", &args);
+}
