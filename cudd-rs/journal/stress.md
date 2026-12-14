@@ -96,3 +96,7 @@ The large-problem table is in PROGRESS.md under the Deviations/V-stress section:
   - `debug_assert!(dead == 0)` in window.rs.
   - The overflow panic in `cudd_reclaim` (refs.rs).
   - The reproducers expect these panics in debug builds.
+
+## 2026-12-14 01:41 UTC — finished
+
+All committed (last: 077dcd4 PROGRESS). Final report sent to the manager. Nothing pushed.
