@@ -24,8 +24,9 @@ rules, reference counting, errors, status and deviations.
 
 ```toml
 [dependencies]
-cudd-rs = "0.1"                                  # once published on crates.io
-# or, from a checkout of this repository:
+# Not on crates.io yet: use the git repository,
+cudd-rs = { git = "https://github.com/Zero0one1/cudd-rust", branch = "trans-v2" }
+# or a checkout of it:
 # cudd-rs = { path = "cudd-rs/cudd" }
 ```
 
@@ -126,6 +127,7 @@ result with `assert!`. Times are for the debug build (`cargo run`), excluding co
 
 | Example | Shows | Time |
 |---------|-------|------|
+| `quick_start` | the example of the root README: operators, `count_minterm`, `exist_abstract`, canonicity, `reduce_heap` | < 0.01 s |
 | `n_queens` | building a BDD with operators, automatic sifting, `count_minterm`, `pick_one_minterm` (`cargo run --release --example n_queens -- 10` for 10 queens) | 1.4 s |
 | `circuit_equiv` | equivalence of a ripple-carry and a carry-lookahead adder by node identity; a counterexample for a buggy adder | < 0.01 s |
 | `reorder_sift` | `reduce_heap(CUDD_REORDER_SIFT)` taking `x0 y0 \| .. \| x9 y9` from 2047 to 21 nodes, `read_perm`/`read_inv_perm`, `shuffle_heap` | 0.01 s |

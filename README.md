@@ -1,101 +1,209 @@
-# cudd-rust, `trans-v2`: a safe-Rust port of CUDD, tested against the C original (experiment)
+# cudd-rs: CUDD 3.0 in safe Rust, checked step by step against the C library
 
-> [!NOTE]
-> **This is an active experiment (started December 2026), not a released library.** It isn't on crates.io, the API may
-> still change, and verification work is ongoing. The `main` branch holds an earlier, **discontinued** 2025 attempt; see
-> "Relation to the 2025 attempt" below.
+An earlier attempt from 2025 was abandoned; see the [2025 attempt](../../tree/main).
 
-This branch contains **[`cudd-rs/`](cudd-rs/)**, a port of [CUDD 3.0](src_c/) (the Colorado University Decision Diagram
-package: BDDs, ADDs and ZDDs) to **safe Rust**. The library uses `#![forbid(unsafe_code)]` and has no dependencies. The
-experiment has two goals:
+**cudd-rs** is a function-by-function port of [CUDD 3.0](src_c/), the Colorado University Decision Diagram package
+(BDDs, ADDs, ZDDs, dynamic variable reordering, the C++ wrapper, dddmp storage and nanotrav), to **safe Rust**. It runs
+the same algorithms as C, so it builds the same graphs: the same node counts, the same variable orders after reordering
+and the same printed output. A separate C-ABI library lets existing `cudd.h` programs link against it.
 
-1. **A usable, pure safe-Rust CUDD.** It aims for full feature coverage, an API that maps one-to-one to the C API (plus an
-   RAII layer ported from CUDD's C++ wrapper), and speed comparable to C.
-2. **Exploring how to verify an AI-written translation.** We compare the Rust port against the original C implementation,
-   and both against a specification taken from CUDD's documentation.
+> [!IMPORTANT]
+> **Status: experimental, 0.x, not on crates.io.** The port and its verification were written by AI agents (Claude) in
+> December 2026. No human has reviewed the code yet. Read [Status, honestly](#status-honestly) before you depend on it.
 
-## What's here
+## Why a C CUDD user might care
 
-| Path | Contents |
-|---|---|
-| [`cudd-rs/`](cudd-rs/) | The Rust workspace. **Start with [`cudd-rs/README.md`](cudd-rs/README.md)** (quick start, API layers, C-name mapping). |
-| `cudd-rs/cudd/` | The library crate `cudd`: the C-style API (`cudd::cudd`), the object/RAII layer (`cudd::obj`), dddmp, and support (st, mtr, epd, util) |
-| `cudd-rs/difftest/`, `support-difftest/` | Lockstep differential tests against the C library through FFI |
-| `cudd-rs/spec/`, `spec-vs-c/` | An executable specification written from CUDD's documentation, checked against both C and Rust ([report](cudd-rs/spec/REPORT.md)) |
-| `cudd-rs/capi/` | A C-ABI library over the port (this crate contains the project's `unsafe` FFI code): CUDD's own `testextra`, `testobj` and `testmulti` and 7 project-written C programs run unchanged on it with the same output as on C (`testcudd`, `testdddmp` and `nanotrav` include CUDD's internal headers, so they are ported to Rust instead) |
-| `cudd-rs/nanotrav/`, `ctests/` | Ports of CUDD's `nanotrav` and test programs, compared against C's golden output |
-| `cudd-rs/verif/`, `verif-san/` | Kani bounded proofs of small pieces ([report](cudd-rs/verif/REPORT.md)); a sanitizer audit of the C code ([report](cudd-rs/verif-san/REPORT.md)) |
-| `cudd-rs/bench/` | Benchmarks against C ([results](cudd-rs/bench/RESULTS.md)) |
-| [`cudd-rs/DESIGN.md`](cudd-rs/DESIGN.md), [`cudd-rs/PROGRESS.md`](cudd-rs/PROGRESS.md) | Design decisions, per-package status, documented deviations from C, integration log |
-| [`review.md`](review.md) | A review of the discontinued 2025 attempt on `main` |
-| `src_c/` | The original CUDD 3.0 C sources, used as the reference (© Regents of the University of Colorado) |
-| `trans_rs/`, `plan/`, … | Left over from the 2025 attempt (see `main`). Not part of this experiment. |
+- **Memory safety.** The library crate has `#![forbid(unsafe_code)]` and no dependencies, so it has no undefined
+  behaviour: an out-of-range index panics instead of corrupting the heap. (Reference counting in the C-style layer is
+  still your job, as in C; the object layer does it for you.) The verification work also catalogued
+  [160 defects in CUDD 3.0.0 itself](#c-defects-found-along-the-way), heap overflows and use-after-free among them.
+- **Same algorithms, same numbers.** The computed-table usage, the terminal cases, the `reordered` retry loops, the
+  `Cudd_Random` sequence and the `util_qsort` tie order are all kept. Lockstep differential tests run random operation
+  sequences in C and in Rust side by side, and compare results, `Cudd_DagSize`, variable orders and the hard manager
+  counters (keys, dead nodes, GCs, peak nodes) after each step. Wherever C's behaviour is defined, the port is meant to
+  give C's results; the few exceptions (UB in C, answers that depend on C's cache addresses) are documented.
+- **Your C names still work.** Every function carries `#[doc(alias = "Cudd_bddAnd")]`, so you can type the C name into
+  the rustdoc search box. The rule is mechanical: drop `Cudd_` and use snake_case (`Cudd_bddAnd` is `bdd_and`).
+- **Two API layers.**
+  - `cudd::DdManager` / `DdNode` is the C API, with explicit `ref_` / `recursive_deref` as in C. `None` means C's `NULL`.
+  - `cudd::obj` (`Cudd`, `Bdd`, `Add`, `Zdd`) is ported from the C++ wrapper `cuddObj`. It counts references for you,
+    has operators (`&`, `|`, `^`, `!`, `<=`) and returns `Result` on failure.
+- **A drop-in `libcudd` for C programs.** The `cudd-capi` crate exports all 468 functions of `cudd.h`. CUDD's own
+  `testextra`, `testmulti` and `testobj` (C++), plus 7 project-written C programs, give the same output linked against it
+  as against C. [Exact limits below](#what-drop-in-means).
+- **Speed and memory.** On the project's 52 benchmark workloads the geometric mean of Rust/C wall time is **0.92**, and
+  peak memory is **40–45% lower** on every workload. These numbers were taken on a heavily loaded shared
+  machine (load average 38–67), so treat the geomean as about ±5% and single workloads as ±15%
+  ([bench/RESULTS.md](cudd-rs/bench/RESULTS.md)). The object layer costs nothing measurable (obj/C-style 1.00).
+- **dddmp and nanotrav come along.** dddmp files written by the port are byte-identical to C's (testdddmp: 7/7 scripts, 22
+  files). nanotrav matches C's golden output on all 13 configurations.
 
-## Approach
+## Quick start (Rust)
 
-- **Faithful port.** The port follows the C sources function by function. The same operations in the same variable order
-  produce the same graphs as C: identical node counts, variable orders after reordering, and printed output (apart from
-  address-dependent output such as node names in dumps, and cache statistics).
-  - Where C is well defined but buggy, the C-style layer usually **keeps C's behaviour**, and the deviation is documented.
-  - Deviations are made only for undefined behaviour, crashes, or corrupted internal accounting. The object layer may fix
-    C bugs.
-- **Verification from day one.** Every work package was gated on comparison against compiled C:
-  - lockstep differential tests on random operation sequences, comparing results and node counts strictly, and internal
-    counters strictly until C's address-dependent cache makes them diverge (then the live-node state; see
-    [`cudd-rs/VERIFICATION.md`](cudd-rs/VERIFICATION.md));
-  - truth-table oracles;
-  - golden outputs of CUDD's own test programs, where the package covers them.
-  - Gates are re-run with fresh random seeds by a separate integrator agent before anything is merged.
+The package is `cudd-rs` and the library name is `cudd`. It is not on crates.io yet, so use a git dependency:
 
-  Later verification studies added an executable specification derived from the documentation, sanitizers on the C
-  code, mutation testing, fault injection, stress regimes, line-by-line code audits, and Kani bounded proofs of small
-  pieces. This is extensive testing, not a proof of the whole port.
-- **Findings so far.**
-  - The verification work has found and fixed port bugs: 26 are fixed on this branch, and 5 more are fixed on branches
-    that were still waiting to be merged when this was written (VERIFICATION.md (c), state at 05:30 UTC). Several were rediscovered independently by
-    different methods. One was a heap overflow in the `unsafe` C-ABI layer that identical outputs had hidden and valgrind
-    found.
-  - It has also found many defects in the C CUDD sources themselves. The catalogue lists 150, and 138 of them are
-    verified by a standalone C reproducer. The 29 entries of the second round are summarised in the C_DEFECTS.md
-    addendum; their full entries are in `C_DEFECTS_R2.md` (branch `trans-v2-defects2`, being merged).
+```toml
+[dependencies]
+cudd-rs = { git = "https://github.com/Zero0one1/cudd-rust", branch = "trans-v2" }
+```
 
-  See [`cudd-rs/VERIFICATION.md`](cudd-rs/VERIFICATION.md) (methods, port bugs found, remaining gaps),
-  [`cudd-rs/C_DEFECTS.md`](cudd-rs/C_DEFECTS.md) (the C defect catalogue) and `cudd-rs/PROGRESS.md` (per-package
-  numbers).
-- **Performance.** Across the project's benchmark workloads, wall time is roughly on par with C or slightly faster,
-  and peak memory is about 40% lower, thanks to smaller nodes. See [`cudd-rs/bench/RESULTS.md`](cudd-rs/bench/RESULTS.md).
+```rust
+use cudd::obj::{Cudd, CuddError};
+use cudd::CUDD_REORDER_SIFT;
+
+fn main() -> Result<(), CuddError> {
+    let mgr = Cudd::new(); // Cudd_Init with default sizes
+    let x = (0..3).map(|i| mgr.bdd_var(i)).collect::<Result<Vec<_>, _>>()?; // Cudd_bddIthVar
+    let maj = &x[0] & &x[1] | &x[0] & &x[2] | &x[1] & &x[2]; // Cudd_bddAnd, Cudd_bddOr
+    assert_eq!(maj.count_minterm(3)?, 4.0); // Cudd_CountMinterm
+    let ex = maj.exist_abstract(&x[0])?; // Cudd_bddExistAbstract
+    assert!(ex == &x[1] | &x[2]); // canonical: same function, same node
+    mgr.reduce_heap(CUDD_REORDER_SIFT, 0)?; // Cudd_ReduceHeap
+    println!("majority: {} nodes", maj.node_count()); // Cudd_DagSize
+    Ok(()) // no Cudd_RecursiveDeref or Cudd_Quit: dropping does both
+}
+```
+
+This is [`cudd-rs/cudd/examples/quick_start.rs`](cudd-rs/cudd/examples/quick_start.rs): `cd cudd-rs && cargo run --example
+quick_start`. Twelve more examples (n-queens, circuit equivalence, reachability, ADD matrices, ZDD exact cover, dddmp
+round trips, the C-style API, ...) are listed in [cudd-rs/README.md](cudd-rs/README.md#examples). Rust 1.85 or newer.
+
+### From C names to Rust
+
+| C | C-style layer (`cudd::DdManager`) | Object layer (`cudd::obj`) |
+|---|---|---|
+| `Cudd_Init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0)` | `DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0)` | `Cudd::new()` |
+| `Cudd_bddIthVar(dd, i)` | `dd.bdd_ith_var(i)` | `mgr.bdd_var(i)?` |
+| `Cudd_bddAnd(dd, f, g)` | `dd.bdd_and(f, g)` | `&f & &g` |
+| `Cudd_Ref(f)` / `Cudd_RecursiveDeref(dd, f)` | `dd.ref_(f)` / `dd.recursive_deref(f)` | `f.clone()` / drop |
+| `NULL` plus `Cudd_ReadErrorCode(dd)` | `None` plus `dd.read_error_code()` | `Err(CuddError::TooManyNodes)`, ... |
+| `Cudd_ReduceHeap(dd, CUDD_REORDER_SIFT, 0)` | `dd.reduce_heap(CUDD_REORDER_SIFT, 0)` | `mgr.reduce_heap(CUDD_REORDER_SIFT, 0)?` |
+| `Cudd_DagSize(f)` | `dd.dag_size(f)` | `f.node_count()` |
+| `Dddmp_cuddBddStore(...)` | `cudd::dddmp::cudd_bdd_store(...)` | `f.store(path, &StoreOptions::default())?` |
+| `BDD::ExistAbstract` (C++) | `dd.bdd_exist_abstract(f, cube)` | `f.exist_abstract(&cube)?` |
+| `Cudd_Quit(dd)` | `dd.quit()` or drop | drop the last handle |
+
+### Using the C-ABI library from C
+
+```sh
+cd cudd-rs && cargo build --release -p cudd-capi     # target/release/libcudd_capi.a and .so
+cc prog.c -I../src_c/cudd target/release/libcudd_capi.a -lm -lpthread -ldl -o prog
+```
+
+Compile against CUDD's own `cudd.h` (here from `src_c/cudd/`) and link `libcudd_capi` instead of `libcudd`.
+
+<a id="what-drop-in-means"></a>**What drop-in means, and doesn't:**
+- It covers `cudd.h` only (468/468 functions). dddmp, mtr, st and util are not exported to C.
+- `DdNode *` values are encoded handles, not real pointers. Programs that include `cuddInt.h` and read node fields
+  (`cuddT`, `node->ref`, ...) cannot link unchanged. This is why nanotrav, testcudd and testdddmp were ported to Rust
+  instead (see `cudd-rs/nanotrav/` and `cudd-rs/ctests/`). The `Cudd_T` / `Cudd_E` / `Cudd_V` functions work.
+- User-defined `DD_AOP` / `DD_MAOP` apply operators, a user-defined `Cudd_PrioritySelect` function and more than 8
+  hooks per manager abort with a message. `Cudd_LdblCountMinterm` is x86-64 only.
+- This crate is the one place with `unsafe` (FFI). It is tested, not proven: output diffs plus valgrind on 8 programs
+  (8/8 clean). Valgrind once found a heap overflow here that identical outputs had hidden; it is fixed.
+- Speed: C programs relinked against it run at about C speed (the largest, nanotrav on `rcn25`, at 0.90× C's time
+  with 61% of its peak memory; [bench/RESULTS.md](cudd-rs/bench/RESULTS.md)).
+
+## Status, honestly
+
+**What is ported.** Every CUDD 3.0 package. By the API inventory (`cudd-rs/api/coverage.py`, which counts every C
+function including `static` helpers), 1,606 of 1,672 rows carry a Rust item with their C name: 100% of the core,
+reordering, ADD, ZDD and dddmp files, 96–98% of the BDD operations and approximation files (the rest are C memory or
+`st` callback helpers that owned Rust values replace), 130/139 of the support libraries, and 449/496 of the C++ wrapper
+(490 counting constructors and overloads rustdoc cannot alias). Per-package table and deviations:
+[cudd-rs/README.md](cudd-rs/README.md#status), [cudd-rs/PROGRESS.md](cudd-rs/PROGRESS.md).
+
+**How it is verified.** All details and their sources are in [cudd-rs/VERIFICATION.md](cudd-rs/VERIFICATION.md).
+- *Lockstep difftests vs libcudd*: every package, at the author's seeds and again at fresh seeds by an independent
+  integrator agent before merging (e.g. G1a about 730k steps per integrator salt, G2 103,800 reorderings over all 21
+  methods), all identical to C; plus 2,940 runs of the 31 C-comparison test binaries at 75 fresh salts.
+- *Executable spec* written from CUDD's documentation and run on both C and Rust: 432 function names, 127,997 cases. C
+  and Rust fail the same documented items, except 3 C bugs the port fixes.
+- *Golden outputs*: testcudd 319/319 lines (and identical to C for every reordering method), testextra 31/31, testobj
+  602/602, testdddmp 7/7, nanotrav 13/13; an application-level difftest of 13,753 random nanotrav and testcudd runs.
+- *Fuzzing and stress*: 4 seeded fuzzers (C-style API, obj layer, mutated input files, BLIF), 6 stress regimes (memory
+  pressure, reordering inside operations, timeouts, up to 5.4M peak nodes, hooks, threads), fault injection at every
+  allocation point of 60 operations (2,319 + 177 cases, C == Rust).
+- *Mutation testing*: round 1 killed 237 of 255 placeable mutants (the 18 survivors are equivalent); round 2 ran 78 of 250
+  new mutants and the new tests kill every non-equivalent one.
+- *Metamorphic laws*: 146 algebraic laws, about 467k checks under forced GC and reordering; no port bug.
+- *Code audits*: line-by-line C-vs-Rust reading; two independent passes over the core and the BDD operations, one over
+  everything else.
+- *Formal*: Kani proves 12 Rust-only harnesses for all inputs and 10 C ≡ Rust harnesses within bounds. Verus proves 287
+  verification conditions on token-identical copies of pure kernels (unique-table insertion, cache keys, `util_qsort`,
+  ITE/And/Xor terminal cases).
+- *Result*: these methods found 31 port bugs, and all are fixed
+  ([list](cudd-rs/VERIFICATION.md#c-port-bugs-found-by-verification)).
+
+**Limits and open work.**
+- **Written and verified by AI agents, no human code review yet.** One Claude manager session ran about 55 subagents
+  (porters, an independent integrator, verifiers and auditors) for about 14 hours, 2026-12-13 16:20 to 2026-12-14 06:33
+  UTC, with a later session for documentation and the defect reports ([EXPERIMENT.md](cudd-rs/EXPERIMENT.md),
+  [MANAGER.md](cudd-rs/MANAGER.md)). All agents are of one model family. Independence comes from different methods, fresh
+  seeds and C as the oracle, not from different reviewers.
+- **This is extensive testing, not a proof.** Canonicity, ITE correctness and GC safety are tested at manager level, not
+  proven. The uniqueness half of BDD canonicity is not proved.
+- **Equal to C is not correct.** Where C is well defined but wrong, the C-style layer keeps C's behaviour and documents
+  it; only the spec and the audits look for bugs that C and the port share.
+- **172 round-2 mutants were not run.** Mutation testing does not yet cover dddmp or approximation code.
+- **Known divergences come from C itself.** C's computed table hashes real addresses, so anything keyed on cache hits
+  (cache statistics, termination and time-limit polls, the reorder count of ADD compose under automatic reordering) varies
+  between C runs under ASLR. These are compared by live state, not counter by counter
+  ([VERIFICATION.md §b.1](cudd-rs/VERIFICATION.md#1-lockstep-differential-testing-against-libcudda)).
+- **Linear sifting** changes what variable indices mean, in C too. See the
+  [caveat](cudd-rs/README.md#caveat-linear-sifting-changes-what-the-variables-mean).
+- **The benchmarks were taken under load.** A quiet-machine re-run is pending.
+- **Not on crates.io; the API may still change (0.x).** Planned obj-layer changes (from [USABILITY.md](cudd-rs/USABILITY.md)):
+  `usize`/`bool` argument types, counting and ADD construction helpers, clearing the error code between calls.
+- **Smaller items**: dddmp CNF ids ≥ 2^30 are truncated (port only, low); a `Cudd` and its DDs are not `Send` (one
+  manager per thread, as in C); at most 2^28 nodes per manager.
+
+The follow-up list is in [cudd-rs/HANDOFF.md §3](cudd-rs/HANDOFF.md#3-follow-ups-not-started).
+
+## C defects found along the way
+
+A faithful port has to explain every mismatch with C, and the spec, sanitizers, fuzzers and audits looked at C too. The
+result is a catalogue of **160 defects in CUDD 3.0.0**, 154 of them verified with a standalone C reproducer: wrong
+results from computed-table keys that miss an argument, heap overflows, reference-count corruption, non-optimal "exact"
+reordering, and more ([cudd-rs/C_DEFECTS.md](cudd-rs/C_DEFECTS.md), with `C_DEFECTS_R2.md`; reproducers in
+`cudd-rs/c_defects/`). If you use CUDD from C, some of these may affect you today: of the 146 written up so far, 123 are
+still present on the current upstream line (cuddorg/cudd branch `4.0.0`, checked 2026-12-14) and 2 are fixed there
+(`cudd-rs/upstream_reports/UPSTREAM_STATUS.md`). Reports for the maintainers are being
+prepared and will go to [cuddorg/cudd](https://github.com/cuddorg/cudd); none has been sent yet.
 
 ## Building and testing
 
 ```sh
 cd cudd-rs
-cargo build --workspace            # Rust 1.85+
-cargo test -p cudd-rs              # library tests, about 1.5 minutes after compiling
-cargo test --workspace             # everything; the differential tests need the C library, see PROGRESS.md
+cargo build --workspace
+cargo test -p cudd-rs          # library, oracles, ported C tests, doc-tests; no C library needed
+cargo test --workspace         # also the differential tests against C (needs a C CUDD build)
+cargo doc -p cudd-rs --no-deps --open
 ```
 
-The differential tests link the reference C CUDD build (`libcudd.a`). How to build it and re-run the tests with other
-seeds is described in `cudd-rs/PROGRESS.md` ("Re-running the differential tests").
+The differential tests link a reference C CUDD (`$CUDD_C_PREFIX/lib/libcudd.a`); how to build it from `src_c/` and how to
+re-run with new seeds (`CUDD_DIFFTEST_SALT`, `CUDD_DIFFTEST_SCALE`) is in
+[cudd-rs/README.md](cudd-rs/README.md#building-and-testing).
 
-## How it was built
+## Repository map
 
-The port and its verification were produced by AI coding agents (Claude). A manager agent split the work into
-packages, ran porting and verification subagents in parallel on separate branches, and merged their work only after an
-independent integrator agent had re-run the gates. A human set the goals and decisions.
-- The manager's plan, timeline and lessons are in [`cudd-rs/MANAGER.md`](cudd-rs/MANAGER.md).
-- [`cudd-rs/EXPERIMENT.md`](cudd-rs/EXPERIMENT.md) is a short account of the agentic process: structure, timeline, budget,
-  what went wrong, and lessons.
-- A new-user usability study is in `cudd-rs/USABILITY.md`, on the branch `trans-v2-usable` (not yet merged).
-- Per-agent journals are in `cudd-rs/journal/`.
+| Path | Contents |
+|---|---|
+| [`cudd-rs/`](cudd-rs/) | The Rust workspace; technical README in [`cudd-rs/README.md`](cudd-rs/README.md) |
+| `cudd-rs/cudd/` | The library (package `cudd-rs`, crate `cudd`): C-style API, `obj` layer, dddmp, st/mtr/epd/util |
+| `cudd-rs/capi/` | `cudd-capi`, the C-ABI drop-in library (the only library crate with `unsafe`) |
+| `cudd-rs/difftest/`, `support-difftest/`, `spec/`, `spec-vs-c/` | Lockstep tests against C; the executable spec |
+| `cudd-rs/nanotrav/`, `ctests/` | nanotrav and CUDD's test programs, compared with C's golden output |
+| `cudd-rs/verif*/`, `appdiff/`, `bench/` | Mutation, Kani, Verus, sanitizer, coverage and sweep studies; app-level difftest; benchmarks |
+| `cudd-rs/c_defects/`, `C_DEFECTS*.md` | The C defect catalogue and its reproducers |
+| `cudd-rs/*.md`, `journal/`, `process/` | Design, status, verification, the agentic process, per-agent journals |
+| [`src_c/`](src_c/) | The CUDD 3.0.0 C sources used as the reference (from cuddorg/cudd 774ee84) |
+| `trans_rs/`, `plan/`, `review.md`, ... | The abandoned 2025 attempt and its [review](review.md); not part of this port |
 
-## Relation to the 2025 attempt
+## License and contact
 
-The [`main`](https://github.com/Zero0one1/cudd-rust/tree/main) branch holds a first attempt from November 2025. It was an unsupervised agent loop that
-translated CUDD over about a week. That attempt is **discontinued**: its core data structure was not canonical, several
-operations returned wrong results, and its own tests and self-reviews did not detect this.
-- [`review.md`](review.md) analyses what went wrong.
-- This branch is a fresh start and does not reuse that code.
+BSD-3-Clause, the license of CUDD. [LICENSE](LICENSE) carries both notices: the cudd-rust authors and the Regents of the
+University of Colorado. CUDD's original license is also in [`src_c/LICENSE`](src_c/LICENSE).
 
-## License
-
-BSD-3-Clause; see [LICENSE](LICENSE). CUDD's original license is kept in `src_c/LICENSE`.
+Found a bug, a divergence from C, or a doc error? Please open a
+[GitHub issue](https://github.com/Zero0one1/cudd-rust/issues). A C program or a seed that shows the problem helps most.
