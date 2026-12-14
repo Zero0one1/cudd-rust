@@ -113,12 +113,12 @@ where it shows the defect.
 | [CD-010](CD-010.md) | STILL PRESENT | repro: same output on 4.0.0 (plain) | yes |  |
 | [CD-011](CD-011.md) | STILL PRESENT | repro: same output on 4.0.0 (plain) | yes | tests/cuddTable.test.cpp:38-39 assert Cudd_Prime(1) == 1 and Cudd_Prime(2) == 3: our diff breaks them |
 | [CD-012](CD-012.md) | STILL PRESENT | repro: same output on 4.0.0 (plain) | yes |  |
-| [CD-013](CD-013.md) | FIXED UPSTREAM | 1052018 (PR #23, merged 2025-11-07); issue #25 | no (already fixed) | st_strhash now computes in unsigned and returns val % (unsigned) modulus, so the bin index cannot be negative; repro clean on 4.0.0 ASan/UBSan. Do not send. |
+| [CD-013](archive/CD-013.md) | FIXED UPSTREAM | 1052018 (PR #23, merged 2025-11-07); issue #25 | no (already fixed) | st_strhash now computes in unsigned and returns val % (unsigned) modulus, so the bin index cannot be negative; repro clean on 4.0.0 ASan/UBSan. Do not send. |
 | [CD-014](CD-014.md) | STILL PRESENT | partly fixed: 1052018 (PR #23: st_strhash, MarkCacheHash), 3a41765 (PR #49: array_hash); issue #25 = st_strhash part | partly (only the cuddBddCorr.c hunk) | repro clean on 4.0.0 UBSan (it covers only the 3 fixed functions); CorrelHash (cuddBddCorr.c:441-443) unchanged, source reading. Only the cuddBddCorr.c hunk of the diff still applies: rewrite the report for CorrelHash only. |
 | [CD-015](CD-015.md) | STILL PRESENT | repro: same output on 4.0.0 (ASan/UBSan) | yes |  |
 | [CD-016](CD-016.md) | STILL PRESENT | repro: same output on 4.0.0 (plain) | yes |  |
 | [CD-017](CD-017.md) | STILL PRESENT | repro: same output on 4.0.0 (ASan/UBSan) | yes | PR #61 / tests/mtrGroup.test.cpp:1317-1321 note that the path cannot be tested without the overflow; not fixed |
-| [CD-018](CD-018.md) | FIXED UPSTREAM | 2e83c1b (PR #61, merged 2025-11-28) | no (already fixed) | same fix (Mtr_FreeTree(root) before return NULL); LeakSanitizer clean on 4.0.0. Do not send: patch -F3 would insert a second Mtr_FreeTree (double free). |
+| [CD-018](archive/CD-018.md) | FIXED UPSTREAM | 2e83c1b (PR #61, merged 2025-11-28) | no (already fixed) | same fix (Mtr_FreeTree(root) before return NULL); LeakSanitizer clean on 4.0.0. Do not send: patch -F3 would insert a second Mtr_FreeTree (double free). |
 | [CD-019](CD-019.md) | STILL PRESENT | repro: same output on 4.0.0 (plain) | yes |  |
 | [CD-020](CD-020.md) | STILL PRESENT | repro: same output on 4.0.0 (plain) | yes |  |
 | [CD-021](CD-021.md) | STILL PRESENT | repro: same output on 4.0.0 (plain) | yes |  |
@@ -219,7 +219,7 @@ where it shows the defect.
 | [CD-118](CD-118.md) | STILL PRESENT | repro: same output with 4.0.0 nanotrav (ASan) | yes | nanotrav built by hand (see CD-117) |
 | [CD-119](CD-119.md) | STILL PRESENT | repro: same output with 4.0.0 nanotrav | yes | nanotrav built by hand (see CD-117) |
 | [CD-120](CD-120.md) | STILL PRESENT | source: ntr.c identical in 4.0.0 | yes | source-only report |
-| [CD-121](CD-121.md) | CHANGED | tests/legacy/cplusplus/test_obj.test.in and test.out identical to 3.0.0 | yes | the autotools test script is kept under tests/legacy/ but the 4.0.0 CMake build no longer runs it; low value now |
+| [CD-121](archive/CD-121.md) | CHANGED | tests/legacy/cplusplus/test_obj.test.in and test.out identical to 3.0.0 | yes | the autotools test script is kept under tests/legacy/ but the 4.0.0 CMake build no longer runs it; low value now |
 | [CD-122](CD-122.md) | CHANGED | dddmp/ removed from cuddorg/cudd 4.0.0 (still in 3.0.0 / main) | n/a (dddmp removed) | dddmp moved to the separate repository cuddorg/dddmp (fetched by nanotrav's CMake); not checked (outside the allowed access). Reproducer still fails on 3.0.0. |
 | [CD-123](CD-123.md) | STILL PRESENT | repro: same output on 4.0.0 (ASan/UBSan) | yes with patch(1) only (blank context lines lack the leading space; git apply rejects it, also on 3.0.0) |  |
 | [CD-124](CD-124.md) | CHANGED | dddmp/ removed from cuddorg/cudd 4.0.0 (still in 3.0.0 / main) | n/a (dddmp removed) | dddmp moved to the separate repository cuddorg/dddmp (fetched by nanotrav's CMake); not checked (outside the allowed access). Reproducer still fails on 3.0.0. |

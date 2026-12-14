@@ -30,18 +30,20 @@ RT-A/B/C/DDDMP (2026-12-14). Journals: `../journal/{upstream-*,plain-*,primer,up
   (CD-011, CD-128, CD-151) or choose the fix that keeps upstream's tests meaningful (CD-077, CD-087).
 
 ## Counts
-- **147 report files**, 127 for cuddorg/cudd and 20 for cuddorg/dddmp (CD-044-dddmp is the dddmp part of
-  CD-044). Not written (5): CD-042, CD-111, CD-148, CD-150 (not reproduced), CD-131 (duplicate of CD-130).
-- **On the current upstream:** 144 still present; CD-075 partly fixed (and the partial fix now crashes);
-  CD-013 and CD-018 fixed upstream and **not to be sent**. CD-014 covers only its unfixed `CorrelHash` part.
-- **Severity:** 16 high, 47 medium, 84 low (CD-013, fixed upstream, is one of the 16).
-- **Patch tested:** 126 yes, 9 documentation-only, 11 design decisions with options (CD-032, 047, 070, 077,
+- **144 reports to send**, 124 for cuddorg/cudd and 20 for cuddorg/dddmp (CD-044-dddmp is the dddmp part of
+  CD-044). Archived, not to be sent ([archive/](archive/)): CD-013 and CD-018 (fixed upstream), CD-121 (only a
+  legacy test script 4.0.0 no longer runs). Not written (5): CD-042, CD-111, CD-148, CD-150 (not reproduced),
+  CD-131 (duplicate of CD-130).
+- **On the current upstream:** 143 still present; CD-075 partly fixed (and the partial fix now crashes).
+  CD-014 covers only its unfixed `CorrelHash` part.
+- **Severity:** 15 high, 46 medium, 83 low (CD-135 lowered to low: it aborts only with assertions enabled).
+- **Patch tested:** 123 yes, 9 documentation-only, 11 design decisions with options (CD-032, 047, 070, 077,
   079, 086, 088, 094, 113, 129, 136), 1 without reproducer (CD-120: suite passes, nanotrav output unchanged).
 - Upstream already touched some of these without fixing them: tests dropped or weakened (CD-017, 025, 026,
   074, 151), C++ tests commented out (CD-113, 115, 116), an open partial PR (CD-056, PR #45), and dddmp issue
   #1, an open fuzzing report whose crashes include CD-107's sites.
 
-## High severity (15 to send)
+## High severity (15)
 CD-004, CD-029, CD-045, CD-046, CD-049, CD-050, CD-051, CD-061, CD-062, CD-063, CD-064, CD-075, CD-077,
 CD-095, CD-097: wrong results from computed-table keys that omit an argument (049, 050, 051), crashes and
 heap overflows (045, 046, 062, 064, and 075 on 4.0.0), reference-count / garbage-collection corruption (061,
@@ -57,12 +59,12 @@ heap overflows (045, 046, 062, 064, and 075 on 4.0.0), reference-count / garbage
 - Intended changes to reference outputs that 4.0.0 no longer compares: CD-004 (`tests/legacy/cudd/r7x8.1.out`),
   CD-030 (nanotrav `s641.out`).
 
-## Decisions for the reviewer
-- **Not to send?** CD-121 now concerns only a legacy test script that 4.0.0 no longer runs (manager's
-  suggestion: don't send). CD-135 aborts only in builds with assertions, and 4.0.0's default Release build has
-  none (suggestion: lower to low).
-- **Upstream test changes included:** CD-011 (`Cudd_Prime` tests require the current values), CD-128 and
-  CD-151 (tightened tests that fail on unpatched 4.0.0). Keep these hunks?
+## Decisions
+Taken by the repository owner on 2026-12-14: CD-121 archived; CD-135 lowered to low; the upstream test
+changes in CD-011 (`Cudd_Prime` tests require the current values), CD-128 and CD-151 (tightened tests that
+fail on unpatched 4.0.0) are kept; CD-107 goes as a comment on cuddorg/dddmp issue #1; one combined dddmp
+build/packaging report is to be written. Each report's own option (named first) stands for the items below;
+the maintainers may prefer another listed option.
 - **Code or documentation:** CD-007, 009, 032, 053, 070, 077, 079, 086, 088, 090, 094, 129.
 - **Semantics chosen by the patch:** CD-011, 022 (precision < 1), 028 (empty argument), 055 (NaN / out-of-range
   leaf counts as 0), 060 (NaN leaves share one node), 066 (empty divisor → `CUDD_INVALID_ARG`), 099 (unknown
@@ -71,11 +73,9 @@ heap overflows (045, 046, 062, 064, and 075 on 4.0.0), reference-count / garbage
   pre-GC hook still returns 0).
 - **Fix design:** CD-012, 024, 045, 047, 050 (internal signature change), 130 (exact only while groups stay
   contiguous), 136.
-- **How to send dddmp's CD-107:** as a comment on cuddorg/dddmp issue #1 (same crash, adds root cause and patch;
-  manager's suggestion) or as a separate report.
-- **Not yet written:** dddmp build/packaging problems (installs the `cuddTargets` export instead of
+- **Not yet written:** the combined dddmp build/packaging report (installs the `cuddTargets` export instead of
   `dddmpTargets`, needs cudd's uninstalled `cuddInt.h`, stale test expectations, unused `DDDMP_BUILD_TESTS`);
-  one combined report is suggested. New C defects CD-152..CD-163 (catalogued, not written up as reports).
+  new C defects CD-152..CD-163 (catalogued, not written up as reports).
 
 ## Index
 | Id | Title | Repo | Severity | On current upstream | Patch tested |
@@ -92,12 +92,10 @@ heap overflows (045, 046, 062, 064, and 075 on 4.0.0), reference-count / garbage
 | [CD-010](CD-010.md) | Cudd_PrintDebug and Cudd_PrintSummary print no statistics for the zero DD; the documentation does not mention it | cudd | low | present | n/a (docs) |
 | [CD-011](CD-011.md) | Cudd_Prime returns wrong values for p <= 2 and for large p (the trial-division bound wraps around) | cudd | low | present | yes |
 | [CD-012](CD-012.md) | With automatic reordering, operations return NULL without an error code while fewer than 10 nodes are live | cudd | medium | present | yes |
-| [CD-013](CD-013.md) | st_strhash returns a negative bin index for a string that hashes to INT_MIN | cudd | high | fixed upstream (not sent) | yes |
 | [CD-014](CD-014.md) | CorrelHash (Cudd_bddCorrelation) can return a negative bin index: `-val` overflows for INT_MIN | cudd | low | present | yes |
 | [CD-015](CD-015.md) | st_delete on a table with the reorder flag frees an entry that is still linked | cudd | low | present | yes |
 | [CD-016](CD-016.md) | Mtr_FindGroup dereferences NULL for a range after the last child | cudd | low | present | yes |
 | [CD-017](CD-017.md) | Mtr_ReadGroups overflows its 33-byte flag buffer | cudd | medium | present | yes |
-| [CD-018](CD-018.md) | Mtr_ReadGroups leaks the partial tree on an unknown flag letter | cudd | low | fixed upstream (not sent) | yes |
 | [CD-019](CD-019.md) | Mtr_MakeGroup accepts a group that partially overlaps a later sibling | cudd | low | present | yes |
 | [CD-020](CD-020.md) | EpdGetExponentDecimal and EpdGetString dereference NULL when the number is printed without an exponent | cudd | low | present | yes |
 | [CD-021](CD-021.md) | Cudd_EpdCountMinterm of the zero function returns a tiny non-zero number | cudd | low | present | yes |
@@ -199,7 +197,6 @@ heap overflows (045, 046, 062, 064, and 075 on 4.0.0), reference-count / garbage
 | [CD-118](CD-118.md) | nanotrav: Ntr_maximum01Flow writes neW[MAXLAYER], one past the end of its layer array | cudd | low | present | yes |
 | [CD-119](CD-119.md) | nanotrav crashes when an option value or the input network is missing from the command line | cudd | low | present | yes |
 | [CD-120](CD-120.md) | nanotrav: ntrPartCompare orders transition-relation parts by node address | cudd | low | present | no |
-| [CD-121](CD-121.md) | test_obj.test: invalid sed filter makes the C++ output comparison pass for any output | cudd | low | present | yes |
 | [CD-122](CD-122.md) | Dddmp load with DDDMP_VAR_MATCHPERMIDS into a manager with fewer variables writes invconvertids[-1] | dddmp | medium | present | yes |
 | [CD-123](CD-123.md) | Cudd_SubsetShortPaths / Cudd_SupersetShortPaths write past pathLengthArray when numVars is smaller than the support of f | cudd | low | present | yes |
 | [CD-124](CD-124.md) | dddmp loaders: an unknown `.mode` crashes the BDD loader; a long CNF clause overflows the clause buffer | dddmp | low | present | yes |
@@ -212,7 +209,7 @@ heap overflows (045, 046, 062, 064, and 075 on 4.0.0), reference-count / garbage
 | [CD-132](CD-132.md) | RANDOM, ANNEALING and GENETIC reordering loop forever on a group that has only one existing level; RANDOM_PIVOT swaps a non-existent level | cudd | medium | present | yes |
 | [CD-133](CD-133.md) | Exact reordering: getMatrix computes cols * rows in int, which overflows for 29 or more variables | cudd | low | present | yes |
 | [CD-134](CD-134.md) | Cudd_SetTree(dd, Cudd_ReadTree(dd)) frees the tree it then keeps (use after free); same in Cudd_SetZddTree | cudd | low | present | yes |
-| [CD-135](CD-135.md) | Cudd_EpdCountMinterm / Cudd_EpdPrintMinterm of an ADD with a zero (background) leaf abort in EpdMultiply | cudd | medium | present | yes |
+| [CD-135](CD-135.md) | Cudd_EpdCountMinterm / Cudd_EpdPrintMinterm of an ADD with a zero (background) leaf abort in EpdMultiply | cudd | low | present | yes |
 | [CD-136](CD-136.md) | After linear sifting, the isolated-projection-function count drifts during swaps; the DD_DEBUG assertion of ddPermuteWindow3/4 fails | cudd | low | present | design decision |
 | [CD-137](CD-137.md) | nanotrav: Ntr_getStateCube uses uninitialised state characters for an empty or short sink file | cudd | low | present | yes |
 | [CD-138](CD-138.md) | nanotrav: Bellman-Ford shortest paths stop one round early and report a spurious "Negative cycle" | cudd | low | present | yes |

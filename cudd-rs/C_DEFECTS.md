@@ -545,7 +545,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers.
 - **Actual (libcudd 3.0.0, 2026-12-14):** `st.c:926:30: runtime error: negation of -2147483648 cannot be represented in type 'int'`; `st_strhash("dOhCPJ", 11) = -2`; `AddressSanitizer: heap-buffer-overflow ... st.c:536 in st_insert`. **Correction (2026-12-14, upstream report):** ASan reports a READ of size 8, not a write: `FIND_ENTRY` reads `bins[-2]` and then follows the garbage pointer, which is where the SEGV of the plain build comes from.
 - **Port:** fixed in the port (`val.unsigned_abs() % modulus`, same value for every other string); pinned by `cudd/src/st/mod.rs::tests::strhash_int_min_is_in_range`
 - **Suggested fix:** Compute the hash in `unsigned int` and return `val % modulus`.
-- **Upstream report:** [upstream_reports/CD-013.md](upstream_reports/CD-013.md)
+- **Upstream report:** [upstream_reports/archive/CD-013.md](upstream_reports/archive/CD-013.md)
 
 <a id="cd-014"></a>
 
@@ -620,7 +620,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers.
 - **Actual (libcudd 3.0.0, 2026-12-14):** `LeakSanitizer: detected memory leaks`, 96 bytes in 2 allocations from `Mtr_InitTree` and `Mtr_MakeGroup`.
 - **Port:** fixed in the port (Rust frees the tree); pinned by `cudd/tests/support_mtr.rs::grouped_order_and_reorder` (`"0 4 X"` gives `None`)
 - **Suggested fix:** `Mtr_FreeTree(root); return(NULL);`
-- **Upstream report:** [upstream_reports/CD-018.md](upstream_reports/CD-018.md)
+- **Upstream report:** [upstream_reports/archive/CD-018.md](upstream_reports/archive/CD-018.md)
 
 <a id="cd-019"></a>
 
@@ -2192,7 +2192,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers.
 - **Actual (libcudd 3.0.0, 2026-12-14):** `sed: -e expression #5, char 17: unknown command: `/'`, `filtered sizes 0 0, diff status 0`.
 - **Port:** fixed in the port's test (intended filter applied); the Rust test applies the intended filter against the C binary's output: `cudd/tests/obj_testobj.rs::testobj_reproduces_cpp_output`.
 - **Suggested fix:** use `-e:s/[0-9][0-9]* ms//` and refresh test.out. With the fixed filter (upstream report): `multi.out` matches, `test.out` differs at line 82 because `ABDD::EpdPrintMinterm` (cuddObj.cc:3228-3241) prints no newline (refresh test.out, or add the newline: a decision for the maintainers); the reference build's test_obj.log has 4 sed errors.
-- **Upstream report:** [upstream_reports/CD-121.md](upstream_reports/CD-121.md)
+- **Upstream report:** [upstream_reports/archive/CD-121.md](upstream_reports/archive/CD-121.md)
 
 
 <a id="addendum"></a>
