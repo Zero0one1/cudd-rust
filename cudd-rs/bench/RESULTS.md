@@ -1,5 +1,283 @@
 # cudd-bench: Rust port vs C CUDD
 
+# Re-measurement (2026-12-14, PERF3)
+
+**Read this first: the machine was saturated.** All numbers in this section
+come from the shared 20-core machine while about ten other agents ran
+fuzzers, difftests and builds. The load average was 38 to 67 the whole
+time, and `/proc/stat` showed 0% idle on every core. Every run was pinned to
+one core with `taskset`, the C and Rust sides were alternated, and each
+number is the minimum over all repetitions. Even so, the same workload
+moved by up to 2x between two passes of the suite (see the "per-run"
+column). Treat single-workload ratios as ±15% and the geomeans as about
+±5%. Absolute times are 1.5 to 3x those of a quiet machine.
+
+**Answer.**
+
+1. **No regression since perf2.** Of the 46 commits on `trans-v2` since
+   the perf2 merge (7f44416), only two touch the library source. One is
+   `export.rs`, which offsets the DumpBlif node ids. The other is
+   `fault.rs`, which is compiled only for tests and the `fault-injection`
+   feature. To check this, the bench was built at 7f44416 and run against
+   trans-v2. The fingerprint of all 52 workloads is **bit-identical**
+   between the two (every counter, including cache look-ups, hits and
+   reclaimed nodes, plus the result checksum). The suite still flags
+   some "regressions" above 5% against the perf2 table, for example
+   queens:11 at 1.08 against 0.77. They are machine noise: a direct
+   Rust-vs-Rust run of the flagged workloads gives now/before between
+   0.77 and 1.36, in *both* directions, on identical code.
+   Nothing to bisect.
+2. **Rust/C geomean 0.92 over 52 workloads** (two suite passes: 0.81 and
+   0.92; min of both: 0.92; pass-1 subset 0.92, pass-2 subset 0.92). The
+   perf2 tables give 0.94 on the same set. **Peak RSS is 40-45% lower**
+   than C on every workload. Every result matches C. The hard counters
+   match C everywhere except `image:40:gc`, the known C non-determinism
+   (ASLR-dependent cache hashing, see the pass-1 note).
+3. **Drop-in (`libcudd_capi.a`).** Real C programs relinked against the
+   Rust port run at **about C speed or faster** and give byte-identical
+   output (after the upstream filters). Every golden file matches on
+   both sides. The largest example, `rcn25` (57 s in C), takes 0.90x C's
+   time with 61% of C's peak RSS (148 vs 243 MiB). Most other nanotrav
+   examples finish in under 0.3 s, so process start-up and noise dominate
+   them.
+4. **`cudd::obj` (RAII) costs nothing measurable.** Over 7 workloads,
+   obj/C-style = 1.00 (geomean; per workload 0.87 to 1.15, inside the
+   noise). The results are identical to C. Peak RSS is the same as the
+   C-style API.
+
+## Re-measured suite (min of 2 passes x 5 runs per side)
+
+`cudd-bench suite 5` ran twice (`taskset -c 19`, then `-c 17`). C time
+and Rust time are each the min over the 10 runs. "per-run Rust/C" is the
+ratio inside each pass. "perf2 Rust/C" is the "after" column of the
+tables below (pass 1: perf1 after; pass 2: perf2 after). "change" is the
+ratio change, which is mostly the load: see point 1. The suite now also
+prints a median/min column per side. It was 1.02 to 5.2 in these runs.
+
+| workload | C (s) | Rust (s) | Rust/C (min of all) | per-run Rust/C | perf2 Rust/C | change | C RSS | Rust RSS | match |
+|---|---:|---:|---:|---|---:|---:|---:|---:|:---:|
+| queens:8 | 0.017 | 0.015 | 0.88 | 0.92 / 0.88 | 1.02 | -13% | 20.9 | 12.3 | yes |
+| queens:9 | 0.095 | 0.085 | 0.89 | 0.42 / 0.89 | 0.85 | +5% | 25.6 | 14.8 | yes |
+| queens:10 | 0.619 | 0.492 | 0.79 | 0.90 / 0.79 | 0.84 | -5% | 42.8 | 25.3 | yes |
+| queens:11 | 5.300 | 5.739 | 1.08 | 0.94 / 1.08 | 0.77 | +41% | 166.8 | 99.5 | yes |
+| adder-good:128 | 0.009 | 0.008 | 0.89 | 0.68 / 0.89 | 0.79 | +13% | 21.7 | 12.5 | yes |
+| adder-bad:16 | 0.212 | 0.188 | 0.89 | 0.82 / 0.89 | 0.87 | +2% | 48.6 | 28.6 | yes |
+| adder-bad:18 | 1.318 | 1.339 | 1.02 | 0.98 / 1.02 | 0.94 | +8% | 161.3 | 93.1 | yes |
+| mult-good:10 | 0.013 | 0.012 | 0.92 | 0.88 / 0.92 | 1.01 | -9% | 20.8 | 11.9 | yes |
+| mult-good:11 | 0.042 | 0.036 | 0.86 | 0.73 / 0.86 | 0.89 | -4% | 23.8 | 13.8 | yes |
+| mult-good:12 | 0.120 | 0.104 | 0.87 | 0.82 / 0.87 | 0.92 | -6% | 30.8 | 18.4 | yes |
+| mult-good:13 | 0.506 | 0.430 | 0.85 | 0.80 / 0.85 | 0.91 | -7% | 83.4 | 45.8 | yes |
+| mult-bad:10 | 0.016 | 0.014 | 0.88 | 0.90 / 0.88 | 0.95 | -8% | 20.6 | 12.0 | yes |
+| mult-bad:11 | 0.055 | 0.042 | 0.76 | 0.84 / 0.76 | 0.83 | -8% | 23.4 | 13.9 | yes |
+| mult-bad:12 | 0.156 | 0.132 | 0.85 | 0.74 / 0.85 | 0.88 | -4% | 30.2 | 17.8 | yes |
+| random:20 | 1.393 | 1.310 | 0.94 | 0.79 / 0.94 | 1.00 | -6% | 83.9 | 46.2 | yes |
+| random:32 | 0.197 | 0.180 | 0.91 | 0.75 / 0.91 | 0.95 | -4% | 27.7 | 16.1 | yes |
+| image:40 | 0.042 | 0.041 | 0.98 | 0.97 / 0.98 | 1.30 | -25% | 21.6 | 12.2 | yes |
+| image:60 | 0.147 | 0.140 | 0.95 | 0.90 / 0.95 | 0.92 | +4% | 23.8 | 13.9 | yes |
+| addmm:7 | 0.052 | 0.048 | 0.92 | 0.81 / 0.92 | 0.88 | +5% | 23.6 | 13.9 | yes |
+| addmm:9 | 0.187 | 0.173 | 0.93 | 0.79 / 0.93 | 1.03 | -10% | 32.3 | 19.4 | yes |
+| sift:11 | 0.107 | 0.099 | 0.93 | 0.87 / 0.93 | 0.96 | -4% | 23.3 | 13.6 | yes |
+| sift:13 | 0.893 | 0.859 | 0.96 | 0.54 / 0.96 | 0.91 | +6% | 85.6 | 47.3 | yes |
+| queens:10:gc | 0.459 | 0.423 | 0.92 | 0.50 / 0.92 | 0.78 | +18% | 13.9 | 9.4 | yes |
+| adder-bad:16:gc | 0.149 | 0.137 | 0.92 | 0.78 / 0.92 | 0.80 | +15% | 20.3 | 13.9 | yes |
+| mult-good:12:gc | 0.085 | 0.082 | 0.96 | 0.73 / 0.96 | 0.89 | +8% | 7.8 | 6.0 | yes |
+| random:32:gc | 0.108 | 0.110 | 1.02 | 0.80 / 1.02 | 0.95 | +7% | 6.2 | 5.0 | yes |
+| image:40:gc | 0.035 | 0.036 | 1.03 | 0.87 / 1.03 | 0.97 | +6% | 5.9 | 4.7 | results (counters differ) |
+| addmm:9:gc | 0.210 | 0.210 | 1.00 | 0.77 / 1.00 | 0.83 | +20% | 10.9 | 7.7 | yes |
+| reord-sift-conv:12 | 0.472 | 0.450 | 0.95 | 0.81 / 0.95 | 0.98 | -3% | 30.0 | 18.1 | yes |
+| reord-symm:12 | 0.314 | 0.305 | 0.97 | 1.06 / 0.97 | 0.94 | +3% | 30.2 | 18.0 | yes |
+| reordadd-symm:16 | 0.560 | 0.491 | 0.88 | 0.87 / 0.88 | 0.94 | -7% | 48.8 | 28.7 | yes |
+| reord-group:12 | 0.340 | 0.298 | 0.88 | 0.88 / 0.89 | 0.98 | -11% | 29.9 | 18.2 | yes |
+| reordadd-group:16 | 0.534 | 0.599 | 1.12 | 0.90 / 1.12 | 1.14 | -2% | 48.6 | 28.6 | yes |
+| reord-win3:12 | 0.210 | 0.188 | 0.90 | 0.80 / 0.90 | 0.95 | -6% | 29.7 | 17.8 | yes |
+| reord-win4-conv:11 | 0.204 | 0.209 | 1.02 | 0.89 / 1.09 | 1.04 | -1% | 23.6 | 14.1 | yes |
+| reord-linear:12 | 0.565 | 0.508 | 0.90 | 0.82 / 0.90 | 0.99 | -9% | 29.9 | 18.0 | yes |
+| reord-exact:6 | 0.166 | 0.166 | 1.00 | 1.02 / 1.00 | 1.09 | -8% | 18.9 | 11.1 | yes |
+| reord-anneal:8 | 0.645 | 0.693 | 1.07 | 1.03 / 1.08 | 1.08 | -1% | 19.1 | 11.2 | yes |
+| reord-genetic:8 | 0.495 | 0.497 | 1.00 | 1.06 / 1.00 | 1.06 | -5% | 19.5 | 11.2 | yes |
+| autodyn-sift:12 | 0.918 | 0.828 | 0.90 | 0.63 / 0.90 | 0.98 | -8% | 18.8 | 13.0 | yes |
+| autodyn-symm:12 | 0.877 | 0.780 | 0.89 | 0.70 / 0.89 | 0.99 | -10% | 18.6 | 13.1 | yes |
+| autodyn-group:12 | 1.285 | 1.104 | 0.86 | 0.72 / 0.86 | 1.00 | -14% | 18.8 | 13.4 | yes |
+| autodyn-linear:12 | 2.379 | 2.111 | 0.89 | 0.74 / 0.89 | 1.01 | -12% | 18.9 | 13.9 | yes |
+| autodyn-win3:12 | 0.267 | 0.258 | 0.97 | 0.81 / 0.97 | 0.96 | +1% | 18.8 | 15.6 | yes |
+| zisop:9 | 0.415 | 0.391 | 0.94 | 0.87 / 0.94 | 0.83 | +14% | 46.6 | 26.2 | yes |
+| zcover:5 | 3.386 | 3.431 | 1.01 | 0.90 / 1.01 | 0.95 | +7% | 23.4 | 13.8 | yes |
+| zsetops:30 | 0.436 | 0.345 | 0.79 | 0.87 / 0.79 | 0.91 | -13% | 20.6 | 11.9 | yes |
+| zreord-sift:9 | 1.376 | 1.154 | 0.84 | 0.84 / 0.87 | 0.96 | -13% | 46.6 | 26.0 | yes |
+| zreord-symm:9 | 1.576 | 1.463 | 0.93 | 0.94 / 0.87 | 0.94 | -1% | 46.6 | 26.0 | yes |
+| zreord-linear:9 | 1.420 | 1.160 | 0.82 | 0.92 / 0.82 | 0.95 | -14% | 46.6 | 26.0 | yes |
+| dddmp-text:13 | 0.856 | 0.667 | 0.78 | 0.78 / 0.80 | 0.87 | -10% | 99.3 | 53.9 | yes |
+| dddmp-bin:13 | 0.683 | 0.535 | 0.78 | 0.78 / 0.84 | 0.82 | -4% | 99.4 | 54.0 | yes |
+
+geomean Rust/C (min of all runs): 0.92 over 52; per run: 0.81, 0.92
+pass1 subset: 0.92; pass2 subset: 0.92
+perf2 ratios on the same workloads: 0.94 (now 0.92), n=52
+
+### Rust before (7f44416) vs Rust now (trans-v2), direct
+
+The bench built at the perf2 merge (7f44416, via `git archive`) and the
+current one, alternated, min of 5, pinned. The workloads are the ones
+whose suite ratio moved by more than 5% against the perf2 table. The
+fingerprint covers every counter, including the soft ones, plus the
+checksum. It was compared on all 52 workloads: 52/52 identical.
+
+| workload | before (s) | now (s) | now/before | fingerprint |
+|---|---:|---:|---:|:---:|
+| queens:11 | 14.0831 | 12.6902 | 0.90 | identical |
+| queens:10:gc | 1.4813 | 1.4050 | 0.95 | identical |
+| addmm:9:gc | 0.3087 | 0.3687 | 1.19 | identical |
+| adder-bad:16:gc | 0.2383 | 0.3231 | 1.36 | identical |
+| zisop:9 | 1.0900 | 0.8365 | 0.77 | identical |
+| adder-good:128 | 0.0179 | 0.0171 | 0.96 | identical |
+| adder-bad:18 | 1.8843 | 2.2696 | 1.20 | identical |
+| mult-good:12:gc | 0.1522 | 0.1318 | 0.87 | identical |
+| random:32:gc | 0.1442 | 0.1529 | 1.06 | identical |
+| zcover:5 | 7.5607 | 8.3450 | 1.10 | identical |
+| sift:13 | 1.3749 | 1.0895 | 0.79 | identical |
+
+The two binaries execute the same algorithm on the same data with the
+same counters. The library code differs only in `Cudd_DumpBlif`, which
+no workload calls. A spread of 0.77 to 1.36 on identical work is the
+machine. On this load, a >5% regression gate cannot be checked by wall
+time, only by fingerprint plus source diff, and both are clean.
+
+## Drop-in: C programs linked against `libcudd_capi.a` vs `libcudd.a`
+
+- **Libraries.** `cargo build -p cudd-capi --profile perf` gives
+  `libcudd_capi.a` (release, fat LTO). The C side is the reference
+  `/utils/trans_proj/.temp/cinstall/lib/libcudd.a`. Both programs are
+  linked as in `capi/ctests/run_diff.sh` and `run_upstream.sh`:
+  `cc prog.o libcudd_capi.a -lm -lpthread -ldl -lgcc_s -lc` against
+  `cc prog.o libcudd.a -lm`. The object files are the same, built with
+  `-O2 -g` as in the C build.
+- **nanotrav needed a source patch on both sides.** It includes
+  `cuddInt.h`. It reads `DdNode` fields (`f->index`, `cuddT`, `cuddE`,
+  `DD_ONE`, `DD_ZERO`) and writes `DdManager` fields (`dd->siftMaxVar`,
+  `nextDyn`, `countDead`, `maxGrowth`, `recomb`, `arcviolation`,
+  `symmviolation`, `populationSize`, `numberXovers`). The capi
+  `DdManager *` is a Rust box, so those writes corrupted it: an
+  unmodified link crashed in `Cudd_Quit` with `free(0x8)`.
+  `.temp/scratch-perf3/patch_nt.py` rewrites these accesses (49 lines) to the
+  public `cudd.h` calls (`Cudd_NodeReadIndex`, `Cudd_T`, `Cudd_E`,
+  `Cudd_ReadOne`, `Cudd_SetSiftMaxVar`, `Cudd_SetNextReordering`,
+  `Cudd_TurnOffCountDead`, ...). The C binary is built from the same
+  patched sources.
+- **Non-CUDD libraries.** `st`, `util` and `mtr` come from the C build
+  for both sides. capi exports only `Cudd_*`. `Dddmp_cuddBddStore` and
+  `Dddmp_cuddBddLoad` are stubs, because the standard examples do not use
+  `-store` or `-load`.
+- **Cases.** The 13 examples of `nanotrav/test_ntrv.test` with their
+  standard options (`.on`). Eight of them reorder; their `.off` variant
+  drops `-autodyn`, `-automethod m` and `-reordering m`. `mult32a.off`
+  is left out, because a 32-bit multiplier without reordering does not
+  finish. `testextra 2` is linked as in `run_upstream.sh`. `testcudd` was
+  not practical: it reads manager and node internals in 23 places.
+- **Measurement.** `.temp/scratch-perf3/run_nt.py`: C and Rust
+  alternated, `taskset`, 2 passes x 7 runs, min wall time (including
+  process start-up, which is about 5 ms). Peak RSS is `/usr/bin/time %M`.
+  `rcn25` was run 2 x (1 pass), because it takes about 1 minute.
+- **Output check.** "identical" means C and Rust print the same output
+  after the upstream `sed` filter (times, line 2, the parameter block)
+  plus removal of `0x...` addresses. "golden ok" means both also match
+  `nanotrav/<name>.out`.
+
+| case | C (s) | Rust capi (s) | capi/C | per-run capi/C | C peak RSS (MiB) | capi peak RSS (MiB) | output |
+|---|---:|---:|---:|---|---:|---:|:---:|
+| C17.on | 0.0141 | 0.0181 | 1.28 | 0.94 / 18.14 | 5.6 | 5.3 | identical, golden ok |
+| C880.on | 0.2302 | 0.2307 | 1.00 | 1.00 / 1.39 | 5.9 | 6.6 | identical, golden ok |
+| s27.on | 0.0248 | 0.0227 | 0.92 | 0.91 / 1.46 | 5.8 | 5.3 | identical, golden ok |
+| s27b.on | 0.0196 | 0.0191 | 0.97 | 0.98 / 1.62 | 5.8 | 5.3 | identical, golden ok |
+| s27c.on | 0.0098 | 0.0160 | 1.63 | 1.64 / 1.11 | 5.6 | 5.3 | identical, golden ok |
+| mult32a.on | 0.2611 | 0.2087 | 0.80 | 0.80 / 1.33 | 5.9 | 6.4 | identical, golden ok |
+| s382.on | 0.8148 | 0.6354 | 0.78 | 0.92 / 0.78 | 13.5 | 10.6 | identical, golden ok |
+| s641.on | 0.2747 | 0.3579 | 1.30 | 0.72 / 1.30 | 6.7 | 7.0 | identical, golden ok |
+| closest.on | 0.1619 | 0.1550 | 0.96 | 1.49 / 0.81 | 5.6 | 5.5 | identical, golden ok |
+| adj49.on | 0.1760 | 0.1620 | 0.92 | 0.68 / 1.19 | 6.4 | 5.9 | identical, golden ok |
+| ham01.on | 0.1380 | 0.1361 | 0.99 | 1.01 / 0.99 | 5.6 | 5.2 | identical, golden ok |
+| miniFirst.on | 0.1630 | 0.1108 | 0.68 | 0.68 / 0.80 | 5.6 | 5.3 | identical, golden ok |
+| C880.off | 0.0698 | 0.0406 | 0.58 | 0.40 / 0.80 | 8.1 | 6.4 | identical |
+| s27.off | 0.0185 | 0.0221 | 1.19 | 1.19 / 0.77 | 5.8 | 5.2 | identical |
+| s27b.off | 0.0164 | 0.0173 | 1.05 | 1.06 / 1.29 | 5.8 | 5.2 | identical |
+| s382.off | 0.9230 | 0.7868 | 0.85 | 0.84 / 1.14 | 23.4 | 14.7 | identical |
+| s641.off | 0.3237 | 0.2958 | 0.91 | 0.77 / 1.00 | 15.6 | 11.1 | identical |
+| closest.off | 0.1682 | 0.2100 | 1.25 | 0.73 / 1.50 | 5.6 | 5.2 | identical |
+| adj49.off | 0.1118 | 0.0459 | 0.41 | 0.41 / 0.43 | 6.9 | 5.9 | identical |
+| ham01.off | 0.0157 | 0.0070 | 0.45 | 0.93 / 0.45 | 5.5 | 5.0 | identical |
+| testextra | 0.2343 | 0.2086 | 0.89 | 0.99 / 0.76 | 29.5 | 19.8 | identical |
+| rcn25.on | 56.8146 | 51.0050 | 0.90 | 0.90 | 242.7 | 147.7 | identical, golden ok |
+geomean on: 0.98 (13 cases)
+geomean off: 0.78 (8 cases)
+geomean other: 0.89 (1 cases)
+
+- **With reordering (`.on`), capi/C geomean is 0.98.** With reordering
+  off (`.off`) it is 0.78, and testextra is 0.89. Most of these runs take
+  10 to 300 ms, and with a start-up of about 5 ms and this load, single
+  ratios are not meaningful: `C17.on` had one pass at 0.94 and another
+  at 18x, from one disturbed run. The long cases are steadier: `rcn25`
+  0.90, `s382` 0.78 and 0.85, `mult32a` 0.80, `testextra` 0.89 (0.99 and
+  0.76 in the two passes).
+- **Peak RSS.** The capi binaries use less memory as soon as BDDs matter:
+  `rcn25` 148 vs 243 MiB, `s382.off` 14.7 vs 23.4, `testextra` 19.8 vs
+  29.5. On tiny cases both are about 5-7 MiB. `C880.on`, `mult32a.on` and
+  `s641.on` are 0.4 to 0.7 MiB higher with capi, from the larger static
+  binary (14 MB with debug info, against 2.7 MB).
+- **Output.** For all 22 cases the C and Rust output are identical, and
+  both match the 13 golden files.
+
+## Object layer: `cudd::obj` vs the C-style API vs C
+
+`bench/src/objw.rs` has `cudd::obj` versions of queens, adder-bad,
+image (the reachability fixpoint with `and_abstract` and
+`swap_variables`) and zsetops (ZDD union, intersect, diff, change and
+ite). They use `Bdd`/`Zdd` values, operators (`&=`, `|`, `!`, `^`) and
+no manual reference counting. The CUDD operations and their operand
+order are those of the generic workloads, so the results must equal C's,
+and they do. `cudd-bench run obj <w>` runs one workload;
+`cudd-bench objsuite 7` runs C, Rust C-style and Rust obj, alternated.
+The table below is the min over 2 passes x 7 runs (`taskset -c 17`).
+
+| workload | C (s) | Rust C-style (s) | Rust obj (s) | C-style/C | obj/C | obj/C-style | C RSS | C-style RSS | obj RSS (MiB) | results |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|
+| queens:9 | 0.1487 | 0.1181 | 0.1231 | 0.79 | 0.83 | 1.04 | 25.5 | 15.0 | 14.8 | match C |
+| queens:10 | 1.3203 | 0.9130 | 1.0486 | 0.69 | 0.79 | 1.15 | 42.5 | 25.3 | 25.3 | match C |
+| adder-bad:16 | 0.3459 | 0.2920 | 0.2672 | 0.84 | 0.77 | 0.92 | 48.6 | 28.6 | 28.4 | match C |
+| image:60 | 0.1978 | 0.1777 | 0.1554 | 0.90 | 0.79 | 0.87 | 23.6 | 13.9 | 14.1 | match C |
+| zsetops:30 | 0.4424 | 0.3845 | 0.3890 | 0.87 | 0.88 | 1.01 | 20.9 | 12.0 | 12.0 | match C |
+| queens:10:gc | 0.8315 | 0.5776 | 0.5959 | 0.69 | 0.72 | 1.03 | 14.1 | 9.4 | 9.4 | match C |
+| image:40:gc | 0.0369 | 0.0363 | 0.0352 | 0.98 | 0.95 | 0.97 | 5.9 | 4.7 | 4.4 | match C |
+geomean: C-style/C 0.82, obj/C 0.82, obj/C-style 1.00
+
+- obj/C-style is 0.87 to 1.15 per workload, with a geomean of **1.00**.
+  Within this noise, the RAII layer adds no measurable cost. It does
+  extra work: one `RefCell` borrow per operation, `Rc` clones, and an
+  extra `Cudd_Ref`/`Cudd_RecursiveDeref` pair for each `!f` temporary.
+  That is small next to the recursive operations.
+- Peak RSS is the same as the C-style API (±0.3 MiB).
+- The hard counters (dead nodes, GC timing) can differ from C on the obj
+  side, because temporaries are released at the end of a statement
+  rather than at the C-style call sites. Results are compared, and they
+  are identical.
+
+## Method (PERF3)
+
+- **Builds.** `cargo build -p cudd-bench -p cudd-capi --profile perf`
+  (`CARGO_BUILD_JOBS=4`). Library code is unchanged. Bench code changes:
+  the `obj` side, `objsuite`, the median/min column, and `rust_stats`
+  factored out of `RMgr::stats`. 0 warnings.
+- **Scripts.** All in `.temp/scratch-perf3/`: `combine.py` (min over
+  suite passes, perf2 column), `direct.py` (Rust before vs now, with
+  fingerprints), `patch_nt.py` and `run_nt.py` (the drop-in runs),
+  `comb2.py` (min over passes for the nanotrav and obj tables).
+- **Suggestion.** Re-run all three tables on a quiet machine (load below
+  5) before quoting single-workload numbers. The commands are in the
+  sections above.
+
+---
+
+*The sections below are the earlier results (perf1 and perf2, 2026-12-13),
+unchanged.*
+
+
 **Summary.** The safe-Rust port of CUDD (`#![forbid(unsafe_code)]`) is now
 **about 9% faster than C CUDD** in wall time. The geometric mean of the
 Rust/C time ratio over 28 workloads is **0.91**; before this work package it

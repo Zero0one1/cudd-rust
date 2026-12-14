@@ -24,3 +24,15 @@ nanotrav drop-in harness run_nt.py, patch_nt.py, combine.py).
   (not used by the standard examples). Result: 12/12 golden-file matches on both sides
   (rcn25 separately), C == Rust output on every case.
 - testcudd.c not practical (23 direct internal accesses); testextra linked as in run_upstream.sh.
+
+## 2026-12-14 04:45 UTC — done
+- Suite (2 passes, min): Rust/C 0.92 over 52 (passes 0.81 / 0.92); perf2 table 0.94 on the same set.
+- Bench built at 7f44416: 52/52 fingerprints bit-identical to trans-v2. Direct Rust-vs-Rust on the
+  11 flagged workloads: 0.77..1.36 both directions = noise. No regression, nothing to bisect.
+- Drop-in (capi perf .a vs libcudd.a), 22 cases: output identical C vs Rust, 13/13 golden;
+  capi/C geomean 0.98 (on), 0.78 (off), testextra 0.89; rcn25 51.0 s vs 56.8 s, 148 vs 243 MiB.
+- obj vs C-style: geomean 1.00 (0.87..1.15), results = C.
+- RESULTS.md: new section at the top, old sections kept below a separator. PROGRESS row + log.
+- Lesson: wait4 ru_maxrss of a Python-forked child includes the Python image (11 MiB floor);
+  use /usr/bin/time %M. A self-written old build via `git archive` + shared target dir is a cheap
+  "bisect" that needs no worktree.
