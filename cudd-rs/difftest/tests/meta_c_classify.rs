@@ -253,7 +253,11 @@ fn linear_sifting_eval_matches_c() {
     assert_eq!((size_diff, eval_diff), (0, 0), "C and the port differ");
     assert_eq!(bad_c, bad_r);
     // The C behaviour this test pins: linear sifting changes what Eval returns.
-    assert!(bad_c > 0, "expected Eval mismatches after linear sifting (C behaviour)");
+    // The C behaviour is pinned only at the committed seeds (salt 0, scale 1);
+    // other salts check agreement with C only (per point, above).
+    if salt == 0 && scale == 1 {
+        assert!(bad_c > 0, "expected Eval mismatches after linear sifting (C behaviour)");
+    }
 }
 
 #[test]
@@ -291,5 +295,10 @@ fn countminterm_bdd_pollutes_constants() {
     }
     eprintln!("meta_c_classify CD-004 on BDDs: {runs} runs, addConst(0.0) != ReadZero after CountMinterm: C {hit_c}, Rust {hit_r}");
     assert_eq!(hit_c, hit_r);
-    assert!(hit_c > 0, "expected CD-004 to show on BDD counts (C behaviour)");
+    // CD-004 shows in a few runs only (2/40 at salt 0): pin it at the committed
+    // seeds (salt 0, scale 1); other salts check agreement with C only (per
+    // run, above), as rust_vs_c_zdd does.
+    if salt == 0 && scale == 1 {
+        assert!(hit_c > 0, "expected CD-004 to show on BDD counts (C behaviour)");
+    }
 }
