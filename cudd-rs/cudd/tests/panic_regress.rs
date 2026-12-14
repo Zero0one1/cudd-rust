@@ -1,0 +1,406 @@
+//! Regression tests of the V-panic work package: misuse of the public API
+//! that panicked (or aborted) in the port, where C returns a result or an
+//! error, and the argument checks of the `cudd::obj` layer.
+//!
+//! The expected C results come from probes against the C library (noted at
+//! each test).
+
+use std::cell::RefCell;
+
+use cudd::obj::{Bdd, Cudd, CuddError};
+use cudd::DdManager;
+
+fn new_dd(nvars: i32) -> DdManager {
+    DdManager::init(nvars as u32, 0, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).unwrap()
+}
+
+// C (`Cudd_bddSwapVariables`, `Cudd_addSwapVariables`, `Cudd_SetVarMap` +
+// `Cudd_bddVarMap` with n = -1 and n = 0): the loops over `n` do not run and
+// the results are `f` itself (probe: c/negn.c).
+#[test]
+fn negative_n_swaps_nothing_like_c() {
+    let mut dd = new_dd(4);
+    let x: Vec<_> = (0..2).map(|i| dd.bdd_ith_var(i).unwrap()).collect();
+    let y: Vec<_> = (2..4).map(|i| dd.bdd_ith_var(i).unwrap()).collect();
+    let f = dd.bdd_and(x[0], x[1].not()).unwrap();
+    dd.ref_(f);
+    for n in [-1, 0, i32::MIN] {
+        assert_eq!(dd.bdd_swap_variables(f, &x, &y, n), Some(f));
+        assert_eq!(dd.set_var_map(&x, &y, n), 1);
+        assert_eq!(dd.bdd_var_map(f), Some(f));
+    }
+    let fa = dd.bdd_to_add(f).unwrap();
+    dd.ref_(fa);
+    let ax: Vec<_> = (0..2).map(|i| dd.add_ith_var(i).unwrap()).collect();
+    for &v in &ax {
+        dd.ref_(v);
+    }
+    let ay: Vec<_> = (2..4).map(|i| dd.add_ith_var(i).unwrap()).collect();
+    for &v in &ay {
+        dd.ref_(v);
+    }
+    for n in [-1, 0, i32::MIN] {
+        assert_eq!(dd.add_swap_variables(fa, &ax, &ay, n), Some(fa));
+    }
+    // Valid inputs are unchanged: a real swap.
+    dd.set_var_map(&x, &y, 2);
+    let g = dd.bdd_var_map(f).unwrap();
+    dd.ref_(g);
+    assert_eq!(dd.bdd_swap_variables(f, &x, &y, 2), Some(g));
+    assert_ne!(g, f);
+    for v in ax.into_iter().chain(ay) {
+        dd.recursive_deref(v);
+    }
+    dd.recursive_deref(fa);
+    dd.recursive_deref(g);
+    dd.recursive_deref(f);
+    assert_eq!(dd.check_zero_ref(), 0);
+}
+
+thread_local! {
+    static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+fn log_handler(m: &str) {
+    LOG.with(|l| l.borrow_mut().push(m.to_string()));
+}
+
+fn logged() -> Vec<String> {
+    LOG.with(|l| l.borrow().clone())
+}
+
+/// A manager whose error handler records the messages (per test thread).
+fn mgr_with_log() -> Cudd {
+    let mgr = Cudd::new();
+    mgr.set_stderr(Box::new(std::io::sink()));
+    mgr.set_handler(log_handler);
+    mgr
+}
+
+#[test]
+fn different_managers_are_errors() {
+    let m1 = mgr_with_log();
+    let m2 = Cudd::new();
+    let x = m1.bdd_var(0).unwrap();
+    let y = m2.bdd_var(0).unwrap();
+    assert_eq!(x.and(&y), Err(CuddError::DifferentManager));
+    assert_eq!(x.ite(&y, &x), Err(CuddError::DifferentManager));
+    assert_eq!(x.swap_variables(&[x.clone()], &[y.clone()]), Err(CuddError::DifferentManager));
+    assert_eq!(m1.xeqy(&[x.clone()], &[y.clone()]), Err(CuddError::DifferentManager));
+    assert_eq!(CuddError::DifferentManager.to_string(), "Operands come from different manager.");
+    assert_eq!(logged()[0], "Operands come from different manager.");
+    // The operators and the bool-returning methods still panic.
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| x.leq(&y)));
+    assert!(r.is_err());
+}
+
+#[test]
+fn invalid_arguments_are_errors() {
+    let mgr = mgr_with_log();
+    let v: Vec<Bdd> = (0..4).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let f = &v[0] & !&v[1];
+    let inv = Err(CuddError::InvalidArg);
+    // Substitution arrays: short, or an entry that is not a variable.
+    assert_eq!(f.permute(&[1, 0]).map(|_| ()), inv);
+    assert_eq!(f.permute(&[1, 0, 2, 4]).map(|_| ()), inv);
+    assert_eq!(f.permute(&[1, 0, 2, -1]).map(|_| ()), inv);
+    assert_eq!(f.vector_compose(&v[..2]).map(|_| ()), inv);
+    assert_eq!(f.swap_variables(&v[..2], &v[2..3]).map(|_| ()), inv);
+    // Variable indices.
+    assert_eq!(f.decreasing(4).map(|_| ()), inv);
+    assert_eq!(f.decreasing(-1).map(|_| ()), inv);
+    assert_eq!(mgr.bdd_new_var_at_level(-1).map(|_| ()), inv);
+    // Permutations of the wrong length or with duplicates.
+    assert_eq!(mgr.shuffle_heap(&[0, 1, 2]), inv);
+    assert_eq!(mgr.shuffle_heap(&[0, 1, 1, 3]), inv);
+    assert_eq!(mgr.shuffle_heap(&[0, 1, 2, 4]), inv);
+    // Vectors of variables.
+    assert_eq!(mgr.xgty(&[], &[], &[]).map(|_| ()), inv);
+    assert_eq!(mgr.xeqy(&v[..2], &v[2..3]).map(|_| ()), inv);
+    // `inequality(i32::MIN, ..)` is the constant one, as in C (see
+    // `extreme_constants_in_priority_functions_like_c`).
+    assert_eq!(mgr.bdd_compute_cube(&v, Some(&[1, 0])).map(|_| ()), inv);
+    // Counts.
+    assert_eq!(f.count_minterm(i32::MIN).map(|_| ()), inv);
+    assert_eq!(f.apa_count_minterm(-1), None);
+    assert_eq!(mgr.add_residue(3, 0, 0, 0).map(|_| ()), inv);
+    assert_eq!(mgr.add_residue(3, 2, 0, -1).map(|_| ()), inv);
+    let z = mgr.zdd_var(0).unwrap();
+    assert_eq!(z.subset1(-1).map(|_| ()), inv);
+    assert_eq!(z.change(i32::MAX).map(|_| ()), inv);
+    assert!(logged().iter().all(|m| m == "Invalid argument."));
+    // Valid arguments still work.
+    let p = f.permute(&[1, 0, 2, 3]).unwrap();
+    assert_eq!(p, &v[1] & !&v[0]);
+    mgr.shuffle_heap(&[3, 2, 1, 0]).unwrap();
+    assert_eq!(mgr.read_perm(0), 3);
+    assert_eq!(f.count_minterm(4).unwrap(), 4.0);
+    // C's sanity check of addResidue (n < 1 && m < 2) is kept: C returns
+    // NULL without an error code, which C++ reports as unexpected.
+    assert_eq!(mgr.add_residue(0, 1, 0, 0).map(|_| ()), Err(CuddError::Unexpected));
+}
+
+// `Cudd::Hamming` passes ADD projection functions to `Cudd_addHamming`,
+// which treats them as BDDs: C crashes (probe: c/ham.c). The port maps them
+// to the BDD variables, the C result for BDD variables.
+#[test]
+fn hamming_takes_add_variables() {
+    let mgr = mgr_with_log();
+    let x: Vec<_> = (0..2).map(|i| mgr.add_var(i).unwrap()).collect();
+    let y: Vec<_> = (2..4).map(|i| mgr.add_var(i).unwrap()).collect();
+    let h = mgr.hamming(&x, &y).unwrap();
+    let mut want = mgr.add_zero();
+    for i in 0..2 {
+        let d = mgr.bdd_var(i).unwrap().xor(&mgr.bdd_var(i + 2).unwrap()).unwrap();
+        want = want.plus(&d.to_add().unwrap()).unwrap();
+    }
+    assert_eq!(h, want);
+    // Not a projection function.
+    let two = x[0].plus(&x[0]).unwrap();
+    assert_eq!(mgr.hamming(&[two], &y[..1]).map(|_| ()), Err(CuddError::InvalidArg));
+}
+
+// C: Cudd_LdblCountMinterm(x0, INT_MAX) computes powl(2, INT_MAX +
+// LDBL_MIN_EXP) = HUGE_VALL and returns CUDD_OUT_OF_MEM (-1); 16000
+// variables give 2^15999. The port's long double emulation overflowed an
+// exponent computation (a panic).
+#[test]
+fn ldbl_count_minterm_with_huge_nvars_is_out_of_mem_like_c() {
+    let mut dd = new_dd(6);
+    let x0 = dd.bdd_ith_var(0).unwrap();
+    let one = dd.read_one();
+    assert_eq!(dd.ldbl_count_minterm(x0, i32::MAX), cudd::cudd::util_g1::LongDouble::OUT_OF_MEM);
+    assert_eq!(dd.ldbl_count_minterm(one, i32::MAX - 20000), cudd::cudd::util_g1::LongDouble::OUT_OF_MEM);
+    let big = dd.ldbl_count_minterm(x0, 16000);
+    assert_eq!(big, cudd::cudd::util_g1::LongDouble::pow2(15999));
+}
+
+// A clone during a `manager()` borrow queues its Cudd_Ref; a later drop
+// outside the borrow must run the queued operations first. Otherwise the
+// queued Cudd_Ref revives a dead node without fixing the dead counts, and
+// Cudd_DebugCheck fails.
+#[test]
+fn queued_ref_runs_before_a_later_drop() {
+    let m = Cudd::new();
+    m.set_stderr(Box::new(std::io::sink()));
+    let f = m.bdd_var(0).unwrap() & m.bdd_var(1).unwrap();
+    {
+        let _dd = m.manager();
+        let g = f.clone();
+        drop(g);
+    }
+    drop(f);
+    let mut dd = m.manager();
+    assert_eq!(dd.debug_check(), 0);
+    assert_eq!(dd.check_zero_ref(), 0);
+}
+
+// Arguments on which C recurses without end, reads out of bounds or crashes
+// (C probes noted): the object layer returns InvalidArg.
+#[test]
+fn more_invalid_arguments_are_errors() {
+    let mgr = mgr_with_log();
+    let inv = Err(CuddError::InvalidArg);
+    let v: Vec<Bdd> = (0..4).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let a: Vec<_> = (0..4).map(|i| mgr.add_var(i).unwrap()).collect();
+    let f = &v[0] & &v[1];
+    // Cudd_SplitSet: repeated variables, or more minterms than f has
+    // (C: segmentation fault).
+    assert_eq!(f.split_set(&[v[0].clone(), v[0].clone(), v[1].clone()], 1.0).map(|_| ()), inv);
+    assert_eq!(v[1].split_set(&v[..2], 3.0).map(|_| ()), inv);
+    assert!(v[1].split_set(&v[..2], 2.0).is_ok());
+    // Short paths and compression: numVars below the support size (C
+    // writes past pathLengthArray).
+    let g = &v[0] & &v[1] & &v[2];
+    assert_eq!(g.subset_short_paths(1, 4, false).map(|_| ()), inv);
+    assert_eq!(g.superset_compress(2, 4).map(|_| ()), inv);
+    assert!(g.subset_short_paths(0, 4, false).is_ok());
+    assert!(g.subset_compress(3, 4).is_ok());
+    // ADD ite with a condition that is not a 0-1 ADD, Xeqy and Walsh of
+    // ADDs that are not variables (C recurses without end).
+    let two = a[0].plus(&a[0]).unwrap();
+    assert_eq!(two.ite(&a[1], &a[2]).map(|_| ()), inv);
+    assert!(a[0].ite(&a[1], &a[2]).is_ok());
+    assert_eq!(mgr.add_xeqy(&[two.clone()], &a[1..2]).map(|_| ()), inv);
+    assert_eq!(mgr.walsh(&a[..1], &[two.clone()]).map(|_| ()), inv);
+    // Cudd_addResidue with n < 0 returns an uninitialized entry (C crashes).
+    assert_eq!(mgr.add_residue(-1, 2, 0, 0).map(|_| ()), inv);
+    assert!(mgr.add_residue(0, 3, 0, 0).is_ok());
+    // Cudd_bddAndAbstract does not check the cube: a complemented cube.
+    assert_eq!(f.and_abstract(&v[2], &mgr.bdd_zero()).map(|_| ()), inv);
+    assert_eq!(f.and_abstract(&v[2], &!&v[1]).map(|_| ()), inv);
+    assert!(f.and_abstract(&v[2], &v[1]).is_ok());
+    // Constants where C reads x[i]->index.
+    let one = mgr.bdd_one();
+    assert_eq!(f.swap_variables(&[one.clone()], &v[..1]).map(|_| ()), inv);
+    assert_eq!(f.pick_one_minterm(&[v[0].clone(), one]).map(|_| ()), inv);
+    assert_eq!(a[0].swap_variables(&[mgr.add_one()], &a[..1]).map(|_| ()), inv);
+    // Cudd_zddProduct after a ZDD reordering (cuddZddGetCofactors3 reads
+    // permZ of a level; C crashes).
+    let z: Vec<_> = (0..4).map(|i| mgr.zdd_var(i).unwrap()).collect();
+    assert!(z[0].product(&z[1]).is_ok());
+    mgr.zdd_shuffle_heap(&[1, 0, 2, 3]).unwrap();
+    assert_eq!(z[0].product(&z[1]).map(|_| ()), inv);
+    assert_eq!(z[0].weak_div(&z[1]).map(|_| ()), inv);
+    // Count bounds: C computes nvars + DBL_MIN_EXP (or LDBL_MIN_EXP).
+    assert_eq!(f.count_minterm(i32::MIN + 5).map(|_| ()), inv);
+    assert_eq!(f.ldbl_count_minterm(i32::MIN + 2000).map(|_| ()), inv);
+    assert!(f.count_minterm(i32::MIN + 1021).is_ok());
+}
+
+// Methods that cannot return a Result panic with "Invalid argument: ...".
+#[test]
+fn non_result_methods_panic_with_a_message() {
+    let mgr = mgr_with_log();
+    let v: Vec<Bdd> = (0..3).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let msg = |r: std::thread::Result<()>| -> String {
+        let e = r.unwrap_err();
+        e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default()
+    };
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    // `eval` returns a Result since V-usable: a short input is Err(InvalidArg).
+    assert_eq!(v[0].eval(&[1]).err(), Some(cudd::obj::CuddError::InvalidArg));
+    let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].var_is_dependent(&mgr.bdd_one()); })));
+    assert!(m.starts_with("Invalid argument:"), "{m}");
+    let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].var_are_symmetric(-1, 0); })));
+    assert!(m.starts_with("Invalid argument:"), "{m}");
+    let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].min_hamming_dist(&[0], 2); })));
+    assert!(m.starts_with("Invalid argument:"), "{m}");
+}
+
+// C (`Cudd_Inequality`, `Cudd_Disequality` with c = INT_MIN / INT_MAX and
+// N = 1, 4, 30): `c - 1` and `c + 1` wrap before the terminal-case check and
+// the results are the constants (probe: c/ineq.c). The port overflowed.
+#[test]
+fn extreme_constants_in_priority_functions_like_c() {
+    let mut dd = new_dd(62);
+    let x: Vec<_> = (0..31).map(|i| dd.bdd_ith_var(2 * i).unwrap()).collect();
+    let y: Vec<_> = (0..31).map(|i| dd.bdd_ith_var(2 * i + 1).unwrap()).collect();
+    let one = dd.read_one();
+    for n in [1, 4, 30] {
+        assert_eq!(dd.inequality(n, i32::MIN, &x, &y), Some(one));
+        assert_eq!(dd.inequality(n, i32::MAX, &x, &y), Some(one.not()));
+        assert_eq!(dd.disequality(n, i32::MIN, &x, &y), Some(one));
+        assert_eq!(dd.disequality(n, i32::MAX, &x, &y), Some(one));
+    }
+    let mgr = mgr_with_log();
+    let v: Vec<Bdd> = (0..62).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    // Interleaved: x - y is exponential in the order x..., y....
+    let x: Vec<Bdd> = v.iter().step_by(2).cloned().collect();
+    let y: Vec<Bdd> = v.iter().skip(1).step_by(2).cloned().collect();
+    assert!(mgr.inequality(i32::MIN, &x[..4], &y[..4]).unwrap().is_one());
+    assert!(mgr.disequality(i32::MAX, &x[..4], &y[..4]).unwrap().is_one());
+    // With 31 bits there is no terminal case and C overflows `c + 2`.
+    assert_eq!(mgr.disequality(i32::MAX, &x, &y).map(|_| ()), Err(CuddError::InvalidArg));
+    assert!(mgr.disequality(5, &x, &y).is_ok());
+}
+
+// Clipping with depth INT_MIN (C decrements it) and division by the empty
+// ZDD (C takes the constant's index as a variable) are InvalidArg.
+#[test]
+fn clipping_depth_and_empty_divisor_are_errors() {
+    let mgr = mgr_with_log();
+    let inv = Err(CuddError::InvalidArg);
+    let v: Vec<Bdd> = (0..3).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let f = v[0].or(&v[1]).unwrap();
+    assert_eq!(f.clipping_and(&v[2], i32::MIN, 0).map(|_| ()), inv);
+    assert_eq!(f.clipping_and_abstract(&v[2], &v[1], i32::MIN, 1).map(|_| ()), inv);
+    assert_eq!(f.clipping_and(&v[2], i32::MAX, 0).unwrap(), f.and(&v[2]).unwrap());
+    // Four ZDD variables: the cover functions need an even number.
+    let z: Vec<_> = (0..4).map(|i| mgr.zdd_var(i).unwrap()).collect();
+    let p = z[0].union(&z[1]).unwrap();
+    let e = mgr.zdd_zero();
+    assert_eq!(p.divide(&e).map(|_| ()), inv);
+    assert_eq!(p.divide_f(&e).map(|_| ()), inv);
+    assert_eq!(p.weak_div(&e).map(|_| ()), inv);
+    assert_eq!(p.weak_div_f(&e).map(|_| ()), inv);
+    assert!(p.weak_div(&z[1]).is_ok());
+    assert!(logged().iter().all(|m| m == "Invalid argument."));
+}
+
+// C (`Cudd_addRead` with "-2147483648 3" and "3 -2147483648" / "0 0 1"):
+// `m - 1` wraps, giving 31 row bits; results r=1 nx=31 ny=2 and r=0 nx=2
+// ny=31, size 31 (probe: c/rdmin.c). The port overflowed.
+#[test]
+fn add_read_with_int_min_dimensions_like_c() {
+    for (k, text, want) in [(0, "-2147483648 3\n", (1, 31, 2, i32::MIN, 3)), (1, "3 -2147483648\n0 0 1\n", (0, 2, 31, 3, i32::MIN))] {
+        let mut dd = new_dd(0);
+        let (mut x, mut y, mut xn, mut yn) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut nx, mut ny, mut m, mut n) = (0, 0, 0, 0);
+        let mut e = cudd::DdNode::default();
+        let mut rd = text.as_bytes();
+        let mut fp = cudd::cudd::read::CFile::new(&mut rd);
+        let r = dd.add_read(&mut fp, &mut e, &mut x, &mut y, &mut xn, &mut yn, &mut nx, &mut ny, &mut m, &mut n, 0, 1, 0, 1);
+        assert_eq!((r, nx, ny, m, n), want, "case {k}");
+        assert_eq!(dd.read_size(), 31, "case {k}");
+    }
+}
+
+/// Loads `text` as a BDD dump with the C-style and the obj loaders.
+fn load_both(text: &str) -> (i32, bool) {
+    use cudd::dddmp::*;
+    let mut dd = new_dd(4);
+    dd.set_stderr(Box::new(std::io::sink()));
+    let mut fp = DddmpFile::from_bytes(text.as_bytes().to_vec());
+    let (n, _) = cudd_bdd_array_load(&mut dd, DDDMP_ROOT_MATCHLIST, None, DDDMP_VAR_MATCHIDS, None, None, None, DDDMP_MODE_DEFAULT, None, Some(&mut fp));
+    let mgr = Cudd::new();
+    let obj = mgr.bdd_load_from(&mut text.as_bytes(), &cudd::obj::LoadOptions::default()).is_ok();
+    (n, obj)
+}
+
+const DUMP_HEAD: &str = ".ver DDDMP-2.0\n.mode A\n.varinfo 0\n.nnodes 3\n.nvars 2\n.nsuppvars 2\n.ids 0 1\n.permids 0 1\n";
+
+// Malformed dddmp dumps on which C reads out of bounds or through an
+// uninitialized pointer (child ids not read yet, root ids past the nodes,
+// missing .ids, an ADD constant under a BDD node) fail to load in both
+// layers instead of panicking or overflowing the stack.
+#[test]
+fn malformed_dddmp_dumps_fail_to_load() {
+    let ok = format!("{DUMP_HEAD}.nroots 1\n.rootids 3\n.nodes\n1 T 1 0 0\n2 1 1 1 -1\n3 0 0 2 1\n.end\n");
+    assert_eq!(load_both(&ok), (1, true));
+    for bad in [
+        // Node 2 refers to node 3, not read yet.
+        format!("{DUMP_HEAD}.nroots 1\n.rootids 3\n.nodes\n1 T 1 0 0\n2 1 1 3 -1\n3 0 0 2 1\n.end\n"),
+        // A child id past the nodes, and INT_MIN.
+        format!("{DUMP_HEAD}.nroots 1\n.rootids 3\n.nodes\n1 T 1 0 0\n2 1 1 1 -99\n3 0 0 2 1\n.end\n"),
+        format!("{DUMP_HEAD}.nroots 1\n.rootids 3\n.nodes\n1 T 1 0 0\n2 1 1 1 -2147483648\n3 0 0 2 1\n.end\n"),
+        // Root ids past the nodes.
+        format!("{DUMP_HEAD}.nroots 1\n.rootids 4\n.nodes\n1 T 1 0 0\n2 1 1 1 -1\n3 0 0 2 1\n.end\n"),
+        format!("{DUMP_HEAD}.nroots 1\n.rootids -2147483648\n.nodes\n1 T 1 0 0\n2 1 1 1 -1\n3 0 0 2 1\n.end\n"),
+        // An ADD constant under a BDD node.
+        format!("{DUMP_HEAD}.nroots 1\n.rootids 3\n.nodes\n1 T 5 0 0\n2 1 1 1 -1\n3 0 0 2 1\n.end\n"),
+        // No .ids.
+        ok.replace(".ids 0 1\n", ""),
+    ] {
+        assert_eq!(load_both(&bad), (0, false), "{bad}");
+    }
+}
+
+// Without a BDD group tree, C's Cudd_zddVarsFromBddVars groups all ZDD
+// variables and walks a mask of `size` entries over sizeZ / multiplicity of
+// them: with extra ZDD variables it writes past the mask. InvalidArg.
+#[test]
+fn zdd_vars_from_bdd_vars_with_extra_zdd_variables_is_an_error() {
+    let mgr = mgr_with_log();
+    let _v: Vec<Bdd> = (0..2).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    assert!(mgr.zdd_vars_from_bdd_vars(2).is_ok());
+    let _z = mgr.zdd_var(9).unwrap();
+    assert_eq!(mgr.zdd_vars_from_bdd_vars(2), Err(CuddError::InvalidArg));
+    assert!(mgr.zdd_vars_from_bdd_vars(1).is_ok());
+    assert!(mgr.zdd_vars_from_bdd_vars(5).is_ok());
+}
+
+// The cover functions pair ZDD variables 2i and 2i+1: with an odd number of
+// ZDD variables C's cuddZddGetNegVarLevel reads permZ[sizeZ] (UB, also
+// found by AUDITZ). obj product / weak_div / weak_div_f: InvalidArg.
+#[test]
+fn cover_ops_with_an_odd_number_of_zdd_variables_are_errors() {
+    let mgr = mgr_with_log();
+    let z: Vec<_> = (0..3).map(|i| mgr.zdd_var(i).unwrap()).collect();
+    let inv = Err(CuddError::InvalidArg);
+    assert_eq!(z[2].product(&z[0]).map(|_| ()), inv);
+    assert_eq!(z[2].weak_div(&z[0]).map(|_| ()), inv);
+    assert_eq!(z[2].weak_div_f(&z[0]).map(|_| ()), inv);
+    let _w = mgr.zdd_var(3).unwrap();
+    assert!(z[2].product(&z[0]).is_ok());
+}

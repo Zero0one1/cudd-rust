@@ -26,7 +26,6 @@ use super::{Add, Bdd, Cudd, Zdd};
 /// union is the function. Holds the manager's borrow until dropped (see
 /// [`Bdd::cubes`]).
 pub struct BddCubes<'a> {
-    mgr: &'a Cudd,
     dd: RefMut<'a, DdManager>,
     gen: Option<DdGen>,
     started: bool,
@@ -35,7 +34,6 @@ pub struct BddCubes<'a> {
 /// Iterator over the cubes of an [`Add`] and their values, from
 /// [`Add::cubes`]: items `(cube, value)`, with cubes as in [`BddCubes`].
 pub struct AddCubes<'a> {
-    mgr: &'a Cudd,
     dd: RefMut<'a, DdManager>,
     gen: Option<DdGen>,
     started: bool,
@@ -46,7 +44,6 @@ pub struct AddCubes<'a> {
 /// Each item is a set, as the increasing list of its ZDD variable indices.
 /// Holds the manager's borrow until dropped (see [`Zdd::sets`]).
 pub struct ZddSets<'a> {
-    mgr: &'a Cudd,
     dd: RefMut<'a, DdManager>,
     gen: Option<DdGen>,
     started: bool,
@@ -129,14 +126,11 @@ macro_rules! finish_and_drop {
             }
         }
         impl Drop for $t<'_> {
-            /// Frees the generator, then applies the references queued by
-            /// clones and drops during the iteration while the borrow is still
-            /// held, so that a later drop cannot run before an earlier
-            /// queued `Cudd_Ref`.
+            /// Frees the generator. The references queued by clones and drops
+            /// during the iteration run at the next access to the manager
+            /// (a direct drop runs them first, see `Cudd::deref_node`).
             fn drop(&mut self) {
                 self.finish();
-                let pending = std::mem::take(&mut *self.mgr.p.pending.borrow_mut());
-                super::apply_pending(&mut self.dd, pending);
             }
         }
         impl std::iter::FusedIterator for $t<'_> {}
@@ -182,7 +176,7 @@ impl Bdd {
     pub fn cubes(&self) -> BddCubes<'_> {
         let dd = borrow(&self.mgr);
         let gen = dd.first_cube(self.node);
-        BddCubes { mgr: &self.mgr, dd, gen, started: false }
+        BddCubes { dd, gen, started: false }
     }
 }
 
@@ -216,7 +210,7 @@ impl Zdd {
     pub fn sets(&self) -> ZddSets<'_> {
         let dd = borrow(&self.mgr);
         let gen = dd.zdd_first_path(self.node);
-        ZddSets { mgr: &self.mgr, dd, gen, started: false }
+        ZddSets { dd, gen, started: false }
     }
 }
 
@@ -247,7 +241,7 @@ impl Add {
     pub fn cubes(&self) -> AddCubes<'_> {
         let dd = borrow(&self.mgr);
         let gen = dd.first_cube(self.node);
-        AddCubes { mgr: &self.mgr, dd, gen, started: false }
+        AddCubes { dd, gen, started: false }
     }
 }
 

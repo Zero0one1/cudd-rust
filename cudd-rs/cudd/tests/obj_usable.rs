@@ -44,7 +44,7 @@ fn bdd_short_slices_are_invalid_arg() {
     assert_eq!(f.eval(&[1, 1]).map(|_| ()), BAD);
     assert_eq!(f.vector_compose(&x[..2]).map(|_| ()), BAD);
     assert_eq!(f.swap_variables(&x[0..2], &x[2..3]).map(|_| ()), BAD);
-    assert_eq!(f.swap_variables(&x[0..1], &x[2..4]).map(|_| ()), BAD);
+    assert!(f.swap_variables(&x[0..1], &x[2..4]).is_ok()); // V-panic: y may be longer than x
     assert_eq!(f.swap_variables(&[zero.clone()], &x[2..3]).map(|_| ()), BAD);
     assert_eq!(f.adj_permute_x(&[x[0].clone(), mgr.bdd_one()]).map(|_| ()), BAD);
     assert_eq!(f.pick_one_minterm(&[x[0].clone(), zero.clone()]).map(|_| ()), BAD);
@@ -67,7 +67,7 @@ fn bdd_short_slices_are_invalid_arg() {
     assert_eq!(mgr.dxygtdxz(&x[..2], &x[2..4], &x[4..5]).map(|_| ()), BAD);
     // The handler was called once per rejected argument; the manager's error
     // code is untouched.
-    assert_eq!(HANDLER_CALLS.with(Cell::get), 26);
+    assert_eq!(HANDLER_CALLS.with(Cell::get), 25);
     assert_eq!(mgr.read_error_code(), cudd::CuddErrorType::NoError);
     healthy(&mgr);
 
@@ -143,7 +143,7 @@ fn mixed_managers_named_methods_return_err() {
     m1.set_handler(counting_handler);
     let x = bdd_vars(&m1, 3);
     let y = bdd_vars(&m2, 3);
-    let diff: Result<(), CuddError> = Err(CuddError::DifferentManagers);
+    let diff: Result<(), CuddError> = Err(CuddError::DifferentManager);
     assert_eq!(x[0].and(&y[0]).map(|_| ()), diff);
     assert_eq!(x[0].or(&y[0]).map(|_| ()), diff);
     assert_eq!(x[0].ite(&x[1], &y[0]).map(|_| ()), diff);

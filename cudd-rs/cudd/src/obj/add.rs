@@ -51,7 +51,7 @@ impl Add {
     }
 
     fn op2(&self, g: &Add, f: impl FnOnce(&mut DdManager, DdNode, DdNode) -> Option<DdNode>) -> Result<Add> {
-        self.mgr.try_same(&g.mgr)?;
+        self.mgr.check_same(&g.mgr)?;
         let r = self.mgr.with(|dd| f(dd, self.node, g.node));
         self.mk(r)
     }
@@ -62,9 +62,17 @@ impl Add {
         Ok(Bdd::wrap(&self.mgr, n))
     }
 
+    /// `Err(InvalidArg)` unless every entry is a non-constant, regular
+    /// node: C reads `v[i]->index` (a tagged pointer if complemented,
+    /// `CUDD_CONST_INDEX` for a constant, which then indexes `perm`).
+    fn check_index_vec(&self, v: &[Add]) -> Result<()> {
+        let ok = self.mgr.with(|dd| v.iter().all(|x| !x.node.is_complement() && dd.is_constant(x.node) == 0));
+        self.mgr.require(ok)
+    }
+
     fn check_vec(&self, v: &[Add]) -> Result<()> {
         for b in v {
-            self.mgr.try_same(&b.mgr)?;
+            self.mgr.check_same(&b.mgr)?;
         }
         Ok(())
     }
@@ -240,8 +248,10 @@ impl Add {
     /// Port of `ADD::Ite` (`Cudd_addIte`).
     #[doc(alias = "ADD::Ite")]
     pub fn ite(&self, g: &Add, h: &Add) -> Result<Add> {
-        self.mgr.try_same(&g.mgr)?;
-        self.mgr.try_same(&h.mgr)?;
+        self.mgr.check_same(&g.mgr)?;
+        self.mgr.check_same(&h.mgr)?;
+        let ok = self.mgr.with(|dd| super::is_01_add(dd, self.node));
+        self.mgr.require(ok)?;
         let r = self.mgr.with(|dd| dd.add_ite(self.node, g.node, h.node));
         self.mk(r)
     }
@@ -251,8 +261,10 @@ impl Add {
     /// undefined behaviour).
     #[doc(alias = "ADD::IteConstant")]
     pub fn ite_constant(&self, g: &Add, h: &Add) -> Option<Add> {
-        self.mgr.check_same(&g.mgr);
-        self.mgr.check_same(&h.mgr);
+        self.mgr.assert_same(&g.mgr);
+        self.mgr.assert_same(&h.mgr);
+        let ok = self.mgr.with(|dd| super::is_01_add(dd, self.node));
+        assert!(ok, "Invalid argument: ite_constant needs a 0-1 ADD condition");
         let r = self.mgr.with(|dd| dd.add_ite_constant(self.node, g.node, h.node));
         if r == DD_NON_CONSTANT {
             None
@@ -265,7 +277,9 @@ impl Add {
     /// cube-like `g`, or `None` if not constant.
     #[doc(alias = "ADD::EvalConst")]
     pub fn eval_const(&self, g: &Add) -> Option<Add> {
-        self.mgr.check_same(&g.mgr);
+        self.mgr.assert_same(&g.mgr);
+        let ok = self.mgr.with(|dd| super::is_01_add(dd, self.node));
+        assert!(ok, "Invalid argument: eval_const needs a 0-1 ADD");
         let r = self.mgr.with(|dd| dd.add_eval_const(self.node, g.node));
         if r == DD_NON_CONSTANT {
             None
@@ -277,7 +291,7 @@ impl Add {
     /// Port of `ADD::Leq` and `ADD::operator<=` (`Cudd_addLeq`).
     #[doc(alias = "ADD::Leq")]
     pub fn leq(&self, g: &Add) -> bool {
-        self.mgr.check_same(&g.mgr);
+        self.mgr.assert_same(&g.mgr);
         self.mgr.with(|dd| dd.add_leq(self.node, g.node)) != 0
     }
 
@@ -342,51 +356,43 @@ impl Add {
     /// `Err(CuddError::InvalidArg)` if `v` is not a variable index.
     #[doc(alias = "ADD::Compose")]
     pub fn compose(&self, g: &Add, v: i32) -> Result<Add> {
-        self.mgr.try_same(&g.mgr)?;
+        self.mgr.check_same(&g.mgr)?;
         let size = self.mgr.with(|dd| dd.read_size());
         self.mgr.require(v >= 0 && v < size)?;
         self.op2(g, |dd, f, g| dd.add_compose(f, g, v))
     }
 
-    /// Port of `ADD::Permute`: renames variable `i` to `permut[i]`.
+    /// Port of `ADD::Permute`.
     ///
-    /// # Errors
-    ///
-    /// `Err(CuddError::InvalidArg)` if `permut` has fewer than `read_size()`
-    /// entries or maps a variable to a value that is not a variable index.
+    /// `permut` needs an entry for each variable, each a variable index;
+    /// otherwise `Err(InvalidArg)` (C reads out of bounds).
     #[doc(alias = "ADD::Permute")]
     pub fn permute(&self, permut: &[i32]) -> Result<Add> {
-        self.mgr.require_var_map(permut)?;
+        self.mgr.check_substitution(permut)?;
         self.op1(|dd, f| dd.add_permute(f, permut))
     }
 
-    /// Port of `ADD::SwapVariables`: swaps the variables of `x` and `y`.
+    /// Port of `ADD::SwapVariables`.
     ///
-    /// # Errors
-    ///
-    /// `Err(CuddError::InvalidArg)` if `x` and `y` differ in length or
-    /// contain a constant.
+    /// `y` shorter than `x` is `Err(InvalidArg)`.
     #[doc(alias = "ADD::SwapVariables")]
     pub fn swap_variables(&self, x: &[Add], y: &[Add]) -> Result<Add> {
         self.check_vec(x)?;
         self.check_vec(y)?;
+        self.check_index_vec(x)?;
+        self.check_index_vec(y)?;
+        self.mgr.require(y.len() >= x.len())?;
         let (xs, ys) = (nodes(x), nodes(y));
-        self.mgr.require(xs.len() == ys.len())?;
-        self.mgr.require_nonconstant(&xs)?;
-        self.mgr.require_nonconstant(&ys)?;
         self.op1(|dd, f| dd.add_swap_variables(f, &xs, &ys, xs.len() as i32))
     }
 
     /// Port of `ADD::VectorCompose` (one entry of `vector` per variable).
     ///
-    /// # Errors
-    ///
-    /// `Err(CuddError::InvalidArg)` if `vector` has fewer than `read_size()`
-    /// entries.
+    /// `vector` needs an entry for each variable; otherwise `Err(InvalidArg)`.
     #[doc(alias = "ADD::VectorCompose")]
     pub fn vector_compose(&self, vector: &[Add]) -> Result<Add> {
         self.check_vec(vector)?;
-        self.mgr.require_per_var(vector.len())?;
+        self.mgr.require(vector.len() >= self.mgr.read_size().max(0) as usize)?;
         let vs = nodes(vector);
         self.op1(|dd, f| {
             let n = dd.read_size() as usize;
@@ -396,14 +402,11 @@ impl Add {
 
     /// Port of `ADD::NonSimCompose` (one entry of `vector` per variable).
     ///
-    /// # Errors
-    ///
-    /// `Err(CuddError::InvalidArg)` if `vector` has fewer than `read_size()`
-    /// entries.
+    /// `vector` needs an entry for each variable; otherwise `Err(InvalidArg)`.
     #[doc(alias = "ADD::NonSimCompose")]
     pub fn non_sim_compose(&self, vector: &[Add]) -> Result<Add> {
         self.check_vec(vector)?;
-        self.mgr.require_per_var(vector.len())?;
+        self.mgr.require(vector.len() >= self.mgr.read_size().max(0) as usize)?;
         let vs = nodes(vector);
         self.op1(|dd, f| {
             let n = dd.read_size() as usize;
@@ -432,7 +435,7 @@ impl Add {
     pub fn matrix_multiply(&self, b: &Add, z: &[Add]) -> Result<Add> {
         self.check_vec(z)?;
         let zs = nodes(z);
-        self.mgr.require_nonconstant(&zs)?;
+        self.check_index_vec(z)?;
         self.op2(b, |dd, a, b| dd.add_matrix_multiply(a, b, &zs, zs.len() as i32))
     }
 
@@ -443,7 +446,7 @@ impl Add {
     pub fn times_plus(&self, b: &Add, z: &[Add]) -> Result<Add> {
         self.check_vec(z)?;
         let zs = nodes(z);
-        self.mgr.require_nonconstant(&zs)?;
+        self.check_index_vec(z)?;
         self.op2(b, |dd, a, b| dd.add_times_plus(a, b, &zs, zs.len() as i32))
     }
 
@@ -456,7 +459,7 @@ impl Add {
     pub fn triangle(&self, g: &Add, z: &[Add]) -> Result<Add> {
         self.check_vec(z)?;
         let zs = nodes(z);
-        self.mgr.require_nonconstant(&zs)?;
+        self.check_index_vec(z)?;
         self.op2(g, |dd, f, g| dd.add_triangle(f, g, &zs, zs.len() as i32))
     }
 
@@ -469,7 +472,7 @@ impl Add {
     /// entries.
     #[doc(alias = "ADD::Eval")]
     pub fn eval(&self, inputs: &[i32]) -> Result<Add> {
-        self.mgr.require_per_var(inputs.len())?;
+        self.mgr.require(inputs.len() >= self.mgr.read_size().max(0) as usize)?;
         let r = self.mgr.with(|dd| dd.eval(self.node, inputs));
         Ok(Add::wrap(&self.mgr, r))
     }
@@ -486,7 +489,7 @@ impl Add {
     /// Port of `ADD::EqualSupNorm`: whether `|self - g| < tolerance` everywhere.
     #[doc(alias = "ADD::EqualSupNorm")]
     pub fn equal_sup_norm(&self, g: &Add, tolerance: CuddValueType, pr: i32) -> bool {
-        self.mgr.check_same(&g.mgr);
+        self.mgr.assert_same(&g.mgr);
         self.mgr.with(|dd| dd.equal_sup_norm(self.node, g.node, tolerance, pr)) != 0
     }
 }

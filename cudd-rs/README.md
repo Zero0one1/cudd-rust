@@ -72,7 +72,7 @@ methods of `cudd::obj` types: `BDD::ExistAbstract` is `Bdd::exist_abstract`.
   error. An error handler installed with `set_handler` receives the same
   messages as the C++ one.
 - **Mixing managers.** Named methods given DDs from two managers return
-  `Err(CuddError::DifferentManagers)`; operators and `bool`-returning methods
+  `Err(CuddError::DifferentManager)`; operators and `bool`-returning methods
   such as `leq` panic. `==` between them is `false` and `partial_cmp` is
   `None`. Use `Bdd::transfer` to copy a BDD to another manager.
 - **Argument checks.** Slices that C would read past the end (a `permute`

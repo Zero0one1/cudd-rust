@@ -347,8 +347,12 @@ fn dddmp_free_header_cnf(hdr: Option<DddmpHdr>) {
 /// clauses than the header declares; this port grows them instead.
 #[doc(alias = "DddmpReadCnfClauses")]
 fn dddmp_read_cnf_clauses(hdr: &DddmpHdr, fp: &mut DddmpFile) -> (i32, Option<Vec<Option<Vec<i32>>>>) {
-    let mut cnf_table_local: Vec<Option<Vec<i32>>> = vec![None; hdr.n_clauses_cnf.max(0) as usize];
-    let mut clause: Vec<i32> = vec![0; (2 * hdr.n_vars_cnf + 1).max(0) as usize];
+    /* C checks these DDDMP_ALLOCs (sized by the `p cnf` line). */
+    let table = super::load::try_alloc(hdr.n_clauses_cnf.max(0) as usize, None);
+    let clause = super::load::try_alloc((2 * hdr.n_vars_cnf as i64 + 1).max(0) as usize, 0i32);
+    let (Some(mut cnf_table_local), Some(mut clause)) = (table, clause) else {
+        return (DDDMP_FAILURE, None);
+    };
 
     let mut i: usize = 0;
     let mut j: usize = 0;
@@ -419,7 +423,11 @@ fn dddmp_cnf_clauses2_bdd(
     /*-------------------------- Read The Clauses -----------------------------*/
 
     let n_clauses = hdr.n_clauses_cnf.max(0) as usize;
-    let mut rel: Vec<DdNode> = Vec::with_capacity(n_clauses);
+    let mut rel: Vec<DdNode> = Vec::new();
+    if rel.try_reserve_exact(n_clauses).is_err() {
+        crate::cudd::api::mm_alloc_failed(n_clauses.saturating_mul(4));
+        return (DDDMP_FAILURE, None);
+    }
 
     let one = dd_mgr.read_one();
     let mut cube_bdd_var = one;
@@ -498,7 +506,11 @@ fn dddmp_cnf_clauses2_bdd(
 
     let n_roots = hdr.n_roots.max(0) as usize;
     let rootids = hdr.rootids.as_ref().unwrap_or(&empty);
-    let mut roots_ptr: Vec<DdNode> = Vec::with_capacity(n_roots);
+    let mut roots_ptr: Vec<DdNode> = Vec::new();
+    if roots_ptr.try_reserve_exact(n_roots).is_err() {
+        crate::cudd::api::mm_alloc_failed(n_roots.saturating_mul(4));
+        return (DDDMP_FAILURE, None);
+    }
 
     for i in 0..n_roots {
         let (from_line, to_line);

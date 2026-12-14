@@ -405,7 +405,8 @@ impl DdManager {
         ** multiples of 2^i.  We use variables with names starting with k
         ** to denote the multipliers of 2^i in such multiples. */
         let mut k_true = c;
-        let mut k_false = c - 1;
+        // Computed before the terminal-case return: C wraps for c = INT_MIN.
+        let mut k_false = c.wrapping_sub(1);
         /* Mask used to compute the ceiling function.  Since we divide by 2^i,
         ** we want to know whether the dividend is a multiple of 2^i.  If it is,
         ** then ceiling and floor coincide; otherwise, they differ by one. */
@@ -554,8 +555,10 @@ impl DdManager {
         /* The nodes at level i represent values of the difference that are
         ** multiples of 2^i.  We use variables with names starting with k
         ** to denote the multipliers of 2^i in such multiples. */
-        let mut k_true_lb = c + 1;
-        let mut k_true_ub = c - 1;
+        // Computed before the terminal-case return: C wraps for c = INT_MAX
+        // and c = INT_MIN.
+        let mut k_true_lb = c.wrapping_add(1);
+        let mut k_true_ub = c.wrapping_sub(1);
         let k_false = c;
         /* Mask used to compute the ceiling function.  Since we divide by 2^i,
         ** we want to know whether the dividend is a multiple of 2^i.  If it is,

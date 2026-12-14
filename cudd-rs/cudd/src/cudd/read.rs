@@ -386,7 +386,7 @@ impl DdManager {
 
         *m = u;
         /* Compute the number of x variables. */
-        u -= 1; /* row and column numbers start from 0 */
+        u = u.wrapping_sub(1); /* row and column numbers start from 0 (C wraps for INT_MIN) */
         let mut lnx = 0;
         while u > 0 {
             u >>= 1;
@@ -402,7 +402,7 @@ impl DdManager {
 
         *n = v;
         /* Compute the number of y variables. */
-        v -= 1; /* row and column numbers start from 0 */
+        v = v.wrapping_sub(1); /* row and column numbers start from 0 (C wraps for INT_MIN) */
         let mut lny = 0;
         while v > 0 {
             v >>= 1;
@@ -605,7 +605,7 @@ impl DdManager {
 
         *m = u;
         /* Compute the number of x variables. */
-        u -= 1; /* row and column numbers start from 0 */
+        u = u.wrapping_sub(1); /* row and column numbers start from 0 (C wraps for INT_MIN) */
         let mut lnx = 0;
         while u > 0 {
             u >>= 1;
@@ -617,7 +617,7 @@ impl DdManager {
 
         *n = v;
         /* Compute the number of y variables. */
-        v -= 1; /* row and column numbers start from 0 */
+        v = v.wrapping_sub(1); /* row and column numbers start from 0 (C wraps for INT_MIN) */
         let mut lny = 0;
         while v > 0 {
             v >>= 1;
