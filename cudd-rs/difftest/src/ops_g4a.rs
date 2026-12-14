@@ -488,10 +488,13 @@ fn c_family_set(dd: *mut CMgr, f: *mut CNode) -> FamSet {
 }
 
 impl ZCounters {
-    /// The address-independent part: live BDD nodes (`keys - dead`), live
-    /// ZDD nodes (`Cudd_zddReadNodeCount`), variable counts and ZDD order.
-    pub fn live(&self) -> (i64, i64, i32, i32, &[i32]) {
-        (self.keys as i64 - self.dead as i64, self.zdd_node_count, self.size, self.size_z, &self.perm_z)
+    /// The address-independent part read from the counters: variable counts
+    /// and ZDD order. The live node measure is `Cudd_CheckZeroRef` (see
+    /// `run_lockstep`), as in `crate::check_counters_soft`; `keys - dead`
+    /// and `Cudd_zddReadNodeCount` (keysZ - deadZ) are not used, because the
+    /// dead counts themselves depend on the cache.
+    pub fn live(&self) -> (i32, i32, &[i32]) {
+        (self.size, self.size_z, &self.perm_z)
     }
 }
 
@@ -729,6 +732,13 @@ impl ZCSide {
     pub fn debug_check(&self) -> i32 {
         // SAFETY: plain C call (its error messages go to the manager's err).
         unsafe { ffi::Cudd_DebugCheck(self.dd) }
+    }
+
+    /// `Cudd_CheckZeroRef`: nodes (BDD, ZDD and constants) with references
+    /// other than the projection functions; clears the death row.
+    pub fn check_zero_ref(&self) -> i32 {
+        // SAFETY: plain C call on this manager.
+        unsafe { ffi::Cudd_CheckZeroRef(self.dd) }
     }
 }
 
@@ -1125,6 +1135,11 @@ impl ZRSide {
         self.dd.set_stdout(old);
         self.dd.debug_check() | ck
     }
+
+    /// `Cudd_CheckZeroRef` (see [`ZCSide::check_zero_ref`]).
+    pub fn check_zero_ref(&mut self) -> i32 {
+        self.dd.check_zero_ref()
+    }
 }
 
 impl Drop for ZRSide {
@@ -1319,22 +1334,26 @@ pub fn run_lockstep(cfg: &ZConfig) -> Result<ZStats, ZMismatch> {
         let cc = c.counters(full);
         let rc = r.counters(full);
         if cc != rc {
-            /* Address-dependent divergence (see ZStats::diverged_at): allowed
-             * only once the cache statistics differ, with equal live node
-             * counts and clean DebugChecks; afterwards only the
-             * address-independent counters are compared. */
+            /* Address-dependent divergence (see ZStats::diverged_at), with
+             * the rule of crate::check_counters_soft: allowed only once the
+             * cache statistics differ, with equal Cudd_CheckZeroRef (the live
+             * measure; it clears the death row, on both sides alike), equal
+             * variable counts and ZDD order, and clean DebugChecks; afterwards
+             * only that live state is compared. */
             let (cd, rd) = (c.debug_check(), r.debug_check());
             let cache_differs = c_cache_stats(&c) != r_cache_stats(&r);
-            if st.diverged_at.is_none() && cache_differs && cc.live() == rc.live() && cd == 0 && rd == 0 {
+            let (czr, rzr) = (c.check_zero_ref(), r.check_zero_ref());
+            let same_live = czr == rzr && cc.live() == rc.live();
+            if st.diverged_at.is_none() && cache_differs && same_live && cd == 0 && rd == 0 {
                 st.diverged_at = Some(step);
             }
-            if st.diverged_at.is_none() || cc.live() != rc.live() {
+            if st.diverged_at.is_none() || !same_live {
                 return Err(fail(
                     step,
                     Some(op),
                     format!(
-                        "counters differ (DebugCheck C {} Rust {}, cache stats differ: {}):\n  C    {:?}\n  Rust {:?}",
-                        cd, rd, cache_differs, cc, rc
+                        "counters differ (DebugCheck C {} Rust {}, cache stats differ: {}, CheckZeroRef C {} Rust {}):\n  C    {:?}\n  Rust {:?}",
+                        cd, rd, cache_differs, czr, rzr, cc, rc
                     ),
                 ));
             }

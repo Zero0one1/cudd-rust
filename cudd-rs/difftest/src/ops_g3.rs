@@ -941,6 +941,7 @@ pub fn run_g3(cfg: &G3Config) -> Result<G3Stats, Mismatch> {
     let mut c = G3C::new(cfg.nvars);
     let mut r = G3R::new(cfg.nvars);
     let mut stats = G3Stats::default();
+    let mut diverged_at: Option<usize> = None;
     let mm_mask = (rng.next_u64() as u32) & ((1u32 << cfg.nvars) - 1);
     let fail = |step: usize, what: String| Mismatch { seed: cfg.seed, step, op: crate::Op::GarbageCollect, what };
 
@@ -1056,11 +1057,13 @@ pub fn run_g3(cfg: &G3Config) -> Result<G3Stats, Mismatch> {
                 return Err(fail(step, what(format!("counters differ:\n  C    {:?}\n  Rust {:?}", cc, rc))));
             }
         } else {
-            let live = |k: &Counters| (k.keys - k.dead, k.size, k.perm.clone());
-            if live(&cc) != live(&rc) {
-                return Err(fail(step, what(format!("live counters differ:\n  C    {:?}\n  Rust {:?}", cc, rc))));
-            }
+            /* The shared soft rule (crate::check_counters_soft): keys/dead may
+             * differ only after the cache statistics differ, with equal
+             * Cudd_CheckZeroRef, size and order and clean DebugChecks. */
             if cc != rc {
+                if let Err(e) = crate::check_counters_soft(&c.side, &mut r.side, step, &mut diverged_at) {
+                    return Err(fail(step, what(e)));
+                }
                 stats.counter_divergences += 1;
             }
         }

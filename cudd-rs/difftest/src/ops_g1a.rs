@@ -1209,6 +1209,7 @@ mod add {
         let mut r = G3R::new(0);
         let fail = |step: usize, what: String| Mismatch { seed: cfg.seed, step, op: Op::NewVar, what };
         let mut stats = AddStats::default();
+        let mut diverged_at: Option<usize> = None;
         let mut last_op: String;
 
         /* Variables at random levels. */
@@ -1359,14 +1360,12 @@ mod add {
                     return Err(fail(step, format!("{}: counters differ:\n  C    {:?}\n  Rust {:?}", last_op, cc, rc)));
                 }
             } else {
-                let live = |k: &Counters| (k.keys - k.dead, k.size, k.perm.clone());
-                if live(&cc) != live(&rc) {
-                    return Err(fail(
-                        step,
-                        format!("{}: live counters differ:\n  C    {:?}\n  Rust {:?}", last_op, cc, rc),
-                    ));
-                }
+                /* The shared soft rule (crate::check_counters_soft), as in the
+                 * other harnesses. */
                 if cc != rc {
+                    if let Err(e) = crate::check_counters_soft(&c.side, &mut r.side, step, &mut diverged_at) {
+                        return Err(fail(step, format!("{}: {}", last_op, e)));
+                    }
                     stats.counter_divergences += 1;
                 }
             }
