@@ -34,3 +34,19 @@ Where I am: see the last entry.
   Harness bug; fixed efacd00 (strict currency check only with the committed config).
 - NOTE: rebuilding difftest for F2 replaced the difftest bins/zdd_g4a binary in place while the
   sweep ran; runs after ~03:05 use the g4a fix. rust_port's sweep binary is the old hash.
+
+## 2026-12-14 03:52 UTC round 1 done (35 salts, 1085 runs, 9 fail, 0 timeout); round 2 running
+- Round-1 failures, all classified: mtrGroup.c:648 C assert (known, pending g1b-assert b276118 +
+  055b322) in lockstep_g1b 411766, lockstep_g1a 8461314, bin:difftest + GC mode 6359709 (seed
+  6359710 step 410 Tree(1)) and 8569551 (seed 8569556 step 1390 Tree(1)); F2 g4a odd sizeZ
+  (fixed ea5bd9a); F3 rust_port zdd_divide at SPEC_SEED 702347 and 8869065 (fixed efacd00).
+- Round 2 = release build with my fixes + the pending g1b-assert guard applied UNCOMMITTED
+  (git apply of the difftest/src parts of b276118 and 055b322, to unmask what the abort hides):
+  reruns of the 7 failing salts (217 runs, all pass), 30 new salts (salts2.txt, first 30), and 10
+  salts (last 10) on a checked profile (release + overflow-checks + debug-assertions, profile
+  "sweepchk" via --config, same target dir).
+- F5 rust_port rust_vs_c_extra dddmp_bin2text/dddmp_text2bin "only C fails" at SPEC_SEED
+  25259991 and 33262770, which finished 1 s apart: spec-vs-c scratch_file() names were per
+  thread only, thread ids restart per process, so concurrent rust_port processes shared
+  target/spec-vs-c-files/c-in-t2 etc. Harness bug; fix: pid in the name (to commit after
+  verification).
