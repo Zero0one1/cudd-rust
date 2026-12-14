@@ -185,8 +185,8 @@ reports from `Cudd_CheckZeroRef`, and functions that expect `Cudd_bddIthVar` to 
   slots, GC count, peak nodes) are compared strictly in the core, g1a (BDD), g2,
   g4b and g6 suites. The other suites compare them strictly until C's
   address-hashed computed table makes a cache hit on one side a miss on the
-  other; from then on only the live state (`Cudd_CheckZeroRef` or
-  `keys - dead`, size, order, `Cudd_DebugCheck`) is compared (the soft
+  other; from then on only the live state (`Cudd_CheckZeroRef`, size,
+  order, `Cudd_DebugCheck`) is compared (the soft
   rule, `check_counters_soft` in `difftest/src/lib.rs`; see
   `VERIFICATION.md` §b.1).
 - **Oracle tests** (`cudd/tests/oracle_*.rs`) compare each function with its
@@ -201,8 +201,9 @@ reports from `Cudd_CheckZeroRef`, and functions that expect `Cudd_bddIthVar` to 
   where the documentation is unclear.
 - **Performance** (`bench/`, report in `bench/RESULTS.md`): it runs the same
   workloads on C and Rust. The geometric mean of the Rust/C time ratio over 52
-  workloads is 0.93, with peak memory about 40% below C (geometric mean), and
-  results equal to C. The hard counters are equal too, except on one
+  workloads is 0.92 (PERF3 re-measurement, taken on a loaded machine, about
+  ±5%), with peak memory 40-45% below C on every workload, and results equal
+  to C. The hard counters are equal too, except on one
   cache-dependent workload (`image:40:gc`) where C itself varies between runs.
 - **`VERIFICATION.md`** brings all methods together: differential testing,
   oracles, golden outputs, the C ABI, the executable spec, sanitizers on C,
@@ -237,11 +238,12 @@ The differential tests use fixed seeds by default. Set
 `CUDD_DIFFTEST_SALT=<n>` for new random sequences and
 `CUDD_DIFFTEST_SCALE=<n>` for longer runs (see `PROGRESS.md`, "Re-running the
 differential tests"). With a debug build, `cargo test --workspace` took about
-5–6 minutes when it had 242 tests (the integrator's last full run, at the
-spec3 merge, passed 359 with 60 ignored: mostly strict `spec-vs-c` tests that
-fail on C by design), and `cargo test -p cudd-rs` under a minute (timings from
-the X-docs work package; on 2026-12-14 it ran 229 tests, 0 ignored, in about
-1.5 minutes after a 1-minute compile).
+5–6 minutes when it had 242 tests (the integrator's last full run, the
+stack-6 gate on 2026-12-14, passed 623 with 0 failed; some tests are ignored
+by design, mostly strict `spec-vs-c` tests that fail on C), and
+`cargo test -p cudd-rs` under a minute (timings from the X-docs work package;
+after the package rename it ran 43 test binaries: 343 passed (59
+doc-tests), 0 failed, 3 ignored; `journal/rename.md`).
 
 ## License
 
