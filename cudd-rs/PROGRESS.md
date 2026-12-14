@@ -698,6 +698,28 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
     including doctests and the c_defects/meta tests. auditb2_ops at salts 0 and 89005: 3/3
     (2 ignored). meta_c_classify at 88002: 2/2. nanotrav c_defects_r2_f3: 8/8 parallel runs pass.
   - The only conflicts were PROGRESS/journal unions.
+- 2026-12-14 stack 6 MERGED: objfix bc29d3e and mut2 1968281, one merge commit each.
+  - objfix contains obj-contract 9b4e25f: panic 74c0ec6 and usable 7f76f71, reconciled by USABLE.
+    obj Result methods return Err(InvalidArg/DifferentManager); operators panic. compose.rs
+    keeps panic's set_var_map.
+  - objfix adds a14e119: fuzz_api tags add_compose with a g that is not a 0-1 ADD as C-UB. The
+    89002 finding was C UB, not a port bug: Cudd_addCompose documents "g must be a 0-1 ADD", and
+    cuddAddIteRecur reads cuddT of a non-0/1 constant g.
+  - Integration fixes inside the objfix merge:
+    - docs2 doc conflicts (trans-v2 already has docs2) keep obj-contract's Errors text and
+      DOCS2's prose and examples: count_minterm DOCS2; times_plus/triangle DOCS2 plus
+      obj-contract's sentence; and_limit obj-contract; compose DOCS2 plus obj-contract's
+      # Errors.
+    - meta_laws and meta_c_classify unwrap the now-fallible `eval`.
+    - The cudd/src and obj trees are identical to the stack-5 trial that held objcontract.
+  - Gate:
+    - build 0, rustdoc 0. verify at salt 90003: difftest 300/300, 200/200, g3 200/200,
+      g4a/g4b, fingerprint identical.
+    - Workspace at salt 90002: 623 passed, 0 failed, including doctests and fuzzers.
+    - fuzz_api, fuzz_obj, fuzz_files and fuzz_blif at salts 89002 and 90004: pass.
+      oracle_mut2 4/4 and mut2_lockstep 2/2 at 90005.
+    - capi run_diff 8/8 identical; run_valgrind.sh 8/8 clean; nanotrav golden 13/13; stage1
+      486/486.
 
 ## Work packages
 
