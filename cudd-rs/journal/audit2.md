@@ -42,3 +42,24 @@ cuddAddFind, cuddBridge, cuddMatMult. 15.7k C lines.
   cuddUniqueConst are C UB under fault injection; pre-create constants,
   exclude OuterSum. Limit variants set maxLive themselves, so the free-list
   cut never makes them fail.
+
+## 2026-12-14T02:37Z  cache-dependent results in the test (c578a46)
+
+- Clipping: at salt 0, scale 10, ClipAnd/ClipAndAbs differed C vs Rust
+  even with equal cache statistics, and not on every run (ASLR). The cache
+  key lacks the remaining depth (known, Deviations/G1b). Now compared by
+  NULL status and the approximation bound (exact And/AndAbstract + Leq).
+  In the fault sweep, clip counters use the soft rule.
+- ALog: DagSize 121 vs 119 with identical values: NaN leaves (log of -1),
+  never shared, so the count depends on cache hits. Now Log of ANZ only.
+- Both fault-sweep tables show identical CheckZeroRef leaks for
+  NonSimCompose (3-6) and ConstrainDecomp (up to 21): mirrored C defects,
+  newly written into PROGRESS Deviations/V-audit2.
+- Quick tests pass at salts 0, 515151, 1-8 (scale 10); build/doc 0 warnings.
+  Next: workspace test gate, fresh-salt difftest, report.
+
+## 2026-12-14T02:55Z  done
+
+Gates: build/doc 0 warnings; workspace 349 passed; difftest salt 616161
+65 passed; audit2_algo scale 10 at salts 515151/1/2 (all 4 tests) green.
+PROGRESS row, deviations, log written. Report sent to coordinator.

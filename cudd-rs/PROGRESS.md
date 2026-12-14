@@ -2095,3 +2095,11 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   New tests take about 14 s in debug (fault_injection 7 s, the rest under 1 s; lockstep_g1b
   unchanged at 6 s). `cargo build --workspace --all-targets`: 0 warnings;
   `cargo test --workspace`: all pass.
+- 2026-12-14 V-audit2 (branch trans-v2-audit2, 08ac7a0, 046df70, c578a46): review of the 18
+  algorithm files (cache tags 140/140 equal; terminal cases, retries, failure paths). Core-fixes:
+  `Cudd_Decreasing` NULL caching (new), negative set sizes (duplicate of trans-v2-panic). Test
+  `difftest/tests/audit2_algo.rs`, default: shared-cache sequence 2400 steps (all with strict
+  counters), out-of-nodes sweep 2314 cases, interrupted Decreasing 8 cases; scale 10 at salts
+  0, 515151, 1-8 (sequence, Decreasing) and 515151, 1, 2 (also the sweep): green. Gates: build
+  and rustdoc 0 warnings; `cargo test --workspace` 349 passed; `cargo test -p difftest` at
+  fresh salt 616161: 65 passed.
