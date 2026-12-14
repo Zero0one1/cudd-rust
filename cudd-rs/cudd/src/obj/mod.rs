@@ -70,7 +70,6 @@ use std::cell::{Cell, RefCell, RefMut};
 use std::fmt;
 use std::rc::Rc;
 
-use crate::cudd::cudd_h::CuddErrorType;
 use crate::cudd::cudd_int::{DdManager, DdNode};
 
 #[macro_use]
@@ -86,7 +85,13 @@ mod zdd;
 
 pub use add::Add;
 pub use bdd::Bdd;
-pub use iter::{BddCubes, ZddSets};
+pub use iter::{AddCubes, BddCubes, ZddSets};
+/// Types of the C-style layer that appear in the object layer's signatures,
+/// re-exported so that `cudd::obj` programs need one import path
+/// (`cudd::obj::CuddReorderingType::Sift` is `CUDD_REORDER_SIFT`).
+pub use crate::cudd::cudd_h::{CuddAggregationType, CuddErrorType, CuddHookType, CuddReorderingType, CuddValueType};
+/// The `.varinfo` choice of [`StoreOptions::var_info`].
+pub use crate::dddmp::DddmpVarInfoType;
 pub use dddmp_io::{DddmpError, DddmpMode, LoadOptions, StoreOptions, VarMatch};
 pub use zdd::Zdd;
 

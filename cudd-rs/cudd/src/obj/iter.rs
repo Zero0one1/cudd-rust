@@ -16,7 +16,7 @@ use std::cell::RefMut;
 
 use crate::{DdGen, DdManager};
 
-use super::{Bdd, Cudd, Zdd};
+use super::{Add, Bdd, Cudd, Zdd};
 
 /// Iterator over the cubes of a [`Bdd`], from [`Bdd::cubes`].
 ///
@@ -26,6 +26,15 @@ use super::{Bdd, Cudd, Zdd};
 /// union is the function. Holds the manager's borrow until dropped (see
 /// [`Bdd::cubes`]).
 pub struct BddCubes<'a> {
+    mgr: &'a Cudd,
+    dd: RefMut<'a, DdManager>,
+    gen: Option<DdGen>,
+    started: bool,
+}
+
+/// Iterator over the cubes of an [`Add`] and their values, from
+/// [`Add::cubes`]: items `(cube, value)`, with cubes as in [`BddCubes`].
+pub struct AddCubes<'a> {
     mgr: &'a Cudd,
     dd: RefMut<'a, DdManager>,
     gen: Option<DdGen>,
@@ -59,6 +68,17 @@ fn advance(dd: &DdManager, gen: &mut Option<DdGen>, started: &mut bool, zdd: boo
     g.is_gen_empty() == 0
 }
 
+/// A C cube (0, 1, 2 per variable) as literals.
+fn literals(cube: &[i32]) -> Vec<Option<bool>> {
+    cube.iter()
+        .map(|&l| match l {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        })
+        .collect()
+}
+
 impl Iterator for BddCubes<'_> {
     type Item = Vec<Option<bool>>;
 
@@ -67,17 +87,20 @@ impl Iterator for BddCubes<'_> {
             self.finish();
             return None;
         }
+        Some(literals(self.gen.as_ref()?.cube()))
+    }
+}
+
+impl Iterator for AddCubes<'_> {
+    type Item = (Vec<Option<bool>>, f64);
+
+    fn next(&mut self) -> Option<(Vec<Option<bool>>, f64)> {
+        if !advance(&self.dd, &mut self.gen, &mut self.started, false) {
+            self.finish();
+            return None;
+        }
         let g = self.gen.as_ref()?;
-        Some(
-            g.cube()
-                .iter()
-                .map(|&l| match l {
-                    0 => Some(false),
-                    1 => Some(true),
-                    _ => None,
-                })
-                .collect(),
-        )
+        Some((literals(g.cube()), g.value()))
     }
 }
 
@@ -120,6 +143,7 @@ macro_rules! finish_and_drop {
     };
 }
 finish_and_drop!(BddCubes);
+finish_and_drop!(AddCubes);
 finish_and_drop!(ZddSets);
 
 fn borrow(mgr: &Cudd) -> RefMut<'_, DdManager> {
@@ -193,5 +217,113 @@ impl Zdd {
         let dd = borrow(&self.mgr);
         let gen = dd.zdd_first_path(self.node);
         ZddSets { mgr: &self.mgr, dd, gen, started: false }
+    }
+}
+
+impl Add {
+    /// The cubes of this ADD with their values (`Cudd_ForeachCube` on an
+    /// ADD): disjoint cubes, as in [`Bdd::cubes`], covering every assignment
+    /// whose value is not the background (zero), each with the value of the
+    /// ADD on it.
+    ///
+    /// The iterator holds the manager's borrow until it is dropped (see
+    /// [`Bdd::cubes`]).
+    ///
+    /// # Panics
+    ///
+    /// If the manager is already borrowed.
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.add_new_var()?;
+    /// let f = x.ite(&mgr.constant(3.0)?, &mgr.constant(0.5)?)?;
+    /// let mut cubes: Vec<_> = f.cubes().collect();
+    /// cubes.sort_by(|a, b| a.1.total_cmp(&b.1));
+    /// assert_eq!(cubes, vec![(vec![Some(false)], 0.5), (vec![Some(true)], 3.0)]);
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
+    #[doc(alias = "Cudd_ForeachCube")]
+    pub fn cubes(&self) -> AddCubes<'_> {
+        let dd = borrow(&self.mgr);
+        let gen = dd.first_cube(self.node);
+        AddCubes { mgr: &self.mgr, dd, gen, started: false }
+    }
+}
+
+/// Writes a cube in `Cudd_PrintMinterm` style: `0`, `1` or `-` per variable.
+fn write_cube(f: &mut std::fmt::Formatter<'_>, cube: &[Option<bool>]) -> std::fmt::Result {
+    for l in cube {
+        f.write_str(match l {
+            Some(false) => "0",
+            Some(true) => "1",
+            None => "-",
+        })?;
+    }
+    Ok(())
+}
+
+impl std::fmt::Display for Zdd {
+    /// The family in set notation, sets as ZDD variable indices, in the
+    /// order of the path generator: `{{0, 2}, {1}, {}}`; the empty family is
+    /// `{}`. Not in C++. Panics if the manager is borrowed (see [`Zdd::sets`]).
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::with_vars(0, 3);
+    /// let base = mgr.zdd_empty_set_family();
+    /// assert_eq!(base.change(0)?.change(2)?.to_string(), "{{0, 2}}");
+    /// assert_eq!(base.to_string(), "{{}}");
+    /// assert_eq!(mgr.zdd_zero().to_string(), "{}");
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("{")?;
+        for (i, set) in self.sets().enumerate() {
+            if i > 0 {
+                f.write_str(", ")?;
+            }
+            f.write_str("{")?;
+            for (j, e) in set.iter().enumerate() {
+                if j > 0 {
+                    f.write_str(", ")?;
+                }
+                write!(f, "{e}")?;
+            }
+            f.write_str("}")?;
+        }
+        f.write_str("}")
+    }
+}
+
+impl std::fmt::Display for Add {
+    /// A constant ADD is its value. Otherwise the non-background cubes with
+    /// their values, one `0`/`1`/`-` per variable as in `Cudd_PrintMinterm`:
+    /// `[1-: 3, 01: 0.5]` (background, normally 0, elsewhere). Not in C++.
+    /// Panics if the manager is borrowed (see [`Add::cubes`]).
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let x = mgr.add_new_var()?;
+    /// let y = mgr.add_new_var()?;
+    /// assert_eq!(mgr.constant(2.5)?.to_string(), "2.5");
+    /// let f = &x * &mgr.constant(3.0)? + &y;
+    /// assert_eq!(f.to_string(), "[01: 1, 10: 3, 11: 4]");
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(v) = self.value() {
+            return write!(f, "{v}");
+        }
+        f.write_str("[")?;
+        for (i, (cube, v)) in self.cubes().enumerate() {
+            if i > 0 {
+                f.write_str(", ")?;
+            }
+            write_cube(f, &cube)?;
+            write!(f, ": {v}")?;
+        }
+        f.write_str("]")
     }
 }

@@ -318,3 +318,38 @@ fn iterators_are_safe_under_drop_and_misuse() {
     g.cudd().debug_check().unwrap();
     g.cudd().check_keys().unwrap();
 }
+
+#[test]
+fn add_cubes_display_and_reexports() {
+    use cudd::obj::{CuddReorderingType, DddmpVarInfoType, StoreOptions};
+    let mgr = Cudd::new();
+    let x: Vec<Add> = (0..3).map(|_| mgr.add_new_var().unwrap()).collect();
+    let f = &(&x[0] * &mgr.constant(2.0).unwrap()) + &(&x[2] * &mgr.constant(0.5).unwrap());
+    // Oracle: every assignment's value is the value of the cube covering it.
+    let cubes: Vec<(Vec<Option<bool>>, f64)> = f.cubes().collect();
+    for a in 0..8u32 {
+        let inputs: Vec<i32> = (0..3).map(|i| ((a >> i) & 1) as i32).collect();
+        let v = f.eval(&inputs).unwrap().value().unwrap();
+        let covering: Vec<f64> = cubes
+            .iter()
+            .filter(|(c, _)| c.iter().zip(&inputs).all(|(l, &b)| l.is_none_or(|p| p == (b == 1))))
+            .map(|&(_, w)| w)
+            .collect();
+        if v == 0.0 {
+            assert!(covering.is_empty());
+        } else {
+            assert_eq!(covering, vec![v]);
+        }
+    }
+    assert_eq!(f.to_string(), "[0-1: 0.5, 1-0: 2, 1-1: 2.5]");
+    let z = Cudd::with_vars(0, 3);
+    let fam = &z.zdd_empty_set_family().change(2).unwrap() | &z.zdd_empty_set_family();
+    let shown = fam.to_string();
+    assert!(shown == "{{2}, {}}" || shown == "{{}, {2}}", "{shown}");
+    // Re-exported types work with the obj methods.
+    mgr.autodyn_enable(CuddReorderingType::Sift);
+    assert_eq!(mgr.reordering_status(), (true, CuddReorderingType::Sift));
+    let _ = StoreOptions { var_info: DddmpVarInfoType::VarIds, ..Default::default() };
+    healthy(&mgr);
+    z.debug_check().unwrap();
+}
