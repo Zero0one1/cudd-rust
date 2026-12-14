@@ -114,6 +114,9 @@ result with `assert!`. Times are for the debug build (`cargo run`), excluding co
 | `add_matrix` | matrices as ADDs: `matrix_multiply`, and all-pairs shortest paths with the min-plus `triangle` | < 0.01 s |
 | `zdd_sets` | families of sets with ZDDs: union, intersection, difference, `subset1`, unate product, inclusion, exact counting (`count_u64`), path enumeration | < 0.01 s |
 | `dddmp_roundtrip` | storing BDDs with `dddmp` (text and binary, one or several roots), loading them into another manager, matching variables by name | 0.01 s |
+| `usable_mutex_reach` | model checking Peterson's mutual exclusion (reachable states, invariant), and a counter's transition relation in a bad order with and without automatic sifting | 0.2 s |
+| `usable_exact_cover` | exact covers with ZDDs (Knuth's example, domino tilings of a 6x6 board), k-subsets, enumerating members | 0.3 s |
+| `usable_node_limit` | handling `Err(TooManyNodes)` from `and_limit` with a retry loop, the computed-table and free-list caveats, two managers and `transfer` | 1.4 s |
 | `c_style_api` | the C-style API with explicit `ref_`/`recursive_deref`, `None` plus `read_error_code` on failure, `check_zero_ref` | 0.02 s |
 
 ## Status

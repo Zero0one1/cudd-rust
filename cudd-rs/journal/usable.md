@@ -1,0 +1,24 @@
+# Journal: usable (new-user usability study of `cudd::obj`)
+
+Status line: STARTED. Writing 7 tasks as a new user in .temp/scratch-usable; report in cudd-rs/USABILITY.md.
+
+## 2026-12-14 03:39 UTC
+Plan: read README + rustdoc + examples only; write tasks 1-7 in scratch project (path dep);
+log time and friction per task; promote good ones to cudd/examples/usable_*.rs; doc-only fixes as small commits;
+USABILITY.md with findings table + top-10. Deadline 05:15 UTC.
+
+## 2026-12-14 03:46 UTC
+Tasks 1-7 all written in .temp/scratch-usable/src/bin/t*.rs; each compiled first or second try.
+Times (wall, incl. reading docs): T1 queens ~2 min (92/352/724 ok), T2 Peterson+counter ~2 min (10 states, checked
+by explicit-state Python), T5 sifting in T2 (12-bit counter, split order: T 10237 -> 103 nodes), T3 ZDD exact
+cover ~2 min (Knuth example; domino tilings 36/6728/12988816), T4 ADD ~2 min, T6 dddmp ~1 min, T7 errors ~4 min.
+Findings so far:
+- and_limit(0) means unlimited; a cached result bypasses the limit (and_limit(1) after and() succeeds). Same in
+  C (checked with a C program in scratch-usable/c/lim.c: limits 1..1000 -> NULL, 100000 ok; Rust identical).
+- Zdd::count() of 2^40 sets returns Ok(0) (silent i32 wrap). count_u64/count_double correct.
+- Slice-length preconditions are unchecked: swap_variables, permute, eval, vector_compose, bdd_compute_cube phase,
+  shuffle_heap panic with internal "index out of bounds" messages inside cudd/src/cudd/*.rs.
+- Mixed managers: and()/leq()/<=/compute_cube panic (handler called first); == is false. README documents it.
+- compose(v=99) -> Err(Unexpected) (C returns NULL without error code). indices_to_cube(&[99]) silently creates 92 vars.
+- No obj iterator over ZDD paths / BDD cubes: must drop to mgr.manager().zdd_first_path + is_gen_empty()==0.
+Next: promote examples, doc fixes, USABILITY.md.
