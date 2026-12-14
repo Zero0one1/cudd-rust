@@ -1523,6 +1523,21 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   Mutant M170 (`memused` in `cuddDynamicAllocNode`) can no longer be placed: trans-v2 merged that
   code into the shared `slice_new_chunk`. The same accounting is now checked through the hard
   `memory_in_use_wo_cache` counter.
+- V-audit7 core-fix (`Mtr_ReadGroups` separators): C reads the group file with
+  `fscanf("%d %d %s")`, so every C `isspace` byte separates tokens, including the vertical tab;
+  and it uses the flag token as a C string, so a NUL inside it ends it. The port's scanner used
+  `is_ascii_whitespace` (no `\v`) and checked the whole token: `"0 2\vD"` and `"0 2 D\0F"` were
+  rejected where C builds the group. Now `c_isspace` and the token is cut at the first NUL
+  (mtr/group.rs). Regression `support-difftest/tests/audit7_support.rs`
+  (`audit7_mtr_read_groups_separators_match_c`, fails before the fix).
+- V-audit7 core-fix (`%lf` in the readers, `Cudd_addRead` / `Cudd_addHarwell`): glibc's scanner
+  accepts hexadecimal floats (`0x1p3` = 8, `0X1.8P1` = 3, `0x.` = 0) and, for a dangling
+  exponent (`1e`, `1.5e+`, `0x1p-`), consumes the marker and converts the number before it
+  (returns 1). The port rejected both (its comment claimed glibc fails the conversion). Now
+  `scan_number` follows glibc's prefix rules and `parse_c_double` converts hex floats with
+  round-to-nearest-even, including long mantissas and subnormals (read.rs). Regression
+  `difftest/tests/audit7_readers.rs` (random number tokens vs glibc `fscanf`, 3023 cases at the
+  default scale; fails before the fix).
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
