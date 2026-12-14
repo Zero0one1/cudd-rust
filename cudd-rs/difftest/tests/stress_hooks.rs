@@ -177,6 +177,7 @@ trait Side {
     fn zvar(&mut self, i: i32) -> Self::N;
     fn and(&mut self, f: Self::N, g: Self::N) -> Self::N;
     fn xor(&mut self, f: Self::N, g: Self::N) -> Self::N;
+    fn zunion(&mut self, f: Self::N, g: Self::N) -> Self::N;
     fn deref(&mut self, f: Self::N);
     fn zderef(&mut self, f: Self::N);
     fn gc(&mut self) -> i32;
@@ -185,8 +186,7 @@ trait Side {
     fn add_hook(&mut self, j: usize, w: usize) -> i32;
     fn remove_hook(&mut self, j: usize, w: usize) -> i32;
     fn is_in_hook(&mut self, j: usize, w: usize) -> i32;
-    /// keys, dead, GCs, reorderings, BDD order (not the ZDD order, see
-    /// `fuzz`).
+    /// keys, dead, GCs, reorderings, BDD order, live ZDD nodes, ZDD order.
     fn state(&mut self) -> String;
 }
 
@@ -234,6 +234,15 @@ impl Side for C {
             r
         }
     }
+    fn zunion(&mut self, f: Self::N, g: Self::N) -> Self::N {
+        // SAFETY: f, g are live referenced ZDD nodes.
+        unsafe {
+            let r = cffi::Cudd_zddUnion(self.0, f, g);
+            assert!(!r.is_null());
+            ffi::Cudd_Ref(r);
+            r
+        }
+    }
     fn deref(&mut self, f: Self::N) {
         // SAFETY: f is a referenced node.
         unsafe { ffi::Cudd_RecursiveDeref(self.0, f) }
@@ -270,13 +279,16 @@ impl Side for C {
         // SAFETY: read-only accessors.
         unsafe {
             let perm: Vec<i32> = (0..cffi::Cudd_ReadSize(self.0)).map(|i| cffi::Cudd_ReadPerm(self.0, i)).collect();
+            let permz: Vec<i32> = (0..cffi::Cudd_ReadZddSize(self.0)).map(|i| cffi::Cudd_ReadPermZdd(self.0, i)).collect();
             format!(
-                "k{} d{} gc{} r{} {:?}",
+                "k{} d{} gc{} r{} {:?} z{} {:?}",
                 cffi::Cudd_ReadKeys(self.0),
                 cffi::Cudd_ReadDead(self.0),
                 cffi::Cudd_ReadGarbageCollections(self.0),
                 cffi::Cudd_ReadReorderings(self.0),
-                perm
+                perm,
+                cffi::Cudd_zddReadNodeCount(self.0),
+                permz
             )
         }
     }
@@ -316,6 +328,11 @@ impl Side for R {
         self.0.ref_(r);
         r
     }
+    fn zunion(&mut self, f: DdNode, g: DdNode) -> DdNode {
+        let r = self.0.zdd_union(f, g).expect("zunion");
+        self.0.ref_(r);
+        r
+    }
     fn deref(&mut self, f: DdNode) {
         self.0.recursive_deref(f)
     }
@@ -343,13 +360,16 @@ impl Side for R {
     fn state(&mut self) -> String {
         let d = &self.0;
         let perm: Vec<i32> = (0..d.read_size()).map(|i| d.read_perm(i)).collect();
+        let permz: Vec<i32> = (0..d.read_zdd_size()).map(|i| d.read_perm_zdd(i)).collect();
         format!(
-            "k{} d{} gc{} r{} {:?}",
+            "k{} d{} gc{} r{} {:?} z{} {:?}",
             d.read_keys(),
             d.read_dead(),
             d.read_garbage_collections(),
             d.read_reorderings(),
-            perm
+            perm,
+            d.zdd_read_node_count(),
+            permz
         )
     }
 }
@@ -364,11 +384,14 @@ fn fuzz<S: Side>(s: u64, events: usize, p: (usize, usize, usize)) -> Vec<String>
     let vars: Vec<S::N> = (0..NV).map(|i| dd.var(i)).collect();
     let zvars: Vec<S::N> = (0..NZ).map(|i| dd.zvar(i)).collect();
     let mut pool: Vec<S::N> = Vec::new();
+    let mut zpool: Vec<S::N> = Vec::new();
     for _ in 0..3 {
         let (j, w) = (rng.below(4), rng.below(4));
         let r = dd.add_hook(j, w);
         log(format!("init add H{} {} -> {}", j, w, r));
     }
+    const Z_METHODS: [CuddReorderingType; 4] =
+        [CuddReorderingType::Sift, CuddReorderingType::SymmSift, CuddReorderingType::Linear, CuddReorderingType::Random];
     const METHODS: [CuddReorderingType; 4] =
         [CuddReorderingType::Sift, CuddReorderingType::Window2, CuddReorderingType::SymmSift, CuddReorderingType::Window3];
     for e in 0..events {
@@ -394,19 +417,34 @@ fn fuzz<S: Side>(s: u64, events: usize, p: (usize, usize, usize)) -> Vec<String>
                 "bdd".to_string()
             }
             3 => {
-                // Only the variables exist as ZDDs: ZDD reordering is not
-                // ported yet (`cuddZddTreeSifting` stub, G4b; PROGRESS.md
-                // G2-reorder), so the ZDD order is not compared and no other
-                // ZDD nodes are built (their number would depend on it).
-                let x = pool.len();
-                format!("pool {}", x)
+                // ZDD work: the union of two ZDD pool entries or variables
+                // (ZDD reordering is real since G4b; the ZDD order and live
+                // ZDD node count are compared).
+                let pick = |rng: &mut Rng, zpool: &Vec<S::N>| {
+                    if !zpool.is_empty() && rng.below(2) == 0 {
+                        zpool[rng.below(zpool.len())]
+                    } else {
+                        zvars[rng.below(zvars.len())]
+                    }
+                };
+                let (a, b) = (pick(&mut rng, &zpool), pick(&mut rng, &zpool));
+                let f = dd.zunion(a, b);
+                zpool.push(f);
+                if zpool.len() > 8 {
+                    let x = zpool.swap_remove(rng.below(zpool.len()));
+                    dd.zderef(x);
+                }
+                "zdd".to_string()
             }
             4 | 5 => format!("gc -> {}", dd.gc()),
             6 => {
                 let m = METHODS[rng.below(METHODS.len())];
                 format!("reduce_heap {:?} -> {}", m, reordering(|| dd.reduce_heap(m)))
             }
-            7 => format!("zdd_reduce_heap -> {}", reordering(|| dd.zdd_reduce_heap(CuddReorderingType::Sift))),
+            7 => {
+                let m = Z_METHODS[rng.below(Z_METHODS.len())];
+                format!("zdd_reduce_heap {:?} -> {}", m, reordering(|| dd.zdd_reduce_heap(m)))
+            }
             8 => {
                 let (j, w) = (rng.below(4), rng.below(4));
                 format!("add H{} {} -> {}", j, w, dd.add_hook(j, w))
@@ -423,6 +461,9 @@ fn fuzz<S: Side>(s: u64, events: usize, p: (usize, usize, usize)) -> Vec<String>
     }
     for f in pool {
         dd.deref(f);
+    }
+    for f in zpool {
+        dd.zderef(f);
     }
     for f in vars {
         dd.deref(f);
@@ -455,6 +496,7 @@ fn compare(what: &str, c: &[String], r: &[String]) {
 fn hook_list_fuzz() {
     let mut calls = 0;
     let mut changes = 0;
+    let mut zorders = 0;
     for k in 0..(40 * scale()) as u64 {
         let s = seed(900 + k);
         // Triage: STRESS_HOOK_SEED=<seed> runs one seed only.
@@ -472,9 +514,12 @@ fn hook_list_fuzz() {
         compare(&format!("seed {} p {:?}", s, p), &c, &r);
         calls += r.iter().filter(|l| l.starts_with('H')).count();
         changes += r.iter().filter(|l| l.starts_with("  add") || l.starts_with("  remove")).count();
+        // Events after which the ZDD order is not the identity.
+        let identity = format!("{:?}", (0..NZ).collect::<Vec<i32>>());
+        zorders += r.iter().filter(|l| l.starts_with('#') && !l.ends_with(&identity)).count();
     }
-    eprintln!("hook_list_fuzz: {} hook calls, {} list changes inside hooks", calls, changes);
-    assert!(calls > 0 && changes > 0);
+    eprintln!("hook_list_fuzz: {} hook calls, {} list changes inside hooks, {} events with a reordered ZDD order", calls, changes, zorders);
+    assert!(calls > 0 && changes > 0 && zorders > 0);
 }
 
 /* ---- The two traversal cases in isolation ----------------------------- */

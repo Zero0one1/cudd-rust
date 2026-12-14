@@ -485,6 +485,7 @@ impl ZCSide {
                 assert!(!ffi::Cudd_bddNewVarAtLevel(dd, l).is_null());
             }
             assert_eq!(Cudd_zddVarsFromBddVars(dd, mult), 1);
+            crate::stress::cfg::init_c(dd);
             ZCSide { dd, zpool: Vec::new(), bpool: Vec::new(), nb: levels.len() }
         }
     }
@@ -540,6 +541,9 @@ impl ZCSide {
 
     /// Applies `op`; node results are referenced and pushed on the pools.
     pub fn apply(&mut self, op: &ZOp) -> ZRes {
+        if crate::stress::cfg::skip_named(crate::stress::cfg::variant_name(&format!("{:?}", op))) {
+            return ZRes::Scalar("skipped (stress config)".to_string());
+        }
         let dd = self.dd;
         // SAFETY: all pointers come from this manager and are referenced.
         unsafe {
@@ -722,6 +726,7 @@ impl Drop for ZCSide {
             for &n in &self.bpool {
                 ffi::Cudd_RecursiveDeref(self.dd, n);
             }
+            crate::stress::cfg::before_quit_c(self.dd);
             ffi::Cudd_Quit(self.dd);
         }
     }
@@ -807,6 +812,7 @@ impl ZRSide {
             dd.bdd_new_var_at_level(l).expect("new var");
         }
         assert_eq!(dd.zdd_vars_from_bdd_vars(mult), 1);
+        let dd = crate::stress::cfg::init_r(dd);
         ZRSide { dd, zpool: Vec::new(), bpool: Vec::new(), nb: levels.len() }
     }
 
@@ -850,6 +856,9 @@ impl ZRSide {
 
     /// Applies `op`; node results are referenced and pushed on the pools.
     pub fn apply(&mut self, op: &ZOp) -> ZRes {
+        if crate::stress::cfg::skip_named(crate::stress::cfg::variant_name(&format!("{:?}", op))) {
+            return ZRes::Scalar("skipped (stress config)".to_string());
+        }
         let sz = self.dd.read_zdd_size() as usize;
         match *op {
             ZOp::IthVar(i) if ithvar_c_bug(i % sz, self.dd.read_perm_zdd((i % sz) as i32) as usize, sz) => {
@@ -1111,6 +1120,7 @@ impl Drop for ZRSide {
         for &n in &self.bpool {
             self.dd.recursive_deref(n);
         }
+        crate::stress::cfg::before_quit_r(&mut self.dd);
     }
 }
 
@@ -1171,6 +1181,8 @@ impl std::fmt::Display for ZMismatch {
 pub fn shape(rng: &mut Rng) -> (Vec<i32>, i32) {
     let mult = if rng.below(2) == 0 { 2 } else { 1 };
     let nb = if mult == 2 { 2 + rng.below(3) } else { 3 + rng.below(5) };
+    /* V-stress: larger managers when configured (stress::cfg). */
+    let nb = nb + crate::stress::cfg::zdd_extra_vars();
     let shuffle = rng.below(3) != 0;
     let levels = (0..nb).map(|k| if shuffle { rng.below(k + 1) as i32 } else { k as i32 }).collect();
     (levels, mult)

@@ -22,6 +22,14 @@ use crate::ffi;
 pub struct StressCfg {
     /// `Cudd_AutodynEnable(method)` + `Cudd_SetNextReordering(next)`.
     pub autodyn: Option<(CuddReorderingType, u32)>,
+    /// `Cudd_AutodynEnableZdd(method)` + `Cudd_SetNextReordering(next)`
+    /// (BDD and ZDD share the threshold `nextDyn`; ZDD compares it with
+    /// `keysZ`). With a storm, a ZDD reordering re-arms it at
+    /// `Cudd_zddReadNodeCount + storm`.
+    pub autodyn_zdd: Option<(CuddReorderingType, u32)>,
+    /// G4a ZDD runner: BDD variables added to the random shape (more ZDD
+    /// variables, larger families, ZDD reorderings with real work).
+    pub zdd_extra_vars: usize,
     /// Re-arm: the post-reordering hook sets the next threshold to
     /// `keys + storm` (reorderings inside almost every operation).
     pub storm: Option<u32>,
@@ -117,6 +125,12 @@ pub fn skip_op(op: &crate::Op) -> bool {
 }
 
 /// True if the operation `name` must be skipped (on both sides).
+/// Extra BDD variables for the G4a ZDD runner's shape (0 without a
+/// configuration).
+pub fn zdd_extra_vars() -> usize {
+    STATE.with(|s| s.borrow().cfg.as_ref().map_or(0, |c| c.zdd_extra_vars))
+}
+
 pub fn skip_named(name: &str) -> bool {
     STATE.with(|s| s.borrow().cfg.as_ref().is_some_and(|c| c.skip_ops.iter().any(|n| n == name)))
 }
@@ -153,6 +167,13 @@ fn c_log(dd: *mut ffi::DdManager, kind: &str, s: *const c_char, data: Option<usi
     let line = match data {
         Some(d) => format!("{} {} {} k{} d{} n{}", kind, s, d, keys, dead, size),
         None => format!("{} {} k{} d{} n{}", kind, s, keys, dead, size),
+    };
+    // ZDD live nodes, when the configuration reorders ZDDs.
+    let line = if cfg().is_some_and(|c| c.autodyn_zdd.is_some()) {
+        // SAFETY: read-only accessor.
+        format!("{} z{}", line, unsafe { cffi::Cudd_zddReadNodeCount(dd) })
+    } else {
+        line
     };
     // Triage aid: STRESS_CACHE_LOG=1 appends computed-table hits/lookups.
     // SAFETY: read-only accessors.
@@ -203,11 +224,20 @@ unsafe extern "C" fn c_post_reord(dd: *mut ffi::DdManager, s: *const c_char, _da
     c_log(dd, "postReord", s, None);
     STATE.with(|st| st.borrow_mut().in_reorder_c = false);
     let storm = cfg().and_then(|c| c.storm);
+    // SAFETY: s is the NUL-terminated string CUDD passes to hooks.
+    let zdd = unsafe { CStr::from_ptr(s) }.to_bytes() == b"ZDD";
     if let Some(d) = storm {
         // SAFETY: plain C calls.
-        unsafe { cffi::Cudd_SetNextReordering(dd, cffi::Cudd_ReadKeys(dd) + d) };
+        unsafe {
+            let base = if zdd { cffi::Cudd_zddReadNodeCount(dd) as u32 } else { cffi::Cudd_ReadKeys(dd) };
+            cffi::Cudd_SetNextReordering(dd, base + d)
+        };
     }
-    let perm: Vec<i32> = (0..unsafe { cffi::Cudd_ReadSize(dd) }).map(|i| unsafe { cffi::Cudd_ReadPerm(dd, i) }).collect();
+    let perm: Vec<i32> = if zdd {
+        (0..unsafe { cffi::Cudd_ReadZddSize(dd) }).map(|i| unsafe { cffi::Cudd_ReadPermZdd(dd, i) }).collect()
+    } else {
+        (0..unsafe { cffi::Cudd_ReadSize(dd) }).map(|i| unsafe { cffi::Cudd_ReadPerm(dd, i) }).collect()
+    };
     STATE.with(|st| st.borrow_mut().rep.log_c.push(format!("perm {:?}", perm)));
     1
 }
@@ -220,6 +250,10 @@ pub fn init_c(dd: *mut ffi::DdManager) {
     unsafe {
         if let Some((m, next)) = c.autodyn {
             cffi::Cudd_AutodynEnable(dd, m as c_int);
+            cffi::Cudd_SetNextReordering(dd, next);
+        }
+        if let Some((m, next)) = c.autodyn_zdd {
+            cffi::Cudd_AutodynEnableZdd(dd, m as c_int);
             cffi::Cudd_SetNextReordering(dd, next);
         }
         if let Some(n) = c.max_live {
@@ -275,6 +309,7 @@ fn r_log(dd: &DdManager, kind: &str, s: &str, data: Option<usize>) {
         Some(d) => format!("{} {} {} k{} d{} n{}", kind, s, d, keys, dead, size),
         None => format!("{} {} k{} d{} n{}", kind, s, keys, dead, size),
     };
+    let line = if cfg().is_some_and(|c| c.autodyn_zdd.is_some()) { format!("{} z{}", line, dd.zdd_read_node_count()) } else { line };
     let line = if cache_log() { format!("{} h{}/{}", line, dd.read_cache_hits(), dd.read_cache_look_ups()) } else { line };
     STATE.with(|st| st.borrow_mut().rep.log_r.push(line));
 }
@@ -316,11 +351,16 @@ fn r_pre_reord(dd: &mut DdManager, s: &str, data: usize) -> i32 {
 fn r_post_reord(dd: &mut DdManager, s: &str, _data: usize) -> i32 {
     r_log(dd, "postReord", s, None);
     STATE.with(|st| st.borrow_mut().in_reorder_r = false);
+    let zdd = s == "ZDD";
     if let Some(d) = cfg().and_then(|c| c.storm) {
-        let k = dd.read_keys();
+        let k = if zdd { dd.zdd_read_node_count() as u32 } else { dd.read_keys() };
         dd.set_next_reordering(k + d);
     }
-    let perm: Vec<i32> = (0..dd.read_size()).map(|i| dd.read_perm(i)).collect();
+    let perm: Vec<i32> = if zdd {
+        (0..dd.read_zdd_size()).map(|i| dd.read_perm_zdd(i)).collect()
+    } else {
+        (0..dd.read_size()).map(|i| dd.read_perm(i)).collect()
+    };
     STATE.with(|st| st.borrow_mut().rep.log_r.push(format!("perm {:?}", perm)));
     1
 }
@@ -331,6 +371,10 @@ pub fn init_r(mut dd: DdManager) -> DdManager {
     STATE.with(|s| s.borrow_mut().rep.managers_r += 1);
     if let Some((m, next)) = c.autodyn {
         dd.autodyn_enable(m);
+        dd.set_next_reordering(next);
+    }
+    if let Some((m, next)) = c.autodyn_zdd {
+        dd.autodyn_enable_zdd(m);
         dd.set_next_reordering(next);
     }
     if let Some(n) = c.max_live {
