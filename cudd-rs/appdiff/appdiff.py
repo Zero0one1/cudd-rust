@@ -42,7 +42,9 @@ run equals the Rust run: the first difference came from C's address-hashed
 computed table); ``c_nondet`` (every differing stdout line also differs
 between C runs); ``c_crash`` (C killed by a signal, Rust not; gdb records the
 C crash site and ``rust_prefix_ok`` says whether C's partial output is a
-prefix of Rust's); ``limit``; ``mismatch`` (to be minimised with
+prefix of Rust's); ``limit``; ``cache_artefact`` (C and Rust agree when both run with a
+2^20-entry computed table, where address-dependent collisions all but
+vanish; reviewed by hand); ``mismatch`` (to be minimised with
 minimize.py and classified).
 
 Usage:
@@ -810,6 +812,7 @@ def nt_case(rng, idx):
     # except for overrides, which both programs share)
     a.append("c.blif")
     meta["names"] = info["names"]
+    meta["nvars"] = nvars
     meta["seq"] = seq
     return files, a, meta
 
@@ -966,7 +969,14 @@ def _problems(cv, rv, meta):
             j + 1, ce[j] if j < len(ce) else "<EOF>", re_[j] if j < len(re_) else "<EOF>"))
     names = frozenset(meta.get("names", []))
     both_failed = ("BDD dump failed." in cv["out"] and "BDD dump failed." in rv["out"])
-    if "dumpfmt" in meta and not both_failed:
+    cdump = os.path.join(cv["dir"], "dump.txt")
+    c_empty_r_none = (os.path.exists(cdump) and os.path.getsize(cdump) == 0
+                      and not os.path.exists(os.path.join(rv["dir"], "dump.txt")))
+    # An empty C dump and no Rust dump: C opened the file and then passed a
+    # NULL BDD to the dump function (-cofest on a constant output: errorVar
+    # stays NULL, ntrBddTest.c:1610; DaVinci/DDcal fail at once, dot/blif
+    # crash), the port fails before opening the file (documented deviation).
+    if "dumpfmt" in meta and not both_failed and not c_empty_r_none:
         # When both report "BDD dump failed." the dumped BDD was NULL (e.g.
         # -node naming an internal node whose BDD was freed after building):
         # C then dereferences NULL (SIGSEGV for dot/blif/mv; empty or partial
@@ -1058,8 +1068,55 @@ def compare_phase(prog, wd, argv, meta, label):
                 rec["status"] = "c_nondet"
                 rec["c_nondet_lines"] = sorted({rv["out"][i].split(":")[0] for i in diff})[:10]
                 return rec
+    # Known C defects that change what follows (both reruns must agree):
+    # - genetic roulette (cuddGenetic.c:882) reads wheel[numvars-1] past the
+    #   popsize-entry array when popsize < numvars (-genepop N): rerun with
+    #   N = numvars;
+    # - Cudd_CofMinterm on a constant (cuddSign.c:137/140) reads out of
+    #   bounds (-sign with a constant output): rerun without -sign.
+    if rres["rc"] >= 0 and prog == "nanotrav":
+        fixes = []
+        if "-genepop" in argv:
+            k = argv.index("-genepop")
+            nv = meta.get("nvars") or len(meta.get("names", []))
+            try:
+                n = int(argv[k + 1])
+            except (ValueError, IndexError):
+                n = nv
+            if n < nv:
+                fixes.append(("c_bug_genetic_roulette",
+                              argv[:k + 1] + [str(nv)] + argv[k + 2:]))
+        if "-sign" in argv and any("Positive cofactor" in ln for ln in cv["out"]):
+            fixes.append(("c_bug_cofminterm_oob", [x for x in argv if x != "-sign"]))
+        for tag, fargv in fixes:
+            cf = run_one([cexe] + fargv, cdir, label + ".fix")
+            rf = run_one([rexe] + fargv, rdir, label + ".fix")
+            if not cf["limit"] and not rf["limit"] and cf["rc"] >= 0:
+                p4, _ = _problems(_view(cf, cdir, meta), _view(rf, rdir, meta), meta)
+                if not p4:
+                    rec["status"] = tag
+                    rec["fix_argv"] = fargv
+                    return rec
+    # Big-cache check: with a computed table large enough that collisions
+    # (which depend on C addresses vs Rust pseudo-addresses) all but vanish,
+    # do C and Rust agree? If so the difference is attributed to the
+    # address-dependent cache (status cache_artefact; reviewed by hand).
+    if rres["rc"] >= 0 and not meta.get("no_bigcache"):
+        opt = {"nanotrav": "-cache", "testcudd": "-x"}[prog]
+        bargv = argv[:-1] + [opt, str(BIG_CACHE), argv[-1]]
+        cb = run_one([cexe] + bargv, cdir, label + ".big")
+        rb = run_one([rexe] + bargv, rdir, label + ".big")
+        if not cb["limit"] and not rb["limit"] and cb["rc"] >= 0:
+            p3, _ = _problems(_view(cb, cdir, meta), _view(rb, rdir, meta), meta)
+            rec["bigcache"] = p3 or "equal"
+            if not p3:
+                rec["status"] = "cache_artefact"
+                return rec
     rec["status"] = "mismatch"
     return rec
+
+
+BIG_CACHE = 1 << 20
 
 
 def run_case(job):
@@ -1080,7 +1137,8 @@ def run_case(job):
     phases = [compare_phase(prog, wd, argv, meta, "main")]
     # -loadfile phase: both programs load the file C stored in phase 1.
     stored = os.path.join(wd, "c", "reached.bdd")
-    if (meta.get("store") and phases[0]["status"] in ("pass", "pass_aslr", "c_nondet")
+    if (meta.get("store") and phases[0]["status"] in ("pass", "pass_aslr", "c_nondet",
+                                                      "cache_artefact")
             and os.path.exists(stored)):
         for sub in ("c", "r"):
             shutil.copyfile(stored, os.path.join(wd, sub, "load.bdd"))
@@ -1097,7 +1155,8 @@ def run_case(job):
         if ph["status"] == "mismatch":
             st = "mismatch"
             break
-        if ph["status"] in ("limit", "c_crash", "c_nondet", "pass_aslr") and st == "pass":
+        if (ph["status"] in ("limit", "c_crash", "c_nondet", "pass_aslr", "cache_artefact")
+                or ph["status"].startswith("c_bug")) and st == "pass":
             st = ph["status"]
         elif ph["status"] in ("limit", "c_crash"):
             st = ph["status"]
@@ -1148,6 +1207,60 @@ def cmd_run(a):
     print("done %s seed %d: %s in %.0f s" % (a.prog, a.seed, counts, time.time() - t0))
 
 
+def cmd_recheck(a):
+    """Re-runs saved mismatches (SCRATCH/mismatch/<prog>-<seed>-<idx>) with
+    up to --reruns C runs under ASLR and records the new classification in
+    recheck.json next to result.json. Rust is re-run once as well."""
+    global ASLR_RERUNS
+    ASLR_RERUNS = a.reruns
+    LIMITS["cpu"] = a.timeout
+    md = os.path.join(SCRATCH, "mismatch")
+    cases = []
+    for d in sorted(os.listdir(md)):
+        p = os.path.join(md, d, "result.json")
+        if not os.path.exists(p) or (a.prefix and not d.startswith(a.prefix)):
+            continue
+        with open(p) as f:
+            r = json.load(f)
+        if r["status"] == "mismatch":
+            cases.append((os.path.join(md, d), r))
+    jobs = [(d, r, a.reruns) for d, r in cases]
+    with multiprocessing.Pool(a.jobs) as pool:
+        for d, st, pr in pool.imap_unordered(_recheck_one, jobs):
+            print("%s %s %s" % (os.path.basename(d), st, json.dumps(pr)[:300]), flush=True)
+
+
+def _recheck_one(job):
+    d, r, reruns = job
+    global ASLR_RERUNS
+    ASLR_RERUNS = reruns
+    files = {}
+    for fn in os.listdir(os.path.join(d, "c")):
+        if fn.endswith((".out", ".err", ".prev")) or fn in WRITTEN:
+            continue
+        with open(os.path.join(d, "c", fn), encoding="latin-1") as f:
+            files[fn] = f.read()
+    wd = os.path.join(d, "recheck")
+    _prep(wd, files)
+    meta = {"names": []}
+    if "c.blif" in files:
+        info = parse_blif_names(files["c.blif"])
+        meta["names"] = info["names"]
+        meta["nvars"] = len(info["inputs"]) + len(info["ps"])
+    if r.get("dumpfmt"):
+        meta["dumpfmt"] = r["dumpfmt"]
+    argv = r["argv"]
+    bad = [p for p in r["phases"] if p["status"] == "mismatch"]
+    if bad and bad[0].get("argv"):
+        argv = bad[0]["argv"]          # the -loadfile phase
+    elif r.get("store"):
+        meta["store"] = True
+    rec = compare_phase(r["prog"], wd, argv, meta, "main")
+    with open(os.path.join(d, "recheck.json"), "w") as f:
+        json.dump(rec, f, indent=1)
+    return d, rec["status"], rec.get("problems")
+
+
 def cmd_summary(a):
     rd = os.path.join(SCRATCH, "results")
     tot = {}
@@ -1190,9 +1303,16 @@ def main():
         p.add_argument("--verbose", action="store_true")
         p.set_defaults(prog=prog)
     sub.add_parser("summary")
+    p = sub.add_parser("recheck")
+    p.add_argument("--reruns", type=int, default=40)
+    p.add_argument("--jobs", type=int, default=6)
+    p.add_argument("--timeout", type=int, default=60)
+    p.add_argument("--prefix", default="")
     a = ap.parse_args()
     if a.cmd == "summary":
         cmd_summary(a)
+    elif a.cmd == "recheck":
+        cmd_recheck(a)
     else:
         cmd_run(a)
 
