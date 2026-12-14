@@ -23,7 +23,7 @@ repro/cdNNN.c = standalone reproducers; fixes/CD-NNN.diff = suggested fixes, eac
   - nanotrav s641 (-clauses after group sifting): from CD-030. 87 -> 89 clauses; every old clause is equal to or
     subsumed by a new one, 9 new ones are stronger (unit G75 replaces G22|G75, G11|G75). Reports say so.
   - Without CD-004/CD-030 (and with CD-029): 30/30 pass.
-- First CD-021 fix (EpdNormalize zero case) broke testextra/testobj (EpdMultiply assertion ). Fork B reworked it into Cudd_EpdCountMinterm (EpdMakeZero for the zero BDD); make check clean.
+- First CD-021 fix (EpdNormalize zero case) broke testextra/testobj (EpdMultiply assertion exponent == EPD_MAX_BIN). Fork B reworked it into Cudd_EpdCountMinterm (EpdMakeZero for the zero BDD); make check clean.
 - CD-044: new standalone fault-injection repro also reproduces Cudd_addXeqy (3 crashes / 11 failures) and
   Cudd_addOuterSum (5 / 29), previously SOURCE-ONLY. Patch: 0 crashes, 0 DebugCheck errors (Walsh keeps 1 = CD-003,
   gone with CD-003's fix). Squeeze c-remap not reached (114 injected failures). Decreasing site is benign
@@ -47,5 +47,5 @@ repro/cdNNN.c = standalone reproducers; fixes/CD-NNN.diff = suggested fixes, eac
   - CD-044: Xeqy and OuterSum sites are reproducible (were SOURCE-ONLY); severity by the catalogue's own scale is
     medium (failure path), not low.
 - New issues seen in passing (not in the catalogue, not reported): EpdNormalize mishandles subnormals
-  (EpdPow2(-1030)); EpdGetString(+NaN) prints 2.696540e+308; Cudd_addResidue  should be 
+  (EpdPow2(-1030)); EpdGetString(+NaN) prints 2.696540e+308; Cudd_addResidue 'if (n < 1 && m < 2)' should use || 
   (cuddAddWalsh.c:154); CD-046 nested read at cuddCompose.c:1571.
