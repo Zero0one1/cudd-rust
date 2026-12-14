@@ -513,4 +513,97 @@ impl DdManager {
     }
 }
 
+/* ---- Round 3, target 3: regular then-edge at the cuddUniqueInter calls ----
+** Extra model assumptions, used only here:
+** (A2) the all-ones assignment `ones()` makes every regular handle true.
+**      This is the semantic form of CUDD's canonical-form invariant
+**      (then-edges are regular and the only terminal, ONE, is regular,
+**      so following then-edges from a regular node reaches ONE).
+** (A3) cuddUniqueInter(i, t, e) denotes the Shannon node
+**      `if x_i then t else e` (`var_sem` is the projection on x_i).
+** These laws are not token-checked against the port; the call sites are
+** quoted in REPORT.md. */
+
+pub uninterp spec fn ones() -> Seq<bool>;
+
+pub uninterp spec fn var_sem(i: int, env: Seq<bool>) -> bool;
+
+pub open spec fn canon_a2() -> bool {
+    forall|b: u32| #[trigger] rsem(b, ones()) || b & 1u32 == 1u32
+}
+
+/// cuddBddIteRecur combine step: `t = ite(fv, gv, hv)` with fv, gv regular
+/// (then-cofactors of regular nodes, or f, g themselves, which
+/// bddVarToCanonicalSimple made regular). Any correct result is then regular,
+/// so `cuddUniqueInter(index, t, e)` gets a regular then-edge, even though
+/// the port (like C) does no complement push there.
+pub proof fn law_ite_then_regular(fv: DdNode, gv: DdNode, hv: DdNode, t: DdNode)
+    requires
+        canon_a2(),
+        !comp_of(fv),
+        !comp_of(gv),
+        ite_spec(fv, gv, hv, Some(t)),
+    ensures
+        !comp_of(t),
+{
+    broadcast use group_bits;
+    let x = t.bits();
+    assert(((x & !1u32) & 1u32) == 0u32) by (bit_vector);
+    assert(rsem(fv.bits() & !1u32, ones()));
+    assert(rsem(gv.bits() & !1u32, ones()));
+    assert(rsem(t.bits() & !1u32, ones()));
+    assert(Some(t).unwrap() == t);
+    assert(sem(fv, ones()) && sem(gv, ones()));
+    assert(ite_sem(fv, gv, hv, ones()));
+    assert(sem(Some(t).unwrap(), ones()));
+}
+
+/// The same fact for the ITE shortcut `ITE(F,G,H) = (v,G,H)`: G is regular
+/// there by the bddVarToCanonicalSimple ensures (proved above).
+///
+/// cuddBddAndRecur / cuddBddXorRecur combine step (the complement push):
+/// `if t is complemented { !cuddUniqueInter(i, !t, !e) } else { cuddUniqueInter(i, t, e) }`
+/// passes a regular then-edge and denotes `if x_i then t else e`.
+#[verifier::external_body]
+fn unique_inter_model(index: i32, t: DdNode, e: DdNode) -> (r: Option<DdNode>)
+    requires
+        !comp_of(t),
+    ensures
+        r.is_some() ==> forall|env: Seq<bool>| #[trigger] sem(r.unwrap(), env)
+            == if var_sem(index as int, env) { sem(t, env) } else { sem(e, env) },
+{
+    unimplemented!()
+}
+
+fn law_complement_push(index: i32, t: DdNode, e: DdNode) -> (r: Option<DdNode>)
+    ensures
+        r.is_some() ==> forall|env: Seq<bool>| #[trigger] sem(r.unwrap(), env)
+            == if var_sem(index as int, env) { sem(t, env) } else { sem(e, env) },
+{
+    proof {
+        broadcast use group_bits;
+    }
+    if t.is_complement() {
+        let tn = t.not();
+        let en = e.not();
+        match unique_inter_model(index, tn, en) {
+            Some(r) => {
+                let o = r.not();
+                proof {
+                    assert forall|env: Seq<bool>| #[trigger] sem(o, env)
+                        == if var_sem(index as int, env) { sem(t, env) } else { sem(e, env) } by {
+                        assert(sem(r, env) == if var_sem(index as int, env) { sem(tn, env) } else { sem(en, env) });
+                        assert(sem(tn, env) == !sem(t, env));
+                        assert(sem(en, env) == !sem(e, env));
+                    }
+                }
+                Some(o)
+            },
+            None => None,
+        }
+    } else {
+        unique_inter_model(index, t, e)
+    }
+}
+
 } // verus!
