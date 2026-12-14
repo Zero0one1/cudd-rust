@@ -417,15 +417,15 @@ pub(crate) fn dddmp_cudd_dd_array_load_counting(
          *  compute the relative position in the ordering
          *  (within the support only)
          */
+        /* C loops over i < nVars and j < nsuppvars, numbering the support
+        ** entries with permids[j] == i in (i, j) order: O(nVars * nsupp),
+        ** minutes for a huge .nvars. Same numbering by sorting the entries
+        ** with 0 <= permids[j] < nVars by (permids[j], j). */
         let mut permsupport = vec![0i32; nsupp];
-        let mut k = 0;
-        for i in 0..hdr.n_vars {
-            for j in 0..nsupp {
-                if h_permids[j] == i {
-                    permsupport[j] = k;
-                    k += 1;
-                }
-            }
+        let mut order: Vec<usize> = (0..nsupp).filter(|&j| (0..hdr.n_vars).contains(&h_permids[j])).collect();
+        order.sort_by_key(|&j| (h_permids[j], j));
+        for (k, &j) in order.iter().enumerate() {
+            permsupport[j] = k as i32;
         }
 
         let mut sortedvarnames: Vec<String> = Vec::new();
