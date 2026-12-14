@@ -28,3 +28,4 @@ Status: see latest entry below.
   README says develop branch + tag 4.0.0-rc1 (no '4.0.0 branch'); swap step has linear/ZDD variants.
 - README.md: inserted one 3-line paragraph after the first paragraph; nothing else touched.
 - Status: DONE (pending commit).
+## 2026-12-14 10:38 UTC committed 510cbd0. Task complete. Scratch files (small test programs) left in .temp/scratch-primer/.
