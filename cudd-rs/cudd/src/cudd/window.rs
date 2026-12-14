@@ -143,14 +143,22 @@ impl DdManager {
     /// Port of `ddWindowConv2`: sliding window of width 2 to convergence,
     /// event driven. Returns 1 in case of success; 0 otherwise.
     ///
-    /// For `high - low < 1` C calls itself with the same arguments (infinite
-    /// recursion, a crash); the port returns `ddWindow2`'s answer for that
-    /// case, 0. See PROGRESS.md, deviations.
+    /// For `high - low < 1` the C source calls itself with the same
+    /// arguments (infinite recursion without side effects). The reference
+    /// build (gcc -O2) deletes that call and runs the body with `nwin =
+    /// high - low`: for `high == low` (a one-level range, e.g. a group that
+    /// extends past the existing variables) no window is tried and it
+    /// returns 1; the port does the same. For `high < low` C's
+    /// `ALLOC(int, nwin)` fails (the default out-of-memory handler exits);
+    /// the port returns `ddWindow2`'s answer, 0. See PROGRESS.md, deviations.
     #[doc(alias = "ddWindowConv2")]
     fn dd_window_conv2(&mut self, low: i32, high: i32) -> i32 {
         debug_assert!(low >= 0 && high < self.size);
 
         if high - low < 1 {
+            if high == low {
+                return 1;
+            }
             return self.dd_window2(low, high);
         }
 

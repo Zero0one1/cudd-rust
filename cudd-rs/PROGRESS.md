@@ -622,6 +622,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | V-gaps | (no C files; tests for the mutation-study gaps) | done (awaiting integrator) | Branch `trans-v2-gaps` (merges trans-v2-mut, then trans-v2 94704fb). Tests: `difftest/tests/fault_injection.rs` (C and Rust in lockstep, allocation failure at every point of 60 operations: 2319 out-of-nodes cases + 177 max-memory cases; plus reordering out of memory (15 methods, Rust only); ref leaks via CheckZeroRef, DebugCheck/CheckKeys, error codes), `print_info.rs` (Cudd_PrintInfo text), `destroy_subtables.rs`, `add_inf_leaves.rs`, `cudd/tests/oracle_v_gaps.rs` (cache contract for 39 more ops plus operand normalisation/sharing/resize, ZDD set-family oracle, hooks, cuddDestroySubtables, addTimes with infinite leaves), clipping AND/AndAbstract ref balance per call (`ops_g1b::clipping_semantic`, `oracle_g1b`). `memory_in_use_wo_cache` is now a hard difftest counter. Test-only hook `cudd/src/cudd/fault.rs` behind feature `fault-injection` (+ C shim `difftest/csrc/fault_shim.c`). Mutation re-run (`verif/harness/rerun.py`): of the 50 survivors, 17 already die at the merge base, 14 more with V-gaps, 18 survive (all equivalent), 1 cannot be relocated (M170). Total 237/255 killed. C defects under "V-gaps: C defects kept". |
 | V-defects | (no C files; catalogue of C defects) | done (awaiting integrator) | Branch `trans-v2-defects`. `C_DEFECTS.md`: 121 deduplicated CUDD 3.0 C defects (CD-001..CD-121) mined from PROGRESS, DESIGN, spec/, verif/, verif-san/, source comments and the unmerged branches trans-v2-gaps/-panic/-spec3; each with C file:line, category, severity, trigger, expected vs actual output, port choice and pinning Rust test. 111 VERIFIED by standalone C reproducers (`c_defects/repro/`, plain libcudd.a, ASan/UBSan build, or C++), 3 NOT REPRODUCED, 7 SOURCE-ONLY. `c_defects/run_all.sh`: 111 passed, 0 failed, 1 skipped. No library change. Not filed upstream. |
 | V-audit2 | (no C files; review of cuddBddAbs, cuddAndAbs, cuddBddIte non-core, cuddCompose, cuddGenCof, cuddSat, cuddBddCorr, cuddEssent, cuddCof, cuddClip, cuddLiteral, cuddAddApply, cuddAddAbs, cuddAddIte, cuddAddNeg, cuddAddFind, cuddBridge, cuddMatMult) | done (awaiting integrator) | Branch `trans-v2-audit2` (from trans-v2 ea3b3de). Cache-operation table: all 140 cache calls of the 18 files match C 1:1 (tag, operand order, `ref != 1` conditions, dynamic tags). Side-by-side reading of terminal cases, reordering retries, NULL propagation and ref/deref on failure paths. Two core-fixes (Design issues): `Cudd_Decreasing` caches an interrupted NULL (new); negative set sizes in SwapVariables/SetVarMap (duplicate of trans-v2-panic). Test `difftest/tests/audit2_algo.rs` (C lockstep: shared-cache sequence of 60+ ops, out-of-nodes at every allocation, interrupted Decreasing, negative n). Findings under Deviations/V-audit2. Journal `journal/audit2.md` |
+| V-auditr | (no C files; audit of cuddSymmetry/Linear/Group/Window/Exact/Genetic/Anneal, cuddReorder non-core, cuddInteract, mtrGroup/mtrBasic) | done (awaiting integrator) | Branch `trans-v2-auditr`. Line-by-line C/Rust audit of 144 C functions (reordering algorithms, group trees, interaction matrix). 3 core-fix commits: Cudd_MakeTreeNode MTR_MAXHIGH test (7f1ae3d), ddWindowConv2 one-level range (9e50f77), Mtr_ReadGroups isspace/NUL (393fb74). Tests: `difftest/tests/audit_reorder.rs` (8 tests), `support-difftest/tests/audit_mtr.rs`. Findings and C UB: Deviations/V-auditr. |
 
 ## Golden tests (G7-tests)
 
@@ -1456,6 +1457,37 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
 - `essent.rs` `bit_vector_alloc`: its comment says C's division rounds toward zero for size
   0, but in C `(size - 1) / (sizeof(BitVector) * 8)` is unsigned (`size_t`), so C allocates 0
   words and the port 1. Never read for size 0 (no variables); comment only.
+### V-auditr (reordering audit)
+
+Audit of the BDD reordering algorithms against the C source, function by function (the
+time-limit, termination-callback, siftMaxSwap/siftMaxVar and maxGrowth checks, Cudd_Random
+order, util_qsort ties, move-list order, error paths). No divergence in the algorithms
+themselves; the port bugs found are fixed (core-fix, see Design issues). C behaviours kept or
+documented here:
+- `ddWindowConv2` with `high == low` (one-level range, reached through a tree group that extends
+  past the existing variables): the C source recurses on itself, but gcc -O2 deletes that call in
+  the reference libcudd.a (objdump), which then runs the body with `nwin = 0` and returns 1. The
+  port now returns 1 too (supersedes the G2 entry above, which said Rust returns 0); `high < low`
+  still returns 0 (C: `ALLOC(int, negative)` fails and the default handler exits).
+- One-level ranges also make RANDOM, ANNEALING and GENETIC loop forever, in C and Rust alike
+  (they draw two distinct positions). RANDOM_PIVOT then swaps level `upper` with the
+  non-existent level `upper + 1` (C reads garbage; UB).
+- cuddSwapping RANDOM_PIVOT draws `x = Cudd_Random() % (pivot - lower - 1)` without `+ lower`
+  (cuddReorder.c:605, same quirk as the ZDD one in G4b); kept. On a group that does not start at
+  level 0 it moves variables out of their groups, after which C's `Mtr_PrintGroupedOrder`
+  assertion (mtrGroup.c:648) aborts; `audit_reorder.rs` leaves RANDOM_PIVOT out of the grouped
+  sweep.
+- cuddGenetic `roulette`'s `wheel[numvars-1]` (G2 entry above) is also reached with the default
+  population: `popsize` is capped at 120, so any GENETIC run on more than 120 variables reads past
+  the array in C (UB).
+- cuddExact `getMatrix`: `cols * rows` overflows `int` once `size - unused >= 29` (signed
+  overflow; C's malloc then fails or allocates too little); the port panics in debug builds and
+  tries a ~10 GB allocation in release.
+- `Mtr_PrintGroups`/`Mtr_PrintGroupedOrder` C `assert`s are `debug_assert!`s: the reference C
+  build has no NDEBUG, so e.g. a `MTR_TERMINAL` group with ordering monitoring aborts in C, panics
+  in a Rust debug build and continues in release.
+- `Cudd_SetTree(dd, dd->tree)`: C frees the tree it then keeps (use after free); Rust later
+  panics with "use of a freed MtrNode".
 
 ## Design issues
 
@@ -1617,6 +1649,13 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
   with `n as usize` and panicked. Now `n.max(0)` (compose.rs). Regression `audit2_negative_set_size`.
   Note: this duplicates the same fix on trans-v2-panic (PENDING_FIXES.md); the integrator keeps one.
 
+- V-auditr core-fix commits (branch `trans-v2-auditr`), each with a lockstep regression test:
+  `Cudd_MakeTreeNode` compared `level + size - 1` with `MTR_MAXHIGH` as `i32` (never true), C
+  compares unsigned and returns NULL before creating the tree for `size == 0` or a group past
+  level 2^31-1 (7f1ae3d, group.rs; the ZDD twin was already right); `ddWindowConv2` on a one-level
+  range returns 1 like the reference build (9e50f77, window.rs; see Deviations/V-auditr);
+  `Mtr_ReadGroups` separates tokens with C `isspace` (includes `'\v'`) and ends the flag string at
+  its first NUL like `strlen` (393fb74, mtr/group.rs).
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
@@ -2195,3 +2234,4 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   0, 515151, 1-8 (sequence, Decreasing) and 515151, 1, 2 (also the sweep): green. Gates: build
   and rustdoc 0 warnings; `cargo test --workspace` 349 passed; `cargo test -p difftest` at
   fresh salt 616161: 65 passed.
+- 2026-12-14 V-auditr: reordering audit, 144 C functions (symmetry 13, linear 14, group 24, window 9, exact 15, genetic 11, anneal 10, reorder non-core 20, interact 7, mtr 21; plus the lazy-sifting/tree API helpers). 3 core-fix commits (7f1ae3d, 9e50f77, 393fb74). New tests: audit_reorder.rs 8 (incl. 295 termination-callback runs, 19 methods x extreme parameters, autodyn 150 reorderings, linear with 62-70 vars), audit_mtr.rs 1. `cargo test --workspace`: 353 passed, 0 failed (31 ignored), 0 warnings; difftest + support-difftest with CUDD_DIFFTEST_SALT=914273: 83 passed, 0 failed; `cargo doc --workspace --no-deps`: 0 warnings.
