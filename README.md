@@ -51,12 +51,12 @@ experiment has two goals:
   code, mutation testing, fault injection, stress regimes, line-by-line code audits, and Kani bounded proofs of small
   pieces. This is extensive testing, not a proof of the whole port.
 - **Findings so far.**
-  - The verification work has found and fixed port bugs: 13 are fixed on this branch, and 16 more are fixed on branches
+  - The verification work has found and fixed port bugs: 13 are fixed on this branch, and 17 more are fixed on branches
     that were being merged when this was written (VERIFICATION.md (c)). Several were rediscovered independently by
     different methods. One was a heap overflow in the `unsafe` C-ABI layer that identical outputs had hidden and valgrind
     found.
   - It has also found many defects in the C CUDD sources themselves: 121 are catalogued, 112 of them with a standalone C
-    reproducer. Later audits proposed 24 more candidates, which are not yet re-verified (C_DEFECTS.md addendum).
+    reproducer. Later audits proposed 26 more candidates, which are not yet re-verified (C_DEFECTS.md addendum).
 
   See [`cudd-rs/VERIFICATION.md`](cudd-rs/VERIFICATION.md) (methods, port bugs found, remaining gaps),
   [`cudd-rs/C_DEFECTS.md`](cudd-rs/C_DEFECTS.md) (the C defect catalogue) and `cudd-rs/PROGRESS.md` (per-package
