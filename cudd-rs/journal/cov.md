@@ -2,7 +2,9 @@
 
 Append-only. Newest status first in this header; entries below in time order.
 
-**Now:** step 2, running all suites instrumented (cargo test done; next capi, nanotrav, ctests, difftest bins).
+**Now:** done. Final measurement, REPORT.md, PROGRESS.md row/log/design issues committed; profraw deletion queued (review_queue/cov-drop-profraw.py).
+
+_Earlier status lines:_ step 2, running all suites instrumented.
 
 ## 2026-12-14 01:41 UTC — setup and first run
 - Plan: source-based coverage (`-C instrument-coverage`, stable 1.94.1 / LLVM 21 llvm-tools), separate
@@ -72,3 +74,15 @@ Append-only. Newest status first in this header; entries below in time order.
   window methods after linear sifting. Left as a design issue (drop or soften that debug_assert).
 - More seeds (scale 10, ~700 scenarios) did not reach the remaining symmetry-conv branches
   (new symmetry found while sifting a group in one direction only).
+
+## 2026-12-14 02:45 UTC — final measurement and report
+- Final instrumented run (run7 cargo test + capi/nanotrav/difftest-bin profiles): 357 passed / 0 failed /
+  33 ignored. AFTER: lines 90.38% (32771/36260), regions 90.49%, functions 97.25% (2509/2580), public
+  never run 518 -> 19 (each with a verdict in REPORT.md). Classes: (a) 2258, (b) 649 (was 2205), (c) 582;
+  core files (b) 44.
+- Core lines before -> after: api 72.8 -> 92.7, table 83.2 -> 86.4, reorder 90.9 -> 93.0, cudd_int
+  93.3 -> 96.1; check 58.4 and lcache 66.7 unchanged (debug printers / dead in C).
+- Plain gate: `cargo test --workspace` 357/0/33, 0 warnings. No library code changed, no core-fix.
+- PROGRESS.md: V-cov row, 4 Design-issues bullets, log line. REPORT.md written by report.py + manual
+  sections. Queued review_queue/cov-drop-profraw.py (13 prof subdirs) for the manager.
+- Lesson: staticlib in C programs needs -Wl,-u,__llvm_profile_runtime or no profile is written.
