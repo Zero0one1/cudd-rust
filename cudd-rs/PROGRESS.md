@@ -687,6 +687,17 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
       the test required > 0). Fixed by meta2.
     - nanotrav c_defects_r2_f3 parallel race on a shared cnt_2.blif, failing about 2 in 5 runs.
       Fixed by defects3.
+- 2026-12-14 stack 5 MERGED: meta2 2e4857a, defects3 2315f3b, docs2 4c8ec17 and auditb2
+  14bfeb0, one merge commit each. **objcontract 9b4e25f held** (panic and usable reconciled).
+  - Why held: its fuzz_c_style_api fails at salt 89002. One non-UB step panics at
+    cudd_int.rs:558 in add_compose on a garbage node handle (8 hits, 7 tagged UB). It reproduces
+    on 9b4e25f alone; routed to PANIC.
+  - Full gate with objcontract (stack-only results apply): verify at salt 89003 OK, fingerprint
+    identical; capi run_diff and run_valgrind.sh 8/8; nanotrav golden 13/13; stage1 486/486.
+  - Gate of the pushed set: build 0, rustdoc 0. Workspace at salt 89004: 576 passed, 0 failed,
+    including doctests and the c_defects/meta tests. auditb2_ops at salts 0 and 89005: 3/3
+    (2 ignored). meta_c_classify at 88002: 2/2. nanotrav c_defects_r2_f3: 8/8 parallel runs pass.
+  - The only conflicts were PROGRESS/journal unions.
 
 ## Work packages
 
