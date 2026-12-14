@@ -96,11 +96,117 @@ extern "C" {
 
 type CAop = unsafe extern "C" fn(*mut CMgr, *mut *mut CNode, *mut *mut CNode) -> *mut CNode;
 
+/* ---- Event tracing (AUDITB2_HOOK_STEP): GC and reordering hooks ---- */
+
+type CHook = unsafe extern "C" fn(*mut CMgr, *const std::os::raw::c_char, *mut c_void) -> c_int;
+extern "C" {
+    fn Cudd_AddHook(dd: *mut CMgr, f: CHook, w: c_int) -> c_int;
+    fn Cudd_RemoveHook(dd: *mut CMgr, f: CHook, w: c_int) -> c_int;
+    fn Cudd_ReadNextReordering(dd: *mut CMgr) -> c_uint;
+    fn cuddCacheFlush(dd: *mut CMgr);
+    fn Cudd_Deref(node: *mut CNode);
+}
+
+thread_local! {
+    static EV_C: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    static EV_R: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+unsafe fn c_state(dd: *mut CMgr, tag: &str) -> String {
+    let perm: Vec<i32> = (0..NV).map(|i| ffi::Cudd_ReadPerm(dd, i as c_int)).collect();
+    format!(
+        "{} keys {} dead {} next {} reord {} gc {} cache {} {} {} perm {:?}",
+        tag,
+        ffi::Cudd_ReadKeys(dd),
+        ffi::Cudd_ReadDead(dd),
+        Cudd_ReadNextReordering(dd),
+        ffi::Cudd_ReadReorderings(dd),
+        ffi::Cudd_ReadGarbageCollections(dd),
+        ffi::Cudd_ReadCacheLookUps(dd),
+        ffi::Cudd_ReadCacheHits(dd),
+        ffi::Cudd_ReadCacheSlots(dd),
+        perm
+    )
+}
+
+fn r_state(dd: &DdManager, tag: &str) -> String {
+    let perm: Vec<i32> = (0..NV).map(|i| dd.read_perm(i as i32)).collect();
+    format!(
+        "{} keys {} dead {} next {} reord {} gc {} cache {} {} {} perm {:?}",
+        tag,
+        dd.read_keys(),
+        dd.read_dead(),
+        dd.read_next_reordering(),
+        dd.read_reorderings(),
+        dd.read_garbage_collections(),
+        dd.read_cache_look_ups(),
+        dd.read_cache_hits(),
+        dd.read_cache_slots(),
+        perm
+    )
+}
+
+macro_rules! chook {
+    ($name:ident, $tag:expr) => {
+        unsafe extern "C" fn $name(dd: *mut CMgr, _: *const std::os::raw::c_char, _: *mut c_void) -> c_int {
+            let s = c_state(dd, $tag);
+            EV_C.with(|e| e.borrow_mut().push(s));
+            1
+        }
+    };
+}
+chook!(c_pre_gc, "preGC");
+chook!(c_post_gc, "postGC");
+chook!(c_pre_re, "preReorder");
+chook!(c_post_re, "postReorder");
+
+macro_rules! rhook {
+    ($name:ident, $tag:expr) => {
+        fn $name(dd: &mut DdManager, _: &str, _: usize) -> i32 {
+            let s = r_state(dd, $tag);
+            EV_R.with(|e| e.borrow_mut().push(s));
+            1
+        }
+    };
+}
+rhook!(r_pre_gc, "preGC");
+rhook!(r_post_gc, "postGC");
+rhook!(r_pre_re, "preReorder");
+rhook!(r_post_re, "postReorder");
+
+fn hooks_on(cdd: *mut CMgr, r: &mut DdManager, on: bool) {
+    use cudd::CuddHookType::*;
+    let ch: [CHook; 4] = [c_pre_gc, c_post_gc, c_pre_re, c_post_re];
+    let rh: [cudd::DdHfp; 4] = [r_pre_gc, r_post_gc, r_pre_re, r_post_re];
+    let wh = [PreGcHook, PostGcHook, PreReorderingHook, PostReorderingHook];
+    for k in 0..4 {
+        unsafe {
+            if on {
+                Cudd_AddHook(cdd, ch[k], k as c_int);
+            } else {
+                Cudd_RemoveHook(cdd, ch[k], k as c_int);
+            }
+        }
+        if on {
+            r.add_hook(rh[k], wh[k]);
+        } else {
+            r.remove_hook(rh[k], wh[k]);
+        }
+    }
+}
+
 const NV: usize = 14;
 
 /// Run the ADD ops (37..=43) with automatic reordering on. Off by default:
 /// see `auditb2_add_ops_autodyn_open`.
 static ADD_DYN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 0: ADD ops (37..=43) replaced by Ite; 1: ADD ops included and automatic
+/// reordering off for the whole seed. ADD results depend on C's
+/// address-hashed computed table (hit counts drift), and with sifting on
+/// that drift moves later reorderings, so ADD ops and autodyn are not mixed
+/// in the strict tests.
+static ADD_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 /// Truth tables are compared on this many fixed pseudo-random assignments.
 const TT_ROWS: usize = 1024;
 
@@ -325,9 +431,7 @@ struct Params {
 
 fn draw(rng: &mut Rng, pool_len: usize) -> Params {
     let mut kind = rng.below(NOPS);
-    // addSwapVariables leaves DebugCheck = 1 on both sides (open, see
-    // auditb2_add_ops_autodyn_open): only in the ignored probe.
-    if kind == 39 && !ADD_DYN.load(std::sync::atomic::Ordering::SeqCst) {
+    if (37..=43).contains(&kind) && ADD_MODE.load(std::sync::atomic::Ordering::SeqCst) == 0 && !ADD_DYN.load(std::sync::atomic::Ordering::SeqCst) {
         kind = NOPS - 1;
     }
     if let Ok(skip) = std::env::var("AUDITB2_SKIP") {
@@ -558,15 +662,42 @@ fn c_apply(s: &mut CSide, p: &Params) -> Out<*mut CNode> {
                             };
                             let mut x: Vec<*mut CNode> = (0..p.k).map(|i| mk(i)).collect();
                             let mut y: Vec<*mut CNode> = (0..p.k).map(|i| mk(NV - p.k + i)).collect();
+                            if std::env::var("AUDITB2_GC39").is_ok() {
+                                ffi::cuddGarbageCollect(dd, 1);
+                            }
+                            if std::env::var("AUDITB2_FLUSH39").is_ok() {
+                                cuddCacheFlush(dd);
+                            }
+                            let dbg = std::env::var("AUDITB2_DBG39").is_ok();
+                            if dbg {
+                                eprintln!("DBG39 before swap: DebugCheck {} k {} x {:?} y {:?}", ffi::Cudd_DebugCheck(dd), p.k,
+                                    x.iter().map(|&n| ffi::Cudd_NodeReadIndex(n)).collect::<Vec<_>>(),
+                                    y.iter().map(|&n| ffi::Cudd_NodeReadIndex(n)).collect::<Vec<_>>());
+                            }
                             let r = if x.iter().chain(y.iter()).any(|n| n.is_null()) {
                                 std::ptr::null_mut()
                             } else {
                                 Cudd_addSwapVariables(dd, f, x.as_mut_ptr(), y.as_mut_ptr(), p.k as c_int)
                             };
+                            if dbg {
+                                eprintln!("DBG39 after swap: DebugCheck {}", ffi::Cudd_DebugCheck(dd));
+                            }
+                            // r may BE one of the x/y projection nodes:
+                            // protect it while they are released (else it
+                            // dies and the later Cudd_Ref skips the reclaim).
+                            if !r.is_null() {
+                                ffi::Cudd_Ref(r);
+                            }
                             for n in x.into_iter().chain(y) {
                                 if !n.is_null() {
                                     s.deref(n);
                                 }
+                            }
+                            if !r.is_null() {
+                                Cudd_Deref(r);
+                            }
+                            if dbg {
+                                eprintln!("DBG39 after deref x/y: DebugCheck {}", ffi::Cudd_DebugCheck(dd));
                             }
                             r
                         }
@@ -784,6 +915,11 @@ fn r_apply(s: &mut RSide, p: &Params) -> Out<DdNode> {
                         };
                         let x: Vec<Option<DdNode>> = (0..p.k).map(&mut mk).collect();
                         let y: Vec<Option<DdNode>> = (0..p.k).map(|i| mk(NV - p.k + i)).collect();
+                        if std::env::var("AUDITB2_FLUSH39").is_ok() {
+                            s.dd.testcudd_clear_cache_data();
+                        }
+                        let dbg = std::env::var("AUDITB2_DBG39").is_ok();
+                        let before = if dbg { s.dd.debug_check() } else { 0 };
                         let r = if x.iter().chain(y.iter()).any(|n| n.is_none()) {
                             None
                         } else {
@@ -791,8 +927,21 @@ fn r_apply(s: &mut RSide, p: &Params) -> Out<DdNode> {
                             let ys: Vec<DdNode> = y.iter().map(|n| n.unwrap()).collect();
                             s.dd.add_swap_variables(f, &xs, &ys, p.k as i32)
                         };
+                        if dbg {
+                            let after = s.dd.debug_check();
+                            let (da, db, df) = (s.dd.dag_size(a), s.dd.dag_size(b), s.dd.dag_size(f));
+                            let dr = r.map(|r| s.dd.dag_size(r)).unwrap_or(-1);
+                            eprintln!("RDBG39 k {} dag a {} b {} f {} r {} pool a {} b {} c {}: before {} after {}", p.k, da, db, df, dr, p.a, p.b, p.c, before, after);
+                        }
+                        // Protect r (it may be one of x/y) while x/y are released.
+                        if let Some(r) = r {
+                            s.dd.ref_(r);
+                        }
                         for n in x.into_iter().chain(y).flatten() {
                             s.dd.recursive_deref(n);
+                        }
+                        if let Some(r) = r {
+                            s.dd.deref(r);
                         }
                         r
                     }
@@ -939,7 +1088,7 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
             c
         })
         .collect();
-    let no_dyn = std::env::var("AUDITB2_NO_AUTODYN").is_ok();
+    let no_dyn = std::env::var("AUDITB2_NO_AUTODYN").is_ok() || ADD_MODE.load(std::sync::atomic::Ordering::SeqCst) == 1;
     unsafe {
         if !no_dyn {
             Cudd_AutodynEnable(cdd, CuddReorderingType::Sift as c_int);
@@ -1029,8 +1178,32 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
             unsafe { Cudd_AutodynDisable(cdd) };
             rs.dd.autodyn_disable();
         }
+        let hook_step = std::env::var("AUDITB2_HOOK_STEP").ok().and_then(|v| v.parse::<usize>().ok());
+        if hook_step == Some(step) {
+            EV_C.with(|e| e.borrow_mut().clear());
+            EV_R.with(|e| e.borrow_mut().clear());
+            hooks_on(cdd, &mut rs.dd, true);
+        }
         let co = c_apply(&mut cs, &p);
         let ro = r_apply(&mut rs, &p);
+        if hook_step == Some(step) {
+            hooks_on(cdd, &mut rs.dd, false);
+            let ec = EV_C.with(|e| e.borrow().clone());
+            let er = EV_R.with(|e| e.borrow().clone());
+            eprintln!("HOOK events C {} R {}", ec.len(), er.len());
+            for k in 0..ec.len().max(er.len()) {
+                let a = ec.get(k).cloned().unwrap_or_default();
+                let b = er.get(k).cloned().unwrap_or_default();
+                if a != b {
+                    eprintln!("FIRST DIFF at event {}:", k);
+                    for j in k.saturating_sub(3)..(k + 2).min(ec.len().max(er.len())) {
+                        eprintln!("  C[{}] {}", j, ec.get(j).cloned().unwrap_or_default());
+                        eprintln!("  R[{}] {}", j, er.get(j).cloned().unwrap_or_default());
+                    }
+                    break;
+                }
+            }
+        }
         if dyn_off && !no_dyn {
             unsafe { Cudd_AutodynEnable(cdd, CuddReorderingType::Sift as c_int) };
             rs.dd.autodyn_enable(CuddReorderingType::Sift);
@@ -1052,6 +1225,14 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
             let rpost = (rs.dd.read_keys(), rs.dd.read_dead(), rs.dd.read_reorderings());
             fail = Some(ctx(format!("perm C {:?} R {:?}; before op proper C {:?} R {:?}; after (keys, dead, reorderings) C {:?} R {:?}", cperm, rperm, cs.snap.borrow(), rs.snap, post, rpost)));
         }
+        if std::env::var("AUDITB2_CACHECMP").is_ok() {
+            let c = unsafe { (ffi::Cudd_ReadCacheLookUps(cdd), ffi::Cudd_ReadCacheHits(cdd), ffi::Cudd_ReadKeys(cdd), ffi::Cudd_ReadDead(cdd)) };
+            let r = (rs.dd.read_cache_look_ups(), rs.dd.read_cache_hits(), rs.dd.read_keys(), rs.dd.read_dead());
+            if c != r {
+                eprintln!("CACHECMP first diff step {} op {}: (lookups, hits, keys, dead) C {:?} R {:?}; before op proper C {:?} R {:?}", step, NAMES[p.kind], c, r, cs.snap.borrow(), rs.snap);
+                break;
+            }
+        }
         if std::env::var("AUDITB2_KEYS").is_ok() && fail.is_none() {
             let c = unsafe { (ffi::Cudd_ReadKeys(cdd), ffi::Cudd_ReadDead(cdd)) };
             let r = (rs.dd.read_keys(), rs.dd.read_dead());
@@ -1063,6 +1244,10 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
         let mut c_res: Vec<*mut CNode> = vec![];
         let mut r_res: Vec<DdNode> = vec![];
         let mut store = false;
+        // A soft NULL-ness difference (limits hit at address-dependent
+        // points in C) leaves the two managers in different states: stop
+        // the lockstep of this seed after cleaning up.
+        let mut soft_stop = false;
         let cmp_nodes = |cs: &CSide, rs: &mut RSide, cn: &[*mut CNode], rn: &[DdNode], strict: bool| -> Result<(), String> {
             if cn.len() != rn.len() {
                 return Err(format!("component count C {} R {}", cn.len(), rn.len()));
@@ -1117,6 +1302,7 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
                     }
                     if limited {
                         st.null_soft[p.kind] += 1;
+                        soft_stop = true;
                     } else if fail.is_none() {
                         fail = Some(ctx(format!("NULL-ness C {:?} R {:?} err C {} R {}", cn.is_some(), rn.is_some(), ce, re)));
                     }
@@ -1152,6 +1338,7 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
                     }
                     if limited {
                         st.null_soft[p.kind] += 1;
+                        soft_stop = true;
                     } else if fail.is_none() {
                         fail = Some(ctx("NULL-ness (vector)".into()));
                     }
@@ -1180,6 +1367,7 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
                         }
                         if limited {
                             st.null_soft[p.kind] += 1;
+                            soft_stop = true;
                         } else if fail.is_none() {
                             fail = Some(ctx("NULL-ness (path)".into()));
                         }
@@ -1212,6 +1400,7 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
                     }
                     if limited {
                         st.null_soft[p.kind] += 1;
+                        soft_stop = true;
                     } else if fail.is_none() {
                         fail = Some(ctx("NULL-ness (ADD)".into()));
                     }
@@ -1249,7 +1438,7 @@ fn run_seed(seed: u64, steps: usize, mode: Mode, st: &mut Stats) -> Result<(), S
                 fail = Some(ctx(format!("NodeCount C {} R {}", nc, nr)));
             }
         }
-        if fail.is_some() {
+        if fail.is_some() || soft_stop {
             break;
         }
     }
@@ -1313,16 +1502,28 @@ fn auditb2_ops_lockstep() {
     run_modes(1..61, 300);
 }
 
-/// OPEN (AUDITB2): with sifting inside the ADD operations, C and Rust
-/// diverge. (1) Cudd_addVectorCompose (and addGeneralVectorCompose): the
-/// state before the call is identical (perm, keys, dead, reorderings) but
-/// the call ends with different variable orders and reordering counts
-/// (e.g. C 49 -> 93, Rust 49 -> 108 reorderings in one call); without
-/// autodyn, keys/dead match after every call. (2) Cudd_addSwapVariables
-/// leaves DebugCheck = 1 ("wrong number of dead", difference 1) on BOTH
-/// sides at the same steps, even without autodyn or limits (mirrored; cause
-/// not isolated: C defect around ADD projection functions or a harness
-/// artefact; CD-058's leak is a separate effect). Run with `--ignored`.
+/// All ops including the ADD ones, automatic reordering off.
+#[test]
+fn auditb2_ops_lockstep_add_no_autodyn() {
+    ADD_MODE.store(1, std::sync::atomic::Ordering::SeqCst);
+    run_modes(101..131, 300);
+}
+
+/// ADD operations with sifting inside them (and allocation limits). Expected
+/// to report mismatches, none of them a port bug (AUDITB2 follow-up):
+/// - addVectorCompose / addGeneralVectorCompose can end with another
+///   variable order than C. C itself is address-dependent here: the same
+///   input gives 28..388 GC/reorder hook events over runs under ASLR (stable
+///   with `setarch -R`), and Rust's outcome is one C exhibits (seed 34: 3 of
+///   6 C runs equal Rust). Both caches are flushed at the same point before
+///   each reordering; the hit/lookup differences come from pointer hashing
+///   and pointer-order normalisation, so the retry loop's reorderings
+///   (dozens per call) drift apart.
+/// - CheckZeroRef leaks equal in C and Rust: CD-058 (cuddAddPermuteRecur
+///   leaks T and E when cuddUniqueInter fails), mirrored.
+/// (The addSwapVariables DebugCheck = 1 seen earlier was a harness bug: the
+/// result can be one of the x/y projection nodes and was referenced only
+/// after they were released. Fixed; the op now runs in the strict test.)
 #[test]
 #[ignore]
 fn auditb2_add_ops_autodyn_open() {
@@ -1402,6 +1603,14 @@ fn auditb2_bisect_leak() {
         _ => Mode::Terminate,
     };
     let mut st = Stats { ok: vec![0; NOPS], null_both: vec![0; NOPS], null_soft: vec![0; NOPS], ..Default::default() };
+    if std::env::var("AUDITB2_ADD_DYN").is_ok() {
+        ADD_DYN.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    if let Ok(n) = std::env::var("AUDITB2_EXACT") {
+        let n: usize = n.parse().unwrap();
+        eprintln!("exact run: {:?}", run_seed(seed, n, mode, &mut st));
+        return;
+    }
     for n in 1..=env_u64("AUDITB2_STEPS", 300) as usize {
         if let Err(e) = run_seed(seed, n, mode, &mut st) {
             eprintln!("first failing length {}: {}", n, e);
