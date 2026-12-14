@@ -1,7 +1,7 @@
 # DEFECTS journal (append-only)
 
-Now: done (awaiting integrator). C_DEFECTS.md has 121 entries; run_all.sh 111 passed / 0 failed / 1 skipped.
-Up to: final report sent to the manager.
+Now: round 2 done (branch trans-v2-defects2): C_DEFECTS_R2.md, 34 reproducers, 20 pinning tests; awaiting fold-in.
+Up to: report sent to the manager (05:45 UTC deadline).
 
 ## 2026-12-14 01:54 UTC — plan and progress so far
 
@@ -40,3 +40,22 @@ Up to: final report sent to the manager.
   C_DEFECTS.md, PROGRESS.md, journal/, c_defects/).
 - Lesson: forked agents per section with a fixed ID plan, one header-directive harness and per-ID fragment files
   merged without conflicts; the forks' re-verification corrected five earlier claims (see C_DEFECTS.md).
+
+## 2026-12-14 05:05 UTC — round 2 (late-audit candidates CD-122..CD-147, STRESS map)
+
+- Fresh worktree .temp/wt/defects2 (trans-v2-defects2 from origin/trans-v2 4cec0b9; round 1 already merged there).
+  Scratch .temp/scratch-defects2/ (PLAN2.md, entries/, assemble/, cargo target).
+- Four forks (r2f1 122-128; r2f2 129-136; r2f3 135, 137-143; r2f4 144-147 + AUDITC2 + STRESS's 14 items), same
+  conventions as round 1; per-ID fragments assembled into C_DEFECTS_R2.md (separate file to avoid SYNTH conflicts).
+- Results: 24 of SYNTH's 26 VERIFIED, CD-131 DUPLICATE of CD-130, CD-140 REFUTED (FREE nulls the pointer; memset
+  part source-only); sub-items CD-124(c) refuted (port-only), CD-142(d) not reproduced. STRESS: 10 duplicates (SYNTH
+  right except NonSimCompose-reordering, which is CD-148 not CD-145), new CD-149 and CD-151 verified, CD-148 and
+  CD-150 not reproduced. AUDITC2 GC veto = CD-087 (reproduced).
+- run_all.sh gained a `debug` build kind (CUDD_DEBUG_PREFIX, from c_defects/build-c-debug.sh) for CD-136; round-2
+  reproducers: 32 passed, 0 failed, 2 skipped (the two not-reproduced probes).
+- Pinning tests: cudd c_defects_r2_f1/f2/f4 (8+3+2), ctests c_defects_r2_f3 (3), nanotrav c_defects_r2_f3 (4): all
+  pass, no warnings.
+- Lessons: run_all's default CD_OUT pointed at round 1's scratch; forks must set CD_OUT. Valgrind is needed for four
+  nanotrav/test-program reproducers. A candidate's evidence "C and port agree" still needs a C run: three claims
+  (CD-124a, CD-130 hang, CD-140 UAF) changed on re-verification.
+
