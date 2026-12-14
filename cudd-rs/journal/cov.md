@@ -60,3 +60,15 @@ Append-only. Newest status first in this header; entries below in time order.
 - Subagent wrote cudd/tests/obj_cov.rs (24 tests, 22 run + 2 ignored C/C++ defects): 536/539 never-run
   obj rows now covered. Defects kept: EpdMultiply debug_assert on ADD zero leaf (epd.c:172),
   Cudd::Hamming passes ADDs to Cudd_addHamming (needs BDD vars) -> C UB / Rust panic.
+
+## 2026-12-14 02:24 UTC — mid measurement, DD_DEBUG C library
+- MID (before + cov_api + cov_reorder + obj_cov): lines 90.31%, regions 90.45%, functions 97.17%
+  (2507/2580); obj 98.7% lines; zero-exec pub functions 518 -> 21.
+- cov_reorder at scale 10 found a debug-build panic: window.rs:257 debug_assert (C's DD_DEBUG assert
+  keys - isolated == size in ddPermuteWindow3) after LinearConverge then Window3Conv (seed
+  631755711118). Built a -DDD_DEBUG libcudd in scratch-cov/cdebug (gcc -O1 over src_c cudd/mtr/st/epd/
+  util/dddmp, 89 objects) and ran the same seed via CUDD_C_PREFIX: C aborts on the same assertion. So a C
+  invariant that does not hold in C either; release C is fine, debug Rust panics. Test now avoids
+  window methods after linear sifting. Left as a design issue (drop or soften that debug_assert).
+- More seeds (scale 10, ~700 scenarios) did not reach the remaining symmetry-conv branches
+  (new symmetry found while sifting a group in one direction only).

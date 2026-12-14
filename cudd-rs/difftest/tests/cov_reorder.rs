@@ -463,10 +463,19 @@ fn bdd_scenario<S: Side>(s: &mut S, seed: u64) -> Vec<String> {
         s.sift_limits(ms, mv);
         log.push(format!("limits {} {}", ms, mv));
     }
+    let mut linear_done = false;
     for round in 0..3 {
         let p = rng.perm(n);
         let sh = s.shuffle(&p);
-        let m = METHODS[rng.below(METHODS.len())];
+        let mut m = METHODS[rng.below(METHODS.len())];
+        if linear_done && matches!(m, R::Window2Conv | R::Window3Conv | R::Window4Conv) {
+            // After linear sifting, ddPermuteWindow3's DD_DEBUG assertion
+            // `keys - isolated == size` can fail in C too (checked against a
+            // -DDD_DEBUG libcudd); the port keeps it as a debug_assert!, so a
+            // debug build panics. See verif-cov/REPORT.md.
+            m = R::Sift;
+        }
+        linear_done |= m == R::LinearConverge;
         let r = s.reduce(m);
         snapshot(s, &pool, &format!("r{} shuffle {} {:?} -> {}", round, sh, m, r), &mut log);
     }
