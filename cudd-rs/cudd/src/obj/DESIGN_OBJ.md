@@ -139,6 +139,13 @@ Default arguments become explicit parameters, plus a short form for the common c
   decomposition, legal in C). Rust returns that piece with the neutral element: one for
   the conjunctive, zero for the disjunctive decompositions.
 
+- `Cudd::Read` (ADD and BDD) and `Cudd::Harwell` leak references. C returns the new
+  row/column variables and `E` referenced; C++ wraps each new variable with one more
+  reference and never drops C's, and when C fails on a bad entry line (after building
+  the variables and `E`) C++ throws without releasing them. `add_read`, `bdd_read`
+  and `harwell` leave each node with exactly its wrapper's reference, and release
+  everything on failure (AUDIT6; `tests/obj_audit6.rs`, `*_read_*balanced`).
+
 - `ZDD::operator<=` (`Cudd_zddDiffConst` discarded after a cache revival) can abort the
   next garbage collection in C. `Zdd::leq` and `<=` reference and release the result (see
   "Rust conveniences beyond cuddObj").
