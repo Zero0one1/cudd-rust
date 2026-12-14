@@ -33,3 +33,9 @@ Brief: `.temp/briefs/PLAIN.md`. Progress: see latest entry below. Insertion is d
   "## In plain words" + "**Who is affected:**". Edited one sentence of my own CD-040 section
   (replaced "which is common" with the report's random-test numbers). No errors found in the
   reports' other sections; nothing else changed.
+
+## 2026-12-14 12:10 UTC
+- Checks: 49 files, +655 -0 lines vs eb9a6ac (only insertions); exactly one section per report;
+  all primer links use the 34 allowed anchors; no mention of Rust/agents/P-ids in the new sections.
+  Verified the CD-041 "who is affected" claim (bound > number of variables never clips) against
+  cuddMinHammingDistRecur. DONE.
