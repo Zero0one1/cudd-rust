@@ -37,6 +37,12 @@
 //! [`Zdd::count_u64`], [`Bdd::is_tautology`]); see "Rust conveniences beyond
 //! cuddObj" in `src/obj/DESIGN_OBJ.md`.
 //!
+//! **Several managers.** DDs of different managers cannot be combined: the
+//! operators and the named methods (`and`, `leq`, `<=`, ...) panic with
+//! "Operands come from different manager." after calling the error handler,
+//! and `==` is `false`. [`Bdd::transfer`] copies a BDD into another manager
+//! (variables are matched by index).
+//!
 //! **Threads.** `Cudd` and the DD types are `!Send`. A manager belongs to one thread.
 //! For parallel work, create one `Cudd` per thread inside that thread.
 

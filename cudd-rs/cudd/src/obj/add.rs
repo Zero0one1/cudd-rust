@@ -390,6 +390,10 @@ impl Add {
     }
 
     /// Port of `ADD::MatrixMultiply`: `self × b`, summing over the variables `z`.
+    ///
+    /// `self` is a matrix `A(x, z)` (rows on variables `x`, columns on `z`) and
+    /// `b` is `B(z, y)`; the result is `C(x, y) = Σ_z A(x, z) · B(z, y)`.
+    /// `cargo run --example add_matrix` shows how to build the matrices.
     #[doc(alias = "ADD::MatrixMultiply")]
     pub fn matrix_multiply(&self, b: &Add, z: &[Add]) -> Result<Add> {
         self.check_vec(z);
@@ -397,7 +401,9 @@ impl Add {
         self.op2(b, |dd, a, b| dd.add_matrix_multiply(a, b, &zs, zs.len() as i32))
     }
 
-    /// Port of `ADD::TimesPlus`.
+    /// Port of `ADD::TimesPlus`: the same product as
+    /// [`Add::matrix_multiply`], computed by another algorithm
+    /// (`Cudd_addTimesPlus`).
     #[doc(alias = "ADD::TimesPlus")]
     pub fn times_plus(&self, b: &Add, z: &[Add]) -> Result<Add> {
         self.check_vec(z);
@@ -405,7 +411,11 @@ impl Add {
         self.op2(b, |dd, a, b| dd.add_times_plus(a, b, &zs, zs.len() as i32))
     }
 
-    /// Port of `ADD::Triangle`.
+    /// Port of `ADD::Triangle`: the min-plus product, the step of a shortest
+    /// path computation. With `self = A(x, z)` and `g = B(z, y)`, the result is
+    /// `C(x, y) = min_z (A(x, z) + B(z, y))`. Use `f64::INFINITY`
+    /// ([`Cudd::plus_infinity`]) for missing edges. See
+    /// `cargo run --example add_matrix`.
     #[doc(alias = "ADD::Triangle")]
     pub fn triangle(&self, g: &Add, z: &[Add]) -> Result<Add> {
         self.check_vec(z);

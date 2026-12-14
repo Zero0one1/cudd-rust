@@ -92,6 +92,10 @@ impl Zdd {
     }
 
     /// Port of `ZDD::Count`: the number of minterms (paths to one) of the ZDD.
+    ///
+    /// The count is an `i32`, as in C, and it wraps around silently beyond
+    /// `i32::MAX` (a family of `2^40` sets gives 0). Use [`Zdd::count_u64`]
+    /// or [`Zdd::count_double`] for large families.
     #[doc(alias = "ZDD::Count")]
     pub fn count(&self) -> Result<i32> {
         let r = self.mgr.with(|dd| dd.zdd_count(self.node));

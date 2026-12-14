@@ -321,7 +321,11 @@ macro_rules! impl_abdd {
                 self.mgr.check_int(r == 1)
             }
 
-            /// Port of `ABDD::CountMinterm`.
+            /// Port of `ABDD::CountMinterm`: the number of minterms of the
+            /// function seen as a function of `nvars` variables. `nvars` is
+            /// usually the number of variables of the manager (`read_size()`),
+            /// and must be at least the size of the support; every variable
+            /// outside the support doubles the count.
             #[doc(alias = "ABDD::CountMinterm")]
             pub fn count_minterm(&self, nvars: i32) -> Result<f64> {
                 let r = self.mgr.with(|dd| dd.count_minterm(self.node, nvars));

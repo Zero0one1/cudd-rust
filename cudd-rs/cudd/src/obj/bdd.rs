@@ -242,6 +242,15 @@ impl Bdd {
 
     /// Port of `BDD::And`: `Cudd_bddAndLimit` if `limit != 0`. Exceeding the
     /// limit gives `Err(CuddError::TooManyNodes)`.
+    ///
+    /// `limit` bounds the number of *new* nodes, and `limit == 0` means no
+    /// limit. As in C, the limit is checked only when the manager's free list
+    /// of nodes is empty, so an operation may create more nodes than `limit`
+    /// before it fails, or not fail at all. A result found in the computed
+    /// table needs no new node: after `f.and(&g)`, `f.and_limit(&g, 1)`
+    /// succeeds. The error handler is not called for this error (C++
+    /// returns an empty DD). The same holds for the other `_limit` methods.
+    /// `cargo run --example usable_node_limit` shows a retry loop.
     pub fn and_limit(&self, g: &Bdd, limit: u32) -> Result<Bdd> {
         self.op2(g, |dd, f, g| if limit == 0 { dd.bdd_and(f, g) } else { dd.bdd_and_limit(f, g, limit) })
     }
@@ -376,12 +385,21 @@ impl Bdd {
     /// assert!(f.permute(&[1, 0])? == &y & !&x);
     /// # Ok::<(), cudd::obj::CuddError>(())
     /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `permut` has no entry for a variable of the support of `self`;
+    /// give one entry per variable of the manager (`read_size()`).
     #[doc(alias = "BDD::Permute")]
     pub fn permute(&self, permut: &[i32]) -> Result<Bdd> {
         self.op1(|dd, f| dd.bdd_permute(f, permut))
     }
 
     /// Port of `BDD::SwapVariables`: swaps the variables of `x` and `y`.
+    ///
+    /// # Panics
+    ///
+    /// If `y` is shorter than `x` (C++ reads past the end of `y`).
     #[doc(alias = "BDD::SwapVariables")]
     pub fn swap_variables(&self, x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
         self.check_vec(x);
@@ -524,7 +542,13 @@ impl Bdd {
     }
 
     /// Port of `BDD::Eval`: the value (constant BDD) for the assignment
-    /// `inputs`.
+    /// `inputs`, where `inputs[i]` (0 or 1) is the value of the variable of
+    /// index `i`.
+    ///
+    /// # Panics
+    ///
+    /// If `inputs` has no entry for a variable on the evaluated path; give
+    /// one entry per variable of the manager (`read_size()`).
     #[doc(alias = "BDD::Eval")]
     pub fn eval(&self, inputs: &[i32]) -> Bdd {
         let r = self.mgr.with(|dd| dd.eval(self.node, inputs));

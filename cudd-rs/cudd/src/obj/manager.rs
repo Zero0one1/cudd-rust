@@ -102,6 +102,10 @@ impl Cudd {
 
     /// Port of `Cudd::setHandler`: installs the error handler and returns the
     /// previous one.
+    ///
+    /// As in C++, a node limit exceeded by a DD method (such as
+    /// [`Bdd::and_limit`]) is returned as `Err(CuddError::TooManyNodes)`
+    /// without calling the handler.
     #[doc(alias = "Cudd::setHandler")]
     pub fn set_handler(&self, new_handler: Pfc) -> Pfc {
         self.p.error_handler.replace(new_handler)
@@ -289,7 +293,18 @@ impl Cudd {
         Add::wrap(self, n)
     }
 
-    /// Port of `Cudd::zddVar` (`Cudd_zddIthVar`).
+    /// Port of `Cudd::zddVar` (`Cudd_zddIthVar`): the family of all the
+    /// subsets of the manager's ZDD variables that contain `index` (the ZDD
+    /// of the function `x_index`), not the single set `{index}`. That one is
+    /// `mgr.zdd_empty_set_family().change(index)`.
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::with_vars(0, 4);
+    /// assert_eq!(mgr.zdd_var(1)?.count_u64(), Some(8)); // 2^3 sets contain 1
+    /// assert_eq!(mgr.zdd_empty_set_family().change(1)?.count_u64(), Some(1));
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "Cudd::zddVar")]
     pub fn zdd_var(&self, index: i32) -> Result<Zdd> {
         let r = self.with(|dd| dd.zdd_ith_var(index));
@@ -297,7 +312,11 @@ impl Cudd {
     }
 
     /// Port of `Cudd::zddOne` (`Cudd_ReadZddOne`): the ZDD of the universe of
-    /// the variables with index `>= i`.
+    /// the variables with index `>= i`, that is the family of all subsets of
+    /// these variables (`2^(n - i)` sets with `n` ZDD variables). `zdd_one(0)`
+    /// is the power set of all the ZDD variables; `zdd_one(n)` is `{{}}`
+    /// ([`Cudd::zdd_empty_set_family`]). The result depends on the number of
+    /// ZDD variables that exist when it is called.
     #[doc(alias = "Cudd::zddOne")]
     pub fn zdd_one(&self, i: i32) -> Result<Zdd> {
         let r = self.with(|dd| dd.read_zdd_one(i));
@@ -665,6 +684,10 @@ impl Cudd {
 
     /// Port of `Cudd::ShuffleHeap`: reorders the variables so that
     /// `permutation[i]` is the index of the variable at level `i`.
+    ///
+    /// # Panics
+    ///
+    /// If `permutation` has fewer than `read_size()` entries.
     #[doc(alias = "Cudd::ShuffleHeap")]
     pub fn shuffle_heap(&self, permutation: &[i32]) -> Result<()> {
         let r = self.with(|dd| dd.shuffle_heap(permutation));
@@ -1490,6 +1513,10 @@ impl Cudd {
 
     /// Port of `Cudd::bddComputeCube`: the cube of `vars`, with `phase[i] == 0`
     /// for complemented literals (`None`: all positive).
+    ///
+    /// # Panics
+    ///
+    /// If `phase` is shorter than `vars`.
     #[doc(alias = "Cudd::bddComputeCube")]
     pub fn bdd_compute_cube(&self, vars: &[Bdd], phase: Option<&[i32]>) -> Result<Bdd> {
         let vs = raw(self, vars);
