@@ -254,6 +254,18 @@ pub struct TimeoutOutcome {
     pub handler_calls: u64,
     pub elapsed_ms: u128,
     pub fingerprint: Vec<String>,
+    /// Per fingerprint entry: the function depends on the variable order
+    /// (`Vm::order_dep`, a constrain/restrict result or computed from one).
+    pub order_dep: Vec<bool>,
+    /// The retry failed: only possible through a limit operation
+    /// (`CUDD_TOO_MANY_NODES`) when automatic reordering left a different
+    /// order than the reference run had; `fingerprint` is then empty.
+    pub retry_fail: Option<Fail>,
+    /// Manager state the retry starts from: failure of the limited run,
+    /// keys, dead, GCs, reorderings, size, variable order and the next
+    /// reordering threshold. Equal on both sides => the retries are
+    /// deterministic replays of each other (lockstep).
+    pub state: String,
     /// The manager showed the known C `cuddUniqueConst` key drift.
     pub const_drift: bool,
 }
@@ -294,15 +306,27 @@ pub fn timeout_run<D: Dd>(
     let handler_calls = vm.dd.timeout_calls();
     vm.dd.unset_time_limit();
     vm.dd.clear_err();
-    let (ids, n) = run_named(&mut vm, workload).map_err(|e| format!("{}: retry failed {:?}", D::NAME, e))?;
-    let fp = fingerprint(&mut vm, &ids, n, seed);
+    let sn = vm.dd.snap();
+    let (perm, next) = vm.dd.order_state();
+    let state = format!(
+        "{:?} k{} d{} g{} r{} s{} {:?} next{}",
+        fail, sn.keys, sn.dead, sn.gcs, sn.reorderings, sn.size, perm, next
+    );
+    let (fp, order_dep, retry_fail) = match run_named(&mut vm, workload) {
+        Ok((ids, n)) => {
+            let dep = ids.iter().map(|i| vm.order_dep.contains(i)).collect();
+            (fingerprint(&mut vm, &ids, n, seed), dep, None)
+        }
+        Err(e) if autodyn.is_some() && e.code == cudd::CuddErrorType::TooManyNodes as i32 => (Vec::new(), Vec::new(), Some(e)),
+        Err(e) => return Err(format!("{}: retry failed {:?}", D::NAME, e)),
+    };
     vm.release_all();
     let zr = vm.dd.check_zero_ref();
     let (dc, text) = vm.dd.debug_check_text();
     if zr != 0 || (dc != 0 && !only_unique_const_drift(&text)) {
         return Err(format!("{}: final CheckZeroRef {} DebugCheck {}:\n{}", D::NAME, zr, dc, text));
     }
-    Ok(TimeoutOutcome { fail, handler_calls, elapsed_ms, fingerprint: fp, const_drift: drift })
+    Ok(TimeoutOutcome { fail, handler_calls, elapsed_ms, fingerprint: fp, order_dep, retry_fail, state, const_drift: drift })
 }
 
 /// Reference fingerprint of a workload (no limits, no reordering).

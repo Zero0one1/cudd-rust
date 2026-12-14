@@ -1,9 +1,8 @@
 # V-stress journal (branch trans-v2-stress, worktree .temp/wt/stress)
 
-**Current status (2026-12-14 01:59 UTC, round 2 done):** trans-v2 merged; ZDD regimes committed
-(9a2661f). Gates pass: workspace 0 warnings (debug and release), `cargo test --workspace` 383
-passed / 0 failed in debug, difftest release 97/0 at the default salt and 97/0 at salt 424242.
-PROGRESS + journal committed. Report sent. Nothing pushed.
+**Current status (2026-12-14 03:08 UTC, round 3):** fixing the stress_timeout oracle (integrator
+hold, salt 84001). origin/trans-v2 merged; fix done; salts clean; `cargo test --workspace` running,
+then commit, report and `cargo clean`.
 
 Resume notes:
 - Triage tools are in `.temp/scratch-stress/`: the instrumented C library `cinstr/`, logs, and
@@ -141,3 +140,34 @@ ZDD regimes (9a2661f):
 - `cargo test --workspace` (debug): 383 passed, 0 failed.
 - `cargo test --release -p difftest`: 97 passed / 0 failed at the default salt, and 97 / 0 at
   `CUDD_DIFFTEST_SALT=424242`. Logs are in `.temp/scratch-stress/r2-*.log`.
+
+## 2026-12-14 03:08 UTC — round 3: stress_timeout oracle bug (integrator hold)
+
+- Report: time_limits_with_autodyn_{c,rust} "retry differs" at salt 84001 (mixed:10:300:4012).
+  C and Rust agree; the oracle was wrong.
+- Merged origin/trans-v2 (29083ec) with no conflicts. trans-v2 has no run_hooks yet (audit not
+  landed), so ours (e56faad) stays. Release workspace build is clean.
+- Cause, confirmed: under autodyn the retry starts from the order the timed-out run left. Even
+  without a timeout, sifting stops once the time limit has passed and turns autodyn off
+  (cuddReorder.c:492). Logged start states differ between C and Rust in most runs, including
+  0 ms runs (the limit is checked against the clock) and runs that did not time out.
+  Constrain/restrict results depend on the order.
+- Fix:
+  - `Vm::order_dep` marks constrain/restrict results and every result that has a marked operand
+    (per-op operand lists).
+  - Limit ops are canonical when they succeed. Their failures (TooManyNodes in the retry) are
+    tolerated under autodyn and compared in lockstep.
+  - Per side, only unmarked outputs are compared with the reference.
+  - New test `time_limits_with_autodyn_lockstep`: when C's and Rust's start states are equal
+    (failure, keys, dead, gcs, reorderings, size, perm, next threshold), it compares everything.
+    A 60 s limit gives at least one such case per workload.
+- Dead end: conservative tainting (all of a, b, c) marked 24/24 outputs. The precise version still
+  marks 22/24, because 6% of the ops are generalized cofactors that spread through the pool. So I
+  added the `mixed-canon` workload (xor/or instead of constrain/restrict), which has 0 marks, to
+  keep the reference oracle meaningful.
+- Results:
+  - stress_timeout clean at 84001 + 23417 34589 45631 56783 67891 78137 89261 91373 102481 113591.
+    13-23 of 36 lockstep runs had equal start states; 57-132 order-dependent outputs were compared.
+  - Debug build ok.
+  - The other stress tests are clean at salts 271828, 314159 and 161803.
+  - Workspace builds with 0 warnings.

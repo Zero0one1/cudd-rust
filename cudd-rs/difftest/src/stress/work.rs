@@ -54,11 +54,14 @@ pub struct Vm<D: Dd> {
     /// `keys + storm`, so that automatic reordering fires inside almost
     /// every operation that creates that many nodes.
     pub storm: Option<u32>,
+    /// Functions whose value depends on the variable order (see
+    /// [`mixed`]); cleared when a function is freed.
+    pub order_dep: std::collections::HashSet<Id>,
 }
 
 impl<D: Dd> Vm<D> {
     pub fn new(dd: D) -> Vm<D> {
-        Vm { dd, pool: Vec::new(), free: Vec::new(), steps: 0, trace: None, trace_dag: false, storm: None }
+        Vm { dd, pool: Vec::new(), free: Vec::new(), steps: 0, trace: None, trace_dag: false, storm: None, order_dep: Default::default() }
     }
 
     pub fn get(&self, a: Id) -> D::N {
@@ -83,6 +86,7 @@ impl<D: Dd> Vm<D> {
     pub fn free(&mut self, a: Id) {
         if let Some(n) = self.pool[a].take() {
             self.dd.d(n);
+            self.order_dep.remove(&a);
             self.free.push(a);
         }
     }
@@ -423,7 +427,30 @@ pub fn cnf<D: Dd>(vm: &mut Vm<D>, nvars: usize, clauses: usize, k: usize, window
 /// Random stream of `steps` operations over a pool, using every operation
 /// of [`Dd`] (BDD, abstraction, composition, generalized cofactors, ADD).
 /// Returns the summary of the final pool.
+///
+/// `Cudd_bddConstrain` and `Cudd_bddRestrict` results depend on the variable
+/// order (generalized cofactors are not canonical), and so does every
+/// function computed from one. Those results are recorded in
+/// [`Vm::order_dep`], as is every result with a marked operand (with 6% of
+/// the operations generalized cofactors, nearly the whole final pool). Every
+/// other operation, including the limit ones (`Cudd_bddAndLimit`,
+/// `Cudd_bddAndAbstractLimit`, `Cudd_bddExistAbstractLimit`), computes a
+/// canonical function when it succeeds; whether a limit operation succeeds
+/// depends on the order too, but a failure ends the workload (`Err`). The
+/// marks depend only on the operation sequence, which depends only on
+/// `seed`, not on the results.
 pub fn mixed<D: Dd>(vm: &mut Vm<D>, nvars: usize, steps: usize, seed: u64, pool_max: usize) -> Result<Vec<Id>, Fail> {
+    mixed_gen(vm, nvars, steps, seed, pool_max, false)
+}
+
+/// [`mixed`] with `xor` and `or` in place of constrain and restrict: every
+/// output is independent of the variable order
+/// (workload `mixed-canon`). Same random stream otherwise.
+pub fn mixed_canon<D: Dd>(vm: &mut Vm<D>, nvars: usize, steps: usize, seed: u64, pool_max: usize) -> Result<Vec<Id>, Fail> {
+    mixed_gen(vm, nvars, steps, seed, pool_max, true)
+}
+
+fn mixed_gen<D: Dd>(vm: &mut Vm<D>, nvars: usize, steps: usize, seed: u64, pool_max: usize, canon: bool) -> Result<Vec<Id>, Fail> {
     let mut rng = Rng::new(seed);
     let mut pool: Vec<Id> = Vec::new();
     let mut adds: Vec<Id> = Vec::new();
@@ -443,6 +470,16 @@ pub fn mixed<D: Dd>(vm: &mut Vm<D>, nvars: usize, steps: usize, seed: u64, pool_
         }
         let x = rng.below(nvars) as i32;
         let roll = rng.below(100);
+        let marked = |vm: &Vm<D>, ids: &[Id]| ids.iter().any(|i| vm.order_dep.contains(i));
+        // The pool operands each operation below reads.
+        let used: &[Id] = match roll {
+            0..=7 => &[],
+            8..=35 | 52..=64 | 68..=71 | 84..=86 => &[a, b],
+            36..=43 => &[a, b, c],
+            44..=51 | 65..=67 | 72..=75 | 82..=83 => &[a],
+            _ => &[],
+        };
+        let mut dep = marked(vm, used);
         let r = match roll {
             0..=7 => vm.var(x),
             8..=19 => vm.and(a, b),
@@ -472,15 +509,31 @@ pub fn mixed<D: Dd>(vm: &mut Vm<D>, nvars: usize, steps: usize, seed: u64, pool_
             }
             74..=75 => {
                 let vec: Vec<Id> = (0..nvars).map(|_| pick(&mut rng, &pool)).collect();
+                dep |= marked(vm, &vec);
                 vm.vector_compose(a, &vec)
             }
-            76..=78 => vm.constrain(a, b),
-            79..=81 => vm.restrict(a, b),
+            76..=78 if canon => {
+                dep = marked(vm, &[a, b]);
+                vm.xor(a, b)
+            }
+            79..=81 if canon => {
+                dep = marked(vm, &[a, b]);
+                vm.or(a, b)
+            }
+            76..=78 => {
+                dep = true;
+                vm.constrain(a, b)
+            }
+            79..=81 => {
+                dep = true;
+                vm.restrict(a, b)
+            }
             82..=83 => vm.boolean_diff(a, x),
             84..=86 => vm.and_limit(a, b, (rng.below(300) + 3) as u32),
             _ => {
                 // ADD part: convert, combine, abstract, threshold back.
                 if adds.len() < 2 || roll < 90 {
+                    dep = marked(vm, &[a]);
                     vm.bdd_to_add(a).map(|n| {
                         adds.push(n);
                         usize::MAX
@@ -488,6 +541,7 @@ pub fn mixed<D: Dd>(vm: &mut Vm<D>, nvars: usize, steps: usize, seed: u64, pool_
                 } else {
                     let fa = adds[rng.below(adds.len())];
                     let fb = adds[rng.below(adds.len())];
+                    dep = marked(vm, &[fa, fb]);
                     match roll {
                         90..=93 => {
                             let op = [AddOp::Plus, AddOp::Times, AddOp::Max][rng.below(3)];
@@ -515,8 +569,17 @@ pub fn mixed<D: Dd>(vm: &mut Vm<D>, nvars: usize, steps: usize, seed: u64, pool_
             }
         };
         match r {
-            Ok(usize::MAX) => {}
-            Ok(id) => pool.push(id),
+            Ok(usize::MAX) => {
+                if dep {
+                    vm.order_dep.insert(*adds.last().expect("ADD pushed"));
+                }
+            }
+            Ok(id) => {
+                if dep {
+                    vm.order_dep.insert(id);
+                }
+                pool.push(id)
+            }
             Err(e) => return Err(e),
         }
         while pool.len() > pool_max {
@@ -550,6 +613,8 @@ pub fn run_named<D: Dd>(vm: &mut Vm<D>, name: &str) -> Result<(Vec<Id>, i32), Fa
         "cnf" => Ok((vec![cnf(vm, p(1), p(2), p(3), p(4), p(5) as u64)?], p(1) as i32)),
         // mixed:nvars:steps:seed
         "mixed" => Ok((mixed(vm, p(1), p(2), p(3) as u64, 24)?, p(1) as i32)),
+        // mixed-canon:nvars:steps:seed (order-independent outputs only)
+        "mixed-canon" => Ok((mixed_canon(vm, p(1), p(2), p(3) as u64, 24)?, p(1) as i32)),
         _ => panic!("unknown workload {}", name),
     }
 }

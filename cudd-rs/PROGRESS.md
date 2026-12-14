@@ -1497,6 +1497,17 @@ growing early and GCs run: adder-bad:18 2 GCs, mult:11 4 GCs on both sides):
   run). `run_hooks` (core-fix `e56faad`) already covers ZDD reordering: C calls hooks only in
   `Cudd_zddReduceHeap` (cuddZddReord.c:160/:228; cuddZddSymm/Lin/Group call none), and G4b's
   `zdd_reduce_heap` uses `run_hooks` for both.
+- V-stress oracle fix (integrator hold on 74ecb18, `CUDD_DIFFTEST_SALT=84001`, not a port bug):
+  `stress_timeout` under autodyn asserted "retry == reference" for every output, but the retry
+  starts from the order the interrupted run left (sifting is also cut short by the time limit,
+  cuddReorder.c:492, so that order is clock-dependent), and `mixed`'s constrain/restrict results
+  (and everything computed from them) depend on the order. Now `Vm::order_dep` marks those
+  outputs; under autodyn only the unmarked ones are compared with the reference, the marked ones
+  (and a `CUDD_TOO_MANY_NODES` retry failure of a limit operation) C retry vs Rust retry whenever
+  both start from the same state (failure, counters, perm, next threshold; a 60 s limit
+  guarantees one per workload). New workload `mixed-canon` (xor/or for constrain/restrict) keeps
+  the reference oracle on a mixed stream. Salts 84001 + 10 fresh (stress_timeout), 3 fresh for
+  the other stress tests: clean.
 
 ## Design issues
 
@@ -1960,6 +1971,10 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   fuzz; equal to C at salts 0-7, 77, 9001, no new defect (Deviations/V-stress). Shared files touched
   additively: `ops_g4a.rs`. 0 warnings; `cargo test --workspace` 383/0; difftest release 97/0 at the
   default salt and at salt 424242.
+- 2026-12-14 (V-stress oracle fix, branch `trans-v2-stress`, not pushed): origin/trans-v2
+  (29083ec) merged in (no conflicts; trans-v2 has no `run_hooks` yet, so e56faad's stays);
+  `stress_timeout` order-dependent outputs compared C vs Rust in lockstep instead of against the
+  reference (Deviations/V-stress). 0 warnings.
 - 2026-12-13 (G4b, branch `trans-v2-g4b`, trans-v2 incl. perf merged in): ZDD reordering
   ported (cuddZddReord, cuddZddGroup, cuddZddLin, cuddZddSymm; coverage G4-zdd 140/140) and the
   existing-ZDD-variables branch of `Cudd_zddVarsFromBddVars` (spec gate entry removed). No

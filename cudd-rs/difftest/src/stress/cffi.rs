@@ -58,6 +58,7 @@ extern "C" {
     pub fn Cudd_AutodynEnableZdd(dd: *mut DdManager, method: c_int);
     pub fn Cudd_zddReadNodeCount(dd: *mut DdManager) -> c_long;
     pub fn Cudd_SetNextReordering(dd: *mut DdManager, next: c_uint);
+    pub fn Cudd_ReadNextReordering(dd: *mut DdManager) -> c_uint;
     pub fn Cudd_ReadReorderings(dd: *mut DdManager) -> c_uint;
     pub fn Cudd_ReduceHeap(dd: *mut DdManager, heuristic: c_int, minsize: c_int) -> c_int;
     pub fn Cudd_ReadNodeCount(dd: *mut DdManager) -> c_long;

@@ -108,6 +108,8 @@ pub trait Dd: Sized {
     fn autodyn(&mut self, m: CuddReorderingType, next: u32);
     fn autodyn_disable(&mut self);
     fn set_next_reordering(&mut self, next: u32);
+    /// Variable order (`perm` of every variable) and `Cudd_ReadNextReordering`.
+    fn order_state(&mut self) -> (Vec<i32>, u32);
     fn reduce_heap(&mut self, m: CuddReorderingType) -> i32;
 
     fn check_zero_ref(&mut self) -> i32;
@@ -420,6 +422,13 @@ impl Dd for CDd {
     }
     fn set_next_reordering(&mut self, next: u32) {
         unsafe { cffi::Cudd_SetNextReordering(self.dd, next) }
+    }
+    fn order_state(&mut self) -> (Vec<i32>, u32) {
+        // SAFETY: read-only accessors on a live manager.
+        unsafe {
+            let perm = (0..cffi::Cudd_ReadSize(self.dd)).map(|i| cffi::Cudd_ReadPerm(self.dd, i)).collect();
+            (perm, cffi::Cudd_ReadNextReordering(self.dd))
+        }
     }
     fn reduce_heap(&mut self, m: CuddReorderingType) -> i32 {
         unsafe { cffi::Cudd_ReduceHeap(self.dd, m as c_int, 0) }
@@ -746,6 +755,10 @@ impl Dd for RDd {
     }
     fn set_next_reordering(&mut self, next: u32) {
         self.dd.set_next_reordering(next)
+    }
+    fn order_state(&mut self) -> (Vec<i32>, u32) {
+        let perm = (0..self.dd.read_size()).map(|i| self.dd.read_perm(i)).collect();
+        (perm, self.dd.read_next_reordering())
     }
     fn reduce_heap(&mut self, m: CuddReorderingType) -> i32 {
         self.dd.reduce_heap(m, 0)
