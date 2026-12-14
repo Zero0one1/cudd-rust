@@ -1,5 +1,10 @@
 # trans-v2 manager log: plan, progress, lessons
 
+**To resume, read `HANDOFF.md` first** (current state, open questions, follow-ups, rules, process).
+The operating files from `.temp/` (agent brief, review queue, integrator notes, usage meter) are copied
+into `process/`. The Agents table below is historical and incomplete: the final status of each
+agent is in `journal/<agent>.md` and the Events section.
+
 The manager (orchestrating Claude session) maintains this file. All times are UTC. The detailed
 per-module status is in `PROGRESS.md`; the design contract is in `DESIGN.md`.
 
