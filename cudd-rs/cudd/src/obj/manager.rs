@@ -1542,7 +1542,9 @@ impl Cudd {
         Ok(D::wrap_node(self, n))
     }
 
-    /// Port of `Cudd::IndicesToCube`.
+    /// Port of `Cudd::IndicesToCube`: the cube (conjunction of positive
+    /// literals) of the variables of index `array[i]`. As with
+    /// [`Cudd::bdd_var`], variables that do not exist yet are created.
     #[doc(alias = "Cudd::IndicesToCube")]
     pub fn indices_to_cube(&self, array: &[i32]) -> Result<Bdd> {
         let r = self.with(|dd| dd.indices_to_cube(array));
