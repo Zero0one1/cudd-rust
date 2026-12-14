@@ -131,6 +131,9 @@ not yet merged into trans-v2 when this was written:
   (`GenConjDecomp`), `Cudd_DebugCheck` fails on both sides with a reference count of 4294967295. At seed 326, salt 77,
   C aborts in garbage collection 9 steps later. The port reproduces this faithfully. Test:
   `gen_conj_decomp_double_deref_under_reordering` (difftest, trans-v2-audit5, unmerged). See the CD-044 entry.
+- **CD-044 (Decreasing site):** the entry says the port does not cache the NULL. AUDIT2 restored C's behaviour,
+  because not caching it changed observable cache behaviour (core-fix 046df70, trans-v2-audit2, unmerged). Once
+  that branch is merged, the port caches the interrupted NULL as C does.
 - **CD-089 was NOT REPRODUCED; it is now reproduced.** A raw `Mtr_MakeGroup` group tree (difftest `Op::Tree(0)`)
   combined with automatic reordering makes `ddGroupSiftingDown` (cuddGroup.c:1310) loop forever. C and Rust do so at
   the same step (seed 308, salt 77, step 1138). Found by AUDIT5 (trans-v2-audit5, unmerged). See the CD-089 entry.
@@ -147,7 +150,7 @@ not yet merged into trans-v2 when this was written:
   `verif-cov/zdd_symm_conv_hang.c`, seed 27). COV round 2 (trans-v2-cov 3fa45be, unmerged) breaks the hang in the
   port only where C provably never returns. A residual hang class is shared with C.
 
-The new defects these audits proposed are listed in the [addendum](#addendum-late-audit-candidates-cd-122-and-later)
+The new defects these audits proposed are listed in the [addendum](#addendum)
 at the end. The addendum is not yet re-verified the way CD-001 to CD-121 were, and it is not included in the counts
 below.
 
