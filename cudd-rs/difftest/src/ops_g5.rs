@@ -1225,6 +1225,17 @@ impl G5Stats {
 /// Lockstep run interleaving core operations and G5 operations. About
 /// `g5_percent`% of the steps are G5 operations.
 pub fn run_g5(cfg: &RunConfig, g5_percent: usize) -> Result<(RunStats, G5Stats), Mismatch> {
+    run_g5_setup(cfg, g5_percent, &mut |_, _| {})
+}
+
+/// [`run_g5`] with a hook that configures both managers before the first
+/// step (AUDIT5: e.g. automatic dynamic reordering, so that reorderings
+/// happen inside the G5 procedures and exercise their retry loops).
+pub fn run_g5_setup(
+    cfg: &RunConfig,
+    g5_percent: usize,
+    setup: &mut dyn FnMut(&mut CSide, &mut RSide),
+) -> Result<(RunStats, G5Stats), Mismatch> {
     let mut g5 = G5Stats::default();
     let mut rng = Rng::new(cfg.seed ^ 0x6565_0505);
     let mut c = CSide::with_sizes(cfg.init_vars, cfg.unique_slots, cfg.cache_size);
@@ -1234,6 +1245,7 @@ pub fn run_g5(cfg: &RunConfig, g5_percent: usize) -> Result<(RunStats, G5Stats),
     let seed32 = (cfg.seed % 1000) as i32 + 1;
     c.srandom(seed32);
     r.dd.srandom(seed32);
+    setup(&mut c, &mut r);
     let mut stats = RunStats::default();
     let fail = |step: usize, what: String| Mismatch { seed: cfg.seed, step, op: Op::NewVar, what };
 
