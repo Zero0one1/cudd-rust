@@ -491,6 +491,12 @@ impl MtrArena {
                 }
                 ScanResult::Triple(l, s, a) => (l, s, a),
             };
+            // C uses `attrib` as a C string (strlen and the flag loop stop
+            // at the first NUL that %s copied).
+            let attrib = match attrib.iter().position(|&c| c == 0) {
+                Some(end) => &attrib[..end],
+                None => attrib,
+            };
             if low < 0 || low.wrapping_add(size) > nleaves || size < 1 {
                 self.free_tree(Some(root));
                 return None;
@@ -566,9 +572,15 @@ struct Scanner<'a> {
     pos: usize,
 }
 
+/// C `isspace` in the "C" locale: unlike `u8::is_ascii_whitespace` it
+/// includes the vertical tab.
+fn c_isspace(c: u8) -> bool {
+    c.is_ascii_whitespace() || c == 0x0b
+}
+
 impl<'a> Scanner<'a> {
     fn skip_ws(&mut self) {
-        while self.pos < self.buf.len() && self.buf[self.pos].is_ascii_whitespace() {
+        while self.pos < self.buf.len() && c_isspace(self.buf[self.pos]) {
             self.pos += 1;
         }
     }
@@ -606,7 +618,7 @@ impl<'a> Scanner<'a> {
             return Err(true);
         }
         let start = self.pos;
-        while self.pos < self.buf.len() && !self.buf[self.pos].is_ascii_whitespace() {
+        while self.pos < self.buf.len() && !c_isspace(self.buf[self.pos]) {
             self.pos += 1;
         }
         Ok(&self.buf[start..self.pos])
