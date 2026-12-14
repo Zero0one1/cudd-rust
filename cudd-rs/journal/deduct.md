@@ -1,6 +1,6 @@
 # Journal: V-deduct (deductive verification feasibility study)
 
-**Now:** all targets plus the unique-table walk are proved (183 VCs, 0 errors). Waiting on the Kani ApaIntDivision exactness harness (D <= 2^21; CBMC has run 8+ min, at 80 MB). Then the PROGRESS row and the final report. REPORT.md goes back to the manager as text, because the harness blocks subagent report files.
+**Now:** DONE. 183 VCs proved. The Kani FP-division harnesses timed out, so ApaIntDivision exactness (D <= 2^21, tight) rests on a paper proof plus tests. The final report went to the manager; REPORT.md text is in that reply.
 
 Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:41 from the session log and commit times.
 
@@ -86,3 +86,22 @@ Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:
 - check_sync: 63 items, 2593/2593 mutations detected.
 
 - Correction: the heading above should read 01:58 UTC (`date -u`), not 02:03.
+
+## 2026-12-14 02:51 UTC: Kani results, wrap-up
+- `int_division_step_exact_divisor_le_2_21`: **TIMEOUT** at 30 min. CBMC 6.11 is stuck in propositional reduction of the f64 divider (about 90 MB RSS; memory is not the problem). This is the same wall as VERIF-1's division equivalences.
+- `int_division_one_digit_matches_step`: no verdict. The background-job limit stopped it after about 26 min.
+- `int_division_known_counterexample`: SUCCESSFUL in 0.2 s.
+- Fallback evidence, plain tests in `verif-deduct/kani` (`cargo test --release`, 0.1 s):
+  - 5,986,741 steps exact for D <= 2^21, covering all D near the bound and D < 4096, every rem in {0, 1, D/2, D-2, D-1}, extreme digits, and 5M random steps;
+  - the first failure on adversarial inputs is exactly D = 2^21+1;
+  - reproducer `0x00200000_ffffffff / 0x200001` gives q=0, r=0 (exact: q=0xffffffff, r=0x200000).
+  So the bound is tight: exact iff divisor <= 2^21, on paper and in tests, not by machine proof.
+- Process lessons:
+  - Two of my wait loops ran to the harness's 30-min background cap: one `pgrep -f` matched its own command line, and one waited for a log line that a killed run never writes. Neither was killed by me. Next time, wait on a file sentinel written by the job itself.
+  - The full Verus run took 5 s alone and 50 s under CBMC plus other agents' load.
+- Final:
+  - 183 VCs, 0 errors.
+  - check_sync: 63 items, 2593/2593 mutations.
+  - PROGRESS row and log added.
+  - Library unchanged (`git diff 883d10c -- cudd-rs/cudd` is empty).
+  - REPORT.md is returned to the manager as text, because subagent report files are blocked.
