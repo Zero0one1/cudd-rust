@@ -96,7 +96,8 @@ git time is used (see "timestamp drift" below).
 | 03:37 | auditc2, meta and usable launched |
 | 03:43-03:48 | audit5 (CD-044/CD-089 corrections), auditn (8 app/test I/O divergences), deduct round 2 (261 VCs) done; auditr triages the 85002 C assert |
 | 03:56 | review2 (adversarial claim check) and perf3 launched; trans-v2 at 5ca2355 |
-| 04:10 | review2 done; synth update round (this revision) |
+| 04:10 | review2 and auditc2 done (auditc2: 0 port bugs; missed the hook walk); synth update round |
+| ~04:20 | panic done after its hold (74c0ec6: 2 more port fixes, all fuzzers clean at fresh salts) |
 
 ## Agents and tokens
 
@@ -163,7 +164,8 @@ pending (final pass).
   §b.1). Environment-dependent tests failed too: testdddmp's 80-char line limit with long worktree
   paths, and the g4b shrink test's seeds.
 - **Duplicated work.** Agents on unmerged branches could not see each other's fixes:
-  - the hook-list walk was fixed 4 times (stress, audit, auditz, auditr);
+  - the hook-list walk was fixed 4 times (stress, audit, auditz, auditr). A fifth, unanchored
+    audit (auditc2) read the same code and missed it;
   - the `Mtr_ReadGroups` separators twice (auditr, audit7);
   - `SwapVariables` with n<0 twice (panic, audit2);
   - WINDOW_CONV twice (perf2, appdiff).
