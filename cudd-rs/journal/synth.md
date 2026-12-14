@@ -48,3 +48,22 @@ Worktree .temp/wt/synth, branch trans-v2-synth (from trans-v2 ab10b4b). Docs onl
 - lib.rs status table and DESIGN_OBJ.md coverage counts updated (doc comments / markdown only).
 - cargo doc --workspace --no-deps: 0 warnings; cargo test -p cudd --doc: 38 passed, 0 failed.
 - Then cargo clean in this worktree (disk).
+
+## 2026-12-14 04:23 UTC: update round 1 (04:10 request)
+- ff to trans-v2-review2 (0a3f196); kept REVIEW2's wording (title, "tested not proven" capi, soft-counter scope, Kani bounds).
+- Spec totals from trans-v2-spec4 9edf869: 432 names / 127,997 cases / C 58 / Rust 55; caveat removed (6bb6fab),
+  CLAIMS_REVIEW item 1 marked resolved.
+- C_DEFECTS (6f85731, bf3b1e2): corrections CD-044 (reachable via reordering, audit5), CD-089 (reproduced, audit5),
+  refinements CD-011 (deduct r2), CD-073 (auditr triage heap overflow), CD-074, CD-085 (cov); CD-044 Decreasing note
+  (audit2 046df70). Addendum CD-122..CD-145 (24 provisional, not re-verified, not counted) + STRESS 13 mapped to
+  existing entries (SYNTH's reading). Counts deliberately unchanged.
+- VERIFICATION (978766f, fa25725): inputs table at 04:15; capi valgrind (audit6); audits table; cov r2; deduct r2;
+  P-19..P-29 (+ placeholder row P-30...); rediscovery counts (hook walk 4, Mtr_ReadGroups 2, 5 bugs multi-found);
+  (d) corrections + addendum; (e) risks 12 (FFI memory safety), 13 (shared hangs); (f) new entry points;
+  (g) lessons 8-9; §18 placeholders for META, MUT2, SWEEP, USABLE; pending markers in §10, §11, §15, §17.
+- EXPERIMENT (acba943): timeline 02:25-04:10, later agents and costs, usage to 03:56 (55%), 3 new "went wrong"
+  items, lessons 10-11 (12 total).
+- README (df460a2): port bugs 13 merged + 16 unmerged, 24 C-defect candidates, links EXPERIMENT and USABILITY (unmerged).
+  cudd-rs/README (87af362): capi row notes the valgrind find.
+- Pending for the 05:15 pass: META, AUDITC2, MUT2, SWEEP, PANIC r3, PERF3, USABLE r2, APPDIFF; merge states.
+- Not done (manager judgement): lib.rs line 1 "100% safe" (cudd crate only; CLAIMS_REVIEW item 4).
