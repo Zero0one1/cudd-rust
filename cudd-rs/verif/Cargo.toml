@@ -1,0 +1,17 @@
+# C-vs-Rust equivalence harnesses (Kani + CBMC). Not a member of the cudd-rs
+# workspace, so normal builds never see it. Run with `verif/run_ffi.sh`.
+[package]
+name = "cudd-verif"
+description = "Kani harnesses comparing CUDD C functions with the Rust port"
+edition = "2021"
+license = "BSD-3-Clause"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+cudd = { path = "../cudd" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+[workspace]

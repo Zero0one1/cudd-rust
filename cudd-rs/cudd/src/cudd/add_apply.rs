@@ -111,35 +111,96 @@ impl DdMaop {
     }
 }
 
-impl DdManager {
-    /// `(*op)(dd,&f,&g)`: calls the operator function.
+/// Outcome of an operator's terminal-case check inside the apply recursions.
+///
+/// C's operators return NULL both for "not a terminal case" and when the
+/// terminal computation itself fails (`Cudd_addMinus` calls
+/// `cuddAddNegateRecur`, which returns NULL when a reordering, a timeout or
+/// a termination request interrupts it; `cuddUniqueConst` returns NULL on a
+/// timeout, a termination request or a failed allocation).
+/// `cuddAddApplyRecur` and `cuddAddMonadicApplyRecur` read every NULL as
+/// "not terminal" and keep recursing. Where that is undefined in C, the port
+/// reports `Failed` and the recursion returns NULL, so the `reordered` retry
+/// loop of the caller recomputes the result (see PROGRESS.md, Deviations,
+/// G3-add):
+/// * a failed `cuddUniqueConst` on two constants (C recurses into the
+///   "children" of constants and crashes);
+/// * a negation in Minus aborted by a reordering, or with G constant
+///   (C builds nodes in the old order / crashes).
+///
+/// A negation that fails without reordering on a non-constant G stays
+/// `NotTerminal`, exactly as in C: the recursion continues and can finish
+/// with a correct result while the error code stays set.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum AopTerm {
+    /// Terminal case: the result.
+    Terminal(DdNode),
+    /// Not a terminal case (C: NULL).
+    NotTerminal,
+    /// The terminal computation failed (C: also NULL).
+    Failed,
+}
+
+impl AopTerm {
+    /// The C return value of the operator function.
     #[inline]
-    pub(crate) fn add_op_call(&mut self, op: DdAop, f: &mut DdNode, g: &mut DdNode) -> Option<DdNode> {
-        match op {
-            DdAop::Plus => self.add_plus(f, g),
-            DdAop::Times => self.add_times(f, g),
-            DdAop::Threshold => self.add_threshold(f, g),
-            DdAop::SetNZ => self.add_set_nz(f, g),
-            DdAop::Divide => self.add_divide(f, g),
-            DdAop::Minus => self.add_minus(f, g),
-            DdAop::Minimum => self.add_minimum(f, g),
-            DdAop::Maximum => self.add_maximum(f, g),
-            DdAop::OneZeroMaximum => self.add_one_zero_maximum(f, g),
-            DdAop::Diff => self.add_diff(f, g),
-            DdAop::Agreement => self.add_agreement(f, g),
-            DdAop::Or => self.add_or(f, g),
-            DdAop::Nand => self.add_nand(f, g),
-            DdAop::Nor => self.add_nor(f, g),
-            DdAop::Xor => self.add_xor(f, g),
-            DdAop::Xnor => self.add_xnor(f, g),
+    fn into_c(self) -> Option<DdNode> {
+        match self {
+            AopTerm::Terminal(r) => Some(r),
+            AopTerm::NotTerminal | AopTerm::Failed => None,
         }
     }
 
-    /// `(*op)(dd,f)`: calls the monadic operator function.
+    /// For operators whose terminal cases cannot fail.
     #[inline]
-    pub(crate) fn add_maop_call(&mut self, op: DdMaop, f: DdNode) -> Option<DdNode> {
+    fn from_infallible(r: Option<DdNode>) -> AopTerm {
+        match r {
+            Some(r) => AopTerm::Terminal(r),
+            None => AopTerm::NotTerminal,
+        }
+    }
+
+    /// For a terminal case computed by a function that returns NULL only on
+    /// failure.
+    #[inline]
+    fn computed(r: Option<DdNode>) -> AopTerm {
+        match r {
+            Some(r) => AopTerm::Terminal(r),
+            None => AopTerm::Failed,
+        }
+    }
+}
+
+impl DdManager {
+    /// `(*op)(dd,&f,&g)`: calls the operator function, keeping failures
+    /// apart from non-terminal cases (see [`AopTerm`]).
+    #[inline]
+    pub(crate) fn add_op_call(&mut self, op: DdAop, f: &mut DdNode, g: &mut DdNode) -> AopTerm {
         match op {
-            DdMaop::Log => self.add_log(f),
+            DdAop::Plus => self.add_plus_term(f, g),
+            DdAop::Times => self.add_times_term(f, g),
+            DdAop::Threshold => AopTerm::from_infallible(self.add_threshold(f, g)),
+            DdAop::SetNZ => AopTerm::from_infallible(self.add_set_nz(f, g)),
+            DdAop::Divide => self.add_divide_term(f, g),
+            DdAop::Minus => self.add_minus_term(f, g),
+            DdAop::Minimum => AopTerm::from_infallible(self.add_minimum(f, g)),
+            DdAop::Maximum => AopTerm::from_infallible(self.add_maximum(f, g)),
+            DdAop::OneZeroMaximum => AopTerm::from_infallible(self.add_one_zero_maximum(f, g)),
+            DdAop::Diff => AopTerm::from_infallible(self.add_diff(f, g)),
+            DdAop::Agreement => AopTerm::from_infallible(self.add_agreement(f, g)),
+            DdAop::Or => AopTerm::from_infallible(self.add_or(f, g)),
+            DdAop::Nand => AopTerm::from_infallible(self.add_nand(f, g)),
+            DdAop::Nor => AopTerm::from_infallible(self.add_nor(f, g)),
+            DdAop::Xor => AopTerm::from_infallible(self.add_xor(f, g)),
+            DdAop::Xnor => AopTerm::from_infallible(self.add_xnor(f, g)),
+        }
+    }
+
+    /// `(*op)(dd,f)`: calls the monadic operator function (see [`AopTerm`]).
+    #[inline]
+    pub(crate) fn add_maop_call(&mut self, op: DdMaop, f: DdNode) -> AopTerm {
+        match op {
+            DdMaop::Log => self.add_log_term(f),
         }
     }
 
@@ -188,23 +249,28 @@ impl DdManager {
     /// Returns `None` if not a terminal case; f+g otherwise.
     #[doc(alias = "Cudd_addPlus")]
     pub fn add_plus(&mut self, f: &mut DdNode, g: &mut DdNode) -> Option<DdNode> {
+        self.add_plus_term(f, g).into_c()
+    }
+
+    /// Body of [`DdManager::add_plus`] (see [`AopTerm`]).
+    fn add_plus_term(&mut self, f: &mut DdNode, g: &mut DdNode) -> AopTerm {
         let (ff, gg) = (*f, *g);
         if ff == self.dd_zero() {
-            return Some(gg);
+            return AopTerm::Terminal(gg);
         }
         if gg == self.dd_zero() {
-            return Some(ff);
+            return AopTerm::Terminal(ff);
         }
         if self.is_constant_int(ff) && self.is_constant_int(gg) {
             let value = self.cudd_v(ff) + self.cudd_v(gg);
-            return self.cudd_unique_const(value);
+            return AopTerm::computed(self.cudd_unique_const(value));
         }
         if ff > gg {
             /* swap f and g */
             *f = gg;
             *g = ff;
         }
-        None
+        AopTerm::NotTerminal
     }
 
     /// Port of `Cudd_addTimes`: integer and floating point multiplication.
@@ -213,26 +279,31 @@ impl DdManager {
     /// Returns `None` if not a terminal case; f * g otherwise.
     #[doc(alias = "Cudd_addTimes")]
     pub fn add_times(&mut self, f: &mut DdNode, g: &mut DdNode) -> Option<DdNode> {
+        self.add_times_term(f, g).into_c()
+    }
+
+    /// Body of [`DdManager::add_times`] (see [`AopTerm`]).
+    fn add_times_term(&mut self, f: &mut DdNode, g: &mut DdNode) -> AopTerm {
         let (ff, gg) = (*f, *g);
         if ff == self.dd_zero() || gg == self.dd_zero() {
-            return Some(self.dd_zero());
+            return AopTerm::Terminal(self.dd_zero());
         }
         if ff == self.dd_one() {
-            return Some(gg);
+            return AopTerm::Terminal(gg);
         }
         if gg == self.dd_one() {
-            return Some(ff);
+            return AopTerm::Terminal(ff);
         }
         if self.is_constant_int(ff) && self.is_constant_int(gg) {
             let value = self.cudd_v(ff) * self.cudd_v(gg);
-            return self.cudd_unique_const(value);
+            return AopTerm::computed(self.cudd_unique_const(value));
         }
         if ff > gg {
             /* swap f and g */
             *f = gg;
             *g = ff;
         }
-        None
+        AopTerm::NotTerminal
     }
 
     /// Port of `Cudd_addThreshold`: f if f&ge;g; 0 if f&lt;g.
@@ -280,20 +351,25 @@ impl DdManager {
     /// Returns `None` if not a terminal case; f / g otherwise.
     #[doc(alias = "Cudd_addDivide")]
     pub fn add_divide(&mut self, f: &mut DdNode, g: &mut DdNode) -> Option<DdNode> {
+        self.add_divide_term(f, g).into_c()
+    }
+
+    /// Body of [`DdManager::add_divide`] (see [`AopTerm`]).
+    fn add_divide_term(&mut self, f: &mut DdNode, g: &mut DdNode) -> AopTerm {
         let (ff, gg) = (*f, *g);
         /* We would like to use F == G -> F/G == 1, but F and G may
         ** contain zeroes. */
         if ff == self.dd_zero() {
-            return Some(self.dd_zero());
+            return AopTerm::Terminal(self.dd_zero());
         }
         if gg == self.dd_one() {
-            return Some(ff);
+            return AopTerm::Terminal(ff);
         }
         if self.is_constant_int(ff) && self.is_constant_int(gg) {
             let value = self.cudd_v(ff) / self.cudd_v(gg);
-            return self.cudd_unique_const(value);
+            return AopTerm::computed(self.cudd_unique_const(value));
         }
-        None
+        AopTerm::NotTerminal
     }
 
     /// Port of `Cudd_addMinus`: integer and floating point subtraction.
@@ -301,21 +377,49 @@ impl DdManager {
     /// Returns `None` if not a terminal case; f - g otherwise.
     #[doc(alias = "Cudd_addMinus")]
     pub fn add_minus(&mut self, f: &mut DdNode, g: &mut DdNode) -> Option<DdNode> {
+        self.add_minus_term(f, g).into_c()
+    }
+
+    /// Body of [`DdManager::add_minus`] (see [`AopTerm`]).
+    ///
+    /// When `cuddAddNegateRecur` returns NULL, C reads it as "not a terminal
+    /// case" and keeps recursing. The port does the same, except where C
+    /// then works on an invalid state:
+    /// * a reordering happened inside the negation (`reordered == 1`, or a
+    ///   reordering followed by a termination request / timeout, which C
+    ///   reports with `reordered == 0`): the pending recursion levels would
+    ///   build nodes with the old variable order (C segfaults);
+    /// * G is a constant: the failed call was `cuddUniqueConst`, and C
+    ///   would recurse into the "children" of two constants.
+    ///
+    /// Both are reported as failures, so the caller's `reordered` retry
+    /// loop recomputes (or the error code is returned with NULL). A timeout
+    /// or termination without reordering on a non-constant G keeps C's
+    /// behaviour: the recursion continues and may finish with a correct
+    /// result while the error code stays set.
+    fn add_minus_term(&mut self, f: &mut DdNode, g: &mut DdNode) -> AopTerm {
         let (ff, gg) = (*f, *g);
         if ff == gg {
-            return Some(self.dd_zero());
+            return AopTerm::Terminal(self.dd_zero());
         }
         if ff == self.dd_zero() {
-            return self.cudd_add_negate_recur(gg);
+            let reorderings = self.reorderings;
+            return match self.cudd_add_negate_recur(gg) {
+                Some(r) => AopTerm::Terminal(r),
+                None if self.reordered == 1 || self.reorderings != reorderings || self.is_constant_int(gg) => {
+                    AopTerm::Failed
+                }
+                None => AopTerm::NotTerminal,
+            };
         }
         if gg == self.dd_zero() {
-            return Some(ff);
+            return AopTerm::Terminal(ff);
         }
         if self.is_constant_int(ff) && self.is_constant_int(gg) {
             let value = self.cudd_v(ff) - self.cudd_v(gg);
-            return self.cudd_unique_const(value);
+            return AopTerm::computed(self.cudd_unique_const(value));
         }
-        None
+        AopTerm::NotTerminal
     }
 
     /// Port of `Cudd_addMinimum`: integer and floating point min.
@@ -594,11 +698,16 @@ impl DdManager {
     /// a terminal case; log(f) otherwise.
     #[doc(alias = "Cudd_addLog")]
     pub fn add_log(&mut self, f: DdNode) -> Option<DdNode> {
+        self.add_log_term(f).into_c()
+    }
+
+    /// Body of [`DdManager::add_log`] (see [`AopTerm`]).
+    fn add_log_term(&mut self, f: DdNode) -> AopTerm {
         if self.is_constant_int(f) {
             let value = self.cudd_v(f).ln();
-            return self.cudd_unique_const(value);
+            return AopTerm::computed(self.cudd_unique_const(value));
         }
-        None
+        AopTerm::NotTerminal
     }
 
     /// Port of `cuddAddApplyRecur`: performs the recursive step of
@@ -612,8 +721,10 @@ impl DdManager {
         /* Check terminal cases. Op may swap f and g to increase the
          * cache hit rate.
          */
-        if let Some(res) = self.add_op_call(op, &mut f, &mut g) {
-            return Some(res);
+        match self.add_op_call(op, &mut f, &mut g) {
+            AopTerm::Terminal(res) => return Some(res),
+            AopTerm::Failed => return None,
+            AopTerm::NotTerminal => {}
         }
 
         /* Check cache. */
@@ -686,8 +797,10 @@ impl DdManager {
     #[doc(alias = "cuddAddMonadicApplyRecur")]
     pub(crate) fn cudd_add_monadic_apply_recur(&mut self, op: DdMaop, f: DdNode) -> Option<DdNode> {
         /* Check terminal cases. */
-        if let Some(res) = self.add_maop_call(op, f) {
-            return Some(res);
+        match self.add_maop_call(op, f) {
+            AopTerm::Terminal(res) => return Some(res),
+            AopTerm::Failed => return None,
+            AopTerm::NotTerminal => {}
         }
 
         /* Check cache. */

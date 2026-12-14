@@ -24,6 +24,7 @@
 
 #![allow(non_snake_case)]
 
+use std::collections::{BTreeSet, HashMap};
 use std::os::raw::{c_char, c_double, c_int, c_uint, c_void};
 
 use cudd::cudd::util_g1::LongDouble;
@@ -61,6 +62,7 @@ type CPrfp = unsafe extern "C" fn(
 ) -> *mut CDdNode;
 
 extern "C" {
+    fn Cudd_addConst(m: *mut CDdManager, c: c_double) -> *mut CDdNode;
     fn Cudd_ShortestPath(
         m: *mut CDdManager,
         f: *mut CDdNode,
@@ -280,7 +282,9 @@ pub enum G1bOp {
     PrioritySelect(usize, Vec<usize>, Vec<usize>, Option<Vec<usize>>, PiFunc),
     /// `Cudd_CProjection(R, Y)` with Y the cube of the given literals.
     CProjection(usize, Vec<(usize, i32)>),
-    /// `Cudd_MinHammingDist(f, minterm, upperBound)` (scalar).
+    /// `Cudd_MinHammingDist(f, minterm, upperBound)` (scalar; checked
+    /// against `MhdModel`: exactly when the result is cache-independent,
+    /// else against the set of values the C algorithm can produce).
     MinHammingDist(usize, Vec<i32>, i32),
     /// `Cudd_bddPrintCover(f & g, f | g)` (scalar: the printed cover).
     PrintCover(usize, usize),
@@ -1319,6 +1323,14 @@ pub struct G1bStats {
     /// operation name -> (applications, non-NULL node results, non-empty
     /// scalar results, skipped applications)
     pub ops: std::collections::BTreeMap<String, (usize, usize, usize, usize)>,
+    /// `Cudd_MinHammingDist` calls whose result the model proves
+    /// cache-independent (compared exactly: C = Rust = model).
+    pub mhd_exact: usize,
+    /// `Cudd_MinHammingDist` calls whose result may depend on the local
+    /// hash table's hits (C and Rust checked against the model's value set).
+    pub mhd_set: usize,
+    /// Of `mhd_set`, the calls where C and Rust actually differed.
+    pub mhd_differ: usize,
 }
 
 impl G1bStats {
@@ -1340,7 +1352,320 @@ impl G1bStats {
             e.2 += v.2;
             e.3 += v.3;
         }
+        self.mhd_exact += other.mhd_exact;
+        self.mhd_set += other.mhd_set;
+        self.mhd_differ += other.mhd_differ;
     }
+}
+
+/// Model of `cuddMinHammingDistRecur` (cuddPriority.c) used to judge
+/// `Cudd_MinHammingDist` results.
+///
+/// C memoizes `h` per node handle in a local `DdHashTable` (only for nodes
+/// with `ref != 1`), keyed by the node only, although `h` depends on the
+/// residual bound; and the table's resize rehashes 1-key items with
+/// `ddLCHash2(k,k)` while lookups use `ddLCHash1(k)`, so after a resize
+/// whether a lookup hits depends on the hashed (address) values. Hence a
+/// result can depend on node addresses: C differs from run to run (ASLR) and
+/// from Rust (pseudo-addresses).
+///
+/// Facts used (by induction over the recursion): every value returned for a
+/// handle g is <= d(g) (true distance) and is 0 iff d(g) = 0, so the
+/// `hT == 0` short-cut and thus the set of (node, bound) visits do not depend
+/// on the hits. The model computes, for each visit, the set of values the C
+/// algorithm can return: fresh values (combining the children's sets) plus,
+/// for `ref != 1` nodes, any value computed at another visit of the same
+/// handle. A singleton set means the result is cache-independent.
+struct MhdModel<'a> {
+    dd: &'a DdManager,
+    minterm: &'a [i32],
+    dist: HashMap<DdNode, i64>,
+    bounds: HashMap<DdNode, BTreeSet<i32>>,
+    fresh: HashMap<(DdNode, i32), BTreeSet<i32>>,
+}
+
+const MHD_INF: i64 = i64::MAX / 4;
+
+impl<'a> MhdModel<'a> {
+    fn new(dd: &'a DdManager, minterm: &'a [i32]) -> Self {
+        MhdModel { dd, minterm, dist: HashMap::new(), bounds: HashMap::new(), fresh: HashMap::new() }
+    }
+
+    fn is_const(&self, g: DdNode) -> bool {
+        self.dd.is_constant(g) != 0
+    }
+
+    /// Children in the order the recursion visits them (T' first).
+    fn kids(&self, g: DdNode) -> (DdNode, DdNode) {
+        let c = g.is_complement();
+        let (mut t, mut e) = (self.dd.t(g).not_cond(c), self.dd.e(g).not_cond(c));
+        if self.minterm[self.dd.node_read_index(g) as usize] == 0 {
+            std::mem::swap(&mut t, &mut e);
+        }
+        (t, e)
+    }
+
+    /// True minimum distance from the minterm to the on-set of g.
+    fn d(&mut self, g: DdNode) -> i64 {
+        if self.is_const(g) {
+            return if g == self.dd.read_one() { 0 } else { MHD_INF };
+        }
+        if let Some(&v) = self.dist.get(&g) {
+            return v;
+        }
+        let (t, e) = self.kids(g);
+        let v = self.d(t).min(self.d(e) + 1);
+        self.dist.insert(g, v);
+        v
+    }
+
+    /// Records the visits of the cache-free recursion.
+    fn visit(&mut self, g: DdNode, b: i32) {
+        if b == 0 || self.is_const(g) {
+            return;
+        }
+        if !self.bounds.entry(g).or_default().insert(b) {
+            return;
+        }
+        let (t, e) = self.kids(g);
+        self.visit(t, b);
+        if self.d(t) != 0 {
+            self.visit(e, b - 1);
+        }
+    }
+
+    /// Values a call (g, b) can return.
+    fn values(&mut self, g: DdNode, b: i32) -> BTreeSet<i32> {
+        if b == 0 {
+            return [0].into();
+        }
+        if self.is_const(g) {
+            return [if g == self.dd.read_one() { 0 } else { b }].into();
+        }
+        let mut v = self.fresh_values(g, b);
+        if self.dd.node_ref_count(g) != 1 {
+            let bs: Vec<i32> = self.bounds.get(&g).map(|s| s.iter().copied().collect()).unwrap_or_default();
+            for b2 in bs {
+                v.extend(self.fresh_values(g, b2));
+            }
+        }
+        v
+    }
+
+    fn fresh_values(&mut self, g: DdNode, b: i32) -> BTreeSet<i32> {
+        if let Some(v) = self.fresh.get(&(g, b)) {
+            return v.clone();
+        }
+        let (t, e) = self.kids(g);
+        let vt = self.values(t, b);
+        let v: BTreeSet<i32> = if self.d(t) == 0 {
+            [0].into()
+        } else {
+            let ve = self.values(e, b - 1);
+            vt.iter().flat_map(|&x| ve.iter().map(move |&y| x.min(y + 1))).collect()
+        };
+        self.fresh.insert((g, b), v.clone());
+        v
+    }
+
+    /// `(min(d(f), ub), possible results)`.
+    fn run(dd: &DdManager, f: DdNode, minterm: &[i32], ub: i32) -> (i32, BTreeSet<i32>) {
+        let mut m = MhdModel::new(dd, minterm);
+        let exact = m.d(f).min(ub as i64) as i32;
+        m.visit(f, ub);
+        let set = m.values(f, ub);
+        (exact, set)
+    }
+}
+
+/// Checks a `Cudd_MinHammingDist` result pair against `MhdModel`: if the
+/// model proves the result cache-independent, C = Rust = `min(d, ub)`;
+/// otherwise both must lie in the model's set of possible results. The
+/// model's `min(d, ub)` is itself checked against the truth table `rows`
+/// (equality if `rows` is the full table, else an upper bound).
+fn check_min_hamming(
+    r: &RSide,
+    f: DdNode,
+    minterm: &[i32],
+    ub: i32,
+    rows: &[Vec<i32>],
+    (cs, rs): (&str, &str),
+    st: &mut G1bStats,
+) -> Result<(), String> {
+    let (exact, set) = mhd_model(r, f, minterm, ub);
+    check_min_hamming_with(r, f, minterm, ub, rows, (exact, set), (cs, rs), st)
+}
+
+/// [`MhdModel::run`] with the minterm padded to the manager's size.
+fn mhd_model(r: &RSide, f: DdNode, minterm: &[i32], ub: i32) -> (i32, BTreeSet<i32>) {
+    let mut m = minterm.to_vec();
+    m.resize(r.dd.read_size() as usize, 0);
+    MhdModel::run(&r.dd, f, &m, ub)
+}
+
+/// Pins the constants `0..=ub` on both sides. The recursion creates a
+/// constant (`cuddUniqueConst`) for each value it stores in its table, and
+/// releases it at the end; in a cache-dependent call the two sides can
+/// compute different sets of fresh values, so without the pins `keys` and
+/// `dead` could differ afterwards. Release with [`unpin_constants`].
+fn pin_constants(c: &mut CSide, r: &mut RSide, ub: i32) -> (Vec<*mut CDdNode>, Vec<DdNode>) {
+    let mut cp = Vec::new();
+    let mut rp = Vec::new();
+    for v in 0..=ub {
+        // SAFETY: c.dd is a live manager; the constant is referenced at once.
+        unsafe {
+            let n = Cudd_addConst(c.dd, v as c_double);
+            assert!(!n.is_null(), "C Cudd_addConst failed");
+            ffi::Cudd_Ref(n);
+            cp.push(n);
+        }
+        let n = r.dd.add_const(v as f64).expect("Rust add_const failed");
+        r.dd.ref_(n);
+        rp.push(n);
+    }
+    (cp, rp)
+}
+
+fn unpin_constants(c: &mut CSide, r: &mut RSide, (cp, rp): (Vec<*mut CDdNode>, Vec<DdNode>)) {
+    for n in cp {
+        // SAFETY: n was referenced by pin_constants.
+        unsafe { ffi::Cudd_RecursiveDeref(c.dd, n) };
+    }
+    for n in rp {
+        r.dd.recursive_deref(n);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_min_hamming_with(
+    r: &RSide,
+    f: DdNode,
+    minterm: &[i32],
+    ub: i32,
+    rows: &[Vec<i32>],
+    (exact, set): (i32, BTreeSet<i32>),
+    (cs, rs): (&str, &str),
+    st: &mut G1bStats,
+) -> Result<(), String> {
+    let nvars = r.dd.read_size() as usize;
+    let mut m = minterm.to_vec();
+    m.resize(nvars, 0);
+    if !set.contains(&exact) {
+        return Err(format!("model error: exact {} not in {:?}", exact, set));
+    }
+    let table = r
+        .eval_rows(f, rows)
+        .iter()
+        .zip(rows)
+        .filter(|(&on, _)| on)
+        .map(|(_, row)| (0..nvars).filter(|&i| (row[i] != 0) != (m[i] != 0)).count() as i64)
+        .min()
+        .unwrap_or(MHD_INF)
+        .min(ub as i64) as i32;
+    if (nvars <= crate::FULL_TABLE_VARS && exact != table) || exact > table {
+        return Err(format!("model distance {} disagrees with the truth table ({})", exact, table));
+    }
+    let cv: i32 = cs.parse().map_err(|_| format!("C result {:?}", cs))?;
+    let rv: i32 = rs.parse().map_err(|_| format!("Rust result {:?}", rs))?;
+    if set.len() == 1 {
+        st.mhd_exact += 1;
+        if cv != exact || rv != exact {
+            return Err(format!("cache-independent call: C {} Rust {} expected {}", cv, rv, exact));
+        }
+    } else {
+        st.mhd_set += 1;
+        st.mhd_differ += (cv != rv) as usize;
+        if !set.contains(&cv) || !set.contains(&rv) {
+            return Err(format!("C {} Rust {} not in the possible results {:?} (exact {})", cv, rv, set, exact));
+        }
+    }
+    Ok(())
+}
+
+/// `Cudd_MinHammingDist` on random functions of fresh managers, built by
+/// lockstep core operations so that many nodes are shared (`ref != 1`) and
+/// the C local hash table can return values computed under other bounds.
+/// Each call is checked by `check_min_hamming` against the full truth
+/// table. Returns the counts of both kinds of check.
+pub fn min_hamming_semantic(seed: u64, cases: usize, nvars: usize) -> Result<G1bStats, String> {
+    fn push(c: &mut CSide, r: &mut RSide, op: Op) -> usize {
+        c.apply(&op);
+        r.apply(&op);
+        r.pool.len() - 1
+    }
+    let mut rng = Rng::new(seed);
+    let mut st = G1bStats::default();
+    let rows = assignments(nvars, seed);
+    for case in 0..cases {
+        let mut c = CSide::new(nvars as u32);
+        let mut r = RSide::new(nvars as u32);
+        for k in 0..nvars {
+            push(&mut c, &mut r, Op::IthVar(k));
+        }
+        /* Random functions, mostly conjunctions (small on-sets). */
+        for _ in 0..40 {
+            let op = match rng.below(7) {
+                0..=3 => Op::And(rng.below(1 << 16), rng.below(1 << 16)),
+                4 => Op::Or(rng.below(1 << 16), rng.below(1 << 16)),
+                5 => Op::Xor(rng.below(1 << 16), rng.below(1 << 16)),
+                _ => Op::Ite(rng.below(1 << 16), rng.below(1 << 16), rng.below(1 << 16)),
+            };
+            push(&mut c, &mut r, op);
+        }
+        /* Threshold functions "at least j of the literals" over a random
+         * subset of variables with random phases: every node is shared by
+         * many paths reaching it with different residual bounds, the case in
+         * which the C table reuses truncated values. */
+        let zero = push(&mut c, &mut r, Op::Xor(0, 0));
+        let one = push(&mut c, &mut r, Op::Xnor(0, 0));
+        let mut lits: Vec<(usize, bool)> = Vec::new();
+        for v in 0..nvars {
+            if rng.below(5) != 0 {
+                lits.push((v, rng.below(2) == 0));
+            }
+        }
+        let kmax = lits.len().min(6);
+        let mut next: Vec<usize> = (0..=kmax).map(|j| if j == 0 { one } else { zero }).collect();
+        for &(v, pos) in lits.iter().rev() {
+            let mut cur = vec![one];
+            for j in 1..=kmax {
+                let (hit, miss) = (next[j - 1], next[j]);
+                let (t, e) = if pos { (hit, miss) } else { (miss, hit) };
+                cur.push(push(&mut c, &mut r, Op::Ite(v, t, e)));
+            }
+            next = cur;
+        }
+        let thresholds = next;
+        /* Combinations of thresholds with the random functions. */
+        for _ in 0..10 {
+            let t = thresholds[rng.below(thresholds.len())];
+            let op = if rng.below(2) == 0 { Op::And(t, rng.below(1 << 16)) } else { Op::Or(t, rng.below(1 << 16)) };
+            push(&mut c, &mut r, op);
+        }
+        if c.pool.len() != r.pool.len() {
+            return Err(format!("case {}: pool sizes differ", case));
+        }
+        for _ in 0..30 {
+            let len = r.pool.len();
+            let a = match rng.below(3) {
+                0 => thresholds[rng.below(thresholds.len())],
+                1 => len - 1 - rng.below(len.min(20)),
+                _ => rng.below(1 << 16),
+            };
+            let mut m: Vec<i32> = (0..nvars).map(|_| rng.below(2) as i32).collect();
+            let ub = rng.below(nvars + 2) as i32;
+            let mut m2 = m.clone();
+            // SAFETY: pool nodes are referenced nodes of the C manager; the
+            // minterm covers all variables.
+            let cv = unsafe { Cudd_MinHammingDist(c.dd, c.pos(a), m2.as_mut_ptr(), ub) };
+            let f = r.pos(a);
+            let rv = r.dd.min_hamming_dist(f, &m, ub);
+            m.truncate(nvars);
+            check_min_hamming(&r, f, &m, ub, &rows, (&cv.to_string(), &rv.to_string()), &mut st)
+                .map_err(|e| format!("case {} MinHammingDist(pool {}, {:?}, {}): {}", case, a, m, ub, e))?;
+        }
+    }
+    Ok(st)
 }
 
 /// Runs one lockstep sequence in which about `g1b_percent` percent of the
@@ -1367,11 +1692,30 @@ pub fn run_g1b(cfg: &RunConfig, g1b_percent: usize) -> Result<(RunStats, G1bStat
             if verbose {
                 eprintln!("seed {} step {} {:?}", cfg.seed, step, op);
             }
+            /* MinHammingDist: model first; pin constants if the result may
+             * depend on the local hash table (see pin_constants). */
+            let mhd = match &op {
+                G1bOp::MinHammingDist(a, m, ub) => Some(mhd_model(&r, r.pos(*a), m, *ub)),
+                _ => None,
+            };
+            let pins = match (&op, &mhd) {
+                (G1bOp::MinHammingDist(_, _, ub), Some((_, set))) if set.len() > 1 => {
+                    Some(pin_constants(&mut c, &mut r, *ub))
+                }
+                _ => None,
+            };
             let co = c.apply_g1b(&op);
             let ro = r.apply_g1b(&op);
+            if let Some(p) = pins {
+                unpin_constants(&mut c, &mut r, p);
+            }
             let rows = assignments(r.dd.read_size() as usize, cfg.seed ^ (step as u64).wrapping_mul(0x9E37_79B9));
             let what = |m: String| fail(step, format!("{:?}: {}", op, m));
-            if co.scalar != ro.scalar {
+            if let (G1bOp::MinHammingDist(a, m, ub), Some(model)) = (&op, mhd) {
+                /* Result may depend on the local hash table (addresses). */
+                check_min_hamming_with(&r, r.pos(*a), m, *ub, &rows, model, (&co.scalar, &ro.scalar), &mut st)
+                    .map_err(&what)?;
+            } else if co.scalar != ro.scalar {
                 return Err(what(format!("result C {:?} Rust {:?}", co.scalar, ro.scalar)));
             }
             if co.nodes.len() != ro.nodes.len() {
@@ -1422,18 +1766,15 @@ pub fn run_g1b(cfg: &RunConfig, g1b_percent: usize) -> Result<(RunStats, G1bStat
                     compare_node(&c, &mut r, cn, rn, &rows).map_err(what)?;
                 }
                 (OpResult::Scalar(cs), OpResult::Scalar(rs)) => {
-                    if cs != rs {
+                    if cs != rs && !crate::soft_gc_result(&c, &mut r, &op, step, &mut stats.diverged_at) {
                         return Err(what(format!("result C {} Rust {}", cs, rs)));
                     }
                 }
                 (co, ro) => return Err(what(format!("result kinds differ: {:?} / {:?}", co, ro))),
             }
         }
-        let cc = c.counters();
-        let rc = r.counters();
-        if cc != rc {
-            return Err(fail(step, format!("{}: counters differ:\n  C    {:?}\n  Rust {:?}", last, cc, rc)));
-        }
+        crate::check_counters_soft(&c, &mut r, step, &mut stats.diverged_at)
+            .map_err(|m| fail(step, format!("{}: {}", last, m)))?;
         let cs = c.soft_counters();
         let rs = r.soft_counters();
         if cs != rs {
@@ -1461,6 +1802,13 @@ pub fn run_g1b(cfg: &RunConfig, g1b_percent: usize) -> Result<(RunStats, G1bStat
 /// fresh managers, and the over- (direction 1) and under-approximations
 /// (direction 0) are checked against the exact conjunction (and existential
 /// abstraction) on each side. Returns `(cases, identical results)`.
+///
+/// V-gaps: reference counts are checked after every call too. Once the
+/// result, the exact function and the cube are released, `Cudd_CheckZeroRef`
+/// must be back to its value before the call on each side (a missing deref
+/// inside the clipping recursion leaves a referenced node behind), and the
+/// two managers are compared with [`crate::check_counters_soft`] (exact
+/// until the clipping caches make them diverge, then the live state).
 pub fn clipping_semantic(seed: u64, cases: usize, nvars: usize) -> Result<(usize, usize), String> {
     let mut rng = Rng::new(seed);
     let mut same = 0;
@@ -1484,8 +1832,10 @@ pub fn clipping_semantic(seed: u64, cases: usize, nvars: usize) -> Result<(usize
             r.apply(&op);
         }
         let rows = assignments(nvars, seed ^ case as u64);
-        for _ in 0..20 {
+        let mut diverged_at = None;
+        for step in 0..20 {
             let (a, b, h) = (rng.below(1 << 16), rng.below(1 << 16), rng.below(1 << 16));
+            let (czr, rzr) = (c.check_zero_ref(), r.check_zero_ref());
             let depth = rng.below(8) as i32;
             let dir = rng.below(2) as i32;
             let abs = rng.below(2) == 1;
@@ -1542,6 +1892,23 @@ pub fn clipping_semantic(seed: u64, cases: usize, nvars: usize) -> Result<(usize
             if cx != rx {
                 return Err(format!("case {}: exact results differ", case));
             }
+            let (czr2, rzr2) = (c.check_zero_ref(), r.check_zero_ref());
+            if (czr2, rzr2) != (czr, rzr) {
+                return Err(format!(
+                    "case {} step {}: clipping{} (depth {}, dir {}) leaks references: CheckZeroRef C {} -> {}, Rust {} -> {}",
+                    case,
+                    step,
+                    if abs { "AndAbstract" } else { "And" },
+                    depth,
+                    dir,
+                    czr,
+                    czr2,
+                    rzr,
+                    rzr2
+                ));
+            }
+            crate::check_counters_soft(&c, &mut r, step, &mut diverged_at)
+                .map_err(|m| format!("case {} step {}: {}", case, step, m))?;
             for (side, t) in [("C", &ct), ("Rust", &rt)] {
                 let ok = t.iter().zip(&cx).all(|(&res, &ex)| if dir == 1 { !ex || res } else { !res || ex });
                 if !ok {

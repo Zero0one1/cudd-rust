@@ -86,3 +86,5 @@ pub mod solve;
 pub mod priority;
 pub mod util_g1;
 pub mod raw_handle; // X-capi core-fix: DdNode::from_raw
+#[cfg(any(test, feature = "fault-injection"))]
+pub mod fault; // V-gaps: test-only fault injection

@@ -42,18 +42,21 @@ fn dd_lc_hash(key: &[DdNode], shift: i32) -> u32 {
     val >> shift
 }
 
-/// Local hash table item (`DdHashItem`). The keys live in
+/// Local hash table item (`DdHashItem`), 24 bytes. A one-pointer key lives
+/// in the item (`key1`), next to the value; longer keys live in
 /// `DdHashTable::keys` at `item * keysize`.
 #[derive(Clone, Copy, Debug)]
 struct DdHashItem {
     /// collision list link
     next: u32,
-    /// reference count of item
-    count: isize,
     /// value DD
     value: DdNode,
-    /// value of the generic functions (`void *` in C)
-    gvalue: usize,
+    /// the key of a table with `keysize == 1`
+    key1: DdNode,
+    /// reference count of item; in a generic table (where C stores the
+    /// `void *` value in `value` and sets `count` to 0, which nothing reads
+    /// afterwards) it holds the generic value instead
+    count: isize,
 }
 
 /// Local hash table (`DdHashTable`).
@@ -196,6 +199,7 @@ impl DdHashTable {
     /// Port of `cuddHashTableInsert1`: inserts an item in a hash table when
     /// the key is one pointer.
     #[doc(alias = "cuddHashTableInsert1")]
+    #[inline]
     pub(crate) fn cudd_hash_table_insert1(&mut self, dd: &mut DdManager, f: DdNode, value: DdNode, count: isize) -> i32 {
         if self.size > self.maxsize {
             let result = self.cudd_hash_table_resize();
@@ -205,12 +209,10 @@ impl DdHashTable {
         }
         let item = self.cudd_hash_table_alloc();
         self.size += 1;
-        self.items[item as usize].value = value;
         dd.cudd_ref(value);
-        self.items[item as usize].count = count;
-        self.keys[item as usize] = f;
         let posn = dd_lc_hash1(f, self.shift) as usize;
-        self.items[item as usize].next = self.bucket[posn];
+        let head = self.bucket[posn];
+        self.items[item as usize] = DdHashItem { next: head, value, key1: f, count };
         self.bucket[posn] = item;
         1
     }
@@ -218,17 +220,19 @@ impl DdHashTable {
     /// Port of `cuddHashTableLookup1`: looks up a key consisting of one
     /// pointer.
     #[doc(alias = "cuddHashTableLookup1")]
+    #[inline]
     pub(crate) fn cudd_hash_table_lookup1(&mut self, dd: &mut DdManager, f: DdNode) -> Option<DdNode> {
         let posn = dd_lc_hash1(f, self.shift) as usize;
         let mut item = self.bucket[posn];
         let mut prev = NO_ITEM;
 
         while item != NO_ITEM {
-            if f == self.keys[item as usize] {
+            let it = &self.items[item as usize];
+            if f == it.key1 {
                 return Some(self.lookup_hit(dd, posn, prev, item));
             }
             prev = item;
-            item = self.items[item as usize].next;
+            item = it.next;
         }
         None
     }
@@ -246,11 +250,11 @@ impl DdHashTable {
         }
         let item = self.cudd_hash_table_alloc();
         self.size += 1;
-        self.items[item as usize].gvalue = value;
-        self.items[item as usize].count = 0;
-        self.keys[item as usize] = f;
         let posn = dd_lc_hash1(f, self.shift) as usize;
-        self.items[item as usize].next = self.bucket[posn];
+        let head = self.bucket[posn];
+        /* C: item->value = value; item->count = 0 (see DdHashItem::count). */
+        let old = self.items[item as usize].value;
+        self.items[item as usize] = DdHashItem { next: head, value: old, key1: f, count: value as isize };
         self.bucket[posn] = item;
         1
     }
@@ -263,10 +267,11 @@ impl DdHashTable {
         let mut item = self.bucket[posn];
 
         while item != NO_ITEM {
-            if f == self.keys[item as usize] {
-                return Some(self.items[item as usize].gvalue);
+            let it = &self.items[item as usize];
+            if f == it.key1 {
+                return Some(it.count as usize);
             }
-            item = self.items[item as usize].next;
+            item = it.next;
         }
         None
     }
@@ -401,7 +406,7 @@ impl DdHashTable {
                 let next = self.items[item as usize].next;
                 let k = item as usize * ks;
                 let posn = match ks {
-                    1 => dd_lc_hash2(self.keys[k], self.keys[k], shift),
+                    1 => dd_lc_hash2(self.items[item as usize].key1, self.items[item as usize].key1, shift),
                     2 => dd_lc_hash2(self.keys[k], self.keys[k + 1], shift),
                     3 => dd_lc_hash3(self.keys[k], self.keys[k + 1], self.keys[k + 2], shift),
                     _ => dd_lc_hash(&self.keys[k..k + ks], shift),
@@ -423,14 +428,11 @@ impl DdHashTable {
             let ks = self.keysize as usize;
             for i in 0..DD_MEM_CHUNK as u32 {
                 let next = if i + 1 < DD_MEM_CHUNK as u32 { start + i + 1 } else { NO_ITEM };
-                self.items.push(DdHashItem {
-                    next,
-                    count: 0,
-                    value: DdNode::NULL,
-                    gvalue: 0,
-                });
+                self.items.push(DdHashItem { next, value: DdNode::NULL, key1: DdNode::NULL, count: 0 });
             }
-            self.keys.resize(self.items.len() * ks, DdNode::NULL);
+            if ks > 1 {
+                self.keys.resize(self.items.len() * ks, DdNode::NULL);
+            }
             self.next_free = start;
         }
         let item = self.next_free;

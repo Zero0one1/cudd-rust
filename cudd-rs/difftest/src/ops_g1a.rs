@@ -1566,7 +1566,7 @@ mod add {
     pub struct NonSimStats {
         /// Calls whose substituted functions depend on substituted variables.
         pub interacting: usize,
-        /// Calls whose result is cache-independent ([`NonSimModel`]); C,
+        /// Calls whose result is cache-independent (`NonSimModel`); C,
         /// Rust and the model must agree exactly, and so must all counters.
         pub deterministic: usize,
         /// Calls whose result depends on the computed-table contents.
@@ -1581,7 +1581,7 @@ mod add {
     /// sides before each call through `Cudd_SetVarMap`).
     ///
     /// C's result then can depend on the computed-table contents (see
-    /// `non_sim_filter` and [`NonSimModel`]): which stale entry is still
+    /// `non_sim_filter` and `NonSimModel`): which stale entry is still
     /// there when it is looked up depends on slot collisions, i.e. on node
     /// addresses in C and arena indices in Rust. `ddCHash2` adds two of the
     /// operands, so some collisions occur at every cache size (salt 1, seed
