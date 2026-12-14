@@ -101,6 +101,7 @@ git time is used (see "timestamp drift" below).
 | 04:42-04:55 | usable round 2 (obj API fixes), perf3 (Rust/C 0.92 over 52, no regression) and meta (about 450k law checks, no port bug) done; mut2, sweep and appdiff still running |
 | ~04:40-05:10 | defects round 2 re-verifies the 26 late candidates (24 verified, 1 duplicate, 1 refuted) plus STRESS's items; deduct round 3 (287 VCs) |
 | ~04:50 onwards | the integrator merges the late stack: audit, audit2, auditr and the first synth and deduct rounds were in trans-v2 at 05:12 (4cec0b9); the rest was still queued |
+| ~05:30 | stack 2 pushed (trans-v2 3f614f3): stress, auditz, audit5/6/7, auditn, auditc2, cov, deduct rounds 2-3, spec4, g1b-assert. Panic was dropped from it (its obj `Err` contract conflicted with earlier tests) and returns with usable as obj-contract. Stack 3 (analysis, perf3, meta, defects2, sweep, synth) queued next |
 
 ## Agents and tokens
 

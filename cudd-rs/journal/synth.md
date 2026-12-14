@@ -90,3 +90,10 @@ Worktree .temp/wt/synth, branch trans-v2-synth (from trans-v2 ab10b4b). Docs onl
 - Merge states from origin/trans-v2 4cec0b9 at 05:12: audit, audit2, auditr, deduct r1, synth pass 1 merged; the
   rest not. Updated inputs table, port-bug fix column (18 merged, 13 pending), risk 9, README.
 - Commits 57e4a16 .. c3dd3a0. Will re-check merge states before 05:40.
+
+## 2026-12-14 05:32 UTC: final pass, part 3 (merge states)
+- Stack 2 landed (origin/trans-v2 3f614f3): stress, g1b-assert, auditz, audit7, audit6, cov, audit5, auditn, deduct
+  (5d8243c), auditc2, spec4. Panic dropped -> obj-contract (panic + usable), after 06:00.
+- Updated: VERIFICATION inputs table, fix column (26 merged; pending P-15/16/17-rest/30 via obj-contract, P-31
+  appdiff), section headings, risk 9; C_DEFECTS merged labels; README 26/5; cudd-rs/README capi row; EXPERIMENT
+  timeline. C_DEFECTS_R2.md stays on trans-v2-defects2 (stack 3), not merged here.
