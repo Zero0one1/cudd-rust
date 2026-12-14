@@ -540,6 +540,26 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
     | reord-exact:6 | 1.02 | 1.09 |
 
   - Workspace at salt 80418: 0 warnings, rustdoc 0, 330/330 (31 ignored).
+- 2026-12-14 gaps 37d81d9 MERGED (08e76c6), plus the integration fix cd6ac49.
+  - Semantic conflict with g3fix. `minus_termination_g3` (merged after gaps' last sync at 94704fb)
+    builds `Counters` from the C child's state line and did not compile. cd6ac49 carries
+    `memory_in_use_wo_cache` through that line, so the counter is compared as hard there too.
+    It passes at salts 79003 and 81006 ×20, and in the workspace.
+  - `fault.rs` is compiled only under `cfg(any(test, feature = "fault-injection"))`.
+    `cargo tree -e normal,build` shows no `fault-injection` for any package, or for the workspace.
+    The perf bench fingerprint (52 workloads) is identical to perf2's.
+  - No `unsafe` under `cudd/`.
+  - fault_shim.c is built against the config.h of the C build tree. That tree's libcudd.a is
+    byte-identical to the linked cinstall copy, so `sizeof(DdCache)` matches.
+  - Leak mutant: `cuddBddAndRecur` skips the deref of `t` when `e` fails. `fault_injection` catches
+    it (2 tests fail). Every other difftest suite passes, so this was a real gap.
+  - Agent's gate (verify.sh) at salt 81005: VERIFY OK.
+    - difftest 300/300, GC pressure 200/200, g3 200/200; g4a/g4b at the default salt and at 81005.
+    - Fingerprint identical.
+  - In release with overflow checks, at salt 81003, all pass: fault_injection 3/3, lockstep_g1b 6/6,
+    print_info, add_inf_leaves, destroy_subtables, reorder_g2 17/17 and reorder_g4b 4/4.
+  - spec `rust_port` 7/7 at SPEC_SEED=81004. capi run_diff 7/7 identical.
+  - Workspace at salt 81002: 0 warnings, rustdoc 0, 345/345 (31 ignored).
 
 ## Work packages
 
