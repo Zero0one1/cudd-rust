@@ -262,14 +262,14 @@ double deref kept; `difftest/tests/fault_injection.rs` (trans-v2).
 
 ### CD-127: Cudd_SubsetWithMaskVars: unchecked NULL from Cudd_Cofactor/Cudd_Support (SIGSEGV); weight[] overflow with more mask variables than manager variables
 
-- **C location:** `src_c/cudd/cuddUtil.c:1701-1702` (`Cudd_Support`, `cuddRef` without check), `:1717-1726` (`Cudd_Cofactor`, `cuddRef` without check; `weight[i]` for i < mvars with `weight` of `dd->size` entries)
+- **C location:** `src_c/cudd/cuddUtil.c:1701-1702` (`Cudd_Support`, `cuddRef` without check), `:1717-1726` (`Cudd_Cofactor`, `cuddRef` without check; `weight[i]` for i < mvars with `weight` of `dd->size` entries); added 2026-12-14 (upstream report, source reading): the `Cudd_Support` result is never used (computed and released at once), and the `Cudd_bddAnd` result at `:1833` is not checked for NULL either (not in the report's diff)
 - **Category / severity:** crash / low
 - **Status:** VERIFIED — `c_defects/repro/cd127_subsetmask_unchecked.c` (san)
 - **Verdict (round 2):** VERIFIED. (a) the missing NULL checks are new; (b) the weight[] overflow comes from the same mask-position indexing as CD-033 (related, same line), listed here as a second effect
 - **Found by:** AUDIT7 (trans-v2-audit7 PROGRESS, "New C defects")
 - **Trigger:** (a) f = x0 | x1, `maskVars = {Cudd_ReadOne(dd)}`: `Cudd_Cofactor(f, 0)` fails ("Invalid restriction") and returns NULL; (b) 2-variable manager, `maskVars = {x0, x1, x0, x1}` (mvars = 4)
 - **Expected:** NULL with an error code (invalid argument / out of memory); no access outside `weight`
-- **Actual (libcudd 3.0.0, 2026-12-14):** (a) `runtime error: member access within null pointer` and `AddressSanitizer: SEGV ... cuddUtil.c:1724`; (b) `AddressSanitizer: heap-buffer-overflow ... cuddUtil.c:1720` and `:1725`
+- **Actual (libcudd 3.0.0, 2026-12-14):** (a) `runtime error: member access within null pointer` and `AddressSanitizer: SEGV ... cuddUtil.c:1724`; (b) `AddressSanitizer: heap-buffer-overflow ... cuddUtil.c:1720` and `:1725`. The upstream report also reproduces both in the plain build: (a) SIGSEGV, (b) a glibc abort
 - **Port:** fixed in the port for (a): returns `None` (support/cofactor failures propagate), pinned by `cudd/tests/c_defects_r2_f1.rs::cd127_subset_with_mask_vars_constant_mask_is_none` and `trans-v2-audit7:cudd-rs/difftest/tests/audit7_util.rs::audit7_subset_with_mask_vars_out_of_nodes_rust_only` (unmerged); (b) the port panics on the index (defined behaviour for UB, per AUDIT7)
 - **Suggested fix:** check every result for NULL; index `weight` by `maskVars[i]->index` (CD-033) and reject constants
 - **Upstream report:** [upstream_reports/CD-127.md](upstream_reports/CD-127.md)
@@ -406,7 +406,7 @@ double deref kept; `difftest/tests/fault_injection.rs` (trans-v2).
 
 ### CD-136: DD_DEBUG assertion keys - isolated == size of ddPermuteWindow3/4 fails after linear sifting
 
-- **C location:** `src_c/cudd/cuddWindow.c:396-398` (`ddPermuteWindow3`), `:795-797` (`ddPermuteWindow4`)
+- **C location:** `src_c/cudd/cuddWindow.c:396-398` (`ddPermuteWindow3`), `:795-797` (`ddPermuteWindow4`); root cause (upstream report, 2026-12-14): `table->isolated` drifts in `cuddSwapInPlace` (`src_c/cudd/cuddReorder.c:774-780`, `:1123-1125`), which re-examines only the two swapped projection functions; after linear sifting some `vars[i]` are no longer single-variable nodes (CD-086), so their reference counts change in swaps of other variables and the counter misses it
 - **Category / severity:** accounting / low
 - **Status:** VERIFIED with a -DDD_DEBUG libcudd — `c_defects/repro/cd136_window3_debug_assert_after_linear.c` (`//@ build: debug`: run with `CUDD_DEBUG_PREFIX` set to the output of `c_defects/build-c-debug.sh`; skipped otherwise)
 - **Verdict (round 2):** VERIFIED (-DDD_DEBUG build)
@@ -415,7 +415,7 @@ double deref kept; `difftest/tests/fault_injection.rs` (trans-v2).
 - **Expected:** The DD_DEBUG invariants hold (C's own debug build does not abort on valid input).
 - **Actual (libcudd 3.0.0, 2026-12-14):** Control: `WINDOW3_CONV -> 1`, normal exit. After linear sifting: `cuddWindow.c:397: ddPermuteWindow3: Assertion 'table->keys - table->isolated == (unsigned) size' failed.` (SIGABRT). 3 of the first 30 (seed, n) pairs of a sweep abort the same way. Release builds skip the check, so after linear sifting the window code's size bookkeeping (`keys - isolated`) and the actual table disagree.
 - **Port:** trans-v2: kept as `debug_assert!` (window.rs:267, :432), so debug builds of the port panic like C's DD_DEBUG build and release builds behave like release C; trans-v2-cov 2e2f565 removes both asserts, pinned by `trans-v2-cov:cudd-rs/difftest/tests/cov_reorder.rs::bdd_window_after_linear_lockstep` (unmerged)
-- **Suggested fix:** Find why `isolated` changes across the window permutation after linear transforms (projection-function references from the linear step), or drop the assertion.
+- **Suggested fix:** ~~Find why `isolated` changes across the window permutation after linear transforms (projection-function references from the linear step), or drop the assertion.~~ The cause is now known (see C location): recount `isolated` after linear sifting, or fix CD-086 so that `vars[i]` stay projection functions; design decision, options in the upstream report (no tested diff).
 - **Upstream report:** [upstream_reports/CD-136.md](upstream_reports/CD-136.md)
 
 <a id="cd-137"></a>
@@ -470,14 +470,14 @@ double deref kept; `difftest/tests/fault_injection.rs` (trans-v2).
 
 ### CD-140: nanotrav Bnet_ReadNetwork: read of the freed savestring (refuted); memset before the NULL check (source-only)
 
-- **C location:** `src_c/nanotrav/bnet.c:405` (`if ((!savestring) || savestring[0] != '.')`), `src_c/util/util.h:172` (`#define FREE(obj) (free(obj), (obj) = 0)`); memset-before-check at `bnet.c:205-206`, `:219-220`, `:280-281`, `:321-322`
+- **C location:** `src_c/nanotrav/bnet.c:405` (`if ((!savestring) || savestring[0] != '.')`), `src_c/util/util.h:172` (`#define FREE(obj) (free(obj), (obj) = 0)`); memset-before-check at `bnet.c:219-220` and `:321-322` only (corrected 2026-12-14 from the upstream report: at `:205-206` and `:280-281` the NULL test comes first)
 - **Category / severity:** memory safety / low
 - **Verdict (round 2):** REFUTED (use after free); SOURCE-ONLY (memset of a NULL ALLOC)
-- **Status:** REFUTED (use after free); SOURCE-ONLY (memset of a NULL ALLOC) — `c_defects/repro/cd140_nanotrav_readnetwork_savestring.c` (plain, runs the ASan nanotrav; expects `CD-140 REFUTED`)
+- **Status:** REFUTED (use after free); memset part VERIFIED (2026-12-14; was SOURCE-ONLY) by injected `malloc` failures, reproducer `inject.c` in [upstream_reports/CD-140.md](upstream_reports/CD-140.md) (`-Wl,--wrap=malloc`; not copied to `c_defects/repro/`; it needs an `MMoutOfMemory` handler that returns, since the default handler exits first). The refutation probe is `c_defects/repro/cd140_nanotrav_readnetwork_savestring.c` (plain, runs the ASan nanotrav; expects `CD-140 REFUTED`)
 - **Found by:** AUDITN (trans-v2-auditn journal, "reads freed savestring after .inputs/.outputs/.exdc (line 405)"); SYNTH addendum.
 - **Trigger:** a BLIF with two `.inputs`, two `.outputs`, `.wire_load_slope` and an `.exdc` section, read by the ASan build of nanotrav.
 - **Expected:** (claim) a heap-use-after-free at bnet.c:405.
-- **Actual (libcudd 3.0.0, 2026-12-14):** no ASan report, exit 0. CUDD's `FREE` macro sets the pointer to NULL, so after `FREE(savestring)` the test `!savestring` is true and nothing freed is read. The second half of the report is real: `newnode = ALLOC(BnetNode,1); memset(newnode, 0, ...); if (newnode == NULL) goto failure;` dereferences NULL when malloc fails (not reachable without allocation failure).
+- **Actual (libcudd 3.0.0, 2026-12-14):** no ASan report, exit 0. CUDD's `FREE` macro sets the pointer to NULL, so after `FREE(savestring)` the test `!savestring` is true and nothing freed is read. The second half of the report is real: `newnode = ALLOC(BnetNode,1); memset(newnode, 0, ...); if (newnode == NULL) goto failure;` dereferences NULL when malloc fails (not reachable without allocation failure). The upstream report's injection crashes at `bnet.c:220` and `:321`; other crashes under the same injection come from other unchecked allocations of `Bnet_ReadNetwork` (listed in the report, not fixed by its diff).
 - **Port:** n/a for the refuted part (Rust nanotrav uses owned strings); allocation failure aborts in Rust.
 - **Suggested fix:** (memset part) test for NULL before the memset.
 - **Upstream report:** [upstream_reports/CD-140.md](upstream_reports/CD-140.md)
@@ -518,7 +518,7 @@ double deref kept; `difftest/tests/fault_injection.rs` (trans-v2).
 
 ### CD-143: testdddmp "bc": unchecked sscanf("%d-%d") leaves vi0/vi1 uninitialised and sizes an allocation with them
 
-- **C location:** `src_c/dddmp/testdddmp.c:572-573` (`sscanf(row, "%d-%d", &vi0, &vi1); nv = vi1-vi0+1;`), `:576-579` (DDDMP_ALLOC(nv) and the `Cudd_bddIthVar(vi0+i)` loop)
+- **C location:** `src_c/dddmp/testdddmp.c:571-572` (`sscanf(row, "%d-%d", &vi0, &vi1); nv = vi1-vi0+1;`; corrected 2026-12-14 from the upstream report, previously `572-573`), `:576-579` (DDDMP_ALLOC(nv) and the `Cudd_bddIthVar(vi0+i)` loop)
 - **Category / severity:** UB / low
 - **Verdict (round 2):** VERIFIED
 - **Status:** VERIFIED — `c_defects/repro/cd143_testdddmp_sscanf_uninit.c` (plain, runs valgrind on cbuild/dddmp/.libs/testdddmp under ulimit -v)
@@ -653,7 +653,7 @@ double deref kept; `difftest/tests/fault_injection.rs` (trans-v2).
 - **Found by:** STRESS (trans-v2-stress 874aba1, PROGRESS V-stress); the port's resize quirk was already noted in PROGRESS Deviations/P0-core (`DdHashTable keeps C's resize quirk`)
 - **Trigger:** `cuddHashTableInit(dd, 1, 2)`, insert the 200 projection functions with `cuddHashTableInsert1` (the table resizes several times), look each up with `cuddHashTableLookup1`
 - **Expected:** every inserted key is found
-- **Actual (libcudd 3.0.0, 2026-12-14):** `200 one-key entries inserted (the table resized from 2 buckets), 128 not found again (expected 0)`. Users (permute and vector-compose memo tables) silently recompute; which entries are lost depends on the node addresses, so C's amount of work (and, under automatic reordering, when a reordering fires) is address-dependent.
+- **Actual (libcudd 3.0.0, 2026-12-14):** `200 one-key entries inserted (the table resized from 2 buckets), 128 not found again (expected 0)` (129 in the upstream report's run the same day; the number depends on node addresses). Users (permute and vector-compose memo tables) silently recompute; which entries are lost depends on the node addresses, so C's amount of work (and, under automatic reordering, when a reordering fires) is address-dependent.
 - **Port:** kept faithful (lcache.rs keeps the ddLCHash2(k,k) rehash; it loses entries according to handle bits, so C and the port recompute different subresults); no dedicated test
 - **Suggested fix:** rehash one-key items with `ddLCHash1(key[0], shift)`.
 - **Upstream report:** [upstream_reports/CD-151.md](upstream_reports/CD-151.md)

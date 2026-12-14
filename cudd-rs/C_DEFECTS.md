@@ -1865,15 +1865,15 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 
 ### CD-103: dddmp binary byte I/O errors are never detected; a failed store leaves nodes unlinked from the unique table
 
-- **C location:** `src_c/dddmp/dddmpBinary.c:134`, :180-185, :217 (results of WriteByteBinary/ReadByteBinary, which return 0/1, compared with EOF); `src_c/dddmp/dddmpStoreBdd.c:1024-1030`, :1086-1112 (retValue == EOF); :639 vs :647 (DddmpUnnumberBddNodes skipped on the failure path)
-- **Category / severity:** wrong result / low
-- **Status:** SOURCE-ONLY — no reproducer
+- **C location:** `src_c/dddmp/dddmpBinary.c:134`, :180-185, :217 (results of WriteByteBinary/ReadByteBinary, which return 0/1, compared with EOF); `src_c/dddmp/dddmpStoreBdd.c:1024-1030`, :1086-1112 (retValue == EOF); :639 vs :647 (DddmpUnnumberBddNodes skipped on the failure path); missed site added 2026-12-14 (upstream report, source reading): the ADD store has the same failure path (`src_c/dddmp/dddmpStoreAdd.c:372` and `:640`, `DddmpCuddAddArrayStore`)
+- **Category / severity:** wrong result / medium (raised from low (2026-12-14, upstream report): a store that fails on a full disk silently breaks canonicity in the manager)
+- **Status:** VERIFIED (2026-12-14; was SOURCE-ONLY) — standalone reproducer in [upstream_reports/CD-103.md](upstream_reports/CD-103.md) (plain + valgrind; not copied to `c_defects/repro/`)
 - **Found by:** G6-dddmp ('WriteByteBinary/ReadByteBinary errors are never detected', 'a failure after numbering leaves nodes unlinked')
 - **Trigger:** a write error during a binary store (full device) or a truncated binary file.
 - **Expected:** the store/load returns failure and the manager is unchanged.
-- **Actual (libcudd 3.0.0, 2026-12-14):** not reproduced: the trailing `.end` write is checked with `fprintf(...) == EOF`, so a persistent write error is still reported at the end; a transient one would be needed. The unlink-on-failure path needs a failure after numbering (e.g. allocation failure).
+- **Actual (libcudd 3.0.0, 2026-12-14):** not reproduced by this catalogue: the trailing `.end` write is checked with `fprintf(...) == EOF`, so a persistent write error is still reported at the end; a transient one would be needed. The unlink-on-failure path needs a failure after numbering (e.g. allocation failure). **Reproduced since (2026-12-14, upstream report):** a binary store to an unbuffered `/dev/full` fails in the header after numbering (`store to /dev/full returned 0`), and then `(x0 | !x1) & x1 is the node of x0 & x1: no`, `Error: wrong number of total nodes`, `Cudd_DebugCheck returned 1` (a duplicate node); loading a truncated binary file decodes an uninitialised byte (valgrind: `Conditional jump or move depends on uninitialised value(s)` at `dddmpLoad.c:963`); with a soft `RLIMIT_FSIZE` a store failing in the node section made the next stores crash.
 - **Port:** kept faithful; kept (the port's byte I/O compares with the same values; Rust writers report errors through `io::Result`, which the C-style layer maps to the same return codes).
-- **Suggested fix:** compare with 0 (the functions' failure value), and unnumber/relink the nodes on the failure path.
+- **Suggested fix:** compare with 0 (the functions' failure value), and unnumber/relink the nodes on the failure path. The upstream report's tested diff also has to mark the nodes before `DddmpUnnumberBddNodes`, because the restore only relinks visited nodes; it covers the BDD store only (the ADD store needs the same change).
 - **Upstream report:** [upstream_reports/CD-103.md](upstream_reports/CD-103.md)
 
 <a id="cd-104"></a>
@@ -2079,7 +2079,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 
 ### CD-117: nanotrav dereferences NULL results (e.g. -cofest -dumpfile on a constant output)
 
-- **C location:** `src_c/nanotrav/ntrBddTest.c:1566` (errorVar = NULL) and :1610 (Cudd_Cofactor(dd, f, errorVar)); similar unchecked results in ntrShort.c, ntrMflow.c, a NULL output BDD and a NULL Ntr_buildTR result (main.c/ntr.c)
+- **C location:** `src_c/nanotrav/ntrBddTest.c:1566` (errorVar = NULL) and :1610 (Cudd_Cofactor(dd, f, errorVar)), crash at :1616 (the dump: `Cudd_DumpDot` -> `ddFindSupport(dd, NULL)`, cuddUtil.c:4061; corrected 2026-12-14 from the upstream report: `Cudd_Cofactor(dd, f, NULL)` returns f for a constant f and does not crash); similar unchecked results in ntrShort.c, ntrMflow.c, a NULL output BDD and a NULL Ntr_buildTR result (main.c/ntr.c)
 - **Category / severity:** crash / low
 - **Status:** VERIFIED — `c_defects/repro/cd117_nanotrav_cofest_constant.c` (plain)
 - **Found by:** G7/nanotrav (PROGRESS G2-reorder section, nanotrav bullet)
@@ -2094,13 +2094,13 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 
 ### CD-118: Ntr_maximum01Flow writes neW[MAXLAYER] out of bounds
 
-- **C location:** `src_c/nanotrav/ntrMflow.c:197` (ALLOC(DdNode *, MAXLAYER)), :282 and :328 (neW[l+1] with l up to MAXLAYER-1)
+- **C location:** `src_c/nanotrav/ntrMflow.c:197` (ALLOC(DdNode *, MAXLAYER)), loop :282, write `neW[l+1]` at :331 (l up to MAXLAYER-1; corrected 2026-12-14 from the upstream report: the write is at :331, not :282/:328)
 - **Category / severity:** memory safety / low
-- **Status:** SOURCE-ONLY — no reproducer
+- **Status:** VERIFIED (2026-12-14; was SOURCE-ONLY) — reproducer in [upstream_reports/CD-118.md](upstream_reports/CD-118.md) (a generated 10-bit counter BLIF with the all-ones sink, `nanotrav -p 0 -sink sink.txt counter.blif`, ASan build or valgrind; not copied to `c_defects/repro/`)
 - **Found by:** G7/nanotrav (PROGRESS: 'C writes neW[MAXLAYER] out of bounds before exiting')
 - **Trigger:** a flow network whose BFS needs 1000 layers (`nanotrav -maxflow`).
 - **Expected:** the 'MAXLAYER exceeded' error without an out-of-bounds write.
-- **Actual (libcudd 3.0.0, 2026-12-14):** not reproduced: needs a 1000-layer flow network; the write `neW[l+1]` at `l = 999` is one past the 1000-entry array (source review).
+- **Actual (libcudd 3.0.0, 2026-12-14):** not reproduced by this catalogue (needs a 1000-layer flow network). **Reproduced since (2026-12-14, upstream report):** a 10-bit counter needs 1023 layers; ASan: `heap-buffer-overflow ... WRITE of size 8 ... in Ntr_maximum01Flow nanotrav/ntrMflow.c:331` (valgrind on the plain build reports the same invalid write).
 - **Port:** fixed in the port (MAXLAYER + 1 layers); fixed: the port allocates `MAXLAYER + 1` layers (cudd-rs/nanotrav ntr_mflow).
 - **Suggested fix:** allocate `MAXLAYER + 1` entries or stop at `l < MAXLAYER - 1`.
 - **Upstream report:** [upstream_reports/CD-118.md](upstream_reports/CD-118.md)
@@ -2124,13 +2124,13 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 
 ### CD-120: nanotrav ntrPartCompare sorts parts by DdNode address (clustering order depends on the heap)
 
-- **C location:** `src_c/nanotrav/ntr.c:2535` (util_qsort(position, ..., ntrPartCompare)), :2835 (ntrPartCompare compares pointers)
+- **C location:** `src_c/nanotrav/ntr.c:2532-2535` (util_qsort(position, ..., ntrPartCompare) in `ntrUpdateQuantificationSchedule`), :2835-2843 (ntrPartCompare compares pointers)
 - **Category / severity:** nondeterminism / low
 - **Status:** SOURCE-ONLY — no reproducer
 - **Found by:** nanotrav port (PROGRESS Design issues, 'ntrPartCompare')
 - **Trigger:** `nanotrav -trav -image depend -depend` on a network with groups of identical parts.
 - **Expected:** an order that does not depend on heap addresses.
-- **Actual (libcudd 3.0.0, 2026-12-14):** not reproduced as a visible difference: s27c is identical to C at -p 1/-p 2; only the order in which equal groups are extracted depends on addresses (source review).
+- **Actual (libcudd 3.0.0, 2026-12-14):** not reproduced as a visible difference: s27c is identical to C at -p 1/-p 2; only the order in which equal groups are extracted depends on addresses (source review). Refined 2026-12-14 (upstream report, still source review): the grouping itself is deterministic; what depends on addresses is the order of the groups (heap insertion order) and, because the qsort is not stable, which part of a group is kept as its representative. Comparing pointers to different objects with `<` / `>` is also undefined in ISO C. No visible output difference found.
 - **Port:** kept (handle order; deterministic); the port compares handles (allocation order): deterministic but not C's order; documented in PROGRESS Design issues.
 - **Suggested fix:** sort by a stable key (e.g. node index/level and position).
 - **Upstream report:** [upstream_reports/CD-120.md](upstream_reports/CD-120.md)
@@ -2139,7 +2139,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 
 ### CD-121: test_obj.test.in: invalid sed filter makes the C++ test comparison pass vacuously
 
-- **C location:** `src_c/cplusplus/test_obj.test.in:11` (sed_command with `-e:/[0-9][0-9]* ms//`), :24-28 (comparison pipeline)
+- **C location:** `src_c/cplusplus/test_obj.test.in:11` (sed_command with `-e:/[0-9][0-9]* ms//`), :26-28 and :48-50 (the testobj and testmulti comparisons; the second one was missed before, upstream report 2026-12-14); `src_c/cplusplus/test.out:82-83` (stale)
 - **Category / severity:** other / low
 - **Status:** VERIFIED — `c_defects/repro/cd121_testobj_sed_filter.c` (plain)
 - **Found by:** X-cpp ('test_obj.test.in sed filter is invalid ... so the C harness always passes'); X-cpp found test.out stale at line 82 (EpdPrintMinterm prints no newline)
@@ -2147,7 +2147,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v
 - **Expected:** the comparison fails for different files.
 - **Actual (libcudd 3.0.0, 2026-12-14):** `sed: -e expression #5, char 17: unknown command: `/'`, `filtered sizes 0 0, diff status 0`.
 - **Port:** fixed in the port's test (intended filter applied); the Rust test applies the intended filter against the C binary's output: `cudd/tests/obj_testobj.rs::testobj_reproduces_cpp_output`.
-- **Suggested fix:** use `-e:s/[0-9][0-9]* ms//` and refresh test.out.
+- **Suggested fix:** use `-e:s/[0-9][0-9]* ms//` and refresh test.out. With the fixed filter (upstream report): `multi.out` matches, `test.out` differs at line 82 because `ABDD::EpdPrintMinterm` (cuddObj.cc:3228-3241) prints no newline (refresh test.out, or add the newline: a decision for the maintainers); the reference build's test_obj.log has 4 sed errors.
 - **Upstream report:** [upstream_reports/CD-121.md](upstream_reports/CD-121.md)
 
 
