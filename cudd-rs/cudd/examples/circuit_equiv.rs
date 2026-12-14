@@ -85,9 +85,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cex = miter.pick_one_minterm(&inputs)?;
     let assignment: Vec<i32> = (0..nvars).map(|i| (cex <= mgr.bdd_var(i).unwrap()) as i32).collect();
     let word = |v: &[Bdd]| -> u32 {
-        v.iter().enumerate().map(|(i, f)| (f.eval(&assignment).is_one() as u32) << i).sum()
+        v.iter().enumerate().map(|(i, f)| (f.eval(&assignment).expect("one input per variable").is_one() as u32) << i).sum()
     };
-    let (x, y, c) = (word(&a), word(&b), cin.eval(&assignment).is_one() as u32);
+    let (x, y, c) = (word(&a), word(&b), cin.eval(&assignment)?.is_one() as u32);
     let (expected, got) = (word(&reference), word(&bad));
     println!("counterexample: {} + {} + {} = {}, buggy adder gives {}", x, y, c, expected, got);
     assert_eq!(expected, x + y + c, "the reference adder is correct");

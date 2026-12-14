@@ -377,11 +377,16 @@ fn panics(f: impl FnOnce()) -> bool {
     r
 }
 
-/// Every two-operand member panics (after calling the handler) when the
-/// operands come from different managers, including the members for which
-/// C++ omits checkSameManager (VarIsDependent, Biased*Approx, SwapVariables,
+/// Every two-operand member rejects operands from different managers, after
+/// calling the handler, including the members for which C++ omits
+/// checkSameManager (VarIsDependent, Biased*Approx, SwapVariables,
 /// AdjPermuteX, VectorCompose, PrioritySelect, VerifySol, SplitSet,
-/// PickOneMinterm, MatrixMultiply's z, ...). No reference is left behind.
+/// PickOneMinterm, MatrixMultiply's z, ...). The object-layer contract
+/// (V-panic + V-usable): members that return a `Result` give
+/// `Err(CuddError::DifferentManager)`; operators and members that return a
+/// plain value panic; `==` is `false` and `partial_cmp` is `None` (so `<=`,
+/// `<` are `false`), without a handler call. No reference is left behind, and
+/// the managers stay consistent.
 #[test]
 fn cross_manager_operands_panic_everywhere() {
     let m1 = Cudd::new();
@@ -397,40 +402,56 @@ fn cross_manager_operands_panic_everywhere() {
     let za = mz1.zdd_var(0).unwrap();
     let zb = mz2.zdd_var(0).unwrap();
     take_msgs();
-    let cases: Vec<(&str, Box<dyn FnOnce()>)> = vec![
+    // No Result: these panic.
+    let panicking: Vec<(&str, Box<dyn FnOnce()>)> = vec![
         ("and", Box::new(|| drop(&f & &g))),
-        ("leq", Box::new(|| { let _ = f <= g; })),
-        ("lt", Box::new(|| { let _ = f < g; })),
-        ("partial_cmp", Box::new(|| { let _ = f.partial_cmp(&g); })),
         ("var_is_dependent", Box::new(|| { let _ = f.var_is_dependent(&b[0]); })),
-        ("biased_under_approx", Box::new(|| drop(f.biased_under_approx(&g, 3, 0, 1.0, 1.0)))),
-        ("swap_variables", Box::new(|| drop(f.swap_variables(&a[..1], &b[1..2])))),
-        ("adj_permute_x", Box::new(|| drop(f.adj_permute_x(&b)))),
-        ("vector_compose", Box::new(|| drop(f.vector_compose(&b)))),
-        ("priority_select", Box::new(|| drop(f.priority_select(&a, &b, None, None, None)))),
-        ("verify_sol", Box::new(|| drop(f.verify_sol(&b[..1], &[0])))),
-        ("split_set", Box::new(|| drop(f.split_set(&b, 1.0)))),
-        ("pick_one_minterm", Box::new(|| drop(f.pick_one_minterm(&b)))),
         ("equiv_dc", Box::new(|| { let _ = f.equiv_dc(&f, &g); })),
-        ("classify_support", Box::new(|| drop(f.classify_support(&g)))),
-        ("zdd_isop", Box::new(|| drop(f.zdd_isop(&g)))),
-        ("solve_eqn", Box::new(|| drop(f.solve_eqn(&g, 1)))),
-        ("print_cover_with", Box::new(|| drop(f.print_cover_with(&g)))),
         ("add_times", Box::new(|| drop(&fa * &ga))),
-        ("add_matrix_multiply_z", Box::new(|| drop(fa.matrix_multiply(&fa, &[ga.clone()])))),
-        ("add_ite", Box::new(|| drop(fa.ite(&fa, &ga)))),
         ("add_eval_const", Box::new(|| drop(fa.eval_const(&ga)))),
         ("zdd_union", Box::new(|| drop(&za | &zb))),
-        ("zdd_le", Box::new(|| { let _ = za <= zb; })),
         ("zdd_diff_const", Box::new(|| drop(za.diff_const(&zb)))),
-        ("zdd_ite", Box::new(|| drop(za.ite(&za, &zb)))),
     ];
-    for (name, c) in cases {
+    let n_panicking = panicking.len();
+    for (name, c) in panicking {
         assert!(panics(c), "{}: mixing managers did not panic", name);
     }
+    // Members that return a Result: Err(DifferentManager).
+    let erring: Vec<(&str, Box<dyn FnOnce() -> Result<(), CuddError>>)> = vec![
+        ("biased_under_approx", Box::new(|| f.biased_under_approx(&g, 3, 0, 1.0, 1.0).map(drop))),
+        ("swap_variables", Box::new(|| f.swap_variables(&a[..1], &b[1..2]).map(drop))),
+        ("adj_permute_x", Box::new(|| f.adj_permute_x(&b).map(drop))),
+        ("vector_compose", Box::new(|| f.vector_compose(&b).map(drop))),
+        ("priority_select", Box::new(|| f.priority_select(&a, &b, None, None, None).map(drop))),
+        ("verify_sol", Box::new(|| f.verify_sol(&b[..1], &[0]).map(drop))),
+        ("split_set", Box::new(|| f.split_set(&b, 1.0).map(drop))),
+        ("pick_one_minterm", Box::new(|| f.pick_one_minterm(&b).map(drop))),
+        ("classify_support", Box::new(|| f.classify_support(&g).map(drop))),
+        ("zdd_isop", Box::new(|| f.zdd_isop(&g).map(drop))),
+        ("solve_eqn", Box::new(|| f.solve_eqn(&g, 1).map(drop))),
+        ("print_cover_with", Box::new(|| f.print_cover_with(&g))),
+        ("add_matrix_multiply_z", Box::new(|| fa.matrix_multiply(&fa, &[ga.clone()]).map(drop))),
+        ("add_ite", Box::new(|| fa.ite(&fa, &ga).map(drop))),
+        ("zdd_ite", Box::new(|| za.ite(&za, &zb).map(drop))),
+    ];
+    let n_erring = erring.len();
+    for (name, c) in erring {
+        let r = catch_unwind(AssertUnwindSafe(c));
+        assert!(matches!(r, Ok(Err(CuddError::DifferentManager))), "{}: mixing managers did not give Err(DifferentManager)", name);
+    }
+    // Comparisons: no panic, no handler call.
+    assert!(!f.eq(&b[0]));
+    assert!(!(f <= g) && !(f < g) && !(f >= g) && !(f > g));
+    assert_eq!(f.partial_cmp(&g), None);
+    assert!(!(za <= zb));
     let msgs = take_msgs();
     assert!(msgs.iter().all(|m| m == "Operands come from different manager."), "{:?}", msgs);
-    assert!(!f.eq(&b[0]));
+    // One handler call per rejected case, except the 3 ZDD cases (mz1 has the default handler).
+    assert_eq!(msgs.len(), n_panicking + n_erring - 3, "{:?}", msgs);
+    for m in [&m1, &m2, &mz1, &mz2] {
+        m.debug_check().unwrap();
+        m.check_keys().unwrap();
+    }
     drop((f, g, fa, ga, a, b, za, zb));
     assert_clean(&m1, "m1");
     assert_clean(&m2, "m2");
@@ -740,7 +761,7 @@ fn tt(f: &Bdd) -> u64 {
         for (i, x) in inputs.iter_mut().enumerate().take(NV) {
             *x = ((a >> i) & 1) as i32;
         }
-        if f.eval(&inputs).is_one() {
+        if f.eval(&inputs).unwrap().is_one() {
             t |= 1 << a;
         }
     }

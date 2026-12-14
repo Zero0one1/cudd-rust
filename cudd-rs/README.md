@@ -75,8 +75,13 @@ methods of `cudd::obj` types: `BDD::ExistAbstract` is `Bdd::exist_abstract`.
   because the C++ wrapper throws. Use the named method when you want the
   error. An error handler installed with `set_handler` receives the same
   messages as the C++ one.
-- **Mixing managers.** Combining DDs from two managers panics. `==` between
-  them is `false`. Use `Bdd::transfer` to copy a BDD to another manager.
+- **Mixing managers.** Named methods given DDs from two managers return
+  `Err(CuddError::DifferentManager)`; operators and `bool`-returning methods
+  such as `leq` panic. `==` between them is `false` and `partial_cmp` is
+  `None`. Use `Bdd::transfer` to copy a BDD to another manager.
+- **Argument checks.** Slices that C would read past the end (a `permute`
+  map or `eval` input shorter than `read_size()`, `swap_variables` slices of
+  different lengths, ...) give `Err(CuddError::InvalidArg)`.
 - **Threads.** A `Cudd` and its DDs are not `Send`, so use one manager per
   thread. `cudd/tests/obj_testmulti.rs` runs four managers in four threads.
 - **Dropping to the C API.** `mgr.manager()` borrows the `DdManager` for any
@@ -99,6 +104,10 @@ methods of `cudd::obj` types: `BDD::ExistAbstract` is `Bdd::exist_abstract`.
   termination callback is resumed after the interrupted operation has cleaned up.
   Do not let them own a `Cudd` or a DD: that is an `Rc` cycle, and the manager is
   never freed.
+- **Iterating.** `f.cubes()` (BDD), `a.cubes()` (ADD, with values) and
+  `z.sets()` (ZDD) iterate lazily over cubes and sets. They hold the manager's
+  borrow until dropped, so collect them first if the loop body needs the
+  manager. `Bdd`, `Zdd` and `Add` implement `Display`.
 - **Output.** Printing methods write to the manager's stdout stream, which
   you can redirect with `set_stdout`. Methods with a `_to` suffix take an
   explicit writer.
@@ -118,6 +127,9 @@ result with `assert!`. Times are for the debug build (`cargo run`), excluding co
 | `add_matrix` | matrices as ADDs: `matrix_multiply`, and all-pairs shortest paths with the min-plus `triangle` | < 0.01 s |
 | `zdd_sets` | families of sets with ZDDs: union, intersection, difference, `subset1`, unate product, inclusion, exact counting (`count_u64`), path enumeration | < 0.01 s |
 | `dddmp_roundtrip` | storing BDDs with `dddmp` (text and binary, one or several roots), loading them into another manager, matching variables by name | 0.01 s |
+| `usable_mutex_reach` | model checking Peterson's mutual exclusion (reachable states, invariant), and a counter's transition relation in a bad order with and without automatic sifting | 0.2 s |
+| `usable_exact_cover` | exact covers with ZDDs (Knuth's example, domino tilings of a 6x6 board), k-subsets, enumerating members | 0.3 s |
+| `usable_node_limit` | handling `Err(TooManyNodes)` from `and_limit` with a retry loop, the computed-table and free-list caveats, two managers and `transfer` | 1.4 s |
 | `c_style_api` | the C-style API with explicit `ref_`/`recursive_deref`, `None` plus `read_error_code` on failure, `check_zero_ref` | 0.02 s |
 
 ## Status

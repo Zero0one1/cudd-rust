@@ -232,7 +232,7 @@ fn linear_sifting_eval_matches_c() {
                     let mut ins: Vec<c_int> = pt.iter().map(|&b| b as c_int).collect();
                     let want = eval(&fs[k], &pt);
                     let cv = ffi::Cudd_Eval(dd, c, ins.as_mut_ptr()) == ffi::Cudd_ReadOne(dd);
-                    let rv = r.eval(&ins).is_one();
+                    let rv = r.eval(&ins).unwrap().is_one();
                     points += 1;
                     bad_c += (cv != want) as u64;
                     bad_r += (rv != want) as u64;

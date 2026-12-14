@@ -5,7 +5,7 @@ use std::io::Write;
 use super::{Abdd, Add, Cudd, CuddError, DdHandle, Result, Zdd};
 use crate::cudd::apa::DdApaNumber;
 use crate::cudd::cudd_h::CUDD_OUT_OF_MEM;
-use crate::cudd::cudd_int::{DdManager, DdNode, DD_NON_CONSTANT};
+use crate::cudd::cudd_int::{DdManager, DdNode, CUDD_MAXINDEX, DD_NON_CONSTANT};
 use crate::cudd::priority::DdPrfp;
 use crate::cudd::util_g1::LongDouble;
 
@@ -82,7 +82,7 @@ impl Bdd {
     }
 
     fn op2(&self, g: &Bdd, f: impl FnOnce(&mut DdManager, DdNode, DdNode) -> Option<DdNode>) -> Result<Bdd> {
-        self.mgr.check_same(&g.mgr);
+        self.mgr.check_same(&g.mgr)?;
         let r = self.mgr.with(|dd| f(dd, self.node, g.node));
         self.mk(r)
     }
@@ -93,16 +93,35 @@ impl Bdd {
         h: &Bdd,
         f: impl FnOnce(&mut DdManager, DdNode, DdNode, DdNode) -> Option<DdNode>,
     ) -> Result<Bdd> {
-        self.mgr.check_same(&g.mgr);
-        self.mgr.check_same(&h.mgr);
+        self.mgr.check_same(&g.mgr)?;
+        self.mgr.check_same(&h.mgr)?;
         let r = self.mgr.with(|dd| f(dd, self.node, g.node, h.node));
         self.mk(r)
     }
 
-    fn check_vec(&self, v: &[Bdd]) {
+    /// `Cudd_bddAndAbstract` and `Cudd_bddClippingAndAbstract` do not check
+    /// the cube: a complemented one (zero, or a negative literal on top)
+    /// makes C read `perm[CUDD_CONST_INDEX]` or a field of a tagged pointer.
+    /// `Err(InvalidArg)` for those; other non-cubes behave as in C.
+    fn check_abstract_cube(&self, g: &Bdd, cube: &Bdd) -> Result<()> {
+        self.mgr.check_same(&g.mgr)?;
+        self.mgr.check_same(&cube.mgr)?;
+        self.mgr.require(!cube.node.is_complement())
+    }
+
+    /// `Err(InvalidArg)` unless every entry is a non-constant, regular
+    /// node: C reads `v[i]->index` (a tagged pointer if complemented,
+    /// `CUDD_CONST_INDEX` for a constant, which then indexes `perm`).
+    fn check_index_vec(&self, v: &[Bdd]) -> Result<()> {
+        let ok = self.mgr.with(|dd| v.iter().all(|x| !x.node.is_complement() && dd.is_constant(x.node) == 0));
+        self.mgr.require(ok)
+    }
+
+    fn check_vec(&self, v: &[Bdd]) -> Result<()> {
         for b in v {
-            self.mgr.check_same(&b.mgr);
+            self.mgr.check_same(&b.mgr)?;
         }
+        Ok(())
     }
 
     /// Port of `BDD::IsZero`: whether this is the constant 0.
@@ -161,6 +180,7 @@ impl Bdd {
     /// `Err(CuddError::TooManyNodes)`; as in C, the limit is checked only when
     /// the node free list is empty, so it is approximate.
     pub fn and_abstract_limit(&self, g: &Bdd, cube: &Bdd, limit: u32) -> Result<Bdd> {
+        self.check_abstract_cube(g, cube)?;
         self.op3(g, cube, |dd, f, g, c| {
             if limit == 0 {
                 dd.bdd_and_abstract(f, g, c)
@@ -248,29 +268,35 @@ impl Bdd {
 
     /// Port of `BDD::BooleanDiff`: the Boolean difference with respect to
     /// variable `x`.
+    ///
+    /// A negative `x` is `Err(InvalidArg)` (C reads `vars[x]`).
     #[doc(alias = "BDD::BooleanDiff")]
     pub fn boolean_diff(&self, x: i32) -> Result<Bdd> {
+        self.mgr.require(x >= 0)?;
         self.op1(|dd, f| dd.bdd_boolean_diff(f, x))
     }
 
     /// Port of `BDD::VarIsDependent`.
     #[doc(alias = "BDD::VarIsDependent")]
     pub fn var_is_dependent(&self, var: &Bdd) -> bool {
-        self.mgr.check_same(&var.mgr);
+        self.mgr.assert_same(&var.mgr);
+        assert!(!(var.is_one() || var.is_zero()), "Invalid argument: var_is_dependent needs a variable, not a constant");
         self.mgr.with(|dd| dd.bdd_var_is_dependent(self.node, var.node)) != 0
     }
 
     /// Port of `BDD::Correlation`.
     #[doc(alias = "BDD::Correlation")]
     pub fn correlation(&self, g: &Bdd) -> f64 {
-        self.mgr.check_same(&g.mgr);
+        self.mgr.assert_same(&g.mgr);
         self.mgr.with(|dd| dd.bdd_correlation(self.node, g.node))
     }
 
     /// Port of `BDD::CorrelationWeights`.
     #[doc(alias = "BDD::CorrelationWeights")]
     pub fn correlation_weights(&self, g: &Bdd, prob: &[f64]) -> f64 {
-        self.mgr.check_same(&g.mgr);
+        self.mgr.assert_same(&g.mgr);
+        let size = self.mgr.read_size().max(0) as usize;
+        assert!(prob.len() >= size, "Invalid argument: correlation_weights needs one probability per variable");
         self.mgr.with(|dd| dd.bdd_correlation_weights(self.node, g.node, prob))
     }
 
@@ -309,8 +335,8 @@ impl Bdd {
     /// a BDD, which is undefined behaviour).
     #[doc(alias = "BDD::IteConstant")]
     pub fn ite_constant(&self, g: &Bdd, h: &Bdd) -> Option<Bdd> {
-        self.mgr.check_same(&g.mgr);
-        self.mgr.check_same(&h.mgr);
+        self.mgr.assert_same(&g.mgr);
+        self.mgr.assert_same(&h.mgr);
         let r = self.mgr.with(|dd| dd.bdd_ite_constant(self.node, g.node, h.node));
         if r == DD_NON_CONSTANT {
             None
@@ -350,10 +376,17 @@ impl Bdd {
         self.and_limit(g, 0)
     }
 
-    /// [`Bdd::and`] with a node limit (C++ `BDD::And` with `limit`): C
-    /// `Cudd_bddAndLimit` if `limit != 0`. Exceeding the limit gives
-    /// `Err(CuddError::TooManyNodes)`; as in C, the limit is checked only when
-    /// the node free list is empty, so it is approximate.
+    /// Port of `BDD::And`: `Cudd_bddAndLimit` if `limit != 0`. Exceeding the
+    /// limit gives `Err(CuddError::TooManyNodes)`.
+    ///
+    /// `limit` bounds the number of *new* nodes, and `limit == 0` means no
+    /// limit. As in C, the limit is checked only when the manager's free list
+    /// of nodes is empty, so an operation may create more nodes than `limit`
+    /// before it fails, or not fail at all. A result found in the computed
+    /// table needs no new node: after `f.and(&g)`, `f.and_limit(&g, 1)`
+    /// succeeds. The error handler is not called for this error (C++
+    /// returns an empty DD). The same holds for the other `_limit` methods.
+    /// `cargo run --example usable_node_limit` shows a retry loop.
     pub fn and_limit(&self, g: &Bdd, limit: u32) -> Result<Bdd> {
         self.op2(g, |dd, f, g| if limit == 0 { dd.bdd_and(f, g) } else { dd.bdd_and_limit(f, g, limit) })
     }
@@ -437,7 +470,7 @@ impl Bdd {
     /// `BDD::operator<=`). Cannot fail.
     #[doc(alias = "BDD::Leq")]
     pub fn leq(&self, g: &Bdd) -> bool {
-        self.mgr.check_same(&g.mgr);
+        self.mgr.assert_same(&g.mgr);
         self.mgr.with(|dd| dd.bdd_leq(self.node, g.node)) != 0
     }
 
@@ -477,12 +510,17 @@ impl Bdd {
     /// for `direction == 0`).
     #[doc(alias = "BDD::ClippingAnd")]
     pub fn clipping_and(&self, g: &Bdd, max_depth: i32, direction: i32) -> Result<Bdd> {
+        // C decrements the depth before recurring.
+        self.mgr.check_same(&g.mgr)?;
+        self.mgr.require(max_depth != i32::MIN)?;
         self.op2(g, |dd, f, g| dd.bdd_clipping_and(f, g, max_depth, direction))
     }
 
     /// Port of `BDD::ClippingAndAbstract`.
     #[doc(alias = "BDD::ClippingAndAbstract")]
     pub fn clipping_and_abstract(&self, g: &Bdd, cube: &Bdd, max_depth: i32, direction: i32) -> Result<Bdd> {
+        self.check_abstract_cube(g, cube)?;
+        self.mgr.require(max_depth != i32::MIN)?;
         self.op3(g, cube, |dd, f, g, c| dd.bdd_clipping_and_abstract(f, g, c, max_depth, direction))
     }
 
@@ -496,6 +534,7 @@ impl Bdd {
     /// Port of `BDD::VarAreSymmetric` (`Cudd_VarsAreSymmetric`).
     #[doc(alias = "BDD::VarAreSymmetric")]
     pub fn var_are_symmetric(&self, index1: i32, index2: i32) -> bool {
+        assert!(index1 >= 0 && index2 >= 0, "Invalid argument: var_are_symmetric with a negative index");
         self.mgr.with(|dd| dd.vars_are_symmetric(self.node, index1, index2)) != 0
     }
 
@@ -507,6 +546,11 @@ impl Bdd {
     /// index of the manager the call fails (C returns `NULL`). Other errors: see [the
     /// type-level list](Bdd#errors). To substitute several variables at once
     /// use [`Bdd::vector_compose`].
+    ///
+    /// # Errors
+    ///
+    /// `Err(CuddError::InvalidArg)` if `v` is not a variable index (C returns
+    /// NULL without an error code).
     ///
     /// # Examples
     ///
@@ -524,6 +568,9 @@ impl Bdd {
     /// ```
     #[doc(alias = "BDD::Compose")]
     pub fn compose(&self, g: &Bdd, v: i32) -> Result<Bdd> {
+        self.mgr.check_same(&g.mgr)?;
+        let size = self.mgr.with(|dd| dd.read_size());
+        self.mgr.require(v >= 0 && v < size)?;
         self.op2(g, |dd, f, g| dd.bdd_compose(f, g, v))
     }
 
@@ -541,16 +588,25 @@ impl Bdd {
     /// assert!(f.permute(&[1, 0])? == &y & !&x);
     /// # Ok::<(), cudd::obj::CuddError>(())
     /// ```
+    ///
+    /// `permut` needs an entry for each variable, each a variable index;
+    /// otherwise `Err(InvalidArg)` (C reads out of bounds).
     #[doc(alias = "BDD::Permute")]
     pub fn permute(&self, permut: &[i32]) -> Result<Bdd> {
+        self.mgr.check_substitution(permut)?;
         self.op1(|dd, f| dd.bdd_permute(f, permut))
     }
 
     /// Port of `BDD::SwapVariables`: swaps the variables of `x` and `y`.
+    ///
+    /// `y` shorter than `x` is `Err(InvalidArg)` (C++ reads `y[i]` for `i < x.size()`).
     #[doc(alias = "BDD::SwapVariables")]
     pub fn swap_variables(&self, x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
-        self.check_vec(x);
-        self.check_vec(y);
+        self.check_vec(x)?;
+        self.check_vec(y)?;
+        self.check_index_vec(x)?;
+        self.check_index_vec(y)?;
+        self.mgr.require(y.len() >= x.len())?;
         let (xs, ys) = (nodes(x), nodes(y));
         self.op1(|dd, f| dd.bdd_swap_variables(f, &xs, &ys, xs.len() as i32))
     }
@@ -558,16 +614,20 @@ impl Bdd {
     /// Port of `BDD::AdjPermuteX`.
     #[doc(alias = "BDD::AdjPermuteX")]
     pub fn adj_permute_x(&self, x: &[Bdd]) -> Result<Bdd> {
-        self.check_vec(x);
+        self.check_vec(x)?;
+        self.check_index_vec(x)?;
         let xs = nodes(x);
         self.op1(|dd, f| dd.bdd_adj_permute_x(f, &xs, xs.len() as i32))
     }
 
     /// Port of `BDD::VectorCompose`: substitutes `vector[i]` for variable `i`
     /// (`vector` must have one entry per BDD variable).
+    ///
+    /// `vector` needs an entry for each variable; otherwise `Err(InvalidArg)`.
     #[doc(alias = "BDD::VectorCompose")]
     pub fn vector_compose(&self, vector: &[Bdd]) -> Result<Bdd> {
-        self.check_vec(vector);
+        self.check_vec(vector)?;
+        self.mgr.require(vector.len() >= self.mgr.read_size().max(0) as usize)?;
         let vs = nodes(vector);
         self.op1(|dd, f| {
             let n = dd.read_size() as usize;
@@ -578,6 +638,7 @@ impl Bdd {
     /// Port of `BDD::IsVarEssential`.
     #[doc(alias = "BDD::IsVarEssential")]
     pub fn is_var_essential(&self, id: i32, phase: i32) -> bool {
+        assert!((0..CUDD_MAXINDEX as i32 - 1).contains(&id), "Invalid argument: is_var_essential with an invalid index");
         self.mgr.with(|dd| dd.bdd_is_var_essential(self.node, id, phase)) != 0
     }
 
@@ -662,13 +723,13 @@ impl Bdd {
         pi: Option<&Bdd>,
         pifunc: Option<DdPrfp>,
     ) -> Result<Bdd> {
-        self.check_vec(x);
-        self.check_vec(y);
+        self.check_vec(x)?;
+        self.check_vec(y)?;
         if let Some(z) = z {
-            self.check_vec(z);
+            self.check_vec(z)?;
         }
         if let Some(pi) = pi {
-            self.mgr.check_same(&pi.mgr);
+            self.mgr.check_same(&pi.mgr)?;
         }
         let (xs, ys) = (nodes(x), nodes(y));
         let zs = z.map(nodes);
@@ -685,34 +746,58 @@ impl Bdd {
     /// Port of `BDD::MinHammingDist`.
     #[doc(alias = "BDD::MinHammingDist")]
     pub fn min_hamming_dist(&self, minterm: &[i32], upper_bound: i32) -> i32 {
+        assert!(minterm.len() >= self.mgr.read_size().max(0) as usize, "Invalid argument: min_hamming_dist needs one entry per variable");
         self.mgr.with(|dd| dd.min_hamming_dist(self.node, minterm, upper_bound))
     }
 
     /// Port of `BDD::Eval`: the value (constant BDD) for the assignment
-    /// `inputs`.
+    /// `inputs`, where `inputs[i]` (0 or 1) is the value of the variable of
+    /// index `i`.
+    ///
+    /// # Errors
+    ///
+    /// `Err(CuddError::InvalidArg)` if `inputs` has fewer than `read_size()`
+    /// entries.
+    ///
+    /// ```
+    /// use cudd::obj::{Cudd, CuddError};
+    /// let mgr = Cudd::with_vars(2, 0);
+    /// let f = mgr.bdd_var(0)? & !mgr.bdd_var(1)?;
+    /// assert!(f.eval(&[1, 0])?.is_one());
+    /// assert_eq!(f.eval(&[1]).err(), Some(CuddError::InvalidArg));
+    /// # Ok::<(), CuddError>(())
+    /// ```
     #[doc(alias = "BDD::Eval")]
-    pub fn eval(&self, inputs: &[i32]) -> Bdd {
+    pub fn eval(&self, inputs: &[i32]) -> Result<Bdd> {
+        self.mgr.require(inputs.len() >= self.mgr.read_size().max(0) as usize)?;
         let r = self.mgr.with(|dd| dd.eval(self.node, inputs));
-        Bdd::wrap(&self.mgr, r)
+        Ok(Bdd::wrap(&self.mgr, r))
     }
 
     /// Port of `BDD::Decreasing`.
+    ///
+    /// `i` must be a variable index (`0 <= i < read_size()`); otherwise
+    /// `Err(InvalidArg)` (C asserts).
     #[doc(alias = "BDD::Decreasing")]
     pub fn decreasing(&self, i: i32) -> Result<Bdd> {
+        self.mgr.check_var_index(i)?;
         self.op1(|dd, f| dd.decreasing(f, i))
     }
 
     /// Port of `BDD::Increasing`.
+    ///
+    /// `i` must be a variable index; otherwise `Err(InvalidArg)` (C asserts).
     #[doc(alias = "BDD::Increasing")]
     pub fn increasing(&self, i: i32) -> Result<Bdd> {
+        self.mgr.check_var_index(i)?;
         self.op1(|dd, f| dd.increasing(f, i))
     }
 
     /// Port of `BDD::LeqUnless`: whether `self ≤ g` outside `d`.
     #[doc(alias = "BDD::LeqUnless")]
     pub fn leq_unless(&self, g: &Bdd, d: &Bdd) -> bool {
-        self.mgr.check_same(&g.mgr);
-        self.mgr.check_same(&d.mgr);
+        self.mgr.assert_same(&g.mgr);
+        self.mgr.assert_same(&d.mgr);
         self.mgr.with(|dd| dd.bdd_leq_unless(self.node, g.node, d.node)) != 0
     }
 
@@ -720,7 +805,7 @@ impl Bdd {
     /// `f`. `self` must be a cube (`Err(CuddError::InvalidArg)` otherwise).
     #[doc(alias = "BDD::MakePrime")]
     pub fn make_prime(&self, f: &Bdd) -> Result<Bdd> {
-        self.mgr.check_same(&f.mgr);
+        self.mgr.check_same(&f.mgr)?;
         if !self.is_cube() {
             self.mgr.call_error_handler("Invalid argument.");
             return Err(CuddError::InvalidArg);
@@ -744,9 +829,15 @@ impl Bdd {
     /// Port of `BDD::SolveEqn`: solves `self(x, y) = 0` for the `n` unknowns in
     /// the cube `y`. Returns the consistency condition, the solutions (C++
     /// appends them to `G`) and the indices of the unknowns (C++ `yIndex`).
+    ///
+    /// `n` must be the number of variables of the cube `y`; otherwise
+    /// `Err(InvalidArg)` (C writes `yIndex` past `n`, and C++ wraps the
+    /// uninitialized entries of `G` beyond the cube's size).
     #[doc(alias = "BDD::SolveEqn")]
     pub fn solve_eqn(&self, y: &Bdd, n: i32) -> Result<(Bdd, Vec<Bdd>, Vec<i32>)> {
-        self.mgr.check_same(&y.mgr);
+        self.mgr.check_same(&y.mgr)?;
+        let ny = self.mgr.with(|dd| dd.support_size(y.node));
+        self.mgr.require(n == ny)?;
         let mut g = vec![DdNode::NULL; n.max(0) as usize];
         let (r, y_index) = self.mgr.with(|dd| dd.solve_eqn(self.node, y.node, &mut g, n));
         let res = self.mgr.check(r)?;
@@ -759,9 +850,14 @@ impl Bdd {
     }
 
     /// Port of `BDD::VerifySol`: substitutes the solutions `g` into `self`.
+    ///
+    /// `y_index` shorter than `g`, or holding a value that is not a variable
+    /// index, is `Err(InvalidArg)`.
     #[doc(alias = "BDD::VerifySol")]
     pub fn verify_sol(&self, g: &[Bdd], y_index: &[i32]) -> Result<Bdd> {
-        self.check_vec(g);
+        self.check_vec(g)?;
+        let size = self.mgr.read_size();
+        self.mgr.require(y_index.len() >= g.len() && y_index[..g.len()].iter().all(|&v| v >= 0 && v < size))?;
         let gs = nodes(g);
         let yi = y_index.to_vec();
         self.op1(|dd, f| dd.verify_sol(f, &gs, yi, gs.len() as i32))
@@ -781,7 +877,7 @@ impl Bdd {
     /// Port of `BDD::PrintCover(const BDD& u)`: a cover of the interval
     /// `[self, u]`.
     pub fn print_cover_with(&self, u: &Bdd) -> Result<()> {
-        self.mgr.check_same(&u.mgr);
+        self.mgr.check_same(&u.mgr)?;
         let r = self.mgr.with(|dd| {
             let _ = dd.read_stdout().flush();
             dd.bdd_print_cover(self.node, u.node)
@@ -790,8 +886,11 @@ impl Bdd {
     }
 
     /// Port of `BDD::EstimateCofactor`.
+    ///
+    /// `i` must be a variable index; otherwise `Err(InvalidArg)` (C reads `perm[i]`).
     #[doc(alias = "BDD::EstimateCofactor")]
     pub fn estimate_cofactor(&self, i: i32, phase: i32) -> Result<i32> {
+        self.mgr.check_var_index(i)?;
         let r = self.mgr.with(|dd| dd.estimate_cofactor(self.node, i, phase));
         self.mgr.check_int(r != CUDD_OUT_OF_MEM)?;
         Ok(r)
@@ -846,7 +945,8 @@ impl Bdd {
     /// gives `Err(CuddError::InvalidArg)`.
     #[doc(alias = "BDD::PickOneMinterm")]
     pub fn pick_one_minterm(&self, vars: &[Bdd]) -> Result<Bdd> {
-        self.check_vec(vars);
+        self.check_vec(vars)?;
+        self.check_index_vec(vars)?;
         let vs = nodes(vars);
         self.op1(|dd, f| dd.bdd_pick_one_minterm(f, &vs, vs.len() as i32))
     }
@@ -995,23 +1095,54 @@ impl Bdd {
     }
 
     /// Port of `BDD::SubsetCompress`.
+    ///
+    /// `nvars` as for [`Bdd::subset_short_paths`] (C passes it on to
+    /// `Cudd_SubsetShortPaths`).
     #[doc(alias = "BDD::SubsetCompress")]
     pub fn subset_compress(&self, nvars: i32, threshold: i32) -> Result<Bdd> {
+        let support = self.mgr.with(|dd| dd.support_size(self.node));
+        self.mgr.require((0..i32::MAX).contains(&nvars) && (nvars == 0 || nvars >= support))?;
         self.op1(|dd, f| dd.subset_compress(f, nvars, threshold))
     }
 
     /// Port of `BDD::SupersetCompress`.
+    ///
+    /// `nvars` as for [`Bdd::subset_short_paths`].
     #[doc(alias = "BDD::SupersetCompress")]
     pub fn superset_compress(&self, nvars: i32, threshold: i32) -> Result<Bdd> {
+        let support = self.mgr.with(|dd| dd.support_size(self.node));
+        self.mgr.require((0..i32::MAX).contains(&nvars) && (nvars == 0 || nvars >= support))?;
         self.op1(|dd, f| dd.superset_compress(f, nvars, threshold))
     }
 
     /// Port of `BDD::SplitSet` (`Cudd_SplitSet`): a subset of `self` with `m`
     /// minterms over `x_vars`.
+    ///
+    /// `m` must be a whole number of minterms (`m >= 0`, at most the number
+    /// of minterms of `self`; more than `2^x_vars.len()` gives `Err`, as in
+    /// C), and `x_vars` must be distinct variables that contain the
+    /// support of `self`; otherwise `Err(InvalidArg)` (C then reads past
+    /// `xVars` or recurses until the stack overflows).
     #[doc(alias = "BDD::SplitSet")]
     pub fn split_set(&self, x_vars: &[Bdd], m: f64) -> Result<Bdd> {
-        self.check_vec(x_vars);
+        self.check_vec(x_vars)?;
         let xs = nodes(x_vars);
+        // x_vars: distinct variables (C reads `xVars[i]->index`, and a
+        // repeated variable makes C's minterm bookkeeping wrong: endless
+        // recursion), covering the support of `self`.
+        let covered = self.mgr.with(|dd| {
+            let vars: Vec<u32> = xs.iter().map(|&x| dd.node_read_index(x)).collect();
+            let plain = xs.iter().all(|&x| !x.is_complement() && dd.is_constant(x) == 0);
+            let distinct = vars.iter().enumerate().all(|(k, v)| !vars[..k].contains(v));
+            plain && distinct && dd.support_indices(self.node).iter().all(|&i| vars.contains(&(i as u32)))
+        });
+        self.mgr.require(m >= 0.0 && m.fract() == 0.0 && covered)?;
+        // C also needs m <= the number of minterms of `self` (or m == 0, or
+        // a zero `self`, or m > 2^n, which C rejects): otherwise it recurses
+        // without end.
+        let n = xs.len() as i32;
+        let enough = m == 0.0 || self.is_zero() || m > 2f64.powi(n) || m <= self.mgr.with(|dd| dd.count_minterm(self.node, n));
+        self.mgr.require(enough)?;
         self.op1(|dd, f| dd.split_set(f, &xs, xs.len() as i32, m))
     }
 
@@ -1028,14 +1159,24 @@ impl Bdd {
     }
 
     /// Port of `BDD::SubsetShortPaths`.
+    ///
+    /// `num_vars` must be 0 (all variables) or at least the support size of
+    /// `self`, and below `i32::MAX`; otherwise `Err(InvalidArg)` (C allocates
+    /// `num_vars + 1` path lengths and indexes them by path length).
     #[doc(alias = "BDD::SubsetShortPaths")]
     pub fn subset_short_paths(&self, num_vars: i32, threshold: i32, hardlimit: bool) -> Result<Bdd> {
+        let support = self.mgr.with(|dd| dd.support_size(self.node));
+        self.mgr.require((0..i32::MAX).contains(&num_vars) && (num_vars == 0 || num_vars >= support))?;
         self.op1(|dd, f| dd.subset_short_paths(f, num_vars, threshold, hardlimit as i32))
     }
 
     /// Port of `BDD::SupersetShortPaths`.
+    ///
+    /// `num_vars` as for [`Bdd::subset_short_paths`].
     #[doc(alias = "BDD::SupersetShortPaths")]
     pub fn superset_short_paths(&self, num_vars: i32, threshold: i32, hardlimit: bool) -> Result<Bdd> {
+        let support = self.mgr.with(|dd| dd.support_size(self.node));
+        self.mgr.require((0..i32::MAX).contains(&num_vars) && (num_vars == 0 || num_vars >= support))?;
         self.op1(|dd, f| dd.superset_short_paths(f, num_vars, threshold, hardlimit as i32))
     }
 
@@ -1046,7 +1187,7 @@ impl Bdd {
     /// [`Cudd::zdd_vars_from_bdd_vars`]).
     #[doc(alias = "BDD::zddIsop")]
     pub fn zdd_isop(&self, u: &Bdd) -> Result<(Bdd, Zdd)> {
-        self.mgr.check_same(&u.mgr);
+        self.mgr.check_same(&u.mgr)?;
         let r = self.mgr.with(|dd| dd.zdd_isop(self.node, u.node));
         let (b, z) = match r {
             Some(p) => p,

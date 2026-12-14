@@ -11,6 +11,7 @@
 //! complement bit of the then pointer, the global flag is the complement bit
 //! of the `next` pointer.
 
+use super::cudd_h::CuddErrorType;
 use super::cudd_int::*;
 
 /// `BPL`: bits per `ptruint` word.
@@ -59,7 +60,17 @@ impl DdManager {
         let n = self.size as u64;
 
         let words = ((n.wrapping_mul(n.wrapping_sub(1))) >> (1 + LOGBPL)) + 1;
-        self.interact = vec![0u64; words as usize];
+        /* C fails with CUDD_MEMORY_OUT when this ALLOC fails (hundreds of
+        ** thousands of variables need tens of gigabytes); an infallible
+        ** allocation would abort the process. */
+        let mut interact = Vec::new();
+        if interact.try_reserve_exact(words as usize).is_err() {
+            super::api::mm_alloc_failed((words as usize).saturating_mul(8));
+            self.error_code = CuddErrorType::MemoryOut;
+            return 0;
+        }
+        interact.resize(words as usize, 0u64);
+        self.interact = interact;
 
         let mut support = vec![0u8; n as usize];
 

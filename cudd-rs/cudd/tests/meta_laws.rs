@@ -976,7 +976,7 @@ fn laws_reorder(c: &mut Ctx) {
         for _ in 0..16 {
             let pt: Vec<bool> = (0..c.n).map(|_| c.rng.chance(500)).collect();
             let ins: Vec<i32> = pt.iter().map(|&b| b as i32).collect();
-            if fb.eval(&ins).is_one() != fa.eval(&pt) {
+            if fb.eval(&ins).unwrap().is_one() != fa.eval(&pt) {
                 ok = false;
             }
         }
@@ -1029,7 +1029,7 @@ fn add_eq(c: &mut Ctx, law: &'static str, a: &Add, b: &Add) {
     let mut detail = format!("sizes {} vs {}, leaves {} vs {}", a.node_count(), b.node_count(), a.count_leaves(), b.count_leaves());
     for _ in 0..2000 {
         let pt: Vec<i32> = (0..c.n).map(|_| c.rng.chance(500) as i32).collect();
-        let (va, vb) = (a.eval(&pt).value(), b.eval(&pt).value());
+        let (va, vb) = (a.eval(&pt).unwrap().value(), b.eval(&pt).unwrap().value());
         if va != vb {
             detail = format!("{detail}; at {pt:?}: {va:?} vs {vb:?}");
             break;

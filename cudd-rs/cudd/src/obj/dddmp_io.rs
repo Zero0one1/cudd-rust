@@ -483,13 +483,13 @@ impl Cudd {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn bdd_array_store(&self, roots: &[Bdd], path: impl AsRef<Path>, opts: &StoreOptions) -> DResult<()> {
-        let nodes = self.own_nodes(roots);
+        let nodes = self.own_nodes(roots)?;
         self.store_file(false, &nodes, opts, path.as_ref())
     }
 
     /// [`Cudd::bdd_array_store`] writing to `fp`.
     pub fn bdd_array_store_to(&self, roots: &[Bdd], fp: &mut dyn Write, opts: &StoreOptions) -> DResult<()> {
-        let nodes = self.own_nodes(roots);
+        let nodes = self.own_nodes(roots)?;
         self.store_raw(false, &nodes, opts, fp)
     }
 
@@ -526,13 +526,13 @@ impl Cudd {
     /// Stores `roots` in one dddmp file at `path` (`Dddmp_cuddAddArrayStore`,
     /// text mode only).
     pub fn add_array_store(&self, roots: &[Add], path: impl AsRef<Path>, opts: &StoreOptions) -> DResult<()> {
-        let nodes = self.own_nodes(roots);
+        let nodes = self.own_nodes(roots)?;
         self.store_file(true, &nodes, opts, path.as_ref())
     }
 
     /// [`Cudd::add_array_store`] writing to `fp`.
     pub fn add_array_store_to(&self, roots: &[Add], fp: &mut dyn Write, opts: &StoreOptions) -> DResult<()> {
-        let nodes = self.own_nodes(roots);
+        let nodes = self.own_nodes(roots)?;
         self.store_raw(true, &nodes, opts, fp)
     }
 
@@ -560,12 +560,12 @@ impl Cudd {
         self.wrap_all(true, file, opts, Add::from_referenced)
     }
 
-    fn own_nodes<D: super::DdHandle>(&self, roots: &[D]) -> Vec<DdNode> {
+    fn own_nodes<D: super::DdHandle>(&self, roots: &[D]) -> DResult<Vec<DdNode>> {
         roots
             .iter()
             .map(|d| {
-                self.check_same(d.cudd());
-                d.node()
+                self.check_same(d.cudd()).map_err(DddmpError::Cudd)?;
+                Ok(d.node())
             })
             .collect()
     }
@@ -627,7 +627,7 @@ impl Add {
     /// let mut buf = Vec::new();
     /// f.store_to(&mut buf, &StoreOptions::default())?;
     /// let g = Cudd::new().add_load_from(&mut &buf[..], &LoadOptions::default())?;
-    /// assert_eq!(g.eval(&[1]).value(), Some(3.5));
+    /// assert_eq!(g.eval(&[1])?.value(), Some(3.5));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn store(&self, path: impl AsRef<Path>, opts: &StoreOptions) -> DResult<()> {

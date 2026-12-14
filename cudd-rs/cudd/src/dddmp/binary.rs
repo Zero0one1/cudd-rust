@@ -66,7 +66,8 @@ pub(crate) fn dddmp_write_int(fp: &mut dyn Write, id: i32) -> i32 {
 /// [`dddmp_write_int`]). Returns the number of bytes read, 0 at end of
 /// file.
 ///
-/// C asserts that the integer ends within 4 bytes; so does this port.
+/// C asserts that the integer ends within 4 bytes (and aborts on a
+/// malformed file); this port returns 0, a read error for every caller.
 #[doc(alias = "DddmpReadInt")]
 pub(crate) fn dddmp_read_int(fp: &mut DddmpFile, pid: &mut i32) -> i32 {
     let mut c: u8 = 0;
@@ -83,7 +84,9 @@ pub(crate) fn dddmp_read_int(fp: &mut DddmpFile, pid: &mut i32) -> i32 {
         i += 1;
     }
     /* Check for correct format: last char should be found before i = 4 */
-    assert!(i < 4);
+    if i >= 4 {
+        return 0;
+    }
     *pid = id as i32;
     i + 1
 }

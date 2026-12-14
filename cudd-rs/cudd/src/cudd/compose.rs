@@ -106,10 +106,13 @@ impl DdManager {
     /// Port of `Cudd_addSwapVariables`: swaps two sets of variables of the
     /// same size (`x` and `y`) in the ADD `f`. The two sets are assumed to be
     /// disjoint.
+    ///
+    /// As in C, `n <= 0` swaps nothing (C's `for (i = 0; i < n; i++)` does not
+    /// run), and `n` larger than `x` or `y` is out of bounds (a panic here).
     #[doc(alias = "Cudd_addSwapVariables")]
     pub fn add_swap_variables(&mut self, f: DdNode, x: &[DdNode], y: &[DdNode], n: i32) -> Option<DdNode> {
         let mut permut: Vec<i32> = (0..self.size).collect();
-        /* C: `for (i = 0; i < n; i++)`, no iteration for n <= 0. */
+        // core-fix (V-panic): `n as usize` turned a negative n into a huge loop.
         for i in 0..n.max(0) as usize {
             let j = self.index_of(x[i]) as usize;
             let k = self.index_of(y[i]) as usize;
@@ -197,8 +200,12 @@ impl DdManager {
             self.memused += SIZEOF_INT * self.max_size as usize;
         }
         let size = self.size as usize;
-        let idx: Vec<(u32, u32)> =
-            (0..n.max(0) as usize).map(|i| (self.index_of(x[i]), self.index_of(y[i]))).collect();
+        // core-fix (V-panic): C's `for (i = 0; i < n; i++)` does not run for
+        // n <= 0 (the map is the identity); `n as usize` made that a huge
+        // allocation. n larger than x or y is out of bounds, as in C.
+        let n = n.max(0) as usize;
+        let (x, y) = (&x[..n], &y[..n]);
+        let idx: Vec<(u32, u32)> = x.iter().zip(y).map(|(&xi, &yi)| (self.index_of(xi), self.index_of(yi))).collect();
         let map = self.map.as_mut().unwrap();
         /* Initialize the map to the identity. */
         for (i, m) in map.iter_mut().enumerate().take(size) {
@@ -215,10 +222,13 @@ impl DdManager {
     /// Port of `Cudd_bddSwapVariables`: swaps two sets of variables of the
     /// same size (`x` and `y`) in the BDD `f`. The two sets are assumed to be
     /// disjoint.
+    ///
+    /// As in C, `n <= 0` swaps nothing (C's `for (i = 0; i < n; i++)` does not
+    /// run), and `n` larger than `x` or `y` is out of bounds (a panic here).
     #[doc(alias = "Cudd_bddSwapVariables")]
     pub fn bdd_swap_variables(&mut self, f: DdNode, x: &[DdNode], y: &[DdNode], n: i32) -> Option<DdNode> {
         let mut permut: Vec<i32> = (0..self.size).collect();
-        /* C: `for (i = 0; i < n; i++)`, no iteration for n <= 0. */
+        // core-fix (V-panic): `n as usize` turned a negative n into a huge loop.
         for i in 0..n.max(0) as usize {
             let j = self.index_of(x[i]) as usize;
             let k = self.index_of(y[i]) as usize;

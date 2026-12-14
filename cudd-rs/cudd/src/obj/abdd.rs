@@ -151,6 +151,7 @@ macro_rules! impl_abdd {
             /// depending on `verbosity`, the minterms, on the manager's stdout.
             #[doc(alias = "ABDD::print")]
             pub fn print(&self, nvars: i32, verbosity: i32) -> Result<()> {
+                self.mgr.require(nvars >= i32::MIN + 1021)?;
                 let r = self.mgr.with(|dd| {
                     let _ = dd.read_stdout().flush();
                     let r = dd.print_debug(Some(self.node), nvars, verbosity);
@@ -163,6 +164,7 @@ macro_rules! impl_abdd {
             /// Port of `ABDD::summary` (`Cudd_PrintSummary`).
             #[doc(alias = "ABDD::summary")]
             pub fn summary(&self, nvars: i32, mode: i32) -> Result<()> {
+                self.mgr.require((0..i32::MAX).contains(&nvars))?;
                 let r = self.mgr.with(|dd| {
                     let _ = dd.read_stdout().flush();
                     let r = dd.print_summary(Some(self.node), nvars, mode);
@@ -177,6 +179,10 @@ macro_rules! impl_abdd {
             /// (as in C++): `None` on failure.
             #[doc(alias = "ABDD::ApaCountMinterm")]
             pub fn apa_count_minterm(&self, nvars: i32) -> Option<(DdApaNumber, i32)> {
+                // C writes `number[-1]` for these (no digits).
+                if !(0..i32::MAX).contains(&nvars) {
+                    return None;
+                }
                 self.mgr.with(|dd| dd.apa_count_minterm(self.node, nvars))
             }
 
@@ -184,12 +190,14 @@ macro_rules! impl_abdd {
             /// number of minterms on the manager's stdout.
             #[doc(alias = "ABDD::ApaPrintMinterm")]
             pub fn apa_print_minterm(&self, nvars: i32) -> Result<()> {
+                self.mgr.require((0..i32::MAX).contains(&nvars))?;
                 let r = self.mgr.with_out(|dd, out| dd.apa_print_minterm(out, self.node, nvars));
                 self.mgr.check_int(r == 1)
             }
 
             /// Port of `ABDD::ApaPrintMinterm` writing to `fp`.
             pub fn apa_print_minterm_to(&self, nvars: i32, fp: &mut dyn Write) -> Result<()> {
+                self.mgr.require((0..i32::MAX).contains(&nvars))?;
                 let r = self.mgr.with(|dd| dd.apa_print_minterm(fp, self.node, nvars));
                 self.mgr.check_int(r == 1)
             }
@@ -197,12 +205,14 @@ macro_rules! impl_abdd {
             /// Port of `ABDD::ApaPrintMintermExp` with `fp = stdout`.
             #[doc(alias = "ABDD::ApaPrintMintermExp")]
             pub fn apa_print_minterm_exp(&self, nvars: i32, precision: i32) -> Result<()> {
+                self.mgr.require((0..i32::MAX).contains(&nvars))?;
                 let r = self.mgr.with_out(|dd, out| dd.apa_print_minterm_exp(out, self.node, nvars, precision));
                 self.mgr.check_int(r == 1)
             }
 
             /// Port of `ABDD::ApaPrintMintermExp` writing to `fp`.
             pub fn apa_print_minterm_exp_to(&self, nvars: i32, precision: i32, fp: &mut dyn Write) -> Result<()> {
+                self.mgr.require((0..i32::MAX).contains(&nvars))?;
                 let r = self.mgr.with(|dd| dd.apa_print_minterm_exp(fp, self.node, nvars, precision));
                 self.mgr.check_int(r == 1)
             }
@@ -235,6 +245,8 @@ macro_rules! impl_abdd {
             /// emulated x87 `long double`.
             #[doc(alias = "ABDD::LdblCountMinterm")]
             pub fn ldbl_count_minterm(&self, nvars: i32) -> Result<LongDouble> {
+                // C computes `nvars + LDBL_MIN_EXP` (signed overflow).
+                self.mgr.require(nvars >= i32::MIN + 16381)?;
                 let r = self.mgr.with(|dd| dd.ldbl_count_minterm(self.node, nvars));
                 self.mgr.check_int(r != LongDouble::OUT_OF_MEM)?;
                 Ok(r)
@@ -270,7 +282,14 @@ macro_rules! impl_abdd {
             /// Port of `ABDD::ShortestPath`: a shortest path to 1 as a cube, and
             /// its length. `support` (if given) receives the support of the path.
             #[doc(alias = "ABDD::ShortestPath")]
+            ///
+            /// # Errors
+            ///
+            /// `Err(CuddError::InvalidArg)` if `weight` or `support` has fewer
+            /// than `read_size()` entries.
             pub fn shortest_path(&self, weight: Option<&[i32]>, support: Option<&mut [i32]>) -> Result<(Bdd, i32)> {
+                let size = self.mgr.read_size() as usize;
+                self.mgr.require(weight.is_none_or(|w| w.len() >= size) && support.as_ref().is_none_or(|s| s.len() >= size))?;
                 let (r, length) = self.mgr.with(|dd| dd.shortest_path(self.node, weight, support));
                 let n = self.mgr.check(r)?;
                 Ok((Bdd::wrap(&self.mgr, n), length))
@@ -287,7 +306,13 @@ macro_rules! impl_abdd {
 
             /// Port of `ABDD::ShortestLength`.
             #[doc(alias = "ABDD::ShortestLength")]
+            ///
+            /// # Errors
+            ///
+            /// `Err(CuddError::InvalidArg)` if `weight` has fewer than
+            /// `read_size()` entries.
             pub fn shortest_length(&self, weight: Option<&[i32]>) -> Result<i32> {
+                self.mgr.require(weight.is_none_or(|w| w.len() >= self.mgr.read_size() as usize))?;
                 let r = self.mgr.with(|dd| dd.shortest_length(self.node, weight));
                 self.mgr.check_int(r != CUDD_OUT_OF_MEM)?;
                 Ok(r)
@@ -297,8 +322,8 @@ macro_rules! impl_abdd {
             /// don't-care set `d`.
             #[doc(alias = "ABDD::EquivDC")]
             pub fn equiv_dc(&self, g: &$t, d: &$t) -> bool {
-                self.mgr.check_same(&g.mgr);
-                self.mgr.check_same(&d.mgr);
+                self.mgr.assert_same(&g.mgr);
+                self.mgr.assert_same(&d.mgr);
                 self.mgr.with(|dd| dd.equiv_dc(self.node, g.node, d.node)) != 0
             }
 
@@ -351,6 +376,8 @@ macro_rules! impl_abdd {
             /// ```
             #[doc(alias = "ABDD::CountMinterm")]
             pub fn count_minterm(&self, nvars: i32) -> Result<f64> {
+                // C computes `nvars + DBL_MIN_EXP` (signed overflow).
+                self.mgr.require(nvars >= i32::MIN + 1021)?;
                 let r = self.mgr.with(|dd| dd.count_minterm(self.node, nvars));
                 self.mgr.check_int(r != CUDD_OUT_OF_MEM as f64)?;
                 Ok(r)
@@ -392,7 +419,7 @@ macro_rules! impl_abdd {
             /// in `g`.
             #[doc(alias = "ABDD::ClassifySupport")]
             pub fn classify_support(&self, g: &$t) -> Result<(Bdd, Bdd, Bdd)> {
-                self.mgr.check_same(&g.mgr);
+                self.mgr.check_same(&g.mgr)?;
                 let r = self.mgr.with(|dd| dd.classify_support(self.node, g.node));
                 match r {
                     Some((c, f, gg)) => {
@@ -411,6 +438,8 @@ macro_rules! impl_abdd {
             /// Port of `ABDD::Density`.
             #[doc(alias = "ABDD::Density")]
             pub fn density(&self, nvars: i32) -> Result<f64> {
+                // C computes `nvars + DBL_MIN_EXP` (signed overflow).
+                self.mgr.require(nvars >= i32::MIN + 1021)?;
                 let r = self.mgr.with(|dd| dd.density(self.node, nvars));
                 self.mgr.check_int(r != CUDD_OUT_OF_MEM as f64)?;
                 Ok(r)

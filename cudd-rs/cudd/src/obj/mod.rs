@@ -34,8 +34,35 @@
 //! Beyond the C++ wrapper, the module stores and loads DDs with dddmp
 //! ([`Bdd::store`], [`Cudd::bdd_load`], [`StoreOptions`], [`LoadOptions`]) and
 //! has a few conveniences ([`Cudd::with_vars`], [`Cudd::zdd_empty_set_family`],
-//! [`Zdd::count_u64`], [`Bdd::is_tautology`]); see "Rust conveniences beyond
-//! cuddObj" in `src/obj/DESIGN_OBJ.md`.
+//! [`Zdd::count_u64`], [`Bdd::is_tautology`], the iterators [`Bdd::cubes`],
+//! [`Add::cubes`] and [`Zdd::sets`], and `Display` for all three DD types);
+//! see "Rust conveniences beyond cuddObj" in `src/obj/DESIGN_OBJ.md`.
+//!
+//! **Several managers.** DDs of different managers cannot be combined. The
+//! named methods that return a `Result` (`and`, `ite`, `swap_variables`, ...)
+//! return `Err(CuddError::DifferentManager)` after calling the error
+//! handler; the operators (`&`, `|`, ...) and the methods that return a
+//! plain value (`leq`, `correlation`, ...) panic with "Operands come from
+//! different manager.". `==` is `false`, and `partial_cmp` is `None` (so
+//! `<=`, `<`, `>=`, `>` are `false`). [`Bdd::transfer`] copies a BDD into
+//! another manager (variables are matched by index).
+//!
+//! ```
+//! use cudd::obj::{Cudd, CuddError};
+//! let (m1, m2) = (Cudd::new(), Cudd::new());
+//! let (x, y) = (m1.bdd_var(0)?, m2.bdd_var(0)?);
+//! assert_eq!(x.and(&y).err(), Some(CuddError::DifferentManager));
+//! assert!(x != y && x.partial_cmp(&y).is_none());
+//! assert!(x.transfer(&m2)? == y);
+//! # Ok::<(), CuddError>(())
+//! ```
+//!
+//! **Argument checks.** Where C would read past the end of an array (a
+//! `permute` map or `eval` input shorter than `read_size()`, `swap_variables`
+//! with slices of different lengths, a `phase` shorter than the variables,
+//! a `shuffle_heap` order that is not a permutation, ...), the object layer
+//! returns `Err(CuddError::InvalidArg)` before calling C. The manager is left
+//! unchanged.
 //!
 //! **Threads.** `Cudd` and the DD types are `!Send`. A manager belongs to one thread.
 //! For parallel work, create one `Cudd` per thread inside that thread.
@@ -45,7 +72,6 @@ use std::cell::{Cell, RefCell, RefMut};
 use std::fmt;
 use std::rc::Rc;
 
-use crate::cudd::cudd_h::CuddErrorType;
 use crate::cudd::cudd_int::{DdManager, DdNode};
 
 #[macro_use]
@@ -54,12 +80,20 @@ mod add;
 mod bdd;
 mod dddmp_io; // Rust convenience: dddmp store/load of obj DDs
 mod extra; // Rust conveniences beyond cuddObj (DESIGN_OBJ.md)
+mod iter; // Rust conveniences: Bdd::cubes, Zdd::sets
 mod manager;
 mod ops;
 mod zdd;
 
 pub use add::Add;
 pub use bdd::Bdd;
+pub use iter::{AddCubes, BddCubes, ZddSets};
+/// Types of the C-style layer that appear in the object layer's signatures,
+/// re-exported so that `cudd::obj` programs need one import path
+/// (`cudd::obj::CuddReorderingType::Sift` is `CUDD_REORDER_SIFT`).
+pub use crate::cudd::cudd_h::{CuddAggregationType, CuddErrorType, CuddHookType, CuddReorderingType, CuddValueType};
+/// The `.varinfo` choice of [`StoreOptions::var_info`].
+pub use crate::dddmp::DddmpVarInfoType;
 pub use dddmp_io::{DddmpError, DddmpMode, LoadOptions, StoreOptions, VarMatch};
 pub use zdd::Zdd;
 
@@ -95,7 +129,10 @@ pub enum CuddError {
     },
     /// `CUDD_TERMINATION`: the termination callback asked to stop. "Terminated."
     Termination,
-    /// `CUDD_INVALID_ARG`: "Invalid argument."
+    /// `CUDD_INVALID_ARG`: "Invalid argument." Also returned by the object
+    /// layer's own argument checks (a slice too short, an index out of range;
+    /// the manager is not called) and by [`Zdd::count`] when the count does
+    /// not fit in an `i32`.
     InvalidArg,
     /// `CUDD_INTERNAL_ERROR`: "Internal error."
     InternalError,
@@ -103,6 +140,11 @@ pub enum CuddError {
     Unexpected,
     /// `ZDD::print` failed: "print failed".
     PrintFailed,
+    /// The operands belong to different managers (C++ `DD::checkSameManager`,
+    /// which calls the error handler; the default one throws): "Operands come
+    /// from different manager." Methods that cannot return a `Result`
+    /// (operators, `bool`/`f64` results) panic with this message instead.
+    DifferentManager,
 }
 
 impl fmt::Display for CuddError {
@@ -117,6 +159,7 @@ impl fmt::Display for CuddError {
             CuddError::InternalError => write!(f, "Internal error."),
             CuddError::Unexpected => write!(f, "Unexpected error."),
             CuddError::PrintFailed => write!(f, "print failed"),
+            CuddError::DifferentManager => write!(f, "Operands come from different manager."),
         }
     }
 }
@@ -200,6 +243,32 @@ const BUSY: &str = "cudd::obj: the manager is already in use. A method of cudd::
 while Cudd::manager() is borrowed, or from inside a manager callback (termination callback, \
 hook, output stream); neither is allowed";
 
+/// Whether every leaf of the ADD `n` is 0 or 1. The C functions that take a
+/// 0-1 ADD as a condition (`Cudd_addIte`, `Cudd_addIteConstant`,
+/// `Cudd_addEvalConst`) recurse without end on another constant.
+pub(crate) fn is_01_add(dd: &DdManager, n: DdNode) -> bool {
+    let (one, zero) = (dd.read_one(), dd.read_zero());
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = vec![n];
+    while let Some(m) = stack.pop() {
+        if dd.is_constant(m) != 0 {
+            if m != one && m != zero {
+                return false;
+            }
+        } else if seen.insert(m) {
+            stack.push(dd.t(m));
+            stack.push(dd.e(m));
+        }
+    }
+    true
+}
+
+/// Whether `n` is an ADD projection function (`Cudd_addIthVar`): the
+/// variables of `Cudd_addXeqy`, `Cudd_addWalsh` and `Cudd_addHamming`.
+pub(crate) fn is_add_var(dd: &DdManager, n: DdNode) -> bool {
+    dd.is_constant(n) == 0 && dd.t(n) == dd.read_one() && dd.e(n) == dd.read_zero()
+}
+
 fn apply_pending(dd: &mut DdManager, pending: Vec<(DdNode, Pending)>) {
     for (n, op) in pending {
         match op {
@@ -275,15 +344,77 @@ impl Cudd {
         Rc::ptr_eq(&self.p, &other.p)
     }
 
-    /// Port of `DD::checkSameManager`: calls the error handler and panics if the
-    /// managers differ.
+    /// Port of `DD::checkSameManager`: if the managers differ, calls the error
+    /// handler and returns `Err(CuddError::DifferentManager)` (C++ throws).
     #[doc(alias = "DD::checkSameManager")]
-    pub(crate) fn check_same(&self, other: &Cudd) {
-        if !self.same(other) {
-            let msg = "Operands come from different manager.";
-            (self.p.error_handler.get())(msg);
-            panic!("{}", msg);
+    pub(crate) fn check_same(&self, other: &Cudd) -> Result<()> {
+        if self.same(other) {
+            Ok(())
+        } else {
+            let e = CuddError::DifferentManager;
+            (self.p.error_handler.get())(&e.to_string());
+            Err(e)
         }
+    }
+
+    /// [`Cudd::check_same`] for methods that cannot return a `Result`: panics
+    /// with the C++ message.
+    pub(crate) fn assert_same(&self, other: &Cudd) {
+        if let Err(e) = self.check_same(other) {
+            panic!("{}", e);
+        }
+    }
+
+    /// Reports an argument that C would use out of bounds (or with undefined
+    /// behaviour): calls the error handler with the C++ message for
+    /// `CUDD_INVALID_ARG` and returns `CuddError::InvalidArg`. Not in C++,
+    /// which passes such arguments on to C.
+    pub(crate) fn invalid_arg(&self) -> CuddError {
+        (self.p.error_handler.get())("Invalid argument.");
+        CuddError::InvalidArg
+    }
+
+    /// `Err(invalid_arg())` unless `ok`.
+    pub(crate) fn require(&self, ok: bool) -> Result<()> {
+        if ok {
+            Ok(())
+        } else {
+            Err(self.invalid_arg())
+        }
+    }
+
+    /// `Err(InvalidArg)` unless `0 <= i < Cudd_ReadSize` (C indexes `perm`,
+    /// `vars` or asserts with `i`).
+    pub(crate) fn check_var_index(&self, i: i32) -> Result<()> {
+        let size = self.with(|dd| dd.read_size());
+        self.require(0 <= i && i < size)
+    }
+
+    /// `Err(InvalidArg)` unless `p` is a substitution array (`Cudd_bddPermute`,
+    /// `Cudd_addPermute`): at least one entry per variable, each entry the
+    /// index of an existing variable. C reads `p[i]` for every variable and
+    /// `vars[p[i]]` without checks.
+    pub(crate) fn check_substitution(&self, p: &[i32]) -> Result<()> {
+        let size = self.with(|dd| dd.read_size());
+        self.require(p.len() >= size as usize && p[..size as usize].iter().all(|&v| 0 <= v && v < size))
+    }
+
+    /// `Err(InvalidArg)` unless the first `n` entries of `p` are a permutation
+    /// of `0..n` (`Cudd_ShuffleHeap`, `Cudd_zddShuffleHeap`: C reads `p[i]` for
+    /// `i < n`, writes `perm[p[i]]` and reads uninitialized entries after a
+    /// duplicate).
+    pub(crate) fn check_permutation(&self, p: &[i32], n: i32) -> Result<()> {
+        let n = n.max(0) as usize;
+        let mut seen = vec![false; n];
+        let ok = p.len() >= n
+            && p[..n].iter().all(|&v| {
+                let fresh = 0 <= v && (v as usize) < n && !seen[v as usize];
+                if fresh {
+                    seen[v as usize] = true;
+                }
+                fresh
+            });
+        self.require(ok)
     }
 
     pub(crate) fn verbose(&self) -> bool {
@@ -324,6 +455,12 @@ impl Cudd {
     pub(crate) fn deref_node(&self, n: DdNode, zdd: bool) {
         match self.p.manager.try_borrow_mut() {
             Ok(mut dd) => {
+                // Queued operations first, in order: a `Cudd_Ref` queued by a
+                // clone during a `manager()` borrow must not run after this
+                // deref has made the node dead (that would revive it without
+                // fixing the dead counts).
+                let pending = std::mem::take(&mut *self.p.pending.borrow_mut());
+                apply_pending(&mut dd, pending);
                 if zdd {
                     dd.recursive_deref_zdd(n);
                 } else {

@@ -3,6 +3,7 @@
 use std::io::Write;
 
 use super::add_apply::DdAop;
+use super::cudd_h::CuddErrorType;
 use super::cudd_int::*;
 use super::read::{CFile, EOF};
 
@@ -227,8 +228,19 @@ impl DdManager {
         }
 
         /* Read structure data */
-        let mut colptr = vec![0i32; (ncol + 1).max(0) as usize];
-        let mut rowind = vec![0i32; nnzero.max(0) as usize];
+        /* C fails with CUDD_MEMORY_OUT when an ALLOC fails; an infallible
+        ** allocation would abort on a huge ncol or nnzero. */
+        let alloc = |n: i32| -> Option<Vec<i32>> {
+            let mut v = Vec::new();
+            v.try_reserve_exact(n.max(0) as usize).ok()?;
+            v.resize(n.max(0) as usize, 0);
+            Some(v)
+        };
+        let (Some(mut colptr), Some(mut rowind)) = (alloc(ncol.saturating_add(1)), alloc(nnzero)) else {
+            super::api::mm_alloc_failed((ncol.max(nnzero).max(0) as usize).saturating_mul(4));
+            self.error_code = CuddErrorType::MemoryOut;
+            return 0;
+        };
 
         for slot in colptr.iter_mut() {
             let (err, vals) = fp.scanf(" %d ");

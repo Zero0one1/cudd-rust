@@ -105,7 +105,7 @@ fn tt(f: &Bdd) -> u64 {
     let mut t = 0u64;
     for a in 0..64usize {
         let inputs: Vec<i32> = (0..n).map(|i| if i < NV { ((a >> i) & 1) as i32 } else { 0 }).collect();
-        if f.eval(&inputs).is_one() {
+        if f.eval(&inputs).unwrap().is_one() {
             t |= 1 << a;
         }
     }
@@ -117,7 +117,7 @@ fn add_table(f: &Add) -> Vec<f64> {
     (0..64usize)
         .map(|a| {
             let inputs: Vec<i32> = (0..n).map(|i| if i < NV { ((a >> i) & 1) as i32 } else { 0 }).collect();
-            f.eval(&inputs).value().unwrap()
+            f.eval(&inputs).unwrap().value().unwrap()
         })
         .collect()
 }
@@ -388,7 +388,7 @@ fn add_values_have_six_significant_digits_in_text_files() {
     let mut buf = Vec::new();
     f.store_to(&mut buf, &StoreOptions::default()).unwrap();
     let g = mgr.add_load_from(&mut &buf[..], &LoadOptions::default()).unwrap();
-    assert_eq!(g.eval(&[1]).value(), Some(0.333333));
+    assert_eq!(g.eval(&[1]).unwrap().value(), Some(0.333333));
     drop((x, f, g));
     assert_clean(&mgr);
 }

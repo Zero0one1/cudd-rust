@@ -37,9 +37,36 @@ impl_dd!(
 
 impl Zdd {
     fn op2(&self, g: &Zdd, f: impl FnOnce(&mut DdManager, DdNode, DdNode) -> Option<DdNode>) -> Result<Zdd> {
-        self.mgr.check_same(&g.mgr);
+        self.mgr.check_same(&g.mgr)?;
         let r = self.mgr.with(|dd| f(dd, self.node, g.node));
         self.mk(r)
+    }
+
+    /// `Err(InvalidArg)` for a variable C would index with (a negative `var`
+    /// indexes `permZ[var]`; a huge one overflows the table resize).
+    fn check_zdd_var(&self, var: i32) -> Result<()> {
+        self.mgr.require((0..i32::MAX - 64).contains(&var))
+    }
+
+    /// `Err(InvalidArg)` unless the ZDD variable order is the identity.
+    /// `cuddZddGetCofactors3` (used by `Cudd_zddProduct`, `Cudd_zddWeakDiv`,
+    /// `Cudd_zddWeakDivF`) looks up `permZ` of a level as if it were an
+    /// index: after `Cudd_zddShuffleHeap` or a ZDD reordering C computes
+    /// wrong cofactors and corrupts the unique table (and crashes).
+    /// `Err(InvalidArg)` when `g` is the empty family: C's divisions take
+    /// the index of that constant as a variable and read past the
+    /// permutation.
+    fn check_divisor(&self, g: &Zdd) -> Result<()> {
+        self.mgr.check_same(&g.mgr)?;
+        let empty = self.mgr.with(|dd| g.node == dd.read_zero());
+        self.mgr.require(!empty)
+    }
+
+    fn check_cover_order(&self) -> Result<()> {
+        // The cover functions pair ZDD variables 2i and 2i+1: with an odd
+        // number of ZDD variables C reads `permZ[sizeZ]`.
+        let ok = self.mgr.with(|dd| dd.read_zdd_size() % 2 == 0 && (0..dd.read_zdd_size()).all(|i| dd.read_perm_zdd(i) == i));
+        self.mgr.require(ok)
     }
 
     fn op_var(&self, f: impl FnOnce(&mut DdManager, DdNode) -> Option<DdNode>) -> Result<Zdd> {
@@ -72,7 +99,7 @@ impl Zdd {
     /// # Ok::<(), cudd::obj::CuddError>(())
     /// ```
     pub fn leq(&self, other: &Zdd) -> bool {
-        self.mgr.check_same(&other.mgr);
+        self.mgr.assert_same(&other.mgr);
         self.mgr.with(|dd| {
             let r = dd.zdd_diff_const(self.node, other.node);
             if r != DD_NON_CONSTANT {
@@ -104,8 +131,30 @@ impl Zdd {
     }
 
     /// Port of `ZDD::Count`: the number of minterms (paths to one) of the ZDD.
+    ///
+    /// # Errors
+    ///
+    /// `Err(CuddError::InvalidArg)` if the count does not fit in an `i32`
+    /// (C's `int` count overflows: a family of `2^40` sets gave 0). This is a
+    /// deviation from C++, chosen because no other variant fits better: the
+    /// argument is too large for this function. [`Zdd::count_u64`] and
+    /// [`Zdd::count_double`] handle large families.
+    ///
+    /// ```
+    /// use cudd::obj::{Cudd, CuddError};
+    /// let mgr = Cudd::with_vars(0, 40);
+    /// assert_eq!(mgr.zdd_one(30)?.count()?, 1024);
+    /// assert_eq!(mgr.zdd_one(0)?.count(), Err(CuddError::InvalidArg));
+    /// assert_eq!(mgr.zdd_one(0)?.count_u64(), Some(1 << 40));
+    /// # Ok::<(), CuddError>(())
+    /// ```
     #[doc(alias = "ZDD::Count")]
     pub fn count(&self) -> Result<i32> {
+        // The double count is exact well beyond i32::MAX, so it tells whether
+        // the int count overflows.
+        let d = self.mgr.with(|dd| dd.zdd_count_double(self.node));
+        self.mgr.check_int(d != CUDD_OUT_OF_MEM as f64)?;
+        self.mgr.require(d <= i32::MAX as f64)?;
         let r = self.mgr.with(|dd| dd.zdd_count(self.node));
         self.mgr.check_int(r != CUDD_OUT_OF_MEM)?;
         Ok(r)
@@ -125,14 +174,20 @@ impl Zdd {
     /// variables.
     #[doc(alias = "ZDD::CountMinterm")]
     pub fn count_minterm(&self, path: i32) -> Result<f64> {
+        self.mgr.require(path != i32::MIN)?;
         let r = self.mgr.with(|dd| dd.zdd_count_minterm(self.node, path));
         self.mgr.check_int(r != CUDD_OUT_OF_MEM as f64)?;
         Ok(r)
     }
 
     /// Port of `ZDD::Product`: the product of two covers.
+    ///
+    /// `Err(InvalidArg)` after the ZDD variables were reordered (a C defect in
+    /// `cuddZddGetCofactors3`); the same for `weak_div` and `weak_div_f`.
     #[doc(alias = "ZDD::Product")]
     pub fn product(&self, g: &Zdd) -> Result<Zdd> {
+        self.mgr.check_same(&g.mgr)?;
+        self.check_cover_order()?;
         self.op2(g, |dd, f, g| dd.zdd_product(f, g))
     }
 
@@ -145,24 +200,30 @@ impl Zdd {
     /// Port of `ZDD::WeakDiv`: weak division of covers.
     #[doc(alias = "ZDD::WeakDiv")]
     pub fn weak_div(&self, g: &Zdd) -> Result<Zdd> {
+        self.check_divisor(g)?;
+        self.check_cover_order()?;
         self.op2(g, |dd, f, g| dd.zdd_weak_div(f, g))
     }
 
     /// Port of `ZDD::Divide`: division of unate covers.
     #[doc(alias = "ZDD::Divide")]
     pub fn divide(&self, g: &Zdd) -> Result<Zdd> {
+        self.check_divisor(g)?;
         self.op2(g, |dd, f, g| dd.zdd_divide(f, g))
     }
 
     /// Port of `ZDD::WeakDivF`: modified weak division of covers.
     #[doc(alias = "ZDD::WeakDivF")]
     pub fn weak_div_f(&self, g: &Zdd) -> Result<Zdd> {
+        self.check_divisor(g)?;
+        self.check_cover_order()?;
         self.op2(g, |dd, f, g| dd.zdd_weak_div_f(f, g))
     }
 
     /// Port of `ZDD::DivideF`: modified division of unate covers.
     #[doc(alias = "ZDD::DivideF")]
     pub fn divide_f(&self, g: &Zdd) -> Result<Zdd> {
+        self.check_divisor(g)?;
         self.op2(g, |dd, f, g| dd.zdd_divide_f(f, g))
     }
 
@@ -178,8 +239,8 @@ impl Zdd {
     /// Port of `ZDD::Ite`.
     #[doc(alias = "ZDD::Ite")]
     pub fn ite(&self, g: &Zdd, h: &Zdd) -> Result<Zdd> {
-        self.mgr.check_same(&g.mgr);
-        self.mgr.check_same(&h.mgr);
+        self.mgr.check_same(&g.mgr)?;
+        self.mgr.check_same(&h.mgr)?;
         let r = self.mgr.with(|dd| dd.zdd_ite(self.node, g.node, h.node));
         self.mk(r)
     }
@@ -256,7 +317,7 @@ impl Zdd {
     /// is undefined behaviour; Rust returns `Option`.
     #[doc(alias = "ZDD::DiffConst")]
     pub fn diff_const(&self, q: &Zdd) -> Option<Zdd> {
-        self.mgr.check_same(&q.mgr);
+        self.mgr.assert_same(&q.mgr);
         let r = self.mgr.with(|dd| dd.zdd_diff_const(self.node, q.node));
         (r != DD_NON_CONSTANT).then(|| Zdd::wrap(&self.mgr, r))
     }
@@ -265,6 +326,7 @@ impl Zdd {
     /// of the family). C: `Cudd_zddSubset1` (C++ `ZDD::Subset1`).
     #[doc(alias = "ZDD::Subset1")]
     pub fn subset1(&self, var: i32) -> Result<Zdd> {
+        self.check_zdd_var(var)?;
         self.op_var(|dd, p| dd.zdd_subset1(p, var))
     }
 
@@ -272,6 +334,7 @@ impl Zdd {
     /// family). C: `Cudd_zddSubset0` (C++ `ZDD::Subset0`).
     #[doc(alias = "ZDD::Subset0")]
     pub fn subset0(&self, var: i32) -> Result<Zdd> {
+        self.check_zdd_var(var)?;
         self.op_var(|dd, p| dd.zdd_subset0(p, var))
     }
 
@@ -280,6 +343,7 @@ impl Zdd {
     /// [`Cudd::zdd_empty_set_family`] it builds the singleton `{{var}}`.
     #[doc(alias = "ZDD::Change")]
     pub fn change(&self, var: i32) -> Result<Zdd> {
+        self.check_zdd_var(var)?;
         self.op_var(|dd, p| dd.zdd_change(p, var))
     }
 

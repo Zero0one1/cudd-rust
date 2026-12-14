@@ -47,9 +47,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!(
         "at a = 5, b = 6: a + b = {}, a * b = {}, max = {}",
-        val(&sum.eval(&inputs)),
-        val(&product.eval(&inputs)),
-        val(&max.eval(&inputs))
+        val(&sum.eval(&inputs)?),
+        val(&product.eval(&inputs)?),
+        val(&max.eval(&inputs)?)
     );
 
     // From arithmetic to logic: the set of pairs with a * b >= 20 is a BDD.

@@ -298,10 +298,13 @@ macro_rules! partial_ord {
     ($t:ident, $cxx:literal, #[$aliases:meta]) => {
         impl PartialOrd for $t {
             /// `Less` if `self < other` (strictly contained), `Greater` for the
-            /// converse, `None` if incomparable.
+            /// converse, `None` if incomparable or if the DDs belong to
+            /// different managers (C++ throws).
             #[$aliases]
             fn partial_cmp(&self, other: &$t) -> Option<Ordering> {
-                if self == other {
+                if !self.mgr.same(&other.mgr) {
+                    None
+                } else if self == other {
                     Some(Ordering::Equal)
                 } else if self.leq(other) {
                     Some(Ordering::Less)
@@ -311,23 +314,21 @@ macro_rules! partial_ord {
                     None
                 }
             }
-            #[doc = concat!("Port of `", $cxx, "::operator<`: `self != other && self <= other`.")]
+            #[doc = concat!("Port of `", $cxx, "::operator<`: `self != other && self <= other`; `false` for DDs of different managers.")]
             fn lt(&self, other: &$t) -> bool {
-                self.mgr.check_same(&other.mgr);
-                self.node != other.node && self.leq(other)
+                self.mgr.same(&other.mgr) && self.node != other.node && self.leq(other)
             }
-            #[doc = concat!("Port of `", $cxx, "::operator<=`.")]
+            #[doc = concat!("Port of `", $cxx, "::operator<=`; `false` for DDs of different managers.")]
             fn le(&self, other: &$t) -> bool {
-                self.leq(other)
+                self.mgr.same(&other.mgr) && self.leq(other)
             }
-            #[doc = concat!("Port of `", $cxx, "::operator>`.")]
+            #[doc = concat!("Port of `", $cxx, "::operator>`; `false` for DDs of different managers.")]
             fn gt(&self, other: &$t) -> bool {
-                self.mgr.check_same(&other.mgr);
-                self.node != other.node && other.leq(self)
+                self.mgr.same(&other.mgr) && self.node != other.node && other.leq(self)
             }
-            #[doc = concat!("Port of `", $cxx, "::operator>=`.")]
+            #[doc = concat!("Port of `", $cxx, "::operator>=`; `false` for DDs of different managers.")]
             fn ge(&self, other: &$t) -> bool {
-                other.leq(self)
+                self.mgr.same(&other.mgr) && other.leq(self)
             }
         }
     };

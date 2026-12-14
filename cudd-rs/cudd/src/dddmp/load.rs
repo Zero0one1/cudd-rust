@@ -379,6 +379,9 @@ pub(crate) fn dddmp_cudd_dd_array_load_counting(
         check_goto!(hdr.is_none(), "Zero number of nodes.", 'failure);
         let hdr = hdr.unwrap();
         check_goto!(hdr.nnodes == 0, "Zero number of nodes.", 'failure);
+        /* Header fields that C uses as lengths and indices unchecked. */
+        let bad = header_error(&hdr);
+        check_goto!(bad.is_some(), bad.unwrap_or_default(), 'failure);
 
         let n_roots = hdr.n_roots;
 
@@ -414,15 +417,15 @@ pub(crate) fn dddmp_cudd_dd_array_load_counting(
          *  compute the relative position in the ordering
          *  (within the support only)
          */
+        /* C loops over i < nVars and j < nsuppvars, numbering the support
+        ** entries with permids[j] == i in (i, j) order: O(nVars * nsupp),
+        ** minutes for a huge .nvars. Same numbering by sorting the entries
+        ** with 0 <= permids[j] < nVars by (permids[j], j). */
         let mut permsupport = vec![0i32; nsupp];
-        let mut k = 0;
-        for i in 0..hdr.n_vars {
-            for j in 0..nsupp {
-                if h_permids[j] == i {
-                    permsupport[j] = k;
-                    k += 1;
-                }
-            }
+        let mut order: Vec<usize> = (0..nsupp).filter(|&j| (0..hdr.n_vars).contains(&h_permids[j])).collect();
+        order.sort_by_key(|&j| (h_permids[j], j));
+        for (k, &j) in order.iter().enumerate() {
+            permsupport[j] = k as i32;
         }
 
         let mut sortedvarnames: Vec<String> = Vec::new();
@@ -545,20 +548,29 @@ pub(crate) fn dddmp_cudd_dd_array_load_counting(
             }
         }
 
-        let mut invconvertids = vec![-1i32; (maxv + 1) as usize];
+        /* C checks this DDDMP_ALLOC (a variable id in the file may be huge). */
+        let invconvertids = try_alloc((maxv as i64 + 1) as usize, -1i32);
+        check_goto!(invconvertids.is_none(), "Error allocating memory.", 'failure);
+        let mut invconvertids = invconvertids.unwrap();
         for (i, &c) in convertids.iter().enumerate() {
             invconvertids[c as usize] = i as i32;
         }
 
         let nn = hdr.nnodes.max(0) as usize;
-        let mut pnodes = vec![DdNode::NULL; nn + 1];
+        /* C checks these DDDMP_ALLOCs ("Error allocating memory."); an
+        ** infallible allocation would abort on a huge .nnodes. */
+        let pnodes = try_alloc(nn + 1, DdNode::NULL);
+        check_goto!(pnodes.is_none(), "Error allocating memory.", 'failure);
+        let mut pnodes = pnodes.unwrap();
         /* pvars1byte / pvars2byte: the (shrinked) variable of each node. */
         let mut pvars1byte: Option<Vec<u8>> = None;
         let mut pvars2byte: Option<Vec<u16>> = None;
         if hdr.nsuppvars < 256 {
-            pvars1byte = Some(vec![0u8; nn + 1]);
+            pvars1byte = try_alloc(nn + 1, 0u8);
+            check_goto!(pvars1byte.is_none(), "Error allocating memory.", 'failure);
         } else if hdr.nsuppvars < 0xffff {
-            pvars2byte = Some(vec![0u16; nn + 1]);
+            pvars2byte = try_alloc(nn + 1, 0u16);
+            check_goto!(pvars2byte.is_none(), "Error allocating memory.", 'failure);
         } else {
             eprintln!("DdLoad Error: more than {} variables. Not supported.", 0xffff);
             break 'failure;
@@ -613,6 +625,14 @@ pub(crate) fn dddmp_cudd_dd_array_load_counting(
                         continue;
                     } else {
                         var = super::cstdio::c_atoi(&buf);
+                        /* C reads pnodes[idT] and pnodes[|idE|] unchecked: an id
+                        ** that is not a node read before is an out-of-bounds or
+                        ** uninitialized read. Here the load fails. */
+                        check_goto!(
+                            !node_id_ok(id_t, i) || id_e == i32::MIN || !node_id_ok(id_e.abs(), i),
+                            "Wrong node id.",
+                            'failure
+                        );
                         t = pnodes[id_t as usize];
                         if id_e < 0 {
                             id_e = -id_e;
@@ -621,6 +641,15 @@ pub(crate) fn dddmp_cudd_dd_array_load_counting(
                         } else {
                             e = pnodes[id_e as usize];
                         }
+                        /* A leaf other than 1 is an ADD constant: C passes it to
+                        ** Cudd_bddIte, which indexes perm with its index. */
+                        let one = dd_mgr.read_one();
+                        let add_leaf = |x: DdNode| dd_mgr.is_constant_int(x) && x.regular() != one;
+                        check_goto!(
+                            dd_type == DddmpDecompType::Bdd && (add_leaf(t) || add_leaf(e)),
+                            "Wrong BDD leaf.",
+                            'failure
+                        );
                     }
                 }
 
@@ -675,6 +704,8 @@ pub(crate) fn dddmp_cudd_dd_array_load_counting(
                         }
                     }
 
+                    /* See the text mode: C reads unchecked. */
+                    check_goto!(!node_id_ok(id_t, i) || !node_id_ok(id_e, i), "Wrong node id.", 'failure);
                     t = pnodes[id_t as usize];
                     let v_t = if dd_mgr.is_constant_int(t) {
                         hdr.nsuppvars
@@ -813,6 +844,54 @@ pub(crate) fn dddmp_cudd_dd_array_load_counting(
 
 /// Copies the values of a node line read by `fscanf` into the C variables
 /// (`id`, `buf`, `idT`, `idE`), as far as they were assigned.
+/// A header on which C reads out of bounds, through a `NULL` array or an
+/// uninitialized node pointer (missing or short `.ids`/`.permids`/
+/// `.auxids`/`.suppvarnames`/`.rootids`, negative ids, root ids that are not
+/// nodes of the file), or allocates a negative number of nodes. Such files
+/// are rejected (C has undefined behaviour on them).
+fn header_error(hdr: &DddmpHdr) -> Option<&'static str> {
+    let nsupp = hdr.nsuppvars.max(0) as usize;
+    let short = |v: &Option<Vec<i32>>| v.as_ref().map_or(nsupp > 0, |v| v.len() < nsupp);
+    if hdr.nnodes < 0 {
+        return Some("Error allocating memory.");
+    }
+    if short(&hdr.ids) || short(&hdr.permids) {
+        return Some("Missing or short .ids or .permids.");
+    }
+    let negative = |v: &Option<Vec<i32>>| v.iter().flatten().take(nsupp).any(|&i| i < 0);
+    if negative(&hdr.ids) || negative(&hdr.permids) {
+        return Some("Negative variable id.");
+    }
+    if hdr.auxids.as_ref().is_some_and(|v| v.len() < nsupp) || hdr.supp_var_names.as_ref().is_some_and(|v| v.len() < nsupp) {
+        return Some("Short .auxids or .suppvarnames.");
+    }
+    let nroots = hdr.n_roots.max(0) as usize;
+    let roots_ok = match &hdr.rootids {
+        None => nroots == 0,
+        Some(r) => r.len() >= nroots && r[..nroots].iter().all(|&id| id.unsigned_abs() <= hdr.nnodes as u32),
+    };
+    if !roots_ok {
+        return Some("Wrong root id.");
+    }
+    None
+}
+
+/// `DDDMP_ALLOC` of `n` copies of `x`: `None` if the allocation fails.
+pub(crate) fn try_alloc<T: Clone>(n: usize, x: T) -> Option<Vec<T>> {
+    let mut v = Vec::new();
+    if v.try_reserve_exact(n).is_err() {
+        crate::cudd::api::mm_alloc_failed(n.saturating_mul(std::mem::size_of::<T>()));
+        return None;
+    }
+    v.resize(n, x);
+    Some(v)
+}
+
+/// Whether `id` names a node read before node `i` (ids start at 1).
+fn node_id_ok(id: i32, i: usize) -> bool {
+    id >= 1 && (id as usize) < i
+}
+
 fn assign_scan(v: &[cstdio::ScanVal], id: &mut i32, buf: &mut String, id_t: &mut i32, id_e: &mut i32) {
     if let Some(x) = v.first() {
         *id = x.int();

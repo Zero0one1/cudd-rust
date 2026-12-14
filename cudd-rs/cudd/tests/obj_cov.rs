@@ -402,7 +402,7 @@ fn add_members_match_the_c_style_calls() {
     // Eval on every assignment.
     for a in 0..16 {
         let inputs: Vec<i32> = (0..4).map(|i| (a >> i) & 1).collect();
-        let w = f.eval(&inputs);
+        let w = f.eval(&inputs).unwrap();
         assert_eq!(w.node(), c(&mgr, |dd| dd.eval(fn_, &inputs)));
         let expect = 3 * inputs[0] + 5 * inputs[1] + 2 * inputs[2] * inputs[3] + 1;
         assert_eq!(w.value(), Some(expect as f64));
@@ -485,11 +485,17 @@ fn bdd_members_match_the_c_style_calls() {
     same(&f.and(&g).unwrap(), c(&mgr, |dd| dd.bdd_and(fn_, gn)));
 
     // BDD::ClippingAnd, ClippingAndAbstract.
+    // The cube must be positive: `cube` (x1 & !x3) is a complemented node,
+    // which the object layer rejects (V-panic: C reads a tagged pointer).
+    let pos_cube = &v[1] & &v[3];
     for (depth, dir) in [(1, 0), (2, 1), (10, 0)] {
         same(&f.clipping_and(&g, depth, dir).unwrap(), c(&mgr, |dd| dd.bdd_clipping_and(fn_, gn, depth, dir)));
-        let w = f.clipping_and_abstract(&g, &cube, depth, dir).unwrap();
-        same(&w, c(&mgr, |dd| dd.bdd_clipping_and_abstract(fn_, gn, cube.node(), depth, dir)));
+        let w = f.clipping_and_abstract(&g, &pos_cube, depth, dir).unwrap();
+        same(&w, c(&mgr, |dd| dd.bdd_clipping_and_abstract(fn_, gn, pos_cube.node(), depth, dir)));
+        assert_eq!(f.clipping_and_abstract(&g, &cube, depth, dir).err(), Some(CuddError::InvalidArg));
     }
+    drop(pos_cube);
+    take_log();
 
     // BDD::Cofactor; a non-cube is "Invalid argument." (handler, then Err).
     same(&f.cofactor(&cube).unwrap(), c(&mgr, |dd| dd.cofactor(fn_, cube.node())));
@@ -547,7 +553,7 @@ fn bdd_members_match_the_c_style_calls() {
     }
     for a in 0..64 {
         let inputs: Vec<i32> = (0..6).map(|i| (a >> i) & 1).collect();
-        assert_eq!(f.eval(&inputs).node(), c(&mgr, |dd| dd.eval(fn_, &inputs)));
+        assert_eq!(f.eval(&inputs).unwrap().node(), c(&mgr, |dd| dd.eval(fn_, &inputs)));
     }
 
     // BDD::Decreasing, Increasing, LeqUnless.
@@ -1563,18 +1569,23 @@ fn manager_vector_functions_match_the_c_style_calls() {
     }
     let x3 = v[0..3].to_vec();
     same(&mgr.interval(&x3, 2, 5).unwrap(), c(&mgr, |dd| dd.bdd_interval(3, &nodes(&x3), 2, 5)));
-    // Cudd::Hamming takes ADDs, but Cudd_addHamming uses its variables as BDD
-    // variables (Cudd_bddIte, cuddPriority.c:1221): pass the BDD projection
-    // nodes in ADD handles, as a C++ caller must (`ADD(mgr, bddVar.getNode())`).
-    // See `hamming_with_add_variables_panics`.
+    // Cudd::Hamming takes ADD variables; Cudd_addHamming uses its variables as
+    // BDD variables (Cudd_bddIte, cuddPriority.c:1221), so the object layer
+    // maps each ADD projection function to the BDD variable of the same index
+    // (V-panic, C_DEFECTS CD-115) and the C-style call gets the BDD nodes.
+    // Other ADDs (here: BDD nodes in ADD handles) are an invalid argument.
     let hx: Vec<Add> = x.iter().map(|b| Add::from_node(&mgr, b.node())).collect();
     let hy: Vec<Add> = y.iter().map(|b| Add::from_node(&mgr, b.node())).collect();
+    assert_eq!(mgr.hamming(&hx, &hy).err(), Some(CuddError::InvalidArg));
+    take_log();
+    drop((hx, hy));
+    let (hx, hy) = (ax.clone(), ay.clone());
     let ham = mgr.hamming(&hx, &hy).unwrap();
     same(&ham, c(&mgr, |dd| dd.add_hamming(&xn, &yn, 2)));
     for a in 0..16 {
         let inputs: Vec<i32> = (0..6).map(|i| if i < 4 { (a >> i) & 1 } else { 0 }).collect();
         let dist = (inputs[0] != inputs[2]) as i32 + (inputs[1] != inputs[3]) as i32;
-        assert_eq!(ham.eval(&inputs).value(), Some(dist as f64));
+        assert_eq!(ham.eval(&inputs).unwrap().value(), Some(dist as f64));
     }
     drop((hx, hy, ham));
 
@@ -1628,13 +1639,12 @@ fn manager_vector_functions_match_the_c_style_calls() {
 /// Already fixed on `trans-v2-panic` (`Cudd::hamming` maps the ADD variables
 /// to BDD variables, C_DEFECTS CD-115); un-ignore after that merge.
 #[test]
-#[ignore = "C++ API flaw (C_DEFECTS CD-115): fixed on trans-v2-panic, not merged here yet"]
 fn hamming_with_add_variables_panics() {
     let mgr = Cudd::new();
     let ax: Vec<Add> = (0..2).map(|i| mgr.add_var(i).unwrap()).collect();
     let ay: Vec<Add> = (2..4).map(|i| mgr.add_var(i).unwrap()).collect();
     let ham = mgr.hamming(&ax, &ay).unwrap(); // panics
-    assert_eq!(ham.eval(&[1, 0, 0, 0]).value(), Some(1.0));
+    assert_eq!(ham.eval(&[1, 0, 0, 0]).unwrap().value(), Some(1.0));
 }
 
 // ----------------------------------------------------------------------
@@ -1674,7 +1684,7 @@ fn manager_matrix_readers_match_the_c_style_calls() {
     assert_eq!((re, nx, ny, rm, rn), (e.node(), 3, 3, m, n));
     assert_eq!((rx, ry, rxn, ryn), (nodes(&x), nodes(&y), nodes(&xn), nodes(&yn)));
     c(&mgr, |dd| dd.recursive_deref(re));
-    assert_eq!(e.eval(&[0, 0, 0, 0, 0, 0]).value(), Some(1.5));
+    assert_eq!(e.eval(&[0, 0, 0, 0, 0, 0]).unwrap().value(), Some(1.5));
     drop((e, x, y, xn, yn));
     // No leaked references since AUDIT6's core-fix a771db5: assert_clean
     // expects Cudd_CheckZeroRef == 0.
