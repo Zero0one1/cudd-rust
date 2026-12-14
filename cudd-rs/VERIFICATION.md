@@ -25,13 +25,13 @@ merged by the time you read this; check with `git branch --merged trans-v2`.
 | trans-v2-audit, -audit2, -auditr | line-by-line audits: core, G1/G3, reordering | merged (80af1ed, edf68a8, e790a5f + e244f1a) |
 | trans-v2-deduct | Verus proofs | round 1 merged (86fd0e6); rounds 2-3 not merged (5d8243c) |
 | trans-v2-synth | this synthesis | first pass merged (ff1661d); later passes not merged |
-| trans-v2-panic | public-API panic audit, fuzzers, 7 + 2 core-fixes | done after a hold, not merged (74c0ec6) |
+| trans-v2-panic | public-API panic audit, fuzzers, 7 + 2 core-fixes | done, not merged (74c0ec6). Dropped from stack 2, because its obj `Err` contract conflicted with earlier tests. It returns together with usable as **obj-contract** (owned by USABLE), probably after 06:00 |
 | trans-v2-stress | stress regimes C vs Rust | resubmitted after a hold, not merged (874aba1) |
 | trans-v2-auditz, -audit5, -audit6, -audit7, -auditn, -auditc2 | audits: ZDD, G5 + dddmp, obj + capi, support libs, apps + test programs, second core audit | done, not merged (9a82abc, 95bdf0f, aa9d2d5, a5adbe8, 7a86709, c144291) |
 | trans-v2-cov | coverage measurement and gap tests, 2 rounds | done, not merged (3fa45be) |
 | trans-v2-defects2 | C defects round 2, `C_DEFECTS_R2.md` | done, not merged (380503c) |
 | trans-v2-spec4 | corrected spec totals (docs only) | done, not merged (9edf869) |
-| trans-v2-usable | new-user usability study, `USABILITY.md`, obj API fixes | 2 rounds done, not merged (7f76f71) |
+| trans-v2-usable | new-user usability study, `USABILITY.md`, obj API fixes | 2 rounds done, not merged (7f76f71); its obj changes go into **obj-contract** with panic |
 | trans-v2-meta, -perf3 | metamorphic laws; re-measurement | done, not merged (67d59bc, 7e88e39) |
 | trans-v2-appdiff, -mut2, -sweep | application campaign, mutation round 2, salt sweep | still running at 05:12 (69bea4d, 848acca, ed74744) |
 
@@ -607,7 +607,7 @@ unbounded result about the unique table, but it covers a copy of one function, n
 - the regularity of then-edges is proved at the model level only;
 - the uniqueness half of canonicity is **not** proved.
 
-### 15. Panic audit and fuzzers — trans-v2-panic (done, 74c0ec6)
+### 15. Panic audit and fuzzers — trans-v2-panic (done, 74c0ec6; pending merge as part of obj-contract)
 
 **Inventory** of the non-test `cudd/src` (panic branch PROGRESS row): 74 `unwrap`, 50 `expect`,
 17 `panic!`, 27 `assert!`, 97 `debug_assert!` and 3,126 explicit indexings. By name, 363 of 507
@@ -771,9 +771,9 @@ bug separately.
 | P-12 | `cuddWindowReorder` ran C's `#ifdef DD_DEBUG` second pass for WINDOW3/4_CONV: same order, larger unique table (C 9,472 slots, port 10,240) | benchmark fingerprints (PERF2) | **yes**: app-level differential campaign (appdiff 8af86f0) | 5b9fde0 (7f44416) |
 | P-13 | Hook lists iterated over a snapshot; C walks the live list (a hook added or removed by a running hook) | stress hook fuzzer (e56faad) | **4 ways**: AUDIT line-by-line (b7bfb69), AUDITZ (4baf3f1), AUDITR (MANAGER 03:10) | audit b7bfb69 (80af1ed); stress e56faad, auditz 4baf3f1 not merged |
 | P-14 | `Cudd_DumpBlif` node names (arena index) could collide with input or constant names | executable spec, spec3 (reading output back) | — | spec3 b4aa101 (8190c57) |
-| P-15 | obj `deref_node` released a node before applying the queued refs | panic fuzzer (obj) | — | **pending**: trans-v2-panic (e0db32f) |
-| P-16 | `Cudd_Inequality`/`Disequality` overflow of `c ± 1`, port only (C returns at the terminal case first) | panic fuzzer | C_DEFECTS re-verification showed it is port-only (CD-027) | **pending**: trans-v2-panic (e3b9c22) |
-| P-17 | Port panicked or aborted where C returns an error or is defined: negative n in SetVarMap/SwapVariables; `ddResizeTable` allocation failure; LongDouble huge exponents; malformed dddmp input; Harwell OOM and INT_MIN sizes; `DddmpReadInt` | panic inventory and fuzzers | the SwapVariables case again by AUDIT2 (08ac7a0) | audit2 08ac7a0 (edf68a8) for SwapVariables; the rest **pending**: trans-v2-panic |
+| P-15 | obj `deref_node` released a node before applying the queued refs | panic fuzzer (obj) | — | **pending**: trans-v2-panic (e0db32f), via obj-contract |
+| P-16 | `Cudd_Inequality`/`Disequality` overflow of `c ± 1`, port only (C returns at the terminal case first) | panic fuzzer | C_DEFECTS re-verification showed it is port-only (CD-027) | **pending**: trans-v2-panic (e3b9c22), via obj-contract |
+| P-17 | Port panicked or aborted where C returns an error or is defined: negative n in SetVarMap/SwapVariables; `ddResizeTable` allocation failure; LongDouble huge exponents; malformed dddmp input; Harwell OOM and INT_MIN sizes; `DddmpReadInt` | panic inventory and fuzzers | the SwapVariables case again by AUDIT2 (08ac7a0) | audit2 08ac7a0 (edf68a8) for SwapVariables; the rest **pending**: trans-v2-panic, via obj-contract |
 | P-18 | `addMultiplicityGroups` index past `dd->size` panicked (C: heap overflow) | AUDITZ lockstep probe | — | **pending**: trans-v2-auditz (e03fea3) |
 | P-19 | `Cudd_Decreasing` did not cache an interrupted (NULL) result, where C does. The port had fixed part of CD-044, which changed observable cache behaviour | AUDIT2 line-by-line | — | audit2 046df70 (edf68a8) |
 | P-20 | `Cudd_MakeTreeNode` compared `level + size - 1` with `MTR_MAXHIGH` signed; C compares unsigned | AUDITR line-by-line | — | auditr 7f1ae3d (e790a5f) |
@@ -786,7 +786,7 @@ bug separately.
 | P-27 | capi shim state: side tables (timeout handler, OOM callback, app hook, MtrNode map) survived `Cudd_Quit`; `Cudd_UnregisterOutOfMemoryCallback` did not install `Cudd_OutOfMemSilent`; `Cudd_ReadTimeoutHandler` returned NULL inside the running handler | AUDIT6 `unsafe` review | — | **pending**: trans-v2-audit6 (7bda356) |
 | P-28 | obj `add_read`/`bdd_read`/`harwell` leaked references, a faithful copy of a C++ `Cudd::Read`/`Harwell` bug | AUDIT6 | — | **pending**: trans-v2-audit6 (a771db5) |
 | P-29 | 8 divergences in nanotrav and test-program I/O parsing: `\v` and NUL in `getStateCube`; a `-sink` directory; hex `atof`; `atoi` saturation; testextra `%d` truncation; `-g` range; `perror` text | AUDITN, C-vs-Rust runs of the binaries | — | **pending**: trans-v2-auditn (687a13f, a19008a, ae79eac, 910fe1f) |
-| P-30 | A failed large allocation (interaction matrix, CNF clause table, table resize) aborted the port where C calls the OOM handler (`MMoutOfMemory`); a huge dddmp `.nvars` made renumbering run for minutes (C-identical cost; now sorted, same result) | panic fuzzers at the integrator's fresh salts (82007, 82012, 90002) | — | **pending**: trans-v2-panic (b0e6cb5, fc1972e) |
+| P-30 | A failed large allocation (interaction matrix, CNF clause table, table resize) aborted the port where C calls the OOM handler (`MMoutOfMemory`); a huge dddmp `.nvars` made renumbering run for minutes (C-identical cost; now sorted, same result) | panic fuzzers at the integrator's fresh salts (82007, 82012, 90002) | — | **pending**: trans-v2-panic (b0e6cb5, fc1972e), via obj-contract |
 | P-31 | `Cudd_DumpDot`/`Cudd_DumpDDcal` with a NULL name (nanotrav `Bnet_bddArrayDump` for non-inputs) printed `(null)`; C prints the index | application-level differential campaign (nanotrav cases 287, 598, 663) | — | **pending**: trans-v2-appdiff (4106efc) |
 | P-32... | *placeholder*: final results of MUT2, SWEEP round 3 and APPDIFF campaign 2 | | | **pending** |
 
