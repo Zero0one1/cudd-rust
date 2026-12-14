@@ -57,3 +57,28 @@ Lessons / dead ends:
 Test numbers (first passing run): max_live 203/203 strict (TOO_MANY_NODES
 hit), max_memory_hard 189/189 (MAX_MEM_EXCEEDED hit), termination in
 reorder 120/120 (CUDD_TERMINATION hit), random rare configs 689/762 strict.
+
+## 2026-12-14T02:40Z  D1 fixed, tests extended, PROGRESS updated
+
+Status: core-fix b7bfb69 committed (run_hooks in api.rs; GC, ReduceHeap,
+zddReduceHeap). PROGRESS.md: V-audit deviations subsection, Design issues
+entry, work-package row, log lines. Remaining: commit PROGRESS + journal,
+final report.
+
+- Hook test extended to all 4 lists and BDD/ZDD reordering: 12/18 cases
+  differed before the fix, 0 after.
+- Random rare configs strengthened (tighter limits, autodyn with a
+  threshold). At x50 they found: (a) C's cuddUniqueInterZdd keys++ before
+  alloc (kept defect; DebugCheck fails identically on both sides), (b) C
+  segfault after cuddZddInitUniv fails in cuddResizeTableZdd (univ NULL,
+  sizeZ grown; port panics) -> test stops ZDD steps after a ZDD failure.
+- Dead end: the Rust harness RSide::debug_check ORs check_keys into the
+  result (Rust 3 vs C 1); compare Cudd_DebugCheck and Cudd_CheckKeys
+  separately instead.
+- PROGRESS.md read after the review: D5, D6, D7, D8, D10 and maxLive-only-
+  on-empty-free-list were documented; D1 (fixed), ZDD keys defect, InitUniv
+  failure UB, ResizeTable/InsertSubtables rollback, preprocess GC(0) on
+  timeout, AutodynEnable(NONE), non-wrapping decrements, sentry/univ guards,
+  swap OOM restore were not -> newly documented.
+- Gates: build/doc 0 warnings; workspace 72 suites / 339 tests; fresh salt
+  424242 difftest 20 suites / 64 tests; random salts 1-5 x50 green.

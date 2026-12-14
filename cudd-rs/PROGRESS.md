@@ -540,6 +540,7 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | ported (golden 13/13; awaiting integrator) | Branch `trans-v2-nanotrav`. nanotrav **ported** (all of main.c, bnet.c, ntr.c, ntrHeap.c, ntrBddTest.c, ntrZddTest.c, ntrShort.c, ntrMflow.c; ucbqsort.c is `cudd::util::util_qsort`), `#![forbid(unsafe_code)]`, zero warnings. Every package call is a real library call (after merging trans-v2 e795315, G4b); no stand-ins left (`nanotrav/src/pending.rs` is an empty module kept only because files are not deleted here; drop it and `mod pending;` at integration). Stage 1 (options, BLIF reader, printing): 486/486 runs identical to the C binary. Golden tests: **13/13** (table below). testcudd.c/testextra.c are G7-tests. |
 | G7-tests | testcudd.c, testextra.c (mtr/st tests: already ported by P0-support) | verified (testcudd 319/319, testextra 31/31) | Branch `trans-v2-g7tests`. Crate `ctests/` (workspace member): bins `testcudd`, `testextra` (faithful ports: same options, calls, printing via `util::cfmt`), `src/lib.rs` = the `sed` script + `diff -b` of `test_cudd.test.in`, `tests/golden.rs` (runner checked on the C binaries first). See "Golden tests" below. No stubs left (after merging trans-v2 350e7ae: G2, G4a, G5 all present). `cudd/tests/testcudd_g3.rs` now uses the real `Cudd_ShortestPath`. |
 | V-spec | executable spec `spec/` + `spec-vs-c/` (C and Rust adapters) | done for bdd, bdd_util, add (C and Rust); zdd, approx (C only) | Branch `trans-v2-spec`. 233 spec items, AMBIGUITIES.md 122 entries. Port divergence: `Cudd_bddIsVar(!x)` returns 1 (C: 0 via UB; doc: 0), fix suggested in api.rs:194. |
+| V-audit | side-by-side audit of the core rare paths: cuddTable, cuddRef, cuddCache, cuddReorder (core part), cuddInit, cuddLCache, cuddAPI thresholds, cuddBddIte | done (awaiting integrator) | Branch `trans-v2-audit`. ~180 C functions compared with their ports. 1 port bug fixed (core-fix b7bfb69: hook lists walked live), other divergences documented under Deviations "V-audit". `difftest/tests/audit_core.rs`: 10 lockstep tests against libcudd (maxLive, AndLimit, maxmemhard, small maxMemory, GC disabled + count dead, autodyn NONE/maxReorderings/randomised, termination during reordering, table growth, random rare configs, hook-list mutation). |
 | X-cpp | cplusplus/cuddObj.hh, cuddObj.cc (+ testobj.cc, testmulti.cc) | ported (awaiting integrator) | Branch `trans-v2-xcpp`. Module `cudd::obj` (`Cudd`, `Bdd`, `Add`, `Zdd`, `CuddError`; design in `cudd/src/obj/DESIGN_OBJ.md`). api_map X-cpp rows: **410/496 ported** (353 methods matched by `#[doc(alias)]`, 57 constructors/destructors/operators/assignments as `Clone`/`Drop`/`std::ops`/`PartialEq`/`PartialOrd`), 5 not ported on purpose (empty constructors `BDD()`/`ADD()`/`ZDD()`/`ABDD()`, `DD::operator bool`), 81 pending because the C function is not on trans-v2: ZDD algebra/printing/tree/port + ZDD operators (G4a), approx/decomp/subset/dump/factored form + `operator<<` (G5), `ADD::Restrict` (`Cudd_addRestrict`). Every row whose C callees exist is ported. Tests: `cudd/tests/obj_testobj.rs` (testobj.cc; 209 of 602 filtered C-binary lines compared, 393 pending G4a/G5), `cudd/tests/obj_testmulti.rs` (equals `multi.out`), `cudd/tests/obj_refcount.rs` (12 tests). Examples `cudd/examples/{n_queens,reachability,add_arithmetic}.rs`; `cudd-rs/README.md` "Using cudd-rs" |
 | PERF | (no C files; `bench/`) | done | Branch `trans-v2-perf`. `cudd-bench` crate (C vs Rust on identical workloads, FFI to libcudd.a; `cargo build -p cudd-bench --profile perf`). Rust/C wall time geomean 1.04 -> 0.91 over 28 workloads, peak RSS about 40% below C, instructions 1.59x -> 1.31x C. Behaviour gated by bit-identical bench fingerprints (all counters) plus tests and difftest. Details: `bench/RESULTS.md` |
 | X-docs | (no C files; docs, examples, metadata) | done | Branch `trans-v2-docs` (merges trans-v2 incl. PERF). No library behaviour changed. `cargo doc --workspace --no-deps`: 0 warnings (was 14 on f437e2a, plus 3 from the PERF merge). Crate docs in `cudd/src/lib.rs` (layers, C-name -> Rust-name rules, ref counting, errors, status, deviations); `cudd/src/cudd/mod.rs` overview. Examples `cudd/examples/{n_queens,circuit_equiv,reorder_sift,add_matrix,zdd_sets,dddmp_roundtrip,c_style_api}.rs` (new or now asserting; plus the existing reachability/add_arithmetic), each < 2 s in debug. 26 doc-tests in `cudd` (was 1). `#[doc(alias)]` on the cuddLCache ports in `lcache.rs` (coverage G5-approx 80 -> 103/105). Publishing metadata in `cudd/Cargo.toml`, `LICENSE` (upstream CUDD notice; `cudd/LICENSE` is a symlink). `cargo publish --dry-run -p cudd` packages and verifies, but the name `cudd` is taken on crates.io (see Design issues). README rewritten |
@@ -1115,6 +1116,46 @@ persists across reorderings as in C.
   allocates `MAXLAYER + 1` layers (C writes `neW[MAXLAYER]` out of bounds before exiting).
   `Cudd_EstimateCofactorSimple` gets the manager as an extra argument (the port needs it to read
   nodes).
+
+### V-audit (core rare paths; items not documented elsewhere)
+
+Found in the line-by-line audit of cuddTable, cuddRef, cuddCache, cuddReorder (core part),
+cuddInit, cuddLCache, cuddAPI thresholds and cuddBddIte; tests in `difftest/tests/audit_core.rs`.
+- Fixed: hook lists (see Design issues, V-audit core-fix).
+- C defect kept (now tested): `cuddUniqueInterZdd` increments `keysZ` and the subtable `keys`
+  before `cuddAllocNode` and does not undo them when it fails (`CUDD_MAX_MEM_EXCEEDED`,
+  `CUDD_TOO_MANY_NODES`), like `cuddUniqueConst` (G3 note). `Cudd_DebugCheck` ("wrong number of
+  total nodes in ZDD") and `Cudd_CheckKeys` then fail identically in C and the port
+  (`audit_random_rare_configs`, salts 1-5 x50: 11 of 2500 cases).
+- C undefined behaviour (tests stop ZDD steps there): when `cuddZddInitUniv` fails inside
+  `cuddResizeTableZdd` (memory limit), C frees `univ` (`FREE` sets it to NULL) with `sizeZ`
+  already grown; the next `Cudd_zddIthVar` reads `univ[..]` through NULL (segfault seen, salts 1
+  and 4 x50). The port panics on the missing universe (`unwrap`). `Cudd_CheckZeroRef` then reports
+  1 on both sides (it still expects the universe's two references to the constant one).
+- C defect kept, not reached by a test: `ddResizeTable` / `cuddInsertSubtables` roll back a
+  partial variable creation with `Cudd_IterDerefBdd` + `cuddDeallocNode` on projection nodes that
+  are still linked in their subtables and without fixing `keys`; a later lookup or GC walks a
+  node that is on the free list. Reachable only when `cuddUniqueInter` fails while creating
+  several variables at once (memory or node limit, termination).
+- C defect kept, not reached by a test (time-dependent): `ddReorderPreprocess` calls
+  `cuddGarbageCollect(table, 0)`, which returns 0 without collecting when the time limit has
+  expired; reordering then runs with dead nodes in the table.
+- C behaviour kept (tested, `autodyn_none`): `Cudd_AutodynEnable(CUDD_REORDER_NONE)` with the
+  threshold reached makes `Cudd_ReduceHeap` return 0, so `cuddUniqueInter` sets `reordered = 2`
+  and the operation returns NULL with no error code.
+- Debug-build difference on corrupted counts only: the port decrements `keys`/`dead` with plain
+  `-=` (GC per-subtable `keys -= deleted`, table.rs:480-517; `cuddReclaim`/`cuddReclaimZdd`
+  `dead -= 1`, refs.rs:296-340; `cuddDestroySubtables` table.rs:1412), which panics on underflow
+  in debug builds where C's unsigned arithmetic wraps. It needs counts that are already wrong
+  (C then usually ends in `ddReportRefMess`).
+- Unreachable guards: the GC free-list rebuild skips `sentry->next = NULL` when no node was
+  freed into the list (`sentry` NULL, table.rs:539; C would write through NULL, but GC only gets
+  there with dead nodes); `cuddZddFreeUniv` skips the dereference of an empty universe
+  (init.rs:130; C reads `univ[0]` of a zero-length array).
+- `cuddSwapInPlace` out of memory (reachable only through the arena limit, PERF): the port puts
+  the taken `xlist`/`ylist` back, which is C's in-place state (C keeps working on the subtables'
+  own arrays); both leave the half-swapped level as it is. The doc comment of
+  `swap_out_of_mem` still says "unreachable".
 
 ### G6-dddmp
 
@@ -1929,3 +1970,13 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   segfaults). Workspace: 0 warnings, `cargo test --workspace` 71 suites / 328 tests.
   Correction to the line above: salt 79003 x50 was run 12 times (1 + 5 + 6), case 1509 accepted
   under the soft rule in 4 runs and equal in 8.
+- 2026-12-14 V-audit (trans-v2-audit): core-fix b7bfb69 (hook lists walked live like C's linked lists;
+  regression `audit_hook_lists_changed_by_running_hooks`, 12/18 cases differed before, 0 after). New
+  `difftest/tests/audit_core.rs` (10 tests, lockstep against libcudd with the shared soft rule; DebugCheck
+  and CheckKeys compared on both sides every step). Default run: every scenario strict at every step;
+  TOO_MANY_NODES, MAX_MEM_EXCEEDED and CUDD_TERMINATION reached with identical counters. Random rare
+  configs, salts 1-5 x50 (2500 cases, 352k steps): all green, 96-97% of steps strict, 81-95 cases per
+  salt with an error code, 225-262 with reorderings; 11 cases hit the kept cuddUniqueInterZdd keys defect
+  (DebugCheck fails identically), and 2 cases segfaulted C after a failed cuddZddInitUniv until the test
+  stopped ZDD steps there (C UB, documented). Gates: 0 warnings (build, doc), `cargo test --workspace`
+  72 suites / 339 tests; fresh salt 424242: `cargo test -p difftest` 20 suites / 64 tests green.
