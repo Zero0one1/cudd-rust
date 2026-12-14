@@ -18,3 +18,7 @@ Brief: `.temp/briefs/PLAIN.md`. Progress: see latest entry below. Insertion is d
 - CD-011..CD-020 done. Checked callers in src_c: Cudd_Prime only via C++ wrapper; Mtr_FindGroup only
   in testmtr; Mtr_MakeGroup also via Cudd_MakeTreeNode / Cudd_MakeZddTreeNode; EpdGetString used by
   CUDD only for Cudd_EpdPrintMinterm. No errors found in these reports.
+
+## 2026-12-14 11:20 UTC
+- CD-021..CD-030 done. No errors found in these reports. Linked clause reports (029/030) to the
+  primer's `cnf` anchor for "clause".
