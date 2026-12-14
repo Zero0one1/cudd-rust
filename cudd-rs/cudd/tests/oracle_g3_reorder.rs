@@ -24,7 +24,10 @@ const N: usize = 8;
 type Vals = Vec<f64>;
 
 fn env_u64(name: &str, default: u64) -> u64 {
-    std::env::var(name).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
+    match std::env::var(name) {
+        Err(_) => default,
+        Ok(v) => v.trim().parse().unwrap_or_else(|_| panic!("environment variable {}={v:?} does not parse", name)),
+    }
 }
 
 /// ADD with the given leaf values (Shannon expansion on variable k = bit k

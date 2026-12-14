@@ -348,12 +348,19 @@ impl DdManager {
             let mut x = self.perm_z[xindex as usize];
             if x as u32 != self.subtable_z[x as usize].next {
                 let x_init = x;
+                let mut steps = 0;
                 loop {
                     let j = self.invperm_z[x as usize];
                     sifted[j as usize] = 1;
                     x = self.subtable_z[x as usize].next as i32;
                     if x == x_init {
                         break;
+                    }
+                    /* C loops forever when the ring does not come back to
+                    ** x_init within sizeZ steps (CD-085, see zdd_ring_bottom). */
+                    steps += 1;
+                    if steps >= nvars {
+                        return 0;
                     }
                 }
             }
@@ -458,7 +465,9 @@ impl DdManager {
         let mut limit_size = self.keys_z as i32;
 
         let mut x = self.cudd_zdd_next_low(y);
+        let mut stuck = None;
         while x >= x_low {
+            let head = (x, y, limit_size, self.zdd_total_number_swapping);
             let gxtop = self.subtable_z[x as usize].next as i32;
             if self.subtable_z[x as usize].next == x as u32 && self.subtable_z[y as usize].next == y as u32 {
                 /* x and y are self groups */
@@ -487,9 +496,73 @@ impl DdManager {
             }
             y = gxtop;
             x = self.cudd_zdd_next_low(y);
+            let same = head == (x, y, limit_size, self.zdd_total_number_swapping);
+            if self.zdd_sift_loop_stuck(same, &mut stuck) {
+                return self.zdd_group_moves_out_of_mem(moves);
+            }
         }
 
         1
+    }
+
+    /// The ring walk `gybot = next[y]; while (next[gybot] != y) gybot =
+    /// next[gybot];` of `zddGroupSiftingDown`: the last member of `y`'s
+    /// group ring (the bottom of the group when `y` is its top).
+    ///
+    /// Deviation (C infinite loop, C_DEFECTS CD-085): converging ZDD
+    /// symmetric sifting inside a group tree can leave `next` rings that no
+    /// longer pass through `y`; C's walk then never ends. The walk is
+    /// read-only and deterministic and a ring has at most `size_z` members,
+    /// so it returns to `y` within `size_z` steps or never. Returns `None`
+    /// only in the second case, where C does not return at all (the error
+    /// code is then `CUDD_INTERNAL_ERROR`); otherwise the result is C's.
+    pub(crate) fn zdd_ring_bottom(&mut self, y: i32) -> Option<i32> {
+        let mut gybot = self.subtable_z[y as usize].next as i32;
+        let mut steps = 0;
+        while self.subtable_z[gybot as usize].next != y as u32 {
+            gybot = self.subtable_z[gybot as usize].next as i32;
+            steps += 1;
+            if steps >= self.size_z {
+                self.error_code = CuddErrorType::InternalError;
+                return None;
+            }
+        }
+        Some(gybot)
+    }
+
+    /// No-progress test of the ZDD sifting loops (`zddGroupSiftingUp/Down`,
+    /// `cuddZddSymmSifting_up/_down`), called at the end of each iteration
+    /// with `same_head` = "no swap was made and `x`, `y`, `limitSize` are
+    /// those of the start of the iteration".
+    ///
+    /// Deviation (C infinite loop, C_DEFECTS CD-085): with the broken `next`
+    /// rings left by converging ZDD symmetric sifting, `x`'s group can look
+    /// empty (`next[x] > x`); the group move then swaps nothing and the loop
+    /// comes back to the same `x` and `y`. The loop body reads only `x`,
+    /// `y`, `limitSize`, the `next` array and the unique table (unchanged
+    /// without swaps, and so is `keysZ`). When two consecutive iterations
+    /// both qualify and leave the same `next` array, the state at the head
+    /// of the loop repeats, so C repeats that iteration forever. Its only
+    /// lasting effect is at most one more move record per iteration: C
+    /// then ends only when `cuddDynamicAllocNode` fails, through the
+    /// out-of-memory exit with `CUDD_MEMORY_OUT` (or never, for symmetry
+    /// attach rounds that record nothing). The port takes the out-of-memory
+    /// exit at once (returns true, error code `CUDD_MEMORY_OUT`). Otherwise
+    /// nothing changes, so wherever C ends without exhausting memory the
+    /// result is C's. `stuck` carries the `next` array of the previous
+    /// qualifying iteration.
+    pub(crate) fn zdd_sift_loop_stuck(&mut self, same_head: bool, stuck: &mut Option<Vec<u32>>) -> bool {
+        if !same_head {
+            *stuck = None;
+            return false;
+        }
+        let next: Vec<u32> = self.subtable_z[..self.size_z as usize].iter().map(|s| s.next).collect();
+        if stuck.as_ref() == Some(&next) {
+            self.error_code = CuddErrorType::MemoryOut;
+            return true;
+        }
+        *stuck = Some(next);
+        false
     }
 
     /// Port of `zddGroupSiftingDown`: sifts down a variable until it reaches
@@ -502,12 +575,14 @@ impl DdManager {
         /* Initialize R */
         let mut limit_size = self.keys_z as i32;
         let mut y = self.cudd_zdd_next_high(x);
+        let mut stuck = None;
         while y <= x_high {
+            let head = (x, y, limit_size, self.zdd_total_number_swapping);
             /* Find bottom of y group. */
-            let mut gybot = self.subtable_z[y as usize].next as i32;
-            while self.subtable_z[gybot as usize].next != y as u32 {
-                gybot = self.subtable_z[gybot as usize].next as i32;
-            }
+            let Some(gybot) = self.zdd_ring_bottom(y) else {
+                /* C loops forever here (CD-085, see zdd_ring_bottom). */
+                return self.zdd_group_moves_out_of_mem(moves);
+            };
 
             if self.subtable_z[x as usize].next == x as u32 && self.subtable_z[y as usize].next == y as u32 {
                 /* x and y are self groups */
@@ -536,6 +611,10 @@ impl DdManager {
             }
             x = gybot;
             y = self.cudd_zdd_next_high(x);
+            let same = head == (x, y, limit_size, self.zdd_total_number_swapping);
+            if self.zdd_sift_loop_stuck(same, &mut stuck) {
+                return self.zdd_group_moves_out_of_mem(moves);
+            }
         }
 
         1

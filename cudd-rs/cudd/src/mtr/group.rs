@@ -391,6 +391,15 @@ impl MtrArena {
 
     /// Prints the variable order as a parenthesized list, using `invperm` to
     /// map levels to variable indices. Returns 1 if successful, 0 otherwise.
+    ///
+    /// Deviation (C undefined behaviour, C_DEFECTS CD-072): a group may
+    /// cover levels past the end of `invperm` (groups made before their
+    /// variables, or a root whose `low` was moved by `bddFixTree` /
+    /// `zddFixTree` after realignment); C then reads `invperm` out of bounds
+    /// and prints garbage. The port prints the level itself for such levels
+    /// (the "position == index" convention of `Cudd_MakeTreeNode` for
+    /// variables that do not exist yet) instead of panicking. Levels inside
+    /// `invperm` print as in C.
     #[doc(alias = "Mtr_PrintGroupedOrder")]
     pub fn print_grouped_order(&self, root: MtrNode, invperm: &[i32], fp: &mut dyn Write) -> i32 {
         match self.print_grouped_order_aux(root, invperm, fp) {
@@ -420,7 +429,7 @@ impl MtrArena {
                 write!(
                     fp,
                     "{}{}",
-                    invperm[level as usize],
+                    invperm.get(level as usize).copied().unwrap_or(level as i32),
                     if level < top.wrapping_sub(1) { "," } else { "" }
                 )?;
                 level += 1;
@@ -438,7 +447,7 @@ impl MtrArena {
             write!(
                 fp,
                 "{}{}",
-                invperm[level as usize],
+                invperm.get(level as usize).copied().unwrap_or(level as i32),
                 if level < top.wrapping_sub(1) { "," } else { "" }
             )?;
             level += 1;

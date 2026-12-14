@@ -1,4 +1,4 @@
-cudd.h public functions: 468; generated 376, manual 92, stub (aborts) 0, not exported 0
+cudd.h public functions: 468; generated 375, manual 93, stub (aborts) 0, not exported 0
 generated  Cudd_addNewVar
 generated  Cudd_addNewVarAtLevel
 generated  Cudd_bddNewVar
@@ -28,7 +28,7 @@ generated  Cudd_TimeLimited
 manual     Cudd_RegisterTerminationCallback
 generated  Cudd_UnregisterTerminationCallback
 manual     Cudd_RegisterOutOfMemoryCallback
-generated  Cudd_UnregisterOutOfMemoryCallback
+manual     Cudd_UnregisterOutOfMemoryCallback
 manual     Cudd_RegisterTimeoutHandler
 manual     Cudd_ReadTimeoutHandler
 generated  Cudd_AutodynEnable

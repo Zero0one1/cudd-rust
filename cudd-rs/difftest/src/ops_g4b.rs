@@ -1326,3 +1326,84 @@ pub fn run_seeds(first: u64, count: u64, steps: usize, reorder_pct: usize, verbo
     }
     Ok(tot)
 }
+
+/// One step of [`run_script`]: the return value of the reordering step (C
+/// and Rust agree) and the `Cudd_zddSymmProfile` text after it.
+#[derive(Clone, Debug)]
+pub struct ScriptStep {
+    pub ret: String,
+    pub profile: String,
+    pub perm_z: Vec<i32>,
+}
+
+/// V-auditz: applies a fixed list of reordering steps to both sides (already
+/// built by the caller) and compares after every step exactly like
+/// [`run_reorder`]: return values, change of `Cudd_ReadMemoryInUse`, the
+/// full snapshot (counters, `permZ`, BDD `perm`, reorderings, ZDD tree,
+/// `univ`, symmetry profile, every pool ZDD and BDD), `Cudd_DebugCheck`, and
+/// that the families of the pool ZDDs did not change (except after linear
+/// sifting). `MakeTree` takes a level here (resolved to an index as in the
+/// random driver).
+pub fn run_script(c: &mut ZCSide, r: &mut ZRSide, ops: &[ROp]) -> Result<Vec<ScriptStep>, String> {
+    let mut out = Vec::new();
+    for (k, op) in ops.iter().enumerate() {
+        let op = resolve(c, op.clone());
+        let opname = format!("script step {} {:?}", k, op);
+        let _ = c_snapshot(c); /* same calls on both sides */
+        let before = r_snapshot(r);
+        // SAFETY: plain accessor.
+        let cmem0 = unsafe { ffi::Cudd_ReadMemoryInUse(c.dd) };
+        let rmem0 = r.dd.read_memory_in_use();
+        let trace = std::env::var_os("AUDITZ_TRACE").is_some();
+        /* AUDITZ_RUST_FIRST: apply the step to Rust first (to tell which
+        ** side hangs). */
+        let (co, ro) = if std::env::var_os("AUDITZ_RUST_FIRST").is_some() {
+            if trace {
+                eprintln!("  {} (Rust)", opname);
+            }
+            let ro = r_apply(r, &op);
+            if trace {
+                eprintln!("  {} (C)", opname);
+            }
+            (c_apply(c, &op), ro)
+        } else {
+            if trace {
+                eprintln!("  {} (C)", opname);
+            }
+            let co = c_apply(c, &op);
+            if trace {
+                eprintln!("  {} (Rust)", opname);
+            }
+            (co, r_apply(r, &op))
+        };
+        // SAFETY: plain accessor.
+        let cmem1 = unsafe { ffi::Cudd_ReadMemoryInUse(c.dd) };
+        let rmem1 = r.dd.read_memory_in_use();
+        if co != ro {
+            return Err(format!("{}: return values differ: C {} Rust {}", opname, co, ro));
+        }
+        if cmem1.wrapping_sub(cmem0) != rmem1.wrapping_sub(rmem0) {
+            return Err(format!(
+                "{}: memory-in-use change differs: C {} Rust {}",
+                opname,
+                cmem1.wrapping_sub(cmem0) as isize,
+                rmem1.wrapping_sub(rmem0) as isize
+            ));
+        }
+        let cs = c_snapshot(c);
+        let rs = r_snapshot(r);
+        if let Some(d) = first_diff(&cs, &rs) {
+            return Err(format!("{}: {}", opname, d));
+        }
+        check_debug(c, r).map_err(|e| format!("{}: {}", opname, e))?;
+        if !op.may_change_families(R::Sift) && before.zdds.len() == rs.zdds.len() {
+            for (i, (b, a)) in before.zdds.iter().zip(rs.zdds.iter()).enumerate() {
+                if b.sets.is_some() && a.sets.is_some() && b.sets != a.sets {
+                    return Err(format!("{}: zdd pool {} family changed by reordering", opname, i));
+                }
+            }
+        }
+        out.push(ScriptStep { ret: co, profile: rs.profile, perm_z: rs.counters.perm_z });
+    }
+    Ok(out)
+}

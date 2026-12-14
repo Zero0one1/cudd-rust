@@ -1,0 +1,21 @@
+# Nanotrav Version #0.13, Release date 2015/7/15
+# CUDD Version 3.0.0
+Order before final reordering
+1GAT(0) 2GAT(1) 3GAT(2) 6GAT(3) 7GAT(4) 
+Number of inputs = 5
+Testing BDD clipping algorithms
+TEST-CLIP: Second operand (22GAT(10)) 7 nodes
+TEST-CLIP:: 22GAT(10) depth = 1
+T-C    : 7 nodes 1 leaves 9 minterms
+T-C P= : 7 nodes 1 leaves 9 minterms
+T-C P- : 7 nodes 1 leaves 9 minterms
+T-C P< : 4 nodes 1 leaves 6 minterms
+T-C P+ : 7 nodes 1 leaves 9 minterms
+T-C P> : 3 nodes 1 leaves 12 minterms
+TEST-CLIP:: 23GAT(9) depth = 1
+T-C    : 7 nodes 1 leaves 18 minterms
+T-C P= : 9 nodes 1 leaves 13 minterms
+T-C P- : 5 nodes 1 leaves 6 minterms
+T-C P< : 5 nodes 1 leaves 6 minterms
+T-C P+ : 5 nodes 1 leaves 22 minterms
+T-C P> : 5 nodes 1 leaves 16 minterms

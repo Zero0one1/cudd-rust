@@ -354,6 +354,9 @@ impl G3C {
     }
 
     pub fn apply(&mut self, op: &AOp) -> G3Result<CNode> {
+        if crate::stress::cfg::skip_debug(&format!("{:?}", op)) {
+            return G3Result::Scalar("skipped (stress config)".to_string());
+        }
         let dd = self.dd();
         let p = &self.pools;
         // SAFETY: all pointers come from this manager and are referenced.
@@ -605,6 +608,9 @@ impl G3R {
     }
 
     pub fn apply(&mut self, op: &AOp) -> G3Result<DdNode> {
+        if crate::stress::cfg::skip_debug(&format!("{:?}", op)) {
+            return G3Result::Scalar("skipped (stress config)".to_string());
+        }
         let nvars = self.nvars;
         let (g, z, b) = {
             let p = &self.pools;

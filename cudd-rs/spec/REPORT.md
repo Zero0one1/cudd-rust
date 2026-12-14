@@ -83,21 +83,30 @@ Not specified:
 | bdd | 79 / 23 072 / 7 | 79 / 23 072 / 7 |
 | bdd_util | 51 / 18 223 / 8 | 51 / 18 223 / 7 |
 | add | 74 / 25 268 / 9 | 74 / 25 268 / 9 |
-| zdd | 32 / 11 715 / 3 | 32 / 11 715 / 1 |
+| zdd | 34 / 12 355 / 3 | 34 / 12 355 / 1 |
 | approx | 35 / 13 097 / 8 (4 of them "informative") | 35 / 13 097 / 8 (same 4 informative) |
 | order | 80 / 18 566 / 9 | 80 / 18 566 / 9 |
 | mgr | 16 / 1 394 / 3 | 16 / 1 394 / 3 |
 | dddmp | 26 / 5 576 / 5 | 26 / 5 576 / 5 |
 | io | 16 / 5 904 / 2 | 16 / 5 904 / 2 (4 before the `Cudd_DumpBlif` fix) |
 | extra | 23 / 4 542 / 4 | 23 / 4 542 / 4 |
-| **total** | 433 / 127 997 / 58 | 433 / 127 997 / 56 |
+| sum of the rows | 434 / 127 997 / 58 | 434 / 127 997 / 55 |
+| **total (distinct names)** | **432 / 127 997 / 58** | **432 / 127 997 / 55** |
 
 - **Names** are recorded spec items, including edge-case sub-items such as `inequality/N=0` or `add_round_off@second_n`.
-- **Rust now runs every name** (since a7d40ed). Rust fails 56 names in total, C fails 58: see §3.2. The 23 failing names of the five new categories are the same on both sides.
+- **How the total is formed:** the counts come from one run of `conformance` (all categories) on `origin/trans-v2` at 5ca2355. Its `TOTAL` line merges the categories' statistics by name.
+  - Two names are recorded in two categories:
+    - `bdd_and_limit`: in `bdd` the `*Limit` relation, and in `mgr` the limit-enforcement check;
+    - `zdd_dag_size`: in `bdd` the ZDD size after BDD→ZDD transfer, and in `zdd` the `Cudd_zddDagSize` item.
+  - So the rows sum to 434 names, but the total has 432 distinct names. The cases add up exactly, and each of the two names fails in only one of its categories, so the failing counts add up too.
+  - Correction (`trans-v2-spec4`):
+    - The `zdd` row used to read 32 / 11 715. It left out two names that contain spaces: `zdd_dag_size (C semantics: internal nodes)` (360 cases) and `zdd_isop (undocumented: prime cubes)` (280 cases). The per-category counts had been taken by splitting the side-by-side table on whitespace. That is the 2-name / 640-case gap between the rows and the total, here and in the pre-`trans-v2-spec3` table (rows 271 / 91 375 vs. total 272 / 92 015 = 271 + 2 − 1 duplicate / + 640).
+    - The old Rust total of 56 was a stale sum. Its `zdd` row said 1 when Rust failed 2 names (`zdd_dag_size` and `zdd_vars_from_bdd_vars`). Since G4b, `zdd_vars_from_bdd_vars` passes (§3.3 item 4), so Rust now fails 55 names and C 58.
+- **Rust now runs every name** (since a7d40ed). C fails 58 names and Rust 55: see §3.2. The only differences are the three C defects the port fixes (`cof_minterm`, `zdd_divide`, `zdd_divide_f`). The 23 failing names of the five new categories are the same on both sides.
 - **Crash-only items** run in a child process on both sides: `zdd_group_tree@symm_sift_conv` (order), `dddmp_load_cnf@constant` (dddmp) and `dddmp_array_load_cnf@multi` (extra).
 - `dddmp_convert` (6 cases) is the harness's per-n invariant row of the conversion check. The conversions themselves are recorded as `dddmp_text2bin` and `dddmp_bin2text`.
 - **Informative names:** `approx/informative:*` names measure properties the docs do not promise. They never count as deviations.
-- **Larger run:** seed 7 with 300 cases per n covers the first five categories with 680 389 cases on each side; C fails 37 names and Rust fails 35. The differences are exactly the four items of §3.3. The five new categories and the `rust_port` gate also pass at seed 7 (default case counts).
+- **Larger run:** seed 7 with 300 cases per n covers the first five categories with 680 389 cases on each side; C fails 37 names and Rust fails 35. The differences were exactly the four items of §3.3 (measured before G4b closed item 4; not re-run on `trans-v2-spec4`). The five new categories and the `rust_port` gate also pass at seed 7 (default case counts).
 
 ### 3.2 C and Rust side by side (every failing name; default config, pass/fail)
 
@@ -124,7 +133,7 @@ Not specified:
 | add_new_var_at_level@beyond | 0/14 | 0/14 | both: C vs doc |
 | zdd_dag_size | 9/360 | 9/360 | both: doc error ("duplicates Cudd_DagSize"; terminals not counted), kept |
 | zdd_divide, zdd_divide_f | 284/3, 285/2 | 287/0, 287/0 | **C only: C bug (dead-node counters), fixed in the port** |
-| zdd_vars_from_bdd_vars | 1040/0 | 800/240 | **Rust only: port gap** (G4b stub, §3.3) |
+| zdd_vars_from_bdd_vars | 1040/0 | 1040/0 | **was Rust only: port gap** (800/240 before G4b), now passes (§3.3 item 4) |
 | subset_short_paths, superset_short_paths | 341/28, 694/26 | 341/28, 694/26 | both: C bug (hardlimit not enforced), kept |
 | subset_compress, superset_compress | 361/8, 351/9 | 361/8, 351/9 | both: inherited from ShortPaths (threshold 0) |
 | approx informative rows (biased_under_approx, subset_heavy_branch, subset_short_paths ×3, bdd_clipping_and_abstract) | | | identical counts on both sides |
@@ -152,7 +161,7 @@ Everything else passes for both implementations. `tests/rust_port.rs` turns this
 
 ### 3.3 Rust port findings
 
-Out of the 272 spec items of the first five categories, C and Rust differ on four. Three are C defects the port fixes (`cof_minterm`, `zdd_divide`, `zdd_divide_f`); one is a port gap (`zdd_vars_from_bdd_vars`). A fifth difference (`bdd_is_var`) was a port bug, fixed after the spec found it.
+Out of the 272 spec items of the first five categories, C and Rust differed on four. Three are C defects the port fixes (`cof_minterm`, `zdd_divide`, `zdd_divide_f`); one was a port gap (`zdd_vars_from_bdd_vars`), closed by G4b. A fifth difference (`bdd_is_var`) was a port bug, fixed after the spec found it.
 
 1. **`Cudd_bddIsVar` on a complemented projection function (port divergence).**
    - `bdd_is_var(!x)` returns 1 in Rust. C returns 0, and the spec (B-21) requires 0.
@@ -173,7 +182,7 @@ Out of the 272 spec items of the first five categories, C and Rust differ on fou
    - Reproducer: 1 BDD variable and 2 ZDD variables, then `zdd_vars_from_bdd_vars(1)`. C returns 1 with ZDD order [0, 1]. Rust returns 0 and sets `CUDD_INVALID_ARG`.
    - It fails 240 of 1040 default cases (every multiplicity 1–3 once ZDD variables exist).
    - Cause: the branch is a `TODO(G4b)` stub in `cudd/src/cudd/api_zdd.rs`. C builds a permutation and calls `Cudd_zddShuffleHeap` (cuddAPI.c:446-464), which comes with ZDD reordering (G4b). nanotrav's C17 and s641 golden tests fail on the same stub.
-   - The gate records it as a Rust-side difference to remove when G4b lands.
+   - **Closed** by G4b, which wired `Cudd_zddShuffleHeap` into that branch. Rust now passes 1040/1040 and the gate requires both sides to pass (`tests/rust_port.rs`).
 
 5. **`Cudd_DumpBlif` / `Cudd_DumpBlifBody` node names (port bug, fixed).**
    - C names a node `(ptruint) f / sizeof(DdNode)` in hex, a large heap-derived number. The port used its small arena index (`plain_id` in `cudd/src/cudd/export.rs`).

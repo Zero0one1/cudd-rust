@@ -1,7 +1,7 @@
 # SPEC3 journal (branch trans-v2-spec3)
 
-**Now:** P5 is done. The `extra` category is committed (a30cb2c, 0e84020) and REPORT.md is updated. Final report to the coordinator is next.
-**Up to:** all three follow-ups are done; nothing is pushed.
+**Now:** finished. The REPORT §3.1 totals fix is committed on trans-v2-spec4 (worktree .temp/wt/spec4).
+**Up to:** all follow-ups are done. Nothing is pushed, and `cargo clean` has been run in spec4.
 
 Entries are append-only, newest at the bottom.
 
@@ -68,3 +68,15 @@ Plan for P5:
 - Lesson: when a C check segfaults, run the probe under gdb, then write each generated input to a file before the call. The last file written is the reproducer. This found the ArrayLoadCnf off-by-one within minutes.
 - Lesson: "hook" printers (PrintGroupedOrder) and format writers (SMV) are where the C code is least tested. A strict parser for the documented shape found two bugs that a lenient read-back misses. So keep the lenient semantic check and the syntax check as separate items.
 - Not covered, and why: PrintLinear, zddPrintSubtable and PrintVersion have no documented content. LdblCountMinterm returns long double, which Rust FFI can't represent. DisplayBinary, Read/Set/FreeZddTree and the OOM callbacks were not in the P5 list.
+
+## 2026-12-14T04:16Z — REPORT §3.1 totals fix (branch trans-v2-spec4, from origin/trans-v2 at 5ca2355)
+
+- REVIEW2 reported that the §3.1 category rows didn't add up to the total row. I made one fresh `conformance` run (all categories, default config).
+- TOTAL: 432 distinct names and 127 997 cases; C fails 58 names, Rust 55. Raw output is in .temp/scratch-spec3/spec4/all.txt.
+- Causes of the gap:
+  1. Two zdd names contain spaces: `zdd_dag_size (C semantics: internal nodes)` (360 cases) and `zdd_isop (undocumented: prime cubes)` (280). The per-category rows had been counted by splitting the table on whitespace, which dropped these rows. The zdd row is really 34 / 12 355, not 32 / 11 715. This is the 640-case gap; the pre-spec3 table had the same one.
+  2. Two names are recorded in two categories, and the total merges by name. `bdd_and_limit` is in bdd and mgr; `zdd_dag_size` is in bdd and zdd. So the rows sum to 434 names against 432 distinct.
+  3. Nothing is double-counted in the failing counts: each duplicated name fails in only one of its categories.
+- Rust failing is now 55, not 56. The old 56 was a stale sum: the zdd Rust row said 1 when 2 names failed. Since then G4b fixed `zdd_vars_from_bdd_vars`, which now passes 1040/1040.
+- REPORT changes: the table now has a "sum of the rows" line and a "total (distinct names)" line, plus an explanation. I also updated §3.2 and §3.3 item 4 (the port gap is closed) and marked the seed-7 numbers as pre-G4b.
+- Lesson: never count a table by whitespace-splitting rows whose names can contain spaces. Take the counts from the tool's own TOTAL line, or from structured output.

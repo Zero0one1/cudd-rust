@@ -264,7 +264,12 @@ impl DdManager {
             _ => return 0,
         }
 
-        debug_assert!(self.keys.wrapping_sub(self.isolated) == size as u32);
+        /* C has `assert(table->keys - table->isolated == (unsigned) size)`
+        ** here under DD_DEBUG. It is not an invariant: after linear sifting
+        ** (or any change of the isolated projection functions) a -DDD_DEBUG
+        ** build of libcudd 3.0.0 aborts on it too (V-cov: LinearConverge then
+        ** Window3Conv, seed 631755711118 of cov_reorder at scale 10), while
+        ** release C, which the port follows, goes on. So no assertion here. */
 
         best
     }
@@ -429,7 +434,11 @@ impl DdManager {
             _ => return 0,
         }
 
-        debug_assert!(self.keys.wrapping_sub(self.isolated) == size as u32);
+        /* C's DD_DEBUG `assert(table->keys - table->isolated == (unsigned)
+        ** size)` is dropped here for the same reason as in
+        ** dd_permute_window3: a -DDD_DEBUG libcudd 3.0.0 aborts on it too
+        ** after linear sifting (V-cov, cov_reorder
+        ** bdd_window_after_linear_lockstep with Window4/Window4Conv). */
 
         best
     }
