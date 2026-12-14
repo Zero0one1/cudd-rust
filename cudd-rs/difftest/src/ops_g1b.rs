@@ -1331,6 +1331,10 @@ pub struct G1bStats {
     pub mhd_set: usize,
     /// Of `mhd_set`, the calls where C and Rust actually differed.
     pub mhd_differ: usize,
+    /// Core `Op::Tree(1, ..)` (print) steps skipped on both sides because
+    /// the group tree fails the assertions of `Mtr_PrintGroupedOrder`
+    /// (see [`group_tree_printable`]).
+    pub tree_print_skipped: usize,
 }
 
 impl G1bStats {
@@ -1355,6 +1359,7 @@ impl G1bStats {
         self.mhd_exact += other.mhd_exact;
         self.mhd_set += other.mhd_set;
         self.mhd_differ += other.mhd_differ;
+        self.tree_print_skipped += other.tree_print_skipped;
     }
 }
 
@@ -1668,6 +1673,87 @@ pub fn min_hamming_semantic(seed: u64, cases: usize, nvars: usize) -> Result<G1b
     Ok(st)
 }
 
+/// Whether a group tree passes the assertions of `Mtr_PrintGroupedOrder`
+/// (mtrGroup.c:640-649, in particular mtrGroup.c:648: every child lies
+/// within its parent's level range). The core `Op::Tree(0, ..)` makes
+/// groups with `Mtr_MakeGroup` directly on the manager's tree, which leaves
+/// the group's `index` at 0 (only `Cudd_MakeTreeNode` sets it). A later
+/// variable insertion (`cuddInsertSubtables`) runs `ddPatchTree`, which
+/// moves every such group to `low = perm[index]` = `perm[0]`; the group can
+/// then stick out of its parent, and printing the tree aborts C on the
+/// assertion at mtrGroup.c:648 (seen at salt 82003, seed 82003901:
+/// Tree(0) at step 305, NewVarAtLevel at step 385, Tree(1) at step 461).
+/// The state is invalid for the C library, so such prints are skipped on
+/// both sides.
+///
+/// Returns the pre-order listing `(depth, flags, low, size, index)` of the
+/// Rust tree and whether it is printable.
+pub fn group_tree_printable(dd: &DdManager) -> (Vec<[u32; 5]>, bool) {
+    fn walk(mtr: &cudd::mtr::MtrArena, root: cudd::mtr::MtrNode, depth: u32, out: &mut Vec<[u32; 5]>) -> bool {
+        let rd = &mtr[root];
+        out.push([depth, rd.flags as u32, rd.low as u32, rd.size as u32, rd.index as u32]);
+        let mut ok = rd.younger.is_none_or(|y| mtr[y].elder == Some(root))
+            && rd.elder.is_none_or(|e| mtr[e].younger == Some(root));
+        let (low, end) = (rd.low as u64, rd.low as u64 + rd.size as u64);
+        let mut child = rd.child;
+        while let Some(ch) = child {
+            let cd = &mtr[ch];
+            ok &= cd.low as u64 >= low && cd.low as u64 + cd.size as u64 <= end && cd.parent == Some(root);
+            ok &= walk(mtr, ch, depth + 1, out);
+            child = cd.younger;
+        }
+        ok
+    }
+    let mut out = Vec::new();
+    let ok = match dd.read_tree() {
+        Some(t) => walk(dd.mtr(), t, 0, &mut out),
+        None => true,
+    };
+    (out, ok)
+}
+
+/// [`group_tree_printable`] on the C manager's tree (`struct MtrNode_`
+/// read field by field: four `MtrHalfWord`s, then parent, child, elder,
+/// younger).
+fn c_group_tree_printable(c: &CSide) -> (Vec<[u32; 5]>, bool) {
+    #[repr(C)]
+    struct CMtr {
+        flags: u32,
+        low: u32,
+        size: u32,
+        index: u32,
+        parent: *const CMtr,
+        child: *const CMtr,
+        elder: *const CMtr,
+        younger: *const CMtr,
+    }
+    /// # Safety
+    /// `root` points to a live node of a well-linked C group tree.
+    unsafe fn walk(root: *const CMtr, depth: u32, out: &mut Vec<[u32; 5]>) -> bool {
+        let rd = &*root;
+        out.push([depth, rd.flags, rd.low, rd.size, rd.index]);
+        let mut ok = (rd.younger.is_null() || (*rd.younger).elder == root)
+            && (rd.elder.is_null() || (*rd.elder).younger == root);
+        let (low, end) = (rd.low as u64, rd.low as u64 + rd.size as u64);
+        let mut child = rd.child;
+        while !child.is_null() {
+            let cd = &*child;
+            ok &= cd.low as u64 >= low && cd.low as u64 + cd.size as u64 <= end && cd.parent == root;
+            ok &= walk(child, depth + 1, out);
+            child = cd.younger;
+        }
+        ok
+    }
+    let mut out = Vec::new();
+    // SAFETY: the tree belongs to the live C manager; MtrHalfWord is
+    // uint32_t in this build (see ffi::mtr_size).
+    let ok = unsafe {
+        let t = ffi::Cudd_ReadTree(c.dd) as *const CMtr;
+        t.is_null() || walk(t, 0, &mut out)
+    };
+    (out, ok)
+}
+
 /// Runs one lockstep sequence in which about `g1b_percent` percent of the
 /// steps are G1b operations. Returns the first mismatch, if any.
 pub fn run_g1b(cfg: &RunConfig, g1b_percent: usize) -> Result<(RunStats, G1bStats), Mismatch> {
@@ -1755,6 +1841,19 @@ pub fn run_g1b(cfg: &RunConfig, g1b_percent: usize) -> Result<(RunStats, G1bStat
             last = format!("{:?}", op);
             if verbose {
                 eprintln!("seed {} step {} {:?}", cfg.seed, step, op);
+            }
+            if matches!(op, Op::Tree(1, ..)) {
+                /* C would abort at mtrGroup.c:648 on an inconsistent tree
+                 * (see group_tree_printable); both trees must agree. */
+                let (rt, rok) = group_tree_printable(&r.dd);
+                let (ct, cok) = c_group_tree_printable(&c);
+                if (&ct, cok) != (&rt, rok) {
+                    return Err(fail(step, format!("{}: group trees differ:\n  C    {:?}\n  Rust {:?}", last, ct, rt)));
+                }
+                if !rok {
+                    st.tree_print_skipped += 1;
+                    continue;
+                }
             }
             let co = c.apply(&op);
             let ro = r.apply(&op);
