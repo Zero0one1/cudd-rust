@@ -44,8 +44,16 @@ pub unsafe extern "C" fn Cudd_Quit(unique: *mut DdManagerC) {
     if unique.is_null() {
         return;
     }
-    let key = unsafe { mgr(unique) }.0 as *mut DdManager as usize;
+    let (m, slot) = unsafe { mgr(unique) };
+    let key = m as *mut DdManager as usize;
+    // Everything the shim keeps per manager goes with it: a later Cudd_Init
+    // often gets the same address (and slot), and must start from the C
+    // defaults (no application hook, Cudd_OutOfMem, no timeout handler).
     custom_hooks().retain(|k, _| k.0 != key);
+    timeout_handlers().remove(&key);
+    oom_callbacks().remove(&key);
+    app_hooks().remove(&key);
+    mtr_nodes().retain(|&p, _| (p >> 32) & 0xffff != slot as usize);
     unsafe { mgr_free(unique) };
 }
 
@@ -832,10 +840,13 @@ pub unsafe extern "C" fn Cudd_RegisterTimeoutHandler(unique: *mut DdManagerC, ha
 #[no_mangle]
 pub unsafe extern "C" fn Cudd_ReadTimeoutHandler(unique: *mut DdManagerC, argp: *mut *mut c_void) -> Option<DdTohfpC> {
     let (dd, _) = unsafe { mgr(unique) };
-    let registered = dd.read_timeout_handler().is_some();
+    // The shim's table, not `dd.read_timeout_handler()`: the Rust manager
+    // moves the handler out while it runs, so the handler could not read
+    // itself back (C returns it). The table follows every
+    // Cudd_RegisterTimeoutHandler and is cleared by Cudd_Quit.
     let key = dd as *mut DdManager as usize;
     match timeout_handlers().get(&key) {
-        Some(&(h, a)) if registered => {
+        Some(&(h, a)) => {
             unsafe { put(argp, a as *mut c_void) };
             // SAFETY: `h` was stored from a `DD_TOHFP` above.
             Some(unsafe { std::mem::transmute::<usize, DdTohfpC>(h) })
@@ -869,6 +880,17 @@ pub unsafe extern "C" fn Cudd_RegisterOutOfMemoryCallback(unique: *mut DdManager
         Some(p) => unsafe { std::mem::transmute::<usize, DdOomfpC>(p) },
         None => crate::generated::Cudd_OutOfMem,
     }
+}
+
+/// `void Cudd_UnregisterOutOfMemoryCallback(DdManager * unique)`: C installs
+/// `Cudd_OutOfMemSilent`, which the next `Cudd_RegisterOutOfMemoryCallback`
+/// returns.
+#[no_mangle]
+pub unsafe extern "C" fn Cudd_UnregisterOutOfMemoryCallback(unique: *mut DdManagerC) {
+    let (dd, _) = unsafe { mgr(unique) };
+    let key = dd as *mut DdManager as usize;
+    oom_callbacks().insert(key, crate::generated::Cudd_OutOfMemSilent as *const () as usize);
+    dd.unregister_out_of_memory_callback();
 }
 
 /// `DD_OOMFP Cudd_InstallOutOfMemoryHandler(DD_OOMFP newHandler)`: recorded
@@ -1139,7 +1161,10 @@ unsafe fn vars_out(s: u32, p: *mut *mut *mut DdNodeC, v: &[DdNode]) {
     if v.is_empty() {
         return;
     }
-    let q = unsafe { realloc(old as *mut c_void, std::mem::size_of_val(v)) } as *mut *mut DdNodeC;
+    // C pointers, not handles: `size_of_val(v)` (4-byte handles) allocated
+    // half the array, and the loop below wrote past its end.
+    let bytes = v.len() * std::mem::size_of::<*mut DdNodeC>();
+    let q = unsafe { realloc(old as *mut c_void, bytes) } as *mut *mut DdNodeC;
     if q.is_null() {
         return;
     }

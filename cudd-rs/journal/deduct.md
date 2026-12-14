@@ -1,6 +1,6 @@
 # Journal: V-deduct (deductive verification feasibility study)
 
-**Now:** DONE. 183 VCs proved. The Kani FP-division harnesses timed out, so ApaIntDivision exactness (D <= 2^21, tight) rests on a paper proof plus tests. The final report went to the manager; REPORT.md text is in that reply.
+**Now:** DONE (round 3). ITE canonical form and terminal cases proved; then-edge laws proved. REPORT.md has a Round 3 section.
 
 Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:41 from the session log and commit times.
 
@@ -105,3 +105,48 @@ Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:
   - PROGRESS row and log added.
   - Library unchanged (`git diff 883d10c -- cudd-rs/cudd` is empty).
   - REPORT.md is returned to the manager as text, because subagent report files are blocked.
+
+## 2026-12-14 03:07 UTC: round 2 progress
+- Round 2 is on top of 128613b (the manager's REPORT commit).
+- 48ac716: `util_qsort`/`qst` verbatim copy (src/qsort.rs).
+  - Proved: no panic, loop termination, permutation (multiset), and sorted output for deterministic asymmetric comparators.
+  - Recursion termination is asserted, not checked by Verus. A Verus limitation: a `mut` param reassigned in a loop breaks the decreases check; repro in scratch probe8.rs.
+  - Tie order equal to C: not proved yet.
+- b6b0eaf: cache keys (src/cache_keys.rs).
+  - Copies of the 21 tags, the CacheOp enum and `h`; the 3-op key `let` lines are snippet-checked.
+  - Proved: 3-op key injective; 3-op keys disjoint from 2-op/1-op keys in `f`; 2-op key injective; tags well-shaped and distinct; slot < 2^(32-shift); resize keeps slots = 2^(32-shift).
+  - 237 VCs in total, 0 errors. check_sync: 90 items, 3829 mutations.
+- The two leftover round-1 wait loops ended once a marker line was appended to kani_onedigit.log. Nothing was killed.
+
+## 2026-12-14 03:22 UTC: round 2, targets 3 and 4 plus qsort tie order
+- ef85265, Cudd_Prime (src/prime.rs, verbatim copy).
+  - Proved for p <= P_MAX = 4294836197 (the largest prime < 65535^2): no wrap, and the result is the first candidate C accepts that is >= p.
+  - In prime terms: for p >= 2 it is the smallest odd prime >= p; for p <= 1 it is 1.
+  - P_MAX's primality is shown by_compute in 64 chunks.
+  - Above P_MAX, an exhaustive test of the library over [65535^2, 2^32) shows: correct up to 4294967279. The largest u32 prime 4294967291 is rejected (i reaches p), so every p > 4294967279 returns 1.
+- ef85265 and 2865e4f, st table (kani/src/st_map.rs), checked against the library code itself (path dependency, no copy).
+  - Exhaustive: all 4-step sequences (5.12M).
+  - Random: 400-step sequences over 64 keys, with resizes up to 127 bins.
+  - Kani harnesses written; the resize harness is running.
+  - Verus can't take a verbatim copy: Cell, Rc<dyn Fn>, f64 grow factor.
+- fbae29c, util_qsort tie order: the C ucbqsort.c driver matches the library on 49524 inputs (all arrays of length <= 9 over 3 keys, plus 20000 random ones).
+  - 26841 of the 29524 exhaustive inputs differ from a stable sort, so the test discriminates.
+- Verus: 261 VCs, 0 errors. check_sync: 91 items, 3931 mutations detected.
+
+## 2026-12-14 03:48 UTC: round 2 done
+- Kani st harnesses:
+  - `st_resize_then_delete` timed out at 30 min, still in symex;
+  - `st_refines_map_small` (2 keys, 3 steps) ran out of memory in CBMC's SAT encoding at about 4 min under the 6 GB cap.
+- The exhaustive replay test was raised to 5 steps instead (204.8M sequences, 76 s release). Commit 4964305.
+- check_arity.py (472bade): each of the 78 CacheOps is used with one arity. 24 of them pass through variables and were reviewed by hand.
+- PROGRESS row and log added (a3a6066).
+- cargo clean: worktree 0 files; kani 0 files; scratch kani-target 92.5 MiB.
+- Library unchanged since 883d10c.
+
+## 2026-12-14 04:30 UTC: round 3 (BDD core logic)
+- 41634bd: bddVarToCanonical and bddVarToCanonicalSimple. Semantics are preserved, and f and g come out regular.
+- 9477031: terminal prefixes of ite/and/xor are semantically correct. check_sync gained the kinds `prefix` and closure-annotation erasure.
+- b7075a8: then-edge regular at the cuddUniqueInter calls (ITE under A2; AND/XOR push).
+- 93c26c3: `--num-threads 4`. The full crate made by(compute) panic with EAGAIN under ulimit -v.
+- 1454eb6: REPORT Round 3 section.
+- 287 VCs, 0 errors; check_sync 101 items, 5357 mutations; 4 manual semantic mutations caught.

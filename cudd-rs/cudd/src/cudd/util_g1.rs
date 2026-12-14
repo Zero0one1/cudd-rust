@@ -964,6 +964,17 @@ impl DdManager {
     /// (|f0|+|f1|)/2 where f0 and f1 are the two cofactors of f. Node is
     /// assumed to be regular. Returns `None` where C returns
     /// `CUDD_OUT_OF_MEM` (never, in practice).
+    ///
+    /// Deviation (C assertion failure): for an ADD, a cofactor that is the
+    /// background leaf counts as the EPD zero, and C then calls
+    /// `EpdMultiply(&zero, 0.5)` and `EpdAdd3`, whose
+    /// `assert(exponent == EPD_MAX_BIN)` (epd.c:172, 261) does not hold for
+    /// zero: libcudd 3.0.0 aborts on `Cudd_EpdCountMinterm` /
+    /// `Cudd_EpdPrintMinterm` of any ADD with a background leaf (with
+    /// NDEBUG the zero would be normalised to a tiny non-zero number, see
+    /// CD-021). The port keeps a zero half as zero and adds only non-zero
+    /// halves, which gives the exact count. Nodes without a background
+    /// child (every BDD) compute exactly as in C.
     #[doc(alias = "ddEpdCountMintermAux")]
     fn dd_epd_count_minterm_aux(
         &self,
@@ -993,15 +1004,25 @@ impl DdManager {
         let ne = self.cudd_e(node);
 
         let mut min_t = self.dd_epd_count_minterm_aux(nt, max, table)?;
-        epd_multiply(&mut min_t, 0.5);
+        if epd_is_zero(&min_t) == 0 {
+            epd_multiply(&mut min_t, 0.5);
+        }
         let mut min_e = self.dd_epd_count_minterm_aux(ne.regular(), max, table)?;
         if ne.is_complement() {
             epd_subtract3(max, &min_e, &mut epd);
             let tmp = epd;
             epd_copy(&tmp, &mut min_e);
         }
-        epd_multiply(&mut min_e, 0.5);
-        epd_add3(&min_t, &min_e, &mut epd);
+        if epd_is_zero(&min_e) == 0 {
+            epd_multiply(&mut min_e, 0.5);
+        }
+        if epd_is_zero(&min_t) != 0 {
+            epd_copy(&min_e, &mut epd);
+        } else if epd_is_zero(&min_e) != 0 {
+            epd_copy(&min_t, &mut epd);
+        } else {
+            epd_add3(&min_t, &min_e, &mut epd);
+        }
 
         if self.node(node).ref_ > 1 {
             table.insert(node, epd);

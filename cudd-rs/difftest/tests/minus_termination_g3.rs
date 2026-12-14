@@ -62,7 +62,7 @@ const N: usize = 10;
 const CHECK_MASK: u64 = 0x7ff;
 
 fn env_u64(name: &str, default: u64) -> u64 {
-    std::env::var(name).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
+    difftest::env_parse(name, default)
 }
 
 /// Fire-once termination callback for C: `arg` points to a call counter.

@@ -37,7 +37,9 @@ fn main() {
     std::process::exit(code);
 }
 
-/// C `atoi`: optional white space, optional sign, digits; 0 if none.
+/// C `atoi` as glibc implements it, `(int) strtol(s, NULL, 10)`: optional
+/// white space, optional sign, digits; 0 if none. `strtol` saturates at the
+/// `long` range, then the value is truncated to `int`.
 fn atoi(s: &str) -> i32 {
     let s = s.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
     let (neg, rest) = match s.as_bytes().first() {
@@ -45,14 +47,26 @@ fn atoi(s: &str) -> i32 {
         Some(b'+') => (false, &s[1..]),
         _ => (false, s),
     };
+    /* Accumulate the magnitude as a negative number so that LONG_MIN fits. */
     let mut v: i64 = 0;
+    let mut overflow = false;
     for b in rest.bytes() {
         if !b.is_ascii_digit() {
             break;
         }
-        v = v.wrapping_mul(10).wrapping_add((b - b'0') as i64);
+        match v.checked_mul(10).and_then(|x| x.checked_sub((b - b'0') as i64)) {
+            Some(x) => v = x,
+            None => overflow = true,
+        }
     }
-    (if neg { v.wrapping_neg() } else { v }) as i32
+    let l: i64 = if overflow {
+        if neg { i64::MIN } else { i64::MAX }
+    } else if neg {
+        v
+    } else {
+        v.checked_neg().unwrap_or(i64::MAX)
+    };
+    l as i32
 }
 
 /// Main function for testcudd.
@@ -175,10 +189,15 @@ fn real_main() -> i32 {
         usage(&argv[0]);
     }
     let approach_t = CuddReorderingType::from_i32(approach).expect("approach in 0..=17");
-    /* C casts the int; values outside the enum have no Rust counterpart. */
+    /* C casts the int without a check. CUDD only distinguishes CUDD_NO_CHECK,
+    ** CUDD_GROUP_CHECK5 and CUDD_GROUP_CHECK7 (cuddGroup.c, cuddZddGroup.c);
+    ** every other value takes the "Unknown group ckecking method" path. A value
+    ** outside the enum has no Rust counterpart, so it is mapped to
+    ** CUDD_GROUP_CHECK, which behaves the same; only Cudd_PrintInfo's
+    ** "Group checking criterion" line (after "modifiable") shows 1 instead
+    ** of the raw value. */
     let groupcheck_t = match groupcheck {
         0 => CUDD_NO_CHECK,
-        1 => CUDD_GROUP_CHECK,
         2 => CUDD_GROUP_CHECK2,
         3 => CUDD_GROUP_CHECK3,
         4 => CUDD_GROUP_CHECK4,
@@ -187,10 +206,7 @@ fn real_main() -> i32 {
         7 => CUDD_GROUP_CHECK7,
         8 => CUDD_GROUP_CHECK8,
         9 => CUDD_GROUP_CHECK9,
-        _ => {
-            eprintln!("Invalid aggregation criterion: {} ", groupcheck);
-            usage(&argv[0]);
-        }
+        _ => CUDD_GROUP_CHECK,
     };
 
     if pr > 0 {
@@ -700,6 +716,22 @@ fn usage(prog: &str) -> ! {
     std::process::exit(2);
 }
 
+/// C `perror(s)` (glibc): `"s: strerror(errno)"`, or just the message when
+/// `s` is empty. Rust's `io::Error` display appends `" (os error N)"`.
+fn perror(s: &str, e: &std::io::Error) {
+    let msg = e.to_string();
+    let msg = match msg.rfind(" (os error ") {
+        Some(k) if e.raw_os_error().is_some() => msg[..k].to_string(),
+        _ => msg,
+    };
+    let _ = std::io::stdout().flush();
+    if s.is_empty() {
+        eprintln!("{}", msg);
+    } else {
+        eprintln!("{}: {}", s, msg);
+    }
+}
+
 /// Opens a file for reading, or fails with an error message and exits.
 /// Allows '-' as a synonym for standard input.
 fn open_file_read(filename: &str) -> Box<dyn BufRead> {
@@ -709,7 +741,7 @@ fn open_file_read(filename: &str) -> Box<dyn BufRead> {
     match std::fs::File::open(filename) {
         Ok(f) => Box::new(BufReader::new(f)),
         Err(e) => {
-            eprintln!("{}: {}", filename, e); /* perror(filename) */
+            perror(filename, &e);
             std::process::exit(1);
         }
     }
@@ -724,7 +756,7 @@ fn open_file_write(filename: &str) -> Box<dyn Write> {
     match std::fs::File::create(filename) {
         Ok(f) => Box::new(std::io::BufWriter::new(f)),
         Err(e) => {
-            eprintln!("{}: {}", filename, e); /* perror(filename) */
+            perror(filename, &e);
             std::process::exit(1);
         }
     }

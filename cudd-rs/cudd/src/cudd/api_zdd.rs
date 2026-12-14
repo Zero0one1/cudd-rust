@@ -82,6 +82,8 @@ impl DdManager {
         /* Create groups for the ZDD variables derived from the same BDD
          * variable. */
         if multiplicity > 1 {
+            /* C allocates both masks with dd->size entries; for the
+             * indices past the end see add_multiplicity_groups. */
             let mut vmask = vec![0u8; self.size as usize];
             let mut lmask = vec![0u8; self.size as usize];
             let tree_z = self.tree_z;
@@ -158,14 +160,41 @@ fn fix_var_tree_z(arena: &mut MtrArena, treenode: MtrNode, perm: &[i32], size: i
 /// variables are directly attached to the group. We can then place any pair
 /// of variables not yet grouped in any pair of available positions in the
 /// node. Returns 1 if successful; 0 otherwise.
+///
+/// Deviation (C undefined behaviour): `vmask` and `lmask` have `dd->size`
+/// entries, but the indices run up to `size / multiplicity` of the tree
+/// nodes, which exceeds `dd->size` when there are more ZDD variables than
+/// `multiplicity * dd->size` and no BDD tree (`Cudd_Init(3, 9, ..)` then
+/// `Cudd_zddVarsFromBddVars(dd, 2)`), or when the BDD tree extends past the
+/// BDD variables. C then reads and writes past the end of the two arrays
+/// (AddressSanitizer: heap-buffer-overflow in `addMultiplicityGroups`), and
+/// the groups it builds depend on the heap contents: with zero bytes there
+/// (fresh process) it also groups ZDD variables that do not come from BDD
+/// variables, reading `invpermZ` past `sizeZ` for their index (garbage
+/// such as 97 was observed); with nonzero bytes (inside the difftest
+/// process) it skips them. The port is deterministic and follows the intent
+/// of `vmask` (one entry per BDD variable): positions `i >= dd->size` count
+/// as already grouped, so only ZDD variables derived from BDD variables get
+/// multiplicity groups; `lmask` reads as 0 past its end and grows on write.
+/// (The port used to panic on the index.)
 #[doc(alias = "addMultiplicityGroups")]
 fn add_multiplicity_groups(
     dd: &mut DdManager,
     treenode: Option<MtrNode>,
     multiplicity: i32,
     vmask: &mut [u8],
-    lmask: &mut [u8],
+    lmask: &mut Vec<u8>,
 ) -> i32 {
+    /* `vmask[k]` past the C allocation: grouped; `lmask[k]`: free. */
+    fn get(mask: &[u8], k: usize, past_end: u8) -> u8 {
+        mask.get(k).copied().unwrap_or(past_end)
+    }
+    fn set(mask: &mut Vec<u8>, k: usize) {
+        if k >= mask.len() {
+            mask.resize(k + 1, 0);
+        }
+        mask[k] = 1;
+    }
     let mut auxnode = treenode;
     while let Some(a) = auxnode {
         let child = dd.mtr[a].child;
@@ -180,8 +209,8 @@ fn add_multiplicity_groups(
         /* Walk down vmask starting at startV and build missing groups. */
         let mut j = start_l as usize;
         for i in start_v as usize..stop_v as usize {
-            if vmask[i] == 0 {
-                while lmask[j] == 1 {
+            if get(vmask, i, 1) == 0 {
+                while get(lmask, j, 0) == 1 {
                     j += 1;
                 }
                 let m = multiplicity as u32;
@@ -190,7 +219,7 @@ fn add_multiplicity_groups(
                 };
                 dd.mtr[node].index = dd.invperm_z[i * multiplicity as usize] as u32;
                 vmask[i] = 1;
-                lmask[j] = 1;
+                set(lmask, j);
             }
         }
         auxnode = dd.mtr[a].younger;
