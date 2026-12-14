@@ -23,7 +23,8 @@
 //! run in a child process limited to 4 GB of address space (Linux).
 //! `CUDD_DIFFTEST_SALT` gives fresh mutants, `CUDD_FUZZ_REPORT=1` prints
 //! every panic site, `CUDD_FUZZ_DUMP=<dir>` writes the panicking mutants,
-//! `CUDD_FUZZ_TRACE=1` prints each mutant before it is read.
+//! `CUDD_FUZZ_TRACE=1` prints each mutant before it is read,
+//! `CUDD_FUZZ_ONLY=<sample>:<mutant>` reads one mutant only.
 mod common;
 
 use std::cell::{Cell, RefCell};
@@ -408,6 +409,10 @@ fn fuzz(seeds: usize, salt: u64, report: bool, dump: Option<&str>) -> (usize, BT
     let mut sites: BTreeMap<(String, String), Site> = BTreeMap::new();
     let mut total = 0;
     let trace = std::env::var("CUDD_FUZZ_TRACE").is_ok();
+    // `CUDD_FUZZ_ONLY=<sample>:<mutant>` reads one mutant only.
+    let only: Option<(String, usize)> = std::env::var("CUDD_FUZZ_ONLY")
+        .ok()
+        .and_then(|v| v.rsplit_once(':').and_then(|(n, m)| Some((n.to_string(), m.parse().ok()?))));
     let mut time: BTreeMap<String, f64> = BTreeMap::new();
     for (si, s) in samples.iter().enumerate() {
         let binary = s.name.starts_with("binary");
@@ -421,6 +426,9 @@ fn fuzz(seeds: usize, salt: u64, report: bool, dump: Option<&str>) -> (usize, BT
             let seed = ((si as u64) << 32 | k as u64).wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ salt.wrapping_mul(0x2545_f491_4f6c_dd1d) | 1;
             let mut rng = Rng(seed);
             let bytes = mutate(&mut rng, &s.bytes, binary);
+            if only.as_ref().is_some_and(|(n, m)| *n != s.name || *m != k) {
+                continue;
+            }
             for target in 0..targets {
                 total += 1;
                 if trace {
@@ -483,7 +491,7 @@ fn fuzz_file_readers() {
         let exe = std::env::current_exe().expect("test executable");
         let status = std::process::Command::new("/bin/sh")
             .arg("-c")
-            .arg("ulimit -v 4000000 && exec \"$0\" fuzz_file_readers --exact --test-threads=1")
+            .arg("ulimit -v 4000000 && ulimit -t 600 && exec \"$0\" fuzz_file_readers --exact --test-threads=1")
             .arg(&exe)
             .env("CUDD_FUZZ_CHILD", "1")
             .status()
@@ -495,6 +503,10 @@ fn fuzz_file_readers() {
     let salt = std::env::var("CUDD_DIFFTEST_SALT").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
     let report = std::env::var("CUDD_FUZZ_REPORT").is_ok();
     let dump = std::env::var("CUDD_FUZZ_DUMP").ok();
+    // Allocations sized by the file fail under the address-space limit:
+    // as a C program can, install a handler that returns (the default one
+    // exits like C's MMout_of_memory) so that the readers report the error.
+    cudd::cudd::api::install_out_of_memory_handler(cudd::cudd::util::out_of_mem_silent);
     let (total, sites) = fuzz(seeds, salt, report, dump.as_deref());
     let bad: usize = sites.values().map(|s| s.count).sum();
     if bad > 0 {

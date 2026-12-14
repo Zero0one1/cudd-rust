@@ -352,7 +352,11 @@ impl Ctx {
                 // Not `size`: vars[size] is a spare slot of the table (C
                 // reads garbage, the port the NULL sentinel, on which the
                 // recursions loop forever: a stack overflow).
-                p[k] = [-1, size + 1_000_000, i32::MAX, i32::MIN][rng.below(4)];
+                // `size + 1000`, not more: ADD permutations create the
+                // variables up to the entry (C-defined), and a million
+                // variables make the next reordering allocate a 62 GB
+                // interaction matrix.
+                p[k] = [-1, size + 1000, i32::MAX, i32::MIN][rng.below(4)];
             }
             _ => p.clear(),
         }
@@ -1033,7 +1037,12 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
             let _ = c.dd.bdd_set_ps_var(i);
             let _ = c.dd.bdd_set_ns_var(i);
             let _ = (c.dd.bdd_is_pi_var(i), c.dd.bdd_is_ps_var(i), c.dd.bdd_is_ns_var(i));
-            let _ = c.dd.bdd_set_pair_index(i, j);
+            // C checks `index` but not `pairIndex`; lazy sifting then reads
+            // perm[pairIndex] (cuddGroup.c:1630): a bad pair taints the
+            // manager.
+            if c.dd.bdd_set_pair_index(i, j) == 1 && !(0..c.dd.read_size()).contains(&j) {
+                c.tainted = true;
+            }
             let _ = c.dd.bdd_read_pair_index(i);
             let _ = c.dd.bdd_set_var_to_be_grouped(i);
             let _ = c.dd.bdd_set_var_hard_group(i);
@@ -1049,10 +1058,15 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
             // since the last variable was added), then linear[x*rows + y]
             // without range check.
             let m = [CuddReorderingType::Linear, CuddReorderingType::LinearConverge][rng.below(2)];
+            // C defect (see shuffle_heap): reordering after the time limit.
+            ub_if!(c, c.dd.read_time_limit() != u64::MAX);
             let ok = c.dd.reduce_heap(m, 0) == 1;
             let (i, hi) = c.index(rng);
             let (j, hj) = c.index(rng);
-            ub_if!(c, !ok || hi || hj);
+            // With a group tree, tree sifting may skip every group (and the
+            // linear matrix stays uninitialized); an expired time limit stops
+            // reordering early: C asserts (cuddLinear.c:156).
+            ub_if!(c, !ok || hi || hj || c.dd.read_tree().is_some() || c.dd.read_time_limit() != u64::MAX);
             let _ = c.dd.read_linear(i, j);
         }
         41 => {
@@ -1093,6 +1107,10 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
             // wrong cofactors and corrupts the table (crash, probe c/zprod2.c).
             let zid = (0..c.dd.read_zdd_size()).all(|i| c.dd.read_perm_zdd(i) == i);
             ub_if!(c, (which == 4 || which == 6) && !zid);
+            // The cover functions pair ZDD variables 2i and 2i+1: with an odd
+            // number of ZDD variables cuddZddGetNegVarLevel reads
+            // permZ[sizeZ] (also found by AUDITZ).
+            ub_if!(c, (which == 4 || which == 6) && c.dd.read_zdd_size() % 2 == 1);
             // Division by the empty family: cuddZddDivide/WeakDiv take
             // v = g->index of the constant and read permZ[CUDD_CONST_INDEX].
             ub_if!(c, (which == 5 || which == 6) && q == c.dd.read_zero());
@@ -1314,7 +1332,13 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
                 11 => c.dd.set_recomb(i),
                 12 => c.dd.set_max_growth([0.0, -1.0, 1e300, f64::NAN, 1.2][rng.below(5)]),
                 _ => {
-                    let _ = c.dd.set_time_limit([0u64, 1, u64::MAX][rng.below(3)]);
+                    let tl = [0u64, 1, u64::MAX][rng.below(3)];
+                    let _ = c.dd.set_time_limit(tl);
+                    // C defect (see shuffle_heap): once the limit expires, any
+                    // reordering, explicit or automatic (autodyn in
+                    // cuddUniqueInter), swaps with dead nodes. Timing decides
+                    // when; later steps of this manager count as UB.
+                    c.tainted |= tl != u64::MAX;
                 }
             }
         }
@@ -1606,6 +1630,24 @@ fn run(seeds: usize, steps: usize, report: bool) -> (usize, usize, BTreeMap<(Str
 /// CI mode: no panic and no invariant violation on any C-well-defined step.
 #[test]
 fn fuzz_c_style_api() {
+    // Run in a child process with 4 GB of address space and 10 minutes of
+    // CPU (Linux): huge allocations then fail, as C's do, instead of
+    // swapping, and a runaway step fails the test instead of hanging it.
+    if cfg!(target_os = "linux") && std::env::var("CUDD_FUZZ_CHILD").is_err() {
+        let exe = std::env::current_exe().expect("test executable");
+        let status = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg("ulimit -v 4000000 && ulimit -t 600 && exec \"$0\" fuzz_c_style_api --exact --test-threads=1")
+            .arg(&exe)
+            .env("CUDD_FUZZ_CHILD", "1")
+            .status()
+            .expect("running /bin/sh");
+        assert!(status.success(), "the fuzzer failed in its child process (see the output above): {status}");
+        return;
+    }
+    // As a C program can, install an out-of-memory handler that returns
+    // (the default one exits like C's MMout_of_memory).
+    cudd::cudd::api::install_out_of_memory_handler(cudd::cudd::util::out_of_mem_silent);
     let seeds = env_usize("CUDD_FUZZ_SEEDS", 400);
     let steps = env_usize("CUDD_FUZZ_STEPS", 40);
     let report = std::env::var("CUDD_FUZZ_REPORT").is_ok();

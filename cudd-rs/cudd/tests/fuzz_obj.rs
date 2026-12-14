@@ -610,7 +610,8 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
                     // After a ZDD reordering: InvalidArg (C defect, see Zdd::product).
                     let reordered = {
                         let dd = c.a.mgr.manager();
-                        (0..dd.read_zdd_size()).any(|i| dd.read_perm_zdd(i) != i)
+                        // Also an odd number of ZDD variables (C reads permZ[sizeZ]).
+                        dd.read_zdd_size() % 2 == 1 || (0..dd.read_zdd_size()).any(|i| dd.read_perm_zdd(i) != i)
                     };
                     let r = p.product(&q);
                     c.expect(&r, fo, reordered);
@@ -621,7 +622,8 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
                     // constant's index as a variable).
                     let reordered = {
                         let dd = c.a.mgr.manager();
-                        (0..dd.read_zdd_size()).any(|i| dd.read_perm_zdd(i) != i)
+                        // Also an odd number of ZDD variables (C reads permZ[sizeZ]).
+                        dd.read_zdd_size() % 2 == 1 || (0..dd.read_zdd_size()).any(|i| dd.read_perm_zdd(i) != i)
                     };
                     let empty = !fo && q.node() == c.a.mgr.zdd_zero().node();
                     let (r, bad) = match rng.below(4) {
@@ -907,6 +909,24 @@ fn clean(mgr: &Cudd, leaky: bool) -> Result<(), String> {
 
 #[test]
 fn fuzz_obj_api() {
+    // Run in a child process with 4 GB of address space and 10 minutes of
+    // CPU (Linux): huge allocations then fail, as C's do, instead of
+    // swapping, and a runaway step fails the test instead of hanging it.
+    if cfg!(target_os = "linux") && std::env::var("CUDD_FUZZ_CHILD").is_err() {
+        let exe = std::env::current_exe().expect("test executable");
+        let status = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg("ulimit -v 4000000 && ulimit -t 600 && exec \"$0\" fuzz_obj_api --exact --test-threads=1")
+            .arg(&exe)
+            .env("CUDD_FUZZ_CHILD", "1")
+            .status()
+            .expect("running /bin/sh");
+        assert!(status.success(), "the fuzzer failed in its child process (see the output above): {status}");
+        return;
+    }
+    // As a C program can, install an out-of-memory handler that returns
+    // (the default one exits like C's MMout_of_memory).
+    cudd::cudd::api::install_out_of_memory_handler(cudd::cudd::util::out_of_mem_silent);
     let seeds = env_usize("CUDD_FUZZ_SEEDS", 300);
     let steps = env_usize("CUDD_FUZZ_STEPS", 40);
     let report = std::env::var("CUDD_FUZZ_REPORT").is_ok();
