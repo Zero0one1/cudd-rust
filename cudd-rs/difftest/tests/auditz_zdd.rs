@@ -363,3 +363,150 @@ fn diff_after_diff_const_rust_only() {
     assert_eq!(dd.debug_check(), 0);
 }
 
+/* ---------------------------------------------------------------------- */
+/* Hook lists mutated by a hook during the pass                            */
+/* ---------------------------------------------------------------------- */
+
+mod hooks {
+    use std::os::raw::{c_char, c_int, c_void};
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+    use cudd::{CuddHookType as H, CuddReorderingType as R, DdManager};
+    use difftest::ffi::{self, DdManager as CMgr};
+
+    type CHook = extern "C" fn(*mut CMgr, *const c_char, *mut c_void) -> c_int;
+    extern "C" {
+        fn Cudd_AddHook(dd: *mut CMgr, f: CHook, where_: c_int) -> c_int;
+        fn Cudd_RemoveHook(dd: *mut CMgr, f: CHook, where_: c_int) -> c_int;
+        fn Cudd_zddReduceHeap(dd: *mut CMgr, heuristic: c_int, minsize: c_int) -> c_int;
+        fn Cudd_ReduceHeap(dd: *mut CMgr, heuristic: c_int, minsize: c_int) -> c_int;
+        fn Cudd_zddIthVar(dd: *mut CMgr, i: c_int) -> *mut ffi::DdNode;
+    }
+    const PRE_GC: c_int = 0;
+    const PRE_REORD: c_int = 2;
+    const POST_REORD: c_int = 3;
+    const SIFT: c_int = R::Sift as c_int;
+
+    /* Call counters: [C, Rust] per hook. Only `hook_list_mutation` uses them. */
+    static COUNT_A: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+    static COUNT_B: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+    static COUNT_C: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+    static COUNT_G: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+
+    extern "C" fn c_a(_: *mut CMgr, _: *const c_char, _: *mut c_void) -> c_int {
+        COUNT_A[0].fetch_add(1, SeqCst);
+        1
+    }
+    extern "C" fn c_b(_: *mut CMgr, _: *const c_char, _: *mut c_void) -> c_int {
+        COUNT_B[0].fetch_add(1, SeqCst);
+        1
+    }
+    extern "C" fn c_c(_: *mut CMgr, _: *const c_char, _: *mut c_void) -> c_int {
+        COUNT_C[0].fetch_add(1, SeqCst);
+        1
+    }
+    extern "C" fn c_g(_: *mut CMgr, _: *const c_char, _: *mut c_void) -> c_int {
+        COUNT_G[0].fetch_add(1, SeqCst);
+        1
+    }
+    /// Pre-reordering: appends `a` (runs later in the same pass in C).
+    extern "C" fn c_add(dd: *mut CMgr, _: *const c_char, _: *mut c_void) -> c_int {
+        // SAFETY: dd is the live manager running the hook.
+        unsafe { Cudd_AddHook(dd, c_a, PRE_REORD) };
+        1
+    }
+    /// Post-reordering: removes the earlier `b` and the later `c`; also adds
+    /// the pre-GC hook `g` from a pre-GC hook (`c_gadd`).
+    extern "C" fn c_rm(dd: *mut CMgr, _: *const c_char, _: *mut c_void) -> c_int {
+        // SAFETY: dd is the live manager running the hook.
+        unsafe {
+            Cudd_RemoveHook(dd, c_b, POST_REORD);
+            Cudd_RemoveHook(dd, c_c, POST_REORD);
+        }
+        1
+    }
+    extern "C" fn c_gadd(dd: *mut CMgr, _: *const c_char, _: *mut c_void) -> c_int {
+        // SAFETY: dd is the live manager running the hook.
+        unsafe { Cudd_AddHook(dd, c_g, PRE_GC) };
+        1
+    }
+
+    fn r_a(_: &mut DdManager, _: &str, _: usize) -> i32 {
+        COUNT_A[1].fetch_add(1, SeqCst);
+        1
+    }
+    fn r_b(_: &mut DdManager, _: &str, _: usize) -> i32 {
+        COUNT_B[1].fetch_add(1, SeqCst);
+        1
+    }
+    fn r_c(_: &mut DdManager, _: &str, _: usize) -> i32 {
+        COUNT_C[1].fetch_add(1, SeqCst);
+        1
+    }
+    fn r_g(_: &mut DdManager, _: &str, _: usize) -> i32 {
+        COUNT_G[1].fetch_add(1, SeqCst);
+        1
+    }
+    fn r_add(dd: &mut DdManager, _: &str, _: usize) -> i32 {
+        dd.add_hook(r_a, H::PreReorderingHook);
+        1
+    }
+    fn r_rm(dd: &mut DdManager, _: &str, _: usize) -> i32 {
+        dd.remove_hook(r_b, H::PostReorderingHook);
+        dd.remove_hook(r_c, H::PostReorderingHook);
+        1
+    }
+    fn r_gadd(dd: &mut DdManager, _: &str, _: usize) -> i32 {
+        dd.add_hook(r_g, H::PreGcHook);
+        1
+    }
+
+    fn counts() -> [[usize; 2]; 4] {
+        [&COUNT_A, &COUNT_B, &COUNT_C, &COUNT_G].map(|c| [c[0].load(SeqCst), c[1].load(SeqCst)])
+    }
+
+    /// C walks the live `DdHook` list (`hook = hook->next` after the call), so
+    /// a hook appended by a hook runs in the same pass, a later hook removed
+    /// by a hook does not run, and removing an earlier hook does not disturb
+    /// the walk. Checked for the ZDD and BDD reordering hooks and the GC hook.
+    #[test]
+    fn hook_list_mutation() {
+        // SAFETY: plain C calls; the manager is freed at the end.
+        let cres = unsafe {
+            let dd = ffi::Cudd_Init(0, 4, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0);
+            for i in 0..3 {
+                ffi::Cudd_bddNewVar(dd);
+                Cudd_zddIthVar(dd, i);
+            }
+            assert_eq!(Cudd_AddHook(dd, c_add, PRE_REORD), 1);
+            assert_eq!(Cudd_AddHook(dd, c_b, POST_REORD), 1);
+            assert_eq!(Cudd_AddHook(dd, c_rm, POST_REORD), 1);
+            assert_eq!(Cudd_AddHook(dd, c_c, POST_REORD), 1);
+            assert_eq!(Cudd_AddHook(dd, c_gadd, PRE_GC), 1);
+            let z = Cudd_zddReduceHeap(dd, SIFT, 0);
+            let b = Cudd_ReduceHeap(dd, SIFT, 0);
+            ffi::Cudd_Quit(dd);
+            (z, b)
+        };
+        let mut dd = DdManager::init(0, 4, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).unwrap();
+        for i in 0..3 {
+            dd.bdd_new_var();
+            dd.zdd_ith_var(i);
+        }
+        assert_eq!(dd.add_hook(r_add, H::PreReorderingHook), 1);
+        assert_eq!(dd.add_hook(r_b, H::PostReorderingHook), 1);
+        assert_eq!(dd.add_hook(r_rm, H::PostReorderingHook), 1);
+        assert_eq!(dd.add_hook(r_c, H::PostReorderingHook), 1);
+        assert_eq!(dd.add_hook(r_gadd, H::PreGcHook), 1);
+        let rres = (dd.zdd_reduce_heap(R::Sift, 0), dd.reduce_heap(R::Sift, 0));
+        assert_eq!(cres, rres, "return values");
+        let n = counts();
+        eprintln!("hook calls [C, Rust]: a {:?} b {:?} c {:?} g {:?}", n[0], n[1], n[2], n[3]);
+        for (name, k) in ["a (added)", "b (earlier, removed)", "c (later, removed)", "g (added pre-GC)"].iter().zip(n) {
+            assert_eq!(k[0], k[1], "calls of hook {}", name);
+        }
+        /* The C numbers (pinned): a runs in both passes, b only in the
+         * first, c never, g in both GCs after the first. */
+        assert_eq!(n.map(|k| k[0]), [2, 1, 0, 2]);
+    }
+}

@@ -1443,6 +1443,35 @@ impl DdManager {
         }
     }
 
+    /// The C loop that runs a hook list (`hook = dd->preGCHook; while (hook
+    /// != NULL) { res = (hook->f)(dd, str, data); if (res == 0) return 0;
+    /// hook = hook->next; }` in `cuddGarbageCollect`, `Cudd_ReduceHeap` and
+    /// `Cudd_zddReduceHeap`). Returns 0 as soon as a hook returns 0, else 1.
+    ///
+    /// C walks the live list, and a hook may change it (`Cudd_AddHook`,
+    /// `Cudd_RemoveHook`): the next hook is the successor of the current one
+    /// in the list as it is after the call, so a hook appended during the
+    /// pass runs in the same pass and a later hook removed during the pass
+    /// does not. Hooks are unique in a list (`Cudd_AddHook` rejects
+    /// duplicates), so the current hook is found again by its address. A
+    /// hook that removes itself makes C read `hook->next` from freed memory
+    /// (undefined behaviour); the port then continues with the hook that
+    /// followed it.
+    pub(crate) fn cudd_run_hooks(&mut self, where_: CuddHookType, str_: &str, data: usize) -> i32 {
+        let mut i = 0;
+        while let Some(&f) = hook_list(self, where_).get(i) {
+            let res = f(self, str_, data);
+            if res == 0 {
+                return 0;
+            }
+            /* hook = hook->next */
+            if let Some(p) = hook_list(self, where_).iter().position(|&h| std::ptr::fn_addr_eq(h, f)) {
+                i = p + 1;
+            }
+        }
+        1
+    }
+
     /// Port of `Cudd_IsInHook`: checks whether a function is in a hook.
     /// Returns 1 if the function is found; 0 otherwise.
     #[doc(alias = "Cudd_IsInHook")]

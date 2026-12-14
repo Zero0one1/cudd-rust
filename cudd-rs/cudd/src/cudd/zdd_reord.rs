@@ -73,12 +73,8 @@ impl DdManager {
         let local_time = util_cpu_time();
 
         /* Run the hook functions. */
-        let hooks = self.pre_reordering_hook.clone();
-        for hook in hooks {
-            let res = hook(self, "ZDD", heuristic as usize);
-            if res == 0 {
-                return 0;
-            }
+        if self.cudd_run_hooks(CuddHookType::PreReorderingHook, "ZDD", heuristic as usize) == 0 {
+            return 0;
         }
 
         /* Clear the cache and collect garbage. */
@@ -109,12 +105,8 @@ impl DdManager {
         self.reordered = 1;
 
         /* Run hook functions. */
-        let hooks = self.post_reordering_hook.clone();
-        for hook in hooks {
-            let res = hook(self, "ZDD", local_time as usize);
-            if res == 0 {
-                return 0;
-            }
+        if self.cudd_run_hooks(CuddHookType::PostReorderingHook, "ZDD", local_time as usize) == 0 {
+            return 0;
         }
         /* Update cumulative reordering time. */
         self.reord_time = self.reord_time.wrapping_add(util_cpu_time().wrapping_sub(local_time));
