@@ -9,7 +9,7 @@ The previous attempt (`../trans_rs`) is kept for later review. **Do not copy cod
 core representation is unsound: there are two terminals plus complement edges, so false can be
 `0` or `!1`; several operations return wrong results, and `bdd_get_one_assignment` loops forever on
 40% of inputs. (An earlier note here said that constrain, restrict, and_abstract and xor_exist_abstract
-hang. That was a probe artefact, corrected in `../review.md`.)
+hang. That was a probe artefact, corrected in `review.md`.)
 
 ## 1. Goals
 

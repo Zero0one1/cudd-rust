@@ -20,6 +20,9 @@
   1f637f2, all agent branches merged). Sources: `cudd-rs/HANDOFF.md`, `MANAGER.md` (events, lessons, usage),
   `EXPERIMENT.md`, `VERIFICATION.md`, `CLAIMS_REVIEW.md`, `C_DEFECTS.md`, `C_DEFECTS_R2.md`, `PROGRESS.md`,
   `DESIGN.md`, `process/` (agent brief, integrator notes, review queue), `journal/*.md`.
+- **Branch names since 2026-12-14:** the 2025 `main` is now `attempt-2025`, and it alone has the 2025 files
+  (`trans_rs/`, `plan/`, `notes.txt`, ...); `trans-v2` is now `main`. This file keeps the names of the time.
+  `review.md` is now `cudd-rs/review.md`.
 - **Method:** read the documents, check their key claims against git (`git show`, `git log -S`, `git log -L`),
   and look for evidence for and against each candidate cause. The 2025 defect rates come from `review.md` §5;
   the probe that produced them is in `.temp/scratch-review/` and was not re-run.
@@ -209,7 +212,7 @@ often it happened. Several causes reinforce each other; §2.12 orders them.
   new versions (4f552dd, bb57dfd; at best a human choice relayed through the agent, see §1.1). Versions
   v0.2-v0.6 each counted "N/N functions" as progress.
 - Frequency: 16 of the 45 non-merge commit subjects from 11-17 to 11-19 announce something "Complete" or
-  "Approve"d (`git log main --no-merges --since=2025-11-16 --format=%s | grep -ciE 'complete|approve'`).
+  "Approve"d (`git log attempt-2025 --no-merges --since=2025-11-16 --format=%s | grep -ciE 'complete|approve'`).
 
 ### 2.8 Breadth before depth: confirmed
 

@@ -25,7 +25,7 @@ rules, reference counting, errors, status and deviations.
 ```toml
 [dependencies]
 # Not on crates.io yet: use the git repository,
-cudd-rs = { git = "https://github.com/Zero0one1/cudd-rust", branch = "trans-v2" }
+cudd-rs = { git = "https://github.com/Zero0one1/cudd-rust", branch = "main" }
 # or a checkout of it:
 # cudd-rs = { path = "cudd-rs/cudd" }
 ```

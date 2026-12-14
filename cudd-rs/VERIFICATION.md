@@ -8,8 +8,9 @@ a committed source and the source is named, so each claim can be checked. The ma
 - `MANAGER.md`: the events and lessons;
 - the method reports: `spec/REPORT.md`, `verif/REPORT.md` (Kani), `verif/MUTATION_REPORT.md`,
   `verif-san/REPORT.md` (sanitizers) and `bench/RESULTS.md`;
-- `../review.md`, the review of the 2025 attempt;
-- the git history of `trans-v2`.
+- `review.md`, the review of the 2025 attempt (whose files are on branch `attempt-2025`);
+- the git history of `trans-v2`, the branch now called `main` (renamed on 2026-12-14; this file keeps
+  the name `trans-v2` in its records).
 
 This file was first written at 02:30 and last synthesised at 05:30, while some branches were still
 unmerged. Those sections were marked "pending". Since 06:33 every agent branch is merged into
@@ -1088,7 +1089,7 @@ table for the merge commits):
 
 ## (g) Lessons: verifying agent-written translations
 
-The 2025 attempt (`../review.md`) and this one used the same model family on the same C library.
+The 2025 attempt (`review.md`) and this one used the same model family on the same C library.
 The 2025 port is not canonical:
 - `cofactor` is wrong 88% of the time and `count_minterm` 90%;
 - `get_one_assignment` loops forever on 40% of inputs;

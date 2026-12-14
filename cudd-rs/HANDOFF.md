@@ -1,4 +1,4 @@
-# HANDOFF: read this first to resume trans-v2
+# HANDOFF: read this first to resume the cudd-rs work (branch `main`)
 
 Last updated: 2026-12-14 06:45 UTC by the manager session. This file is the compact "where are we, how
 do I continue" page. History is in `MANAGER.md` (events, lessons, usage), per-agent detail is in
@@ -7,8 +7,9 @@ do I continue" page. History is in `MANAGER.md` (events, lessons, usage), per-ag
 
 ## 1. Current state
 
-- **Branch `trans-v2`** (GitHub `Zero0one1/cudd-rust`) has everything from the 2026-12-13/14 session:
-  6 merge stacks, with no agent branch held back. The last merge is `1f637f2` and the head is the manager commit after it.
+- **Branch `main`** (GitHub `Zero0one1/cudd-rust`, the default branch; it was called `trans-v2` until
+  2026-12-14) has everything from the 2026-12-13/14 session: 6 merge stacks, with no agent branch held back.
+  The last merge of the session is `1f637f2`. The 2025 attempt is on branch `attempt-2025` (the old `main`).
 - **Port**: all CUDD 3.0 packages are ported to safe Rust (`cudd-rs/cudd`, `#![forbid(unsafe_code)]`).
   It has two APIs: a C-style layer (`DdManager`, `Cudd_*` names) and an RAII layer (`cudd::obj`).
   The obj layer returns `Err` (`InvalidArg`, `DifferentManager`, ...) for every method that returns a
@@ -42,7 +43,8 @@ do I continue" page. History is in `MANAGER.md` (events, lessons, usage), per-ag
    decides where and whether.** The catalogue corrections found while writing are in
    `journal/upstream-{a,b,c}.md` and are NOT yet applied to `C_DEFECTS*.md`.
 3. Stale remote branches: approved. The 23 merged 2025 `claude/*` branches were deleted;
-   `claude/update-translation-plan-01AnEJ7MqgPxFQ2cQBbYqb1R` was kept (not merged into main: v0.6.0 perf doc).
+   `claude/update-translation-plan-01AnEJ7MqgPxFQ2cQBbYqb1R` was kept (not merged into the 2025 `main`, now
+   `attempt-2025`: v0.6.0 perf doc).
 4. Copyright line "the cudd-rust authors": approved as is.
 5. FAILURE_ANALYSIS.md: the user asked whether harness, task design, workflow, task validation and
    other aspects were causes. Revised (merge 2720c14): new §4 "Causes by dimension". Still DRAFT for
@@ -53,9 +55,11 @@ Also: VERIFICATION.md / EXPERIMENT.md / README "pending" markers resolved (merge
 
 Later on 2026-12-14: reports made readable (PRIMER.md, "In plain words"), checked against and retargeted to
 cuddorg/cudd 4.0.0 d1857bf and cuddorg/dddmp main (see `upstream_reports/README.md` "Decisions for the reviewer").
-A landing README for C CUDD users is merged (691720c). **Pending user answers:** remove the 2025 files from
-trans-v2's root; default branch (make trans-v2 default, or rename main→attempt-2025 and trans-v2→main); repo
-description/topics; drop the README sentence on upstream counts; the report decisions.
+A landing README for C CUDD users is merged (691720c). Then the user approved, and the manager did: the 2025
+files were removed from the root (they remain on `attempt-2025`) and `review.md` moved to `cudd-rs/review.md`;
+`main` was renamed to `attempt-2025` and `trans-v2` to `main` (the default branch); the README sentence on upstream
+counts was dropped until the reports are sent. **Pending user answers:** repo description/topics; the report
+decisions.
 
 ## 3. Follow-ups (not started)
 
@@ -75,7 +79,7 @@ description/topics; drop the README sentence on upstream counts; the report deci
 
 - **Roles**: a manager session orchestrates and stays responsive. Worker subagents each get a git
   worktree `/utils/trans_proj/.temp/wt/<name>` on branch `trans-v2-<name>`. One integrator agent
-  merges finished branches into `trans-v2` after re-running the gates with fresh salts, in stacked
+  merges finished branches into `main` (then `trans-v2`) after re-running the gates with fresh salts, in stacked
   trials: one merge commit per branch and one gate per stack.
 - **Shared agent brief**: `process/AGENT_BRIEF_COMMON.md` (a copy of `.temp/briefs/COMMON.md`). Every
   brief references it: gates, journals, the DISK rule, conflict avoidance, and the no-rm/kill rule.
@@ -93,7 +97,7 @@ description/topics; drop the README sentence on upstream counts; the report deci
   `SPEC_SEED`, `CUDD_STRESS_SCALE`, `META_SEED`/`META_SCALE` (keep ≤ 2), and `CUDD_FUZZ_REPORT=1`.
 - **Usage meter**: `process/usage.sh` reads `/usage` from a helper `claude` CLI in tmux session
   `cudd-usage2`, started from /home/ubuntu. Restart it if the session is gone.
-- **Push**: `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin trans-v2`.
+- **Push**: `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin main`.
   The default helper is broken, and fetch needs the same flags.
 - **Subagent IDs are session-local.** A new session can't resume old agents; start fresh ones and
   point them at their `journal/<name>.md` and branch.
@@ -107,7 +111,7 @@ description/topics; drop the README sentence on upstream counts; the report deci
   `rejected/`. `cargo clean` is allowed.
 - Scratch goes only under `/utils/trans_proj/.temp/`, never `/tmp`. Disk is tight: one target dir per
   worktree, and `cargo clean` when done.
-- Commit occasionally and push `trans-v2`; no huge commits. No PRs unless asked. Don't touch other
+- Commit occasionally and push `main`; no huge commits. No PRs unless asked. Don't touch other
   tmux sessions. Keep extra RAM use moderate.
 - Use a budget target when one is set (last week: 85–95% of the weekly budget; it ended at 64%, limited
   by integrator throughput).

@@ -1,5 +1,9 @@
 # Integrator notes (trans-v2)
 
+> Branch names: `trans-v2` in this file (a record of the 2026-12-13/14 session) is the branch now called `main` (renamed on 2026-12-14); the 2025
+> attempt's old `main` is now `attempt-2025`.
+
+
 ## Rules (from manager / user)
 - No `rm`/`kill`, and no deleting files or stopping processes at all, not even via Python. If
   needed, put a script plus a `.md` in /utils/trans_proj/.temp/review_queue/ (see its README:
@@ -7,9 +11,9 @@
   leave worktrees in place.
 - Scratch only in /utils/trans_proj/.temp/integrator/. Never edit other agents' worktrees.
   No history rewrites or force-pushes.
-- Main checkout /utils/trans_proj/cudd (branch trans-v2): only cudd-rs/MANAGER.md may be
+- Main checkout /utils/trans_proj/cudd (branch trans-v2, now `main`): only cudd-rs/MANAGER.md may be
   uncommitted. Leave it alone.
-- Push: `git -C /utils/trans_proj/cudd -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin trans-v2`
+- Push: `git -C /utils/trans_proj/cudd -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin main` (was `trans-v2` during the session)
   (fetch needs the same -c flags; the default helper is broken).
 - Merge commits: `--no-ff`, message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - If there are problems, do NOT merge; report precisely.

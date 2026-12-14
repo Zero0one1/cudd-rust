@@ -2,11 +2,12 @@
 
 This is a short account of *how* cudd-rs was built: one orchestrating Claude session (the
 "manager") delegated work to about 40 subagents over one night. What was built and how it was
-verified are covered elsewhere: `VERIFICATION.md`, `PROGRESS.md` and `../review.md` (the 2025
-attempt). Sources for this file:
+verified are covered elsewhere: `VERIFICATION.md`, `PROGRESS.md` and `review.md` (the 2025
+attempt, whose files are on branch `attempt-2025`). Sources for this file:
 - `MANAGER.md`: roster, events, usage samples and lessons;
 - the per-agent journals in `journal/` (most were back-filled by the synthesis agent);
-- the git history of `trans-v2`.
+- the git history of `trans-v2`, the branch now called `main` (renamed on 2026-12-14; below it keeps its
+  name at the time).
 
 All times are UTC, 2026-12-13/14. Where a MANAGER event label and a git commit time disagree, the
 git time is used (see "timestamp drift" below).

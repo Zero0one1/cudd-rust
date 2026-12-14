@@ -1,5 +1,8 @@
 # Port fixes on branches NOT yet merged into trans-v2 (as of 2026-12-14 02:20 UTC)
 
+> Branch names: `trans-v2` in this snapshot is the branch now called `main` (renamed on 2026-12-14); the 2025
+> attempt's old `main` is now `attempt-2025`.
+
 Check this list before writing a `core-fix:`. If your finding is here, don't fix it again.
 Reference the existing fix in your report or journal (independent rediscovery is useful evidence), and add a test only if it adds coverage.
 To see the code, use `git show <branch>:<path>` or `git log <branch>`.
