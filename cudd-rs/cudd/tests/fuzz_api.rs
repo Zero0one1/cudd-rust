@@ -401,6 +401,31 @@ impl Ctx {
     fn index_ok(&self, v: &[DdNode], k: i32) -> bool {
         v[..(k.max(0) as usize).min(v.len())].iter().all(|&x| !x.is_complement() && self.dd.is_constant(x) == 0)
     }
+    /// Whether the first `k` entries of `v` are 0-1 ADDs, as the condition
+    /// of `Cudd_addIte` must be: on another constant C's cuddAddIteRecur
+    /// takes `cuddT` of the constant (cuddAddIte.c:484, the value read as a
+    /// pointer).
+    fn zero_one_adds(&self, v: &[DdNode], k: i32) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut stack: Vec<DdNode> = v[..(k.max(0) as usize).min(v.len())].to_vec();
+        while let Some(f) = stack.pop() {
+            if f.is_complement() {
+                return false;
+            }
+            if !seen.insert(f) {
+                continue;
+            }
+            if self.dd.is_constant(f) != 0 {
+                if f != self.dd.read_one() && f != self.dd.read_zero() {
+                    return false;
+                }
+            } else {
+                stack.push(self.dd.t(f));
+                stack.push(self.dd.e(f));
+            }
+        }
+        true
+    }
     fn add_var_vec(&mut self, rng: &mut Rng, len: usize) -> Vec<DdNode> {
         (0..len)
             .map(|_| {
@@ -719,6 +744,8 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
                 c.keep(r);
             } else {
                 let av = c.add_var_vec(rng, len);
+                // Cudd_addIte(dd, vars[i], ..).
+                ub_if!(c, !c.ub && !c.zero_one_adds(&av, k));
                 let r = c.dd.add_compute_cube(&av, phase.as_deref(), k);
                 c.keep_add(r);
             }
@@ -902,6 +929,8 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
             let y = c.add_var_vec(rng, lx);
             let which = rng.below(3);
             ub_if!(c, (k > 0 && k as usize > lx) || (which == 0 && k <= 0) || (which == 2 && k < 0));
+            // (Hostile handles are ub already and are not walked.)
+            ub_if!(c, which != 1 && !c.ub && !(c.zero_one_adds(&x, k) && c.zero_one_adds(&y, k)));
             let (bx, by) = (c.var_vec(rng, lx), c.var_vec(rng, lx));
             let r = match which {
                 0 => c.dd.add_xeqy(k, &x, &y),
