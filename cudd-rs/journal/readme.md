@@ -2,7 +2,7 @@
 
 What: rewrite the root README.md (GitHub landing page) for C CUDD users, fix contradictions in
 cudd-rs/README.md. Brief: .temp/briefs/README_LANDING.md. Branch trans-v2-readme, worktree .temp/wt/readme.
-Status line (updated at the end): see the last entry.
+Status: DONE (2026-12-14 11:45 UTC). Root README rewritten (209 lines), example quick_start added, cudd-rs/README fixed.
 
 ## 2026-12-14 11:15 UTC: plan and sources
 - Read HANDOFF, EXPERIMENT, VERIFICATION (a, b, c, d, e), bench/RESULTS (PERF3), C_DEFECTS changelog,
@@ -21,3 +21,24 @@ Status line (updated at the end): see the last entry.
   - Old root README said 26 port bugs fixed + 5 pending; all 31 are merged (HANDOFF, VERIFICATION (c)).
 - Plan: quick-start example as cudd/examples/quick_start.rs (same code as in README), build+run it;
   check C-ABI build commands; then cargo clean.
+
+## 2026-12-14 11:45 UTC: done
+- Root README.md rewritten (209 lines): pitch, one-sentence link to the 2025 attempt (`../../tree/main`), why C users
+  care, quick start (code = cudd/examples/quick_start.rs, checked identical by diff), C-to-Rust table, C-ABI build/link
+  and limits, honest status, C defects, build, repo map, license, issues.
+- Checks run: `cargo run --example quick_start` (prints "majority: 5 nodes", 0.00 s debug); `cargo build -p cudd-rs
+  --examples` 0 warnings; git-dependency snippet checked with a scratch crate against a file:// clone of this repo
+  (branch trans-v2; no network); `cargo build --release -p cudd-capi` + `cc hello.c -I../src_c/cudd libcudd_capi.a -lm
+  -lpthread -ldl` runs (3 nodes, CheckZeroRef 0). `cargo clean` done; scratch cleanup queued
+  (review_queue/readme-scratch-cleanup.py).
+- cudd-rs/README.md: quick-start toml now a git dependency (was `cudd-rs = "0.1"` "once published"); quick_start row in
+  the examples table.
+- C-ABI limits taken from capi/src/manual.rs (`unsupported`: user DD_AOP/DD_MAOP, user PrioritySelect, > 8 hooks,
+  bddTransfer to the same manager, foreign MtrNode*; LdblCountMinterm x86-64 only) and lib.rs (fake DdNode pointers).
+- Added a 4.0.0 status sentence from upstream_reports/UPSTREAM_STATUS.md (123 of 146 still present, 2 fixed), cited as a
+  plain path, no link to the drafts.
+- Left out: "smaller nodes" as the reason for lower memory (old README; not found in bench/RESULTS.md); claims that
+  stale handles or double derefs panic (not established); per-severity counts (C_DEFECTS 16/47/97 vs
+  upstream_reports index 16/46/84 disagree); token/budget figures.
+- Note for the manager: cudd/Cargo.toml has `readme = "../README.md"`, so this root README becomes the crates.io page on
+  publish; its relative links (../../tree/main, cudd-rs/...) will not resolve there.
