@@ -32,3 +32,17 @@ not reported" as CD-152 onwards. Brief: `.temp/briefs/CATFIX.md`. Branch trans-v
 - Inconsistency kept: upstream README index still lists CD-029 medium and CD-044 low (its reports suggest the
   raise), so README says 15/46/85 while the catalogue now has 16 high.
 - F1: CD-152..157 all VERIFIED, 6 reproducers PASS (re-run by me: 6/6).
+
+## 2026-12-14 10:39 UTC DONE
+- (Timestamp note: the entry above headed "10:58" was written at about 10:33; the clock was misread.)
+- F2: CD-158 (install headers), 159 (DD_NON_CONSTANT not public), 160 (testdddmp 80-char names), 162 (checkSymmInfo,
+  performance only) VERIFIED; CD-161 DUPLICATE of CD-119 (missed `-f` site), CD-163 DUPLICATE of CD-132; all 6 repros
+  PASS (re-run by me). Merged into C_DEFECTS_R2.md "Round 3"; CD-119/CD-132/CD-021 cross-referenced.
+- Final totals: 160 defects = 154 VERIFIED / 2 SOURCE-ONLY (092, 120) / 4 NOT REPRODUCED (042, 111, 148, 150);
+  16 high / 47 medium / 97 low; categories 44 wrong result, 29 crash, 32 memory safety, 15 doc, 11 UB, 9 accounting,
+  11 ref leak, 4 nondeterminism, 5 other. Changelog at the top of C_DEFECTS.md; table column check clean.
+- Extra fix found by a location diff (scratch-catfix/loc.py): CD-077's dispatch is in zddReorderChildren
+  (cuddZddGroup.c:445-457). Other report-vs-catalogue location differences checked and consistent.
+- Not done: the reproducers of the six newly VERIFIED round-1/2 entries live in upstream_reports/ and were not copied
+  into c_defects/repro (several need a patched lib, --wrap=malloc or an ASan nanotrav).
+- Cleanup queued: review_queue/catfix-scratch-cleanup.py (16 MB). No cargo builds were made.
