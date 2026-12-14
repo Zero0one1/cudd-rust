@@ -1,9 +1,8 @@
 # V-stress journal (branch trans-v2-stress, worktree .temp/wt/stress)
 
-**Current status (2026-12-14 05:43 UTC, stress2):** the salt-87001 G5 dump mismatch is diagnosed (the dump filter
-could not handle a dump whose root level isn't printed under linear sifting; C and the port print
-the same dump) and fixed in the harness (`norm_dot`). Gates are running; then commit, report and
-`cargo clean`.
+**Current status (2026-12-14 05:49 UTC, stress2 done):** the salt-87001 failure is diagnosed (the G5 dot filter
+could not handle a missing root level under linear sifting; not a port bug) and fixed in the
+harness. Gates pass. Reported; `cargo clean` done. Nothing pushed.
 
 Resume notes:
 - Triage tools are in `.temp/scratch-stress/`: the instrumented C library `cinstr/`, logs, and
@@ -260,3 +259,7 @@ ZDD regimes (9a2661f):
   - Regression test: `stress_autodyn::norm_dot_root_level_not_printed`.
 - The runner now passes all 600 steps. runners_linear_anneal_genetic passes at 87001, 0, 87003
   and 87004.
+- Gates (2026-12-14 05:49 UTC):
+  - Workspace builds with 0 warnings; rustdoc has 0 warnings.
+  - `cargo test --release -p difftest`: 174 passed, 0 failed.
+  - stress_autodyn at salts 87001, 87002 and 88001: 39 passed, 0 failed.
