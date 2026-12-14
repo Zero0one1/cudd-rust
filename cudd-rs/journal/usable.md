@@ -22,3 +22,10 @@ Findings so far:
 - compose(v=99) -> Err(Unexpected) (C returns NULL without error code). indices_to_cube(&[99]) silently creates 92 vars.
 - No obj iterator over ZDD paths / BDD cubes: must drop to mgr.manager().zdd_first_path + is_gen_empty()==0.
 Next: promote examples, doc fixes, USABILITY.md.
+
+## 2026-12-14 03:53 UTC
+Committed: doc fixes (e1a733a + indices_to_cube), 3 examples (usable_mutex_reach, usable_exact_cover,
+usable_node_limit; debug run 0.2/0.3/1.4 s), README example rows. Handler is NOT called for TooManyNodes
+(C++ checkReturnValue breaks), so the crate doc claim was wrong: fixed. USABILITY.md written (22 findings,
+top 10). Not promoted: queens/ADD/dddmp programs (duplicate n_queens, add_matrix, dddmp_roundtrip).
+Gates running (build --all-targets, doc --workspace, test --workspace with CUDD_C_PREFIX).
