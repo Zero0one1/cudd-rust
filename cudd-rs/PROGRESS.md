@@ -667,6 +667,26 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
     salt 87001 only (salts 0, 87003 and 87004 pass). Linear storm seed 1188962419, g5, step 421,
     NewVar: the filtered dump differs, and the failure is reproducible rather than C
     address-dependent. It reproduces identically on 3f614f3, before stack 3.
+- 2026-12-14 stack 4 MERGED: appdiff 1f2cf5c and stress2 275c0eb, one merge commit each, on
+  49bcd01.
+  - appdiff core-fix 4106efc matches C. cuddExport.c:405/439 (DumpDot) and :783 (DDcal) print
+    the index when `inames[i] == NULL`; DDcal's node lines pass NULL to `%s`, which prints
+    `(null)`. The only conflict was the PROGRESS union.
+  - Gate (with stress2 at 214deff):
+    - build 0, rustdoc 0. verify at salt 88002: difftest 300/300, 200/200, g3 200/200, g4a/g4b,
+      fingerprint identical.
+    - Workspace at salt 88001: 559 passed, 1 failed (below).
+    - capi run_diff 8/8 identical; run_valgrind.sh 8/8 clean. nanotrav golden 13/13; stage1
+      486/486.
+    - stress_limits at 86002 and 88003: 7/7. dump_null_names_appdiff and window_conv_appdiff at
+      88004: pass.
+  - stress2 275c0eb (adds b342f1f, ops_g5 norm_dot): build 0. Release difftest at salt 0
+    passes. stress_autodyn at 87001 (the earlier failure) and 88005: 13/13.
+  - Pre-existing, not from this stack:
+    - meta_c_classify `countminterm_bdd_pollutes_constants` at salt 88002 (C 0 = Rust 0 hits;
+      the test required > 0). Fixed by meta2.
+    - nanotrav c_defects_r2_f3 parallel race on a shared cnt_2.blif, failing about 2 in 5 runs.
+      Fixed by defects3.
 
 ## Work packages
 
