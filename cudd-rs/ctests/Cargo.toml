@@ -7,4 +7,4 @@ version.workspace = true
 publish = false
 
 [dependencies]
-cudd = { path = "../cudd" }
+cudd = { package = "cudd-rs", path = "../cudd" }

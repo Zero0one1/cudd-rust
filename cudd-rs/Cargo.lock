@@ -6,42 +6,42 @@ version = 4
 name = "ctests"
 version = "0.1.0"
 dependencies = [
- "cudd",
-]
-
-[[package]]
-name = "cudd"
-version = "0.1.0"
-dependencies = [
- "cudd",
+ "cudd-rs",
 ]
 
 [[package]]
 name = "cudd-bench"
 version = "0.1.0"
 dependencies = [
- "cudd",
+ "cudd-rs",
 ]
 
 [[package]]
 name = "cudd-capi"
 version = "0.1.0"
 dependencies = [
- "cudd",
+ "cudd-rs",
+]
+
+[[package]]
+name = "cudd-rs"
+version = "0.1.0"
+dependencies = [
+ "cudd-rs",
 ]
 
 [[package]]
 name = "difftest"
 version = "0.1.0"
 dependencies = [
- "cudd",
+ "cudd-rs",
 ]
 
 [[package]]
 name = "nanotrav"
 version = "0.1.0"
 dependencies = [
- "cudd",
+ "cudd-rs",
 ]
 
 [[package]]
@@ -52,7 +52,7 @@ version = "0.1.0"
 name = "spec-vs-c"
 version = "0.1.0"
 dependencies = [
- "cudd",
+ "cudd-rs",
  "spec",
 ]
 
@@ -60,5 +60,5 @@ dependencies = [
 name = "support-difftest"
 version = "0.1.0"
 dependencies = [
- "cudd",
+ "cudd-rs",
 ]

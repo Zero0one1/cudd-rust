@@ -61,7 +61,7 @@ parallel by different agents, each in its own git worktree.
 - `cargo doc --workspace --no-deps` with zero warnings. Don't link to private items from public docs.
 - Difftest harnesses: never compare address-dependent C counters strictly. Use the shared `check_counters_soft`
   rule (difftest/src/lib.rs; the live measure is CheckZeroRef). Results, DagSize and DebugCheck stay strict.
-- Use `CARGO_BUILD_JOBS=4` (RAM is shared by about 10 agents). Prefer `cargo test -p cudd --test <name>`
+- Use `CARGO_BUILD_JOBS=4` (RAM is shared by about 10 agents). Prefer `cargo test -p cudd-rs --test <name>`
   over full rebuilds.
 - NEVER delete files or stop processes yourself, not even with a script: no `rm`, no `kill`,
   no `git worktree remove`, no `git clean`. If deletion is truly needed, write a Python script to

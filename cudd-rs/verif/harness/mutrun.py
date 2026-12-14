@@ -39,7 +39,7 @@ def limits():
 def build(root, env):
     t0 = time.time()
     p = subprocess.run(
-        ["timeout", "900", "cargo", "test", "--profile", "mut", "-p", "cudd", "-p", "difftest",
+        ["timeout", "900", "cargo", "test", "--profile", "mut", "-p", "cudd-rs", "-p", "difftest",
          "--no-run", "--message-format=json"],
         cwd=root, capture_output=True, text=True, env=env,
     )

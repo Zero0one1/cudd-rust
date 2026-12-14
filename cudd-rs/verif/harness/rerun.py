@@ -74,7 +74,7 @@ def relocate(old, new, m):
 
 def build(root, env):
     p = subprocess.run(
-        ["timeout", "900", "cargo", "test", "--profile", "mut", "-p", "cudd", "-p", "difftest",
+        ["timeout", "900", "cargo", "test", "--profile", "mut", "-p", "cudd-rs", "-p", "difftest",
          "--no-run", "--message-format=json"],
         cwd=root, capture_output=True, text=True, env=env,
     )

@@ -9,7 +9,7 @@ version = "0.1.0"
 publish = false
 
 [dependencies]
-cudd = { path = "../cudd" }
+cudd = { package = "cudd-rs", path = "../cudd" }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

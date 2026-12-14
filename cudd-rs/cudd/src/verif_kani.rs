@@ -4,7 +4,7 @@
 //! builds are unaffected. Run one harness at a time, e.g.
 //!
 //! ```text
-//! cargo kani -p cudd --harness verif_kani::handles::not_involution
+//! cargo kani -p cudd-rs --harness verif_kani::handles::not_involution
 //! ```
 //!
 //! See `../../verif/REPORT.md` for bounds, results and timings.

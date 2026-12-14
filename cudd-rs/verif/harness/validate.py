@@ -14,7 +14,7 @@ for mid in sys.argv[2:]:
     assert open(path).read() == orig
     try:
         open(path, "w").write(orig[: m["start"]] + m["repl"] + orig[m["end"]:])
-        args = ["timeout", "900", "cargo", "test", "--profile", "mut", "-p", "cudd"]
+        args = ["timeout", "900", "cargo", "test", "--profile", "mut", "-p", "cudd-rs"]
         for t in tests:
             args += ["--test", t]
         p = subprocess.run(args + ["--", "-q"], cwd=root, capture_output=True, text=True,

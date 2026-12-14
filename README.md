@@ -70,7 +70,7 @@ experiment has two goals:
 ```sh
 cd cudd-rs
 cargo build --workspace            # Rust 1.85+
-cargo test -p cudd                 # library tests, about 1.5 minutes after compiling
+cargo test -p cudd-rs              # library tests, about 1.5 minutes after compiling
 cargo test --workspace             # everything; the differential tests need the C library, see PROGRESS.md
 ```
 

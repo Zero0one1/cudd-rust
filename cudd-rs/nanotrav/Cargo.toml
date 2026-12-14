@@ -10,4 +10,4 @@ name = "nanotrav"
 path = "src/main.rs"
 
 [dependencies]
-cudd = { path = "../cudd" }
+cudd = { package = "cudd-rs", path = "../cudd" }
