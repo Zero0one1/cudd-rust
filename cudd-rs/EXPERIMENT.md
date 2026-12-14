@@ -98,6 +98,8 @@ git time is used (see "timestamp drift" below).
 | 03:56 | review2 (adversarial claim check) and perf3 launched; trans-v2 at 5ca2355 |
 | 04:10 | review2 and auditc2 done (auditc2: 0 port bugs; missed the hook walk); synth update round |
 | ~04:20 | panic done after its hold (74c0ec6: 2 more port fixes, all fuzzers clean at fresh salts) |
+| 04:42-04:55 | usable round 2 (obj API fixes), perf3 (Rust/C 0.92 over 52, no regression) and meta (about 450k law checks, no port bug) done; mut2, sweep and appdiff still running |
+| ~04:50 onwards | the integrator merges the late stack: audit, audit2, auditr and the first synth and deduct rounds by 04:56, the rest pending |
 
 ## Agents and tokens
 
