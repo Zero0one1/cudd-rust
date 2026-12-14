@@ -338,5 +338,54 @@ int main(void)
         Cudd_RecursiveDeref(dd, f);
     }
     quit(dd);
+
+    /* Cudd_SolveEqn under automatic reordering: cuddSolveEqnRecur fails after
+     * a reordering without releasing the solutions G[j] (j > i) that deeper
+     * calls stored, and the retry overwrites them (C defect). The leaked
+     * count must be the same in C and in the port. */
+    dd = Cudd_Init(12, 0, 256, 1 << 10, 0);
+    {
+        DdNode *x[12], *G[6], *F, *Y, *c, *t;
+        int *yIndex, k;
+        unsigned long long s = 6;
+        for (i = 0; i < 12; i++) x[i] = Cudd_bddIthVar(dd, i);
+        Cudd_AutodynEnable(dd, CUDD_REORDER_SIFT);
+        for (k = 0; k < 60; k++) {
+            Cudd_SetNextReordering(dd, 1);
+            F = Cudd_ReadOne(dd);
+            Cudd_Ref(F);
+            for (i = 0; i < 8; i++) {
+                DdNode *a, *b;
+                s = s * 6364136223846793005ULL + 1442695040888963407ULL;
+                a = Cudd_bddXor(dd, x[(s >> 33) % 12], x[(s >> 40) % 12]);
+                Cudd_Ref(a);
+                b = (s >> 60) & 1 ? Cudd_bddOr(dd, F, a) : Cudd_bddAnd(dd, F, Cudd_Not(a));
+                Cudd_Ref(b);
+                Cudd_RecursiveDeref(dd, a);
+                Cudd_RecursiveDeref(dd, F);
+                F = b;
+            }
+            Y = Cudd_ReadOne(dd);
+            Cudd_Ref(Y);
+            for (i = 6; i < 12; i++) {
+                t = Cudd_bddAnd(dd, Y, x[i]);
+                Cudd_Ref(t);
+                Cudd_RecursiveDeref(dd, Y);
+                Y = t;
+            }
+            c = Cudd_SolveEqn(dd, F, Y, G, &yIndex, 6);
+            CHECK(c != NULL);
+            Cudd_Ref(c);
+            Cudd_RecursiveDeref(dd, c);
+            for (i = 0; i < 6; i++) Cudd_RecursiveDeref(dd, G[i]);
+            free(yIndex);
+            Cudd_RecursiveDeref(dd, Y);
+            Cudd_RecursiveDeref(dd, F);
+        }
+        Cudd_AutodynDisable(dd);
+        printf("SolveEqn under reordering: reorderings=%d leaked (CheckZeroRef)=%d\n",
+               Cudd_ReadReorderings(dd), Cudd_CheckZeroRef(dd));
+    }
+    Cudd_Quit(dd);
     return 0;
 }

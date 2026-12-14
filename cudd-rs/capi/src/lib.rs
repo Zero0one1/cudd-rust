@@ -38,6 +38,20 @@
 //! * C hooks and the timeout handler are called with the manager pointer while
 //!   the Rust caller holds `&mut DdManager`; a C callback that calls back into
 //!   this library re-borrows the manager, as C code does with its pointer.
+//!   That pointer is derived from the caller's `&mut DdManager` ([`ffi::mgr_ptr`]),
+//!   so the re-borrow is a child of it, except that the `CMgr` fields
+//!   outside `dd` (slot, `FILE *`s) are reached by an offset outside the
+//!   reference's range (a container-of pattern that Stacked Borrows rejects;
+//!   no live reference covers those bytes, so no compiler assumption is
+//!   broken). AUDIT6: a C *termination callback* gets no manager pointer, so
+//!   if it calls into this library it must use a saved `DdManager *` (the
+//!   root pointer) while the running operation holds a protected
+//!   `&mut DdManager`: formally an aliasing violation (undefined behaviour in
+//!   Rust's model), harmless in practice only because the operation reads
+//!   nothing it cached across the callback. Re-registering or unregistering
+//!   the termination callback from inside it also drops the boxed closure
+//!   while it runs. Termination callbacks should only read their own state
+//!   (`t_audit6.c` exercises the re-entrant case, which works on x86-64).
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod ffi;
