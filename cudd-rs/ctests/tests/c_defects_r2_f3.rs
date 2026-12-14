@@ -12,7 +12,7 @@ fn testcudd() -> &'static Path {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("c_defects_r2_f3");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ctests_c_defects_r2_f3");
     std::fs::create_dir_all(&dir).unwrap();
     dir.join(name)
 }

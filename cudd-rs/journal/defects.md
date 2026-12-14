@@ -59,3 +59,12 @@ Up to: report sent to the manager (05:45 UTC deadline).
   nanotrav/test-program reproducers. A candidate's evidence "C and port agree" still needs a C run: three claims
   (CD-124a, CD-130 hang, CD-140 UAF) changed on re-verification.
 
+
+## 2026-12-14 05:56 UTC — round-2 test race fix (branch trans-v2-defects3)
+
+- nanotrav/tests/c_defects_r2_f3.rs: bellman, empty_sink and options_file wrote cnt_2.blif into one shared
+  CARGO_TARGET_TMPDIR directory in parallel, so a nanotrav could read a file another test had just truncated
+  (bellman failed ~2 in 5 runs). Each test now has its own subdirectory (nanotrav_c_defects_r2_f3/<test>);
+  ctests' scratch dir renamed ctests_c_defects_r2_f3 (CARGO_TARGET_TMPDIR is workspace-wide). cudd r2 tests
+  write no files. Verified: 10 parallel runs of the nanotrav test, 10/10 green; ctests 3/3.
+- Lesson: tests that share CARGO_TARGET_TMPDIR need per-test file names.
