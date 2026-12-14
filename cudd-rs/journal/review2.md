@@ -20,3 +20,12 @@ bench/RESULTS.md, cudd/src/lib.rs. Output: cudd-rs/CLAIMS_REVIEW.md + doc-only c
   RESULTS headline 0.91/28 stale (0.93/52); "results and counters equal" false for image:40:gc;
   C_DEFECTS 111 vs 112 reproducers; spec3 tests marked unmerged but merged; cuddLCache/cuddRead
   listed under wrong packages. VERIFICATION.md review running in a fork.
+
+## 2026-12-14 04:09 UTC done
+- VERIFICATION.md reviewed (fork): soft rule is NOT shared by every difftest (only g1b, g5,
+  minus_termination_g3; g3-odd/g1a-ADD-restrict/g4a use keys-dead; core/g1a/g2/g4b/g6 strict);
+  Kani C=Rust is 10 bounded harnesses, not 12 "for all inputs"; spec/defects/P-14 merged; spec numbers
+  433/127,997 quoted from REPORT total row, but its category rows sum to 432/127,357/Rust 55 (disputed).
+- Commits: VERIFICATION.md (f1d0c87), README follow-ups (4cb84bc + g1a precision), CLAIMS_REVIEW.md (6fe5f61).
+- 70 claim rows: SUPPORTED 23, OVERCLAIM 24, STALE 16, WRONG 6, UNSUPPORTED 1. All links resolve.
+- cargo clean done. Nothing pushed.
