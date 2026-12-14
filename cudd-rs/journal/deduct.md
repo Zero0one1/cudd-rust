@@ -1,6 +1,6 @@
 # Journal: V-deduct (deductive verification feasibility study)
 
-**Now:** all targets are proved (172 VCs, 0 errors, about 5 s). The Kani ApaIntDivision exactness harness (D <= 2^21) is running. Then the PROGRESS row and the final report. REPORT.md goes back to the manager as text, because the harness blocks subagent report files.
+**Now:** all targets plus the unique-table walk are proved (183 VCs, 0 errors). Waiting on the Kani ApaIntDivision exactness harness (D <= 2^21; CBMC has run 8+ min, at 80 MB). Then the PROGRESS row and the final report. REPORT.md goes back to the manager as text, because the harness blocks subagent report files.
 
 Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:41 from the session log and commit times.
 
@@ -68,3 +68,19 @@ Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:
 - apa_power_of_two: `val = 2^power` or 0, via `bpow(k) = pow2(32k)` and vstd shl lemmas. It needs `power >= 0`; a negative power is an out-of-bounds write in C and a panic in Rust.
 - ApaIntDivision: paper proof of exactness for divisor <= 2^21. The Kani step harness avoids divider circuits by checking `q*D + r == partial`. The known counterexample harness: SUCCESSFUL in 0.2 s.
 - check_sync: 61 items, selftest 2435/2435 mutations detected.
+
+## 2026-12-14 02:03 UTC: unique-table insertion point (cuddUniqueInter loops) proved
+- `find_insertion_point` (table.rs) is copied onto a reduced `DdManager { nodes, subtables.nodelist }`. The collision list is a ghost `Seq` taken from `exists` in the precondition (`the_chain = choose ...`), so the exec signature is unchanged.
+- Proved:
+  - termination: the NULL-T sentinel stops loop 1, and t != NULL stops loop 2;
+  - previous/looking are adjacent in the chain (previous is None at the head);
+  - every skipped node is lexicographically greater than (t,e);
+  - in a sorted chain, looking <= (t,e), so inserting between previous and looking keeps the chain sorted;
+  - in a sorted chain where (t,e) is present, looking is that node (canonicity of the lookup);
+  - lemma: the chain is unique, since `next` is a function.
+- Obstacles:
+  - Verus gives `#[derive(PartialOrd)]` no semantics. The copy states DdNode's Eq/Ord as verified manual impls with `PartialEqSpecImpl`/`PartialOrdSpecImpl` (equal to the derive for a one-field u32 struct; trusted only in that sense).
+  - `bits()` needed `open(crate)` visibility.
+  - One rlimit blow-up, fixed by naming the predicates (`at_k`, `present`).
+- Spec correction found by the prover: "looking <= (t,e)" is false for unsorted chains. Loop 2 can stop on a node with a larger T. So that clause now holds only under sortedness.
+- check_sync: 63 items, 2593/2593 mutations detected.
