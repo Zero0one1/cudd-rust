@@ -80,6 +80,9 @@ pub trait Dd: Sized {
     /// Value of an ADD at a variable assignment.
     fn add_value(&mut self, f: Self::N, inputs: &[i32]) -> f64;
     fn add_permute(&mut self, f: Self::N, perm: &[i32]) -> Option<Self::N>;
+    /// `Cudd_SolveEqn(f, y, G, &yIndex, n)`: the referenced consistency
+    /// condition and the solution components (referenced by CUDD), or None.
+    fn solve_eqn(&mut self, f: Self::N, y: Self::N, n: usize) -> Option<(Self::N, Vec<Self::N>)>;
 
     fn err(&mut self) -> i32;
     fn clear_err(&mut self);
@@ -306,6 +309,16 @@ impl Dd for CDd {
     fn add_permute(&mut self, f: CN, perm: &[i32]) -> Option<CN> {
         let mut p = perm.to_vec();
         cres!(cffi::Cudd_addPermute(self.dd, f, p.as_mut_ptr()))
+    }
+    fn solve_eqn(&mut self, f: CN, y: CN, n: usize) -> Option<(CN, Vec<CN>)> {
+        let mut g = vec![std::ptr::null_mut(); n];
+        let mut yi: *mut c_int = std::ptr::null_mut();
+        let r = cres!(cffi::Cudd_SolveEqn(self.dd, f, y, g.as_mut_ptr(), &mut yi, n as c_int));
+        if !yi.is_null() {
+            // SAFETY: allocated by Cudd_SolveEqn with malloc.
+            unsafe { cffi::free(yi as *mut c_void) };
+        }
+        r.map(|r| (r, g))
     }
 
     fn err(&mut self) -> i32 {
@@ -633,6 +646,12 @@ impl Dd for RDd {
     }
     fn add_permute(&mut self, f: DdNode, perm: &[i32]) -> Option<DdNode> {
         rres!(self, self.dd.add_permute(f, perm))
+    }
+    fn solve_eqn(&mut self, f: DdNode, y: DdNode, n: usize) -> Option<(DdNode, Vec<DdNode>)> {
+        // Initial contents are overwritten (as in the G1b harness).
+        let mut g = vec![f; n];
+        let (r, _) = self.dd.solve_eqn(f, y, &mut g, n as i32);
+        rres!(self, r).map(|r| (r, g))
     }
 
     fn err(&mut self) -> i32 {

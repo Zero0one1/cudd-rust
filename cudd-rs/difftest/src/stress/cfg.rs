@@ -33,7 +33,11 @@ pub struct StressCfg {
     pub max_cache_hard: Option<u32>,
     /// Register logging hooks of all four kinds.
     pub hooks: bool,
-    /// The pre-GC hook returns 0 on every k-th call (0: never).
+    /// The pre-GC hook returns 0 on every k-th call (0: never), except
+    /// between a pre-reordering and a post-reordering hook call: C ignores a
+    /// failed GC in `ddReorderPreprocess` (cuddReorder.c:1783) and then
+    /// reorders with dead nodes in the tables, which corrupts the dead
+    /// counts (C bug, `stress_hooks.rs` `c_bug_gc_veto_inside_reordering`).
     pub veto_gc_every: u32,
     /// The pre-reordering hook returns 0 on every k-th call (0: never).
     pub veto_reorder_every: u32,
@@ -84,6 +88,8 @@ struct State {
     gc_calls_r: u32,
     reord_calls_c: u32,
     reord_calls_r: u32,
+    in_reorder_c: bool,
+    in_reorder_r: bool,
 }
 
 thread_local! {
@@ -164,7 +170,7 @@ unsafe extern "C" fn c_pre_gc(dd: *mut ffi::DdManager, s: *const c_char, data: *
         let mut st = st.borrow_mut();
         st.gc_calls_c += 1;
         let k = st.cfg.as_ref().map_or(0, |c| c.veto_gc_every);
-        let veto = k != 0 && st.gc_calls_c % k == 0;
+        let veto = k != 0 && st.gc_calls_c % k == 0 && !st.in_reorder_c;
         if veto {
             st.rep.log_c.push("veto GC".to_string());
         }
@@ -187,6 +193,7 @@ unsafe extern "C" fn c_pre_reord(dd: *mut ffi::DdManager, s: *const c_char, data
         if veto {
             st.rep.log_c.push("veto reordering".to_string());
         }
+        st.in_reorder_c = !veto;
         (!veto) as c_int
     })
 }
@@ -194,6 +201,7 @@ unsafe extern "C" fn c_pre_reord(dd: *mut ffi::DdManager, s: *const c_char, data
 unsafe extern "C" fn c_post_reord(dd: *mut ffi::DdManager, s: *const c_char, _data: *mut c_void) -> c_int {
     // The data argument is the start time of the reordering: not comparable.
     c_log(dd, "postReord", s, None);
+    STATE.with(|st| st.borrow_mut().in_reorder_c = false);
     let storm = cfg().and_then(|c| c.storm);
     if let Some(d) = storm {
         // SAFETY: plain C calls.
@@ -277,7 +285,7 @@ fn r_pre_gc(dd: &mut DdManager, s: &str, data: usize) -> i32 {
         let mut st = st.borrow_mut();
         st.gc_calls_r += 1;
         let k = st.cfg.as_ref().map_or(0, |c| c.veto_gc_every);
-        let veto = k != 0 && st.gc_calls_r % k == 0;
+        let veto = k != 0 && st.gc_calls_r % k == 0 && !st.in_reorder_r;
         if veto {
             st.rep.log_r.push("veto GC".to_string());
         }
@@ -300,12 +308,14 @@ fn r_pre_reord(dd: &mut DdManager, s: &str, data: usize) -> i32 {
         if veto {
             st.rep.log_r.push("veto reordering".to_string());
         }
+        st.in_reorder_r = !veto;
         (!veto) as i32
     })
 }
 
 fn r_post_reord(dd: &mut DdManager, s: &str, _data: usize) -> i32 {
     r_log(dd, "postReord", s, None);
+    STATE.with(|st| st.borrow_mut().in_reorder_r = false);
     if let Some(d) = cfg().and_then(|c| c.storm) {
         let k = dd.read_keys();
         dd.set_next_reordering(k + d);

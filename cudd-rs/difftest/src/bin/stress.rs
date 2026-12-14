@@ -63,6 +63,13 @@ fn main() {
                 skip_ops: skip,
                 ..Default::default()
             };
+            // STRESS_VETO=<gc every>:<reordering every>.
+            let mut sc = sc;
+            if let Ok(v) = std::env::var("STRESS_VETO") {
+                let mut it = v.split(':').map(|x| x.parse::<u32>().unwrap_or(0));
+                sc.veto_gc_every = it.next().unwrap_or(0);
+                sc.veto_reorder_every = it.next().unwrap_or(0);
+            }
             let mut cfg = difftest::RunConfig::new(seed, steps);
             cfg.max_vars = 12;
             cfg.verbose = verbose;

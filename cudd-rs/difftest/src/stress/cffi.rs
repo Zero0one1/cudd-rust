@@ -30,6 +30,23 @@ extern "C" {
     pub fn Cudd_DebugCheck(dd: *mut DdManager) -> c_int;
     pub fn Cudd_AddHook(dd: *mut DdManager, f: DdHfp, where_: c_int) -> c_int;
     pub fn Cudd_RemoveHook(dd: *mut DdManager, f: DdHfp, where_: c_int) -> c_int;
+    pub fn Cudd_SolveEqn(
+        dd: *mut DdManager,
+        f: *mut DdNode,
+        y: *mut DdNode,
+        g: *mut *mut DdNode,
+        y_index: *mut *mut c_int,
+        n: c_int,
+    ) -> *mut DdNode;
+    pub fn free(p: *mut c_void);
+    pub fn Cudd_addResidue(dd: *mut DdManager, n: c_int, m: c_int, options: c_int, top: c_int) -> *mut DdNode;
+    pub fn Cudd_IsInHook(dd: *mut DdManager, f: DdHfp, where_: c_int) -> c_int;
+    pub fn Cudd_zddReduceHeap(dd: *mut DdManager, heuristic: c_int, minsize: c_int) -> c_int;
+    pub fn Cudd_zddIthVar(dd: *mut DdManager, i: c_int) -> *mut DdNode;
+    pub fn Cudd_zddUnion(dd: *mut DdManager, p: *mut DdNode, q: *mut DdNode) -> *mut DdNode;
+    pub fn Cudd_RecursiveDerefZdd(dd: *mut DdManager, n: *mut DdNode);
+    pub fn Cudd_ReadZddSize(dd: *mut DdManager) -> c_int;
+    pub fn Cudd_ReadPermZdd(dd: *mut DdManager, i: c_int) -> c_int;
     pub fn Cudd_SetTimeLimit(dd: *mut DdManager, tl: c_ulong) -> c_ulong;
     pub fn Cudd_UnsetTimeLimit(dd: *mut DdManager);
     pub fn Cudd_ResetStartTime(dd: *mut DdManager);
