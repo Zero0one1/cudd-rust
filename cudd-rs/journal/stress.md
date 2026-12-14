@@ -1,10 +1,9 @@
 # V-stress journal (branch trans-v2-stress, worktree .temp/wt/stress)
 
-**Current status (2026-12-14 01:41 UTC):** all six regimes are done and committed. Gates pass:
-the workspace builds with 0 warnings, `cargo test --workspace` is 300 passed / 0 failed in debug,
-and the stress tests take about 12 s of test time in debug. PROGRESS.md entries are written but
-not committed yet. Next: commit PROGRESS.md, the debug-build test fixes and this journal, then
-send the final report to the manager. Nothing pushed.
+**Current status (2026-12-14 01:59 UTC, round 2 done):** trans-v2 merged; ZDD regimes committed
+(9a2661f). Gates pass: workspace 0 warnings (debug and release), `cargo test --workspace` 383
+passed / 0 failed in debug, difftest release 97/0 at the default salt and 97/0 at salt 424242.
+PROGRESS + journal committed. Report sent. Nothing pushed.
 
 Resume notes:
 - Triage tools are in `.temp/scratch-stress/`: the instrumented C library `cinstr/`, logs, and
@@ -104,3 +103,41 @@ All committed (last: 077dcd4 PROGRESS). Final report sent to the manager. Nothin
 ## 2026-12-14 01:42 UTC — round 2 started
 
 Coordinator: merge trans-v2 (G4b ZDD reordering, perf2, gaps...), extend run_hooks to the real ZDD reordering code, add ZDD regimes (autodyn inside ZDD ops, hooks/veto in ZDD reordering, ZDD under memory pressure; 10 salts), gates. Time box ~1.5 h.
+
+## 2026-12-14 01:58 UTC — round 2: merge, ZDD regimes
+
+Merge:
+- trans-v2 moved during the merge (gaps landed), so merged twice (3e78ad9, then cd6ac49). PROGRESS
+  union checked: 0 trans-v2 lines missing; the stale X-capi row of our base replaced by theirs.
+- Post-merge fixes (2f3ba2a): Counters gained `memory_in_use_wo_cache` (stress/dd.rs);
+  `c_bug_add_minus_negate_reordering` now asserts C corrupted / Rust clean, because G3's core-fix
+  93c7030 makes the port treat the failed negation as a failure. Release and debug pass.
+- run_hooks vs C: C calls hooks only in cuddGarbageCollect, Cudd_ReduceHeap and
+  Cudd_zddReduceHeap (cuddZddReord.c:160 pre, :228 post); cuddZddSymm/Lin/Group call none.
+  G4b's zdd_reduce_heap already calls run_hooks for both, in the same place as C. Nothing to add.
+
+ZDD regimes (9a2661f):
+- `stress_zdd.rs` drives the G4a lockstep runner under `stress::cfg` (additive lines in
+  ops_g4a.rs: init_c/init_r, skip_named, before_quit). New cfg fields: `autodyn_zdd` and
+  `zdd_extra_vars`. Hook log lines get ` z<zddReadNodeCount>`; ZDD post-reordering lines log permZ.
+- Dead end: the first run had 0 ZDD reorderings. G4a's shapes have 2-8 ZDD variables and the
+  families stay under ~20 nodes, below `next` (10-40) or below minsize 10. Fix: thresholds 10-19,
+  storm +1..6, 600 steps, `zdd_extra_vars` 2-8 (shape() adds them). Now 2-9 reorderings per run,
+  about 120 per method at scale 10.
+- Skipped under ZDD autodyn, as in G4b's run_reorder: IthVar (stale lower), the cover ops, the
+  port ops.
+- stress_hooks fuzz: event 3 now builds ZDD unions (zpool); zdd_reduce_heap picks one of
+  Sift/SymmSift/Linear/Random; state includes the ZDD node count and permZ; it asserts reordered
+  ZDD orders occur (4466 events at scale 1).
+- Results: stress_zdd + stress_hooks clean at salts 0-7, 77, 9001. stress_zdd at scale 10, salts
+  0 and 9001: about 1000 ZDD reorderings inside operations, about 390 under veto (with about 410
+  vetoes), 160 memory-pressure runs. Debug build passes too. No divergence, no new C defect.
+- Lesson: check that a regime actually triggers (count the events and assert > 0) before running
+  salts. Small harness shapes can make autodyn silently no-op.
+
+## 2026-12-14 01:59 UTC — round 2 gates
+
+- `cargo build --workspace --all-targets` (debug and release): 0 warnings.
+- `cargo test --workspace` (debug): 383 passed, 0 failed.
+- `cargo test --release -p difftest`: 97 passed / 0 failed at the default salt, and 97 / 0 at
+  `CUDD_DIFFTEST_SALT=424242`. Logs are in `.temp/scratch-stress/r2-*.log`.

@@ -1372,6 +1372,9 @@ it:
   reordering there leaves an orphan node whose reclaim underflows the dead counter (C: DebugCheck
   failure, later abort or wrong ADD values; port: same, a debug build panics in `cudd_reclaim`,
   refs.rs). `stress_autodyn::c_bug_add_minus_negate_reordering`.
+  Since the merge of trans-v2 (G3 core-fix `93c7030`: a failed negation after a reordering is
+  treated as a failure) the port stays clean on that reproducer (DebugCheck 0, values right, same
+  keys as C); the test now asserts C corrupted, Rust clean.
 - `cuddAddPermuteRecur` leaks T and E when the projection function cannot be created
   (cuddCompose.c:1077). `stress_autodyn::c_bug_add_permute_leaks_on_reordering`.
 - `cuddAddNonSimComposeRecur` calls `Cudd_addIthVar` inside the recursion (cuddCompose.c:1494),
@@ -1449,6 +1452,20 @@ growing early and GCs run: adder-bad:18 2 GCs, mult:11 4 GCs on both sides):
   2-digit dividends the quotient digit can round up to 2^32 and wrap to 0
   (`0xfffffffe_ffffffff / 0xffffffff` gives q = 0, r = 0 in C and Rust); found by the Kani
   harness `apa_int_division_exact`. Not called inside CUDD (only by `Cudd_ApaCompareRatios`).
+- V-stress round 2 (ZDD reordering, after G4b): `difftest/tests/stress_zdd.rs` runs the G4a ZDD
+  lockstep runner under the stress configuration (additive lines in `ops_g4a.rs`:
+  `stress::cfg` init/skip/quit hooks, `zdd_extra_vars` adds 2-8 BDD variables to the random
+  shape): automatic ZDD reordering inside ZDD operations for all 8 `cuddZddTreeSifting` methods
+  with storms (re-armed at node count + 1..6), vetoing GC/reordering hooks, and `Cudd_SetMaxLive`
+  limits 40-400 with and without ZDD autodyn; hook logs (keys, dead, ZDD node count, permZ) and
+  final checks equal C. Skipped under ZDD autodyn, as in G4b: `Cudd_zddIthVar` (stale `lower`),
+  the cover operations and the port functions (order preconditions). `stress_hooks` fuzz now
+  builds ZDDs (unions) and runs ZDD reorderings with 4 methods, comparing permZ and the ZDD node
+  count. No new divergence and no new C defect; salts 0-7, 77, 9001 (stress_zdd, stress_hooks),
+  scale 10 at salts 0 and 9001 (about 1000 ZDD reorderings in operations and 390 under veto per
+  run). `run_hooks` (core-fix `e56faad`) already covers ZDD reordering: C calls hooks only in
+  `Cudd_zddReduceHeap` (cuddZddReord.c:160/:228; cuddZddSymm/Lin/Group call none), and G4b's
+  `zdd_reduce_heap` uses `run_hooks` for both.
 
 ## Design issues
 
@@ -1906,6 +1923,12 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   16 of 20 and 20-50% less peak RSS). Shared files touched additively: `difftest/src/lib.rs`,
   `ops_g1a.rs`, `ops_g1b.rs` (AddXeqy harness fix), `ops_g3.rs`, `ops_g5.rs` (skip hooks for the
   stress configuration).
+- 2026-12-14 (V-stress round 2, branch `trans-v2-stress`, not pushed): trans-v2 (G4b, perf2,
+  gaps) merged in; ZDD reordering regimes `difftest/tests/stress_zdd.rs` (autodyn inside ZDD
+  operations for all 8 methods, hooks/veto, memory pressure) and ZDD work in the `stress_hooks`
+  fuzz; equal to C at salts 0-7, 77, 9001, no new defect (Deviations/V-stress). Shared files touched
+  additively: `ops_g4a.rs`. 0 warnings; `cargo test --workspace` 383/0; difftest release 97/0 at the
+  default salt and at salt 424242.
 - 2026-12-13 (G4b, branch `trans-v2-g4b`, trans-v2 incl. perf merged in): ZDD reordering
   ported (cuddZddReord, cuddZddGroup, cuddZddLin, cuddZddSymm; coverage G4-zdd 140/140) and the
   existing-ZDD-variables branch of `Cudd_zddVarsFromBddVars` (spec gate entry removed). No
