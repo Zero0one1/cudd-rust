@@ -1,6 +1,6 @@
 # cudd-rs: CUDD 3.0 in safe Rust, checked step by step against the C library
 
-An earlier attempt from 2025 was abandoned; see the [2025 attempt](../../tree/main).
+An earlier attempt from 2025 was abandoned; see the [2025 attempt](../../tree/attempt-2025) (branch `attempt-2025`).
 
 **cudd-rs** is a function-by-function port of [CUDD 3.0](src_c/), the Colorado University Decision Diagram package
 (BDDs, ADDs, ZDDs, dynamic variable reordering, the C++ wrapper, dddmp storage and nanotrav), to **safe Rust**. It runs
@@ -10,6 +10,13 @@ and the same printed output. A separate C-ABI library lets existing `cudd.h` pro
 > [!IMPORTANT]
 > **Status: experimental, 0.x, not on crates.io.** The port and its verification were written by AI agents (Claude) in
 > December 2026. No human has reviewed the code yet. Read [Status, honestly](#status-honestly) before you depend on it.
+
+> [!NOTE]
+> **"Verification" in this project means more than formal proof.** The agents use "verify", "verified" and
+> "verification" for all the checking they did: testing (lockstep differential tests against the C library, golden
+> outputs, fuzzing, stress, fault injection, mutation and metamorphic testing), line-by-line code audits, and some formal
+> proofs (Kani, Verus) of small pure kernels. Which method ran on which part of the library is shown in the
+> [methods × components table](cudd-rs/VERIFICATION.md#which-methods-ran-on-which-components).
 
 ## Why a C CUDD user might care
 
@@ -44,7 +51,7 @@ The package is `cudd-rs` and the library name is `cudd`. It is not on crates.io 
 
 ```toml
 [dependencies]
-cudd-rs = { git = "https://github.com/Zero0one1/cudd-rust", branch = "trans-v2" }
+cudd-rs = { git = "https://github.com/Zero0one1/cudd-rust", branch = "main" }
 ```
 
 ```rust
@@ -113,6 +120,35 @@ reordering, ADD, ZDD and dddmp files, 96–98% of the BDD operations and approxi
 (490 counting constructors and overloads rustdoc cannot alias). Per-package table and deviations:
 [cudd-rs/README.md](cudd-rs/README.md#status), [cudd-rs/PROGRESS.md](cudd-rs/PROGRESS.md).
 
+**How big it is.** Code lines (no blank or comment lines), counted with [cloc](https://github.com/AlDanial/cloc) 1.98 on
+2026-12-14 by [`cudd-rs/api/loc.py`](cudd-rs/api/loc.py):
+
+| Part | C (CUDD 3.0.0) | Rust (cudd-rs) |
+|---|---:|---:|
+| Core: manager, unique table, caches, GC, ITE, API | 11,611 | 8,610 |
+| BDD operations | 7,485 | 6,735 |
+| ADD | 2,993 | 2,948 |
+| ZDD (with ZDD reordering) | 7,049 | 5,479 |
+| BDD reordering | 7,436 | 5,332 |
+| Approximation, subsetting, decomposition, export | 6,498 | 4,921 |
+| st, mtr, epd, util, apa | 3,601 | 3,152 |
+| C++ wrapper `cuddObj` / object layer `cudd::obj` | 5,256 | 4,142 |
+| dddmp | 6,124 | 4,807 |
+| **Library** | **58,053** | **46,126** |
+| nanotrav | 8,683 | 7,514 |
+| C test programs (testcudd, testextra, testobj, testmulti, testdddmp, testmtr, testst) and their ports | 3,714 | 4,197 |
+| C-ABI layer `cudd-capi` (the only `unsafe` library code; 2,037 lines generated) | — | 3,382 |
+| Examples and benchmarks | — | 2,788 |
+| Tests and verification: lockstep harnesses, spec, oracles, fuzzers, Kani and Verus copies, ... | — | 69,674 |
+| **All** | **70,450** | **133,681** |
+
+C means the `.c/.h/.cc/.hh` files of `src_c/` (no build system, documentation or test data). The Rust library row
+includes its inline unit tests (about 600 lines). Besides the Rust, the tests and verification use about 6,000 lines of C
+and C++ (mostly the C defect reproducers), 5,400 of Python and 500 of shell. The Markdown documentation, including the
+journals and the upstream report drafts, has about 47,000 physical lines. The figure of about 71k lines of C mentioned
+earlier in the project corresponds to the count for all of `src_c/` (70,450 code lines, tests and nanotrav included);
+with comments and blank lines it is 114,583.
+
 **How it is verified.** All details and their sources are in [cudd-rs/VERIFICATION.md](cudd-rs/VERIFICATION.md).
 - *Lockstep difftests vs libcudd*: every package, at the author's seeds and again at fresh seeds by an independent
   integrator agent before merging (e.g. G1a about 730k steps per integrator salt, G2 103,800 reorderings over all 21
@@ -166,10 +202,9 @@ A faithful port has to explain every mismatch with C, and the spec, sanitizers, 
 result is a catalogue of **160 defects in CUDD 3.0.0**, 154 of them verified with a standalone C reproducer: wrong
 results from computed-table keys that miss an argument, heap overflows, reference-count corruption, non-optimal "exact"
 reordering, and more ([cudd-rs/C_DEFECTS.md](cudd-rs/C_DEFECTS.md), with `C_DEFECTS_R2.md`; reproducers in
-`cudd-rs/c_defects/`). If you use CUDD from C, some of these may affect you today: of the 146 written up so far, 123 are
-still present on the current upstream line (cuddorg/cudd branch `4.0.0`, checked 2026-12-14) and 2 are fixed there
-(`cudd-rs/upstream_reports/UPSTREAM_STATUS.md`). Reports for the maintainers are being
-prepared and will go to [cuddorg/cudd](https://github.com/cuddorg/cudd); none has been sent yet.
+`cudd-rs/c_defects/`). If you use CUDD from C, some of these may affect you today. Reports for the maintainers are being
+prepared and will go to [cuddorg/cudd](https://github.com/cuddorg/cudd) (and [cuddorg/dddmp](https://github.com/cuddorg/dddmp));
+none has been sent yet.
 
 ## Building and testing
 
@@ -198,7 +233,7 @@ re-run with new seeds (`CUDD_DIFFTEST_SALT`, `CUDD_DIFFTEST_SCALE`) is in
 | `cudd-rs/c_defects/`, `C_DEFECTS*.md` | The C defect catalogue and its reproducers |
 | `cudd-rs/*.md`, `journal/`, `process/` | Design, status, verification, the agentic process, per-agent journals |
 | [`src_c/`](src_c/) | The CUDD 3.0.0 C sources used as the reference (from cuddorg/cudd 774ee84) |
-| `trans_rs/`, `plan/`, `review.md`, ... | The abandoned 2025 attempt and its [review](review.md); not part of this port |
+| [`cudd-rs/review.md`](cudd-rs/review.md) | Review of the abandoned 2025 attempt, whose files are on branch [`attempt-2025`](../../tree/attempt-2025), not here |
 
 ## License and contact
 
