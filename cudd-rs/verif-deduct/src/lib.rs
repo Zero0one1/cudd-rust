@@ -9,3 +9,4 @@ pub mod handles;
 pub mod hashes;
 pub mod random;
 pub mod unique;
+pub mod qsort;
