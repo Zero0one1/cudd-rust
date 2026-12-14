@@ -15,24 +15,25 @@ Some work had finished but was not merged into `trans-v2` when this was written.
 depend on it are marked **pending: `<branch>`**. Numbers quoted from those branches come from their
 own commits, journals or the manager's log, and the integrator has not re-checked them yet.
 
-Status of the inputs (2026-12-14, about 04:15 UTC; first written at 02:30). "Not merged" means
-not in trans-v2 at 5ca2355. The integrator was merging these branches while this was written.
+Status of the inputs (2026-12-14, 05:12 UTC; first written at 02:30). "Merged" means in trans-v2 at
+4cec0b9. The integrator was merging the late stack while this was written, so more branches may be
+merged by the time you read this; check with `git branch --merged trans-v2`.
 
-| Branch | Content | State |
+| Branch | Content | State at 05:12 |
 |---|---|---|
-| trans-v2-spec3, -defects | spec of reordering/manager/dddmp/I/O; `C_DEFECTS.md` | merged (8190c57, 2a58e8f) |
-| trans-v2-spec4 | corrected spec totals (docs only) | done, queued (9edf869) |
+| trans-v2-spec3, -defects | spec of reordering/manager/dddmp/I/O; `C_DEFECTS.md` round 1 | merged (8190c57, 2a58e8f) |
+| trans-v2-audit, -audit2, -auditr | line-by-line audits: core, G1/G3, reordering | merged (80af1ed, edf68a8, e790a5f + e244f1a) |
+| trans-v2-deduct | Verus proofs | round 1 merged (86fd0e6); rounds 2-3 not merged (5d8243c) |
+| trans-v2-synth | this synthesis | first pass merged (ff1661d); later passes not merged |
 | trans-v2-panic | public-API panic audit, fuzzers, 7 + 2 core-fixes | done after a hold, not merged (74c0ec6) |
 | trans-v2-stress | stress regimes C vs Rust | resubmitted after a hold, not merged (874aba1) |
-| trans-v2-audit, -audit2, -auditz, -auditr | line-by-line audits: core, G1/G3, ZDD, reordering | done, not merged (e2f9183, e0c533a, 9a82abc, c857c58) |
-| trans-v2-audit5, -audit6, -audit7, -auditn | audits: G5 + dddmp, obj + capi, support libs, apps + test programs | done, not merged (95bdf0f, aa9d2d5, a5adbe8, 7a86709) |
+| trans-v2-auditz, -audit5, -audit6, -audit7, -auditn, -auditc2 | audits: ZDD, G5 + dddmp, obj + capi, support libs, apps + test programs, second core audit | done, not merged (9a82abc, 95bdf0f, aa9d2d5, a5adbe8, 7a86709, c144291) |
 | trans-v2-cov | coverage measurement and gap tests, 2 rounds | done, not merged (3fa45be) |
-| trans-v2-deduct | Verus proofs, 2 rounds | done, not merged (aef702a) |
-| trans-v2-usable | new-user usability study, `USABILITY.md` | round 1 done, not merged (0fc03a2); round 2 **pending** |
-| trans-v2-appdiff | application-level differential campaign | campaign 2 running; **pending** |
-| trans-v2-auditc2 | second, unanchored core audit | done, not merged (c144291) |
-| trans-v2-meta, -mut2, -sweep | metamorphic laws, mutation round 2, salt sweep | running; **pending** |
-| trans-v2-perf3 | re-measurement after the fixes, capi and obj overhead | running; **pending** |
+| trans-v2-defects2 | C defects round 2, `C_DEFECTS_R2.md` | done, not merged (380503c) |
+| trans-v2-spec4 | corrected spec totals (docs only) | done, not merged (9edf869) |
+| trans-v2-usable | new-user usability study, `USABILITY.md`, obj API fixes | 2 rounds done, not merged (7f76f71) |
+| trans-v2-meta, -perf3 | metamorphic laws; re-measurement | done, not merged (67d59bc, 7e88e39) |
+| trans-v2-appdiff, -mut2, -sweep | application campaign, mutation round 2, salt sweep | still running at 05:12 (69bea4d, 848acca, ed74744) |
 
 ---
 
@@ -457,7 +458,7 @@ running):**
 
 Final numbers are pending.
 
-### 11. Code audits — pending: trans-v2-audit, -audit2, -auditz, -auditr, -audit5, -audit6, -audit7, -auditn, -auditc2 (all done, not merged)
+### 11. Code audits — audit, audit2, auditr merged; pending: trans-v2-auditz, -audit5, -audit6, -audit7, -auditn, -auditc2
 
 Line-by-line, side-by-side reading of the C source and the port, with a test for each suspected
 divergence. The auditors form their own judgement first and read PROGRESS.md only afterwards.
@@ -570,7 +571,7 @@ canonicity, ITE correctness and GC safety (harnesses written) are **not** proven
 **Findings.** 2 C defects from the Kani work (the `Cudd_Prime` wrap, found by code review while
 writing the harness; inexact `Cudd_ApaIntDivision`, a Kani counterexample), no port defect.
 
-### 14. Deductive verification — pending: trans-v2-deduct
+### 14. Deductive verification — round 1 merged (86fd0e6); rounds 2-3 pending: trans-v2-deduct
 
 Verus proofs on annotated copies of port functions. `check_sync.py` token-compares each copy with
 the port after erasing the annotations, and detects 2,593/2,593 self-test mutations (deduct
@@ -768,16 +769,16 @@ bug separately.
 | P-10 | First g3fix version changed behaviour where C is defined (termination without reordering) | integrator review (hold) | — | narrowed in 93c7030, merged a7fd7a3 |
 | P-11 | C-ABI shim bugs: bddTransfer result slot, VerifySol ownership, addRead error return; dump functions read `Cudd_ReadSize` names past a shorter C array (SIGSEGV) | C programs through the C ABI (`run_diff.sh`, full testobj) | — | capi e058b97 (71bbf13), capi2 8c6bd96 (035b368) |
 | P-12 | `cuddWindowReorder` ran C's `#ifdef DD_DEBUG` second pass for WINDOW3/4_CONV: same order, larger unique table (C 9,472 slots, port 10,240) | benchmark fingerprints (PERF2) | **yes**: app-level differential campaign (appdiff 8af86f0) | 5b9fde0 (7f44416) |
-| P-13 | Hook lists iterated over a snapshot; C walks the live list (a hook added or removed by a running hook) | stress hook fuzzer (e56faad) | **4 ways**: AUDIT line-by-line (b7bfb69), AUDITZ (4baf3f1), AUDITR (MANAGER 03:10) | **pending**: trans-v2-stress, -audit, -auditz |
+| P-13 | Hook lists iterated over a snapshot; C walks the live list (a hook added or removed by a running hook) | stress hook fuzzer (e56faad) | **4 ways**: AUDIT line-by-line (b7bfb69), AUDITZ (4baf3f1), AUDITR (MANAGER 03:10) | audit b7bfb69 (80af1ed); stress e56faad, auditz 4baf3f1 not merged |
 | P-14 | `Cudd_DumpBlif` node names (arena index) could collide with input or constant names | executable spec, spec3 (reading output back) | — | spec3 b4aa101 (8190c57) |
 | P-15 | obj `deref_node` released a node before applying the queued refs | panic fuzzer (obj) | — | **pending**: trans-v2-panic (e0db32f) |
 | P-16 | `Cudd_Inequality`/`Disequality` overflow of `c ± 1`, port only (C returns at the terminal case first) | panic fuzzer | C_DEFECTS re-verification showed it is port-only (CD-027) | **pending**: trans-v2-panic (e3b9c22) |
-| P-17 | Port panicked or aborted where C returns an error or is defined: negative n in SetVarMap/SwapVariables; `ddResizeTable` allocation failure; LongDouble huge exponents; malformed dddmp input; Harwell OOM and INT_MIN sizes; `DddmpReadInt` | panic inventory and fuzzers | the SwapVariables case again by AUDIT2 (08ac7a0) | **pending**: trans-v2-panic, -audit2 |
+| P-17 | Port panicked or aborted where C returns an error or is defined: negative n in SetVarMap/SwapVariables; `ddResizeTable` allocation failure; LongDouble huge exponents; malformed dddmp input; Harwell OOM and INT_MIN sizes; `DddmpReadInt` | panic inventory and fuzzers | the SwapVariables case again by AUDIT2 (08ac7a0) | audit2 08ac7a0 (edf68a8) for SwapVariables; the rest **pending**: trans-v2-panic |
 | P-18 | `addMultiplicityGroups` index past `dd->size` panicked (C: heap overflow) | AUDITZ lockstep probe | — | **pending**: trans-v2-auditz (e03fea3) |
-| P-19 | `Cudd_Decreasing` did not cache an interrupted (NULL) result, where C does. The port had fixed part of CD-044, which changed observable cache behaviour | AUDIT2 line-by-line | — | **pending**: trans-v2-audit2 (046df70) |
-| P-20 | `Cudd_MakeTreeNode` compared `level + size - 1` with `MTR_MAXHIGH` signed; C compares unsigned | AUDITR line-by-line | — | **pending**: trans-v2-auditr (7f1ae3d) |
-| P-21 | `ddWindowConv2` on a one-level range returned 0. The C source recurses forever, but the reference build (gcc -O2) returns 1 | AUDITR, checked with objdump | — | **pending**: trans-v2-auditr (9e50f77) |
-| P-22 | `Mtr_ReadGroups` token separators: C `isspace` includes `\v`, and the flag string stops at NUL | AUDITR line-by-line | **2 ways**: AUDIT7 (26957ab) | **pending**: trans-v2-auditr (393fb74), -audit7 |
+| P-19 | `Cudd_Decreasing` did not cache an interrupted (NULL) result, where C does. The port had fixed part of CD-044, which changed observable cache behaviour | AUDIT2 line-by-line | — | audit2 046df70 (edf68a8) |
+| P-20 | `Cudd_MakeTreeNode` compared `level + size - 1` with `MTR_MAXHIGH` signed; C compares unsigned | AUDITR line-by-line | — | auditr 7f1ae3d (e790a5f) |
+| P-21 | `ddWindowConv2` on a one-level range returned 0. The C source recurses forever, but the reference build (gcc -O2) returns 1 | AUDITR, checked with objdump | — | auditr 9e50f77 (e790a5f) |
+| P-22 | `Mtr_ReadGroups` token separators: C `isspace` includes `\v`, and the flag string stops at NUL | AUDITR line-by-line | **2 ways**: AUDIT7 (26957ab) | auditr 393fb74 (e790a5f); audit7 26957ab not merged |
 | P-23 | `%lf` in `Cudd_addRead`/`Harwell`: hex floats and dangling exponents parsed differently from glibc | AUDIT7, fuzzed against glibc (60k cases × 5 salts) | — | **pending**: trans-v2-audit7 (14d16a7) |
 | P-24 | `cstringstream` mixed capacity with `inUse`, so old bytes came back after shrink or clear plus grow | AUDIT7, C lockstep on random op sequences | — | **pending**: trans-v2-audit7 (1571204) |
 | P-25 | `util_file_search`/`check_file` ignored the fopen mode (the library is built without UNIX) | AUDIT7 lockstep | — | **pending**: trans-v2-audit7 (72923d1) |
@@ -789,9 +790,9 @@ bug separately.
 | P-31 | `Cudd_DumpDot`/`Cudd_DumpDDcal` with a NULL name (nanotrav `Bnet_bddArrayDump` for non-inputs) printed `(null)`; C prints the index | application-level differential campaign (nanotrav cases 287, 598, 663) | — | **pending**: trans-v2-appdiff (4106efc) |
 | P-32... | *placeholder*: final results of MUT2, SWEEP round 3 and APPDIFF campaign 2 | | | **pending** |
 
-Summary (P-19 to P-31 added at 04:15-05:00 from unmerged branches; merge states are in the final note below the table):
-- 13 bugs fixed on trans-v2 (P-01 to P-12, P-14). 18 more rows are fixed on unmerged branches:
-  P-13, P-15 to P-18, and P-19 to P-31. P-29 groups 8 small divergences in the application and
+Summary (P-19 to P-31 were added at 04:15-05:00; the last column gives each fix's merge state at 05:12):
+- At 05:12, 18 are fixed on trans-v2: P-01 to P-14 and P-19 to P-22, plus the SwapVariables part of
+  P-17. The other 13 rows (P-15 to P-18 and P-23 to P-31) are fixed on branches not yet merged. P-29 groups 8 small divergences in the application and
   test-program I/O parsing. P-19 to P-29 are mostly at the edges: I/O parsing, the C-ABI and obj
   layers, and the support libraries. Three touch core code in corner cases: caching of an
   interrupted result (P-19), and reordering with a tree group at `MTR_MAXHIGH` (P-20) or on a
@@ -919,9 +920,9 @@ What no method covers, or covers only thinly:
 8. **Address-dependent output.** DumpDot line order, node names and cache statistics differ from
    C. Comparisons rely on renaming and sorting filters; the integrator validated those filters by
    seeding faults (G5).
-9. **Unmerged fixes.** At the time of writing, the fixes P-13 and P-15 to P-31 are on unmerged branches.
-   So trans-v2 at 5ca2355 still has the hook-list snapshot, the obj deref order and the capi
-   matrix-reader heap overflow (P-26).
+9. **Unmerged fixes.** At 05:12 the fixes P-15 to P-18 and P-23 to P-31 were on unmerged branches.
+   So trans-v2 at 4cec0b9 still has the obj deref order (P-15) and the capi matrix-reader heap
+   overflow (P-26), among others. The hook-list walk (P-13) is fixed there.
 10. **Stale user docs.** `cudd-rs/README.md` had gone stale (ZDD reordering, `Cudd_addRestrict`, the
     applications) and was corrected in 8b41221. PROGRESS.md is the authoritative status.
 11. **Single model family.** Porters, integrator, auditors and reviewer are all agents of one model
