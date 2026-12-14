@@ -208,7 +208,8 @@ differential tests"). With a debug build, `cargo test --workspace` took about
 5–6 minutes when it had 242 tests (the integrator's last full run, at the
 spec3 merge, passed 359 with 60 ignored: mostly strict `spec-vs-c` tests that
 fail on C by design), and `cargo test -p cudd` under a minute (timings from
-the X-docs work package).
+the X-docs work package; on 2026-12-14 it ran 229 tests, 0 ignored, in about
+1.5 minutes after a 1-minute compile).
 
 ## License
 
