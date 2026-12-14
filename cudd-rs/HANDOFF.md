@@ -58,8 +58,9 @@ cuddorg/cudd 4.0.0 d1857bf and cuddorg/dddmp main (see `upstream_reports/README.
 A landing README for C CUDD users is merged (691720c). Then the user approved, and the manager did: the 2025
 files were removed from the root (they remain on `attempt-2025`) and `review.md` moved to `cudd-rs/review.md`;
 `main` was renamed to `attempt-2025` and `trans-v2` to `main` (the default branch); the README sentence on upstream
-counts was dropped until the reports are sent. **Pending user answers:** repo description/topics; the report
-decisions.
+counts was dropped until the reports are sent. The GitHub description and topics were updated. The user accepted all report decisions
+(recorded in `upstream_reports/README.md`); CD-013/018/121 are in `upstream_reports/archive/`. **Open:** how to
+send the 144 reports (one issue each, grouped, or PRs); nothing has been sent.
 
 ## 3. Follow-ups (not started)
 
