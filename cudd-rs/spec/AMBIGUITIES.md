@@ -791,7 +791,17 @@ Sizes below: `DagSize` = `Cudd_DagSize` (counts the constant node); "internal no
 - Doc says: the user manual lists the methods from `CUDD_REORDER_NONE` to `CUDD_REORDER_EXACT` (src_c/doc/cudd.tex.in:760-863). `CUDD_REORDER_LINEAR`, `CUDD_REORDER_LINEAR_CONVERGE` and `CUDD_REORDER_LAZY_SIFT` exist only in cudd.h.
 - Issue: are the undocumented methods valid arguments, and do they preserve functions?
 - Spec choice: they are checked like the documented methods (functions preserved).
-- Status: resolved from C code. All three preserve BDDs and ADDs. Linear sifting also preserves the variable flags (`var_flags@reorder`).
+- Status: resolved from C code, **corrected 2026-12-14 (META)**. Lazy sifting preserves BDDs and ADDs. Linear
+  sifting (`CUDD_REORDER_LINEAR`, `CUDD_REORDER_LINEAR_CONVERGE`) does **not** preserve them in terms of the
+  original variables. It applies linear (XOR) transformations, so afterwards a node's index denotes a linear
+  combination of the original variables, and the projection functions `dd->vars[i]` are rewritten to match (see
+  CD-086). As a result, `Cudd_Eval` with an assignment to the original variables can disagree with the function
+  built before the reordering: 164 of 5,760 points in META's test. C and the port give exactly the same results
+  (`difftest/tests/meta_c_classify.rs::linear_sifting_eval_matches_c`, on trans-v2-meta). Inside the manager,
+  the transformed world stays consistent: rebuilding a function from the projection functions gives the same
+  handle (115/115). This is CUDD's linear-transform semantics, not a defect. The earlier statement "all three
+  preserve BDDs and ADDs" was wrong for the linear methods. Linear sifting does preserve the variable flags
+  (`var_flags@reorder`).
 
 ### O-3. Return value of symmetric sifting
 - Doc says: "@return 1 in case of success; 0 otherwise. In the case of symmetric sifting (with and without convergence) returns 1 plus the number of symmetric variables, in case of success." (cuddReorder.c:119-121; ZDD: cuddZddReord.c:120-122).
