@@ -2161,3 +2161,12 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   unchanged at 6 s). `cargo build --workspace --all-targets`: 0 warnings;
   `cargo test --workspace`: all pass.
 - 2026-12-14 (V-defects, branch `trans-v2-defects`): C defect catalogue `C_DEFECTS.md` (121 entries: high 15, medium 39, low 67; wrong result 36, crash 23, memory safety 21, doc mismatch 14, UB 9, accounting 7, ref leak 6, nondeterminism 3, other 2). Reproducers `c_defects/repro/` (112 files) re-run against `.temp/cinstall` and `.temp/cinstall-san`: `c_defects/run_all.sh` 111 passed / 0 failed / 1 skipped (CD-111, binary-code Unused bit, not observable). Corrections to earlier notes: CD-027 (V-panic's c-1/c+1 overflow is port-only; real C UB is N = 31), CD-035 (CharToVect after reordering does crash C), CD-042 (clipping run-to-run variation not reproduced), CD-061 (GetCofactors2 dead drift ends in a GC abort), CD-109 (CNF node mode: id-1 collision, not the order). Workspace untouched (no Rust/Cargo change).
+- 2026-12-14 V-audit7 (branch trans-v2-audit7, 26957ab, 14d16a7, 1571204, 72923d1): review of
+  st, mtr, epd, util, cuddUtil (rest), cuddApa, cuddRead, cuddHarwell, cuddLevelQ, cuddInit,
+  cuddExport. Four core-fixes (ReadGroups separators, `%lf` hex/dangling exponent, cstringstream,
+  util_file_search modes), each with a C lockstep test that fails before the fix. audit7_util:
+  8360 results per default run (83 600 at scale 10, salts 1, 2, 3, 77), out-of-nodes sweep 585
+  cases; audit7_readers: 3023 tokens (60k at scale 20, salts 1-5); audit7_support: 3014
+  ReadGroups inputs, 1773 APA cases, 6093 cstringstream steps, 42 file-search cases. Gates:
+  build and rustdoc 0 warnings; `cargo test --workspace` 368 passed; `cargo test -p difftest
+  -p support-difftest` at fresh salt 717171: 84 passed.

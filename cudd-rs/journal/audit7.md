@@ -69,3 +69,9 @@ the (unreferenced) ClassifySupport cubes; fixed in the test.
 - PROGRESS: V-audit7 row, Deviations/V-audit7 (3 new C-defect candidates:
   SubsetWithMaskVars NULL derefs, ApaPrintExponential carry, MakeGroup
   duplicate), 4 Design-issue entries. Gates running.
+
+## 2026-12-14T03:33Z  done
+
+Gates: build/doc 0 warnings; workspace 368 passed; difftest + support-difftest
+at salt 717171: 84 passed. PROGRESS log line written. cargo clean next, then
+the report.
