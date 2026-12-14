@@ -66,3 +66,4 @@ passed; fN = per-batch patched copies; tools/build-san.sh = ASan/UBSan libcudd.a
   catalogue: CD-071 and CD-088 (SOURCE-ONLY) and CD-089 (NOT REPRODUCED) are now reproduced standalone.
 - Cleanup: review_queue/upstream-b-scratch-cleanup.py (+ .md) frees ~1.2 GB, keeps patched src copies,
   diffs and repro sources.
+- 09:58 UTC correction to the totals above: Patch tested yes 41 (incl. CD-060, whose 0*inf part is doc-only, and CD-092, behaviour unchanged), n/a doc-only 4, no (design decision) 5 (070, 079, 086, 088, 094).
