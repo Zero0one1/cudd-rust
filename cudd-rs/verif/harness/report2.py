@@ -10,6 +10,8 @@ the Markdown tables of MUTATION_REPORT.md, round 2.
 """
 import json
 import os
+import re
+import subprocess
 import sys
 from collections import Counter, defaultdict
 
@@ -40,8 +42,17 @@ def main():
     print("| file | viable | round 1 as configured | before (after V-gaps) | placeable now | after (round 2) |")
     print("|---|---|---|---|---|---|")
     rows = defaultdict(lambda: [0, 0, 0, 0, 0])
+    # round-1 invalid mutants (inside /* */ comments), as in gen_tables.py
+    muts1 = {m["id"]: m for m in json.load(open(os.path.join(d, "mutants.json")))["mutants"]}
+    invalid = set()
+    for mid, m in muts1.items():
+        t = subprocess.run(["git", "show", "406de0d:cudd-rs/" + m["file"]], cwd=d, capture_output=True,
+                           text=True).stdout
+        if any(x.start() <= m["start"] < x.end() for x in re.finditer(r"/\*.*?\*/", t, re.S)):
+            invalid.add(mid)
+    print("round-1 invalid (comment) mutants:", sorted(invalid))
     for mid, r in p1.items():
-        if r["outcome"] not in ("killed", "survived"):
+        if r["outcome"] not in ("killed", "survived") or mid in invalid:
             continue
         f = base(r["file"])
         v = rows[f]

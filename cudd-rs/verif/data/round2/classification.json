@@ -1,0 +1,60 @@
+{
+ "N001": {
+  "class": "i-equivalent (perf only)",
+  "note": "`newsize > maxSizeZ` -> `>=`: at equality the iterative-procedure stack is reallocated with the same size (scratch only) and memused grows by newsize - max(maxSize, maxSizeZ) = 0"
+ },
+ "N005": {
+  "class": "i-equivalent",
+  "note": "cuddFindParent: `cuddE(f).regular() == node` -> `.not()`; node is a projection function and T == node, so a parent needs E == !node (T == E is impossible in a reduced BDD), where `.not()` equals `.regular()`"
+ },
+ "N009": {
+  "class": "ii-gap",
+  "note": "cuddSlowTableGrowth: `cacheSlack = -(cacheSlots+1)` without the minus lets the cache grow again after the stash is released; only reached when the arena is full (C: malloc failure)",
+  "new_test": "KILLED",
+  "test": "oracle_mut2::slow_table_growth_after_the_stash_is_released"
+ },
+ "N242": {
+  "class": "i-equivalent (perf only)",
+  "note": "Cudd_bddIteConstant: `t == NON_CONSTANT || !isConstant(t)` -> `&&`; the check after the else recursion (`e == NC || !isConstant(e) || t != e`) returns NON_CONSTANT in every case the first check missed, so only extra recursion and cache inserts remain"
+ },
+ "N245": {
+  "class": "i-equivalent",
+  "note": "ddSymmSiftingConvAux, `while x < next[x]` -> `<=`: the two differ only for a singleton group (next[x] == x, the mutant loops forever). The loop runs only when the upward sift recorded no move, which for x > xLow means x merged with the variables above it, so x heads a group of size >= 2"
+ },
+ "N220": {
+  "class": "i-equivalent",
+  "note": "zddPathDescend on an exhausted generator: `sp -= 1` -> `sp /= 1` leaves sp at 1 instead of 0 after CUDD_GEN_EMPTY; the stack pointer is read again only if an exhausted generator is advanced (C reads stack[-1], undefined; the port panics), never by Cudd_zddForeachPath"
+ },
+ "N030": {
+  "class": "ii-gap",
+  "note": "Cudd_ExpectedUsedSlots, ZDD-subtable loop `+=` -> `*=`: no test read it with ZDD variables present",
+  "new_test": "KILLED",
+  "test": "difftest mut2_lockstep::expected_used_slots_with_zdd_variables_matches_c (lockstep vs C, bitwise)"
+ },
+ "N015": {
+  "class": "i-equivalent",
+  "note": "cuddFindParent scan `cuddE(f).regular() > node` -> `.not()`: for complemented E both are the regular handle; for regular E != node (even handles) E|1 > node iff E > node. (cuddFindParent runs only for a projection function with a saturated reference count.)"
+ },
+ "N198": {
+  "class": "ii-gap",
+  "note": "Cudd_zddChange index bound `CUDD_MAXINDEX - 1` -> `CUDD_MAXINDEX`: no test passed the reserved index",
+  "new_test": "KILLED",
+  "test": "oracle_mut2::zdd_change_rejects_the_reserved_index; difftest mut2_lockstep::zdd_change_index_bound_matches_c"
+ },
+ "N218": {
+  "class": "ii-gap",
+  "note": "Cudd_MakeBddFromZddCover without the reordered retry loop: the forced-reordering test of round 1 did not cover the ISOP entry points",
+  "new_test": "KILLED",
+  "test": "oracle_mut2::isop_ops_retry_after_forced_reordering"
+ },
+ "N219": {
+  "class": "i-equivalent",
+  "note": "cuddZddIsop fatal-error check `U == 0 || L == 1` -> `&&` (C prints and exits, the port panics): only reached for invalid input L not <= U; the mutant recurses further and stops with the same fatal error at the first terminal pair (L, U) = (1, 0)"
+ },
+ "N224": {
+  "class": "ii-gap",
+  "note": "Cudd_zddSupport without the reordered retry loop (cuddBddAndRecur builds the cube); not in the round-1 forced-reordering test",
+  "new_test": "KILLED",
+  "test": "oracle_mut2::zdd_support_retries_after_forced_reordering"
+ }
+}

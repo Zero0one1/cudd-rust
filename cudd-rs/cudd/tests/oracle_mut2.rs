@@ -154,3 +154,62 @@ fn zdd_change_rejects_the_reserved_index() {
     assert_eq!(dd.read_zdd_size(), 4);
     assert_invariants(&mut dd);
 }
+
+/// N224 (`Cudd_zddSupport` without its `reordered` retry loop): building the
+/// support cube calls `cuddBddAndRecur`, so with `nextDyn = 0` BDD sifting
+/// fires inside the call and the loop must retry. The result must be the
+/// cube of exactly the variables that occur in some set of the family.
+#[test]
+fn zdd_support_retries_after_forced_reordering() {
+    const N: usize = 8;
+    let mut dd = DdManager::init(0, 0, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).unwrap();
+    let vars: Vec<DdNode> = (0..N).map(|_| dd.bdd_new_var().unwrap()).collect();
+    assert_eq!(dd.zdd_vars_from_bdd_vars(1), 1);
+    dd.autodyn_enable(cudd::CuddReorderingType::Sift);
+    let mut rng = Rng(0x5a5a_1234_abcd);
+    let mut reordered = 0;
+    for _round in 0..10 {
+        // A random family of sets over the ZDD variables.
+        let mut fam = dd.read_zero();
+        dd.ref_(fam);
+        let mut used = [false; N];
+        for _ in 0..1 + rng.below(4) {
+            let mut s = dd.read_one();
+            dd.ref_(s);
+            for (v, u) in used.iter_mut().enumerate() {
+                if rng.below(3) == 0 {
+                    *u = true;
+                    let t = dd.zdd_change(s, v as i32).unwrap();
+                    dd.ref_(t);
+                    dd.recursive_deref_zdd(s);
+                    s = t;
+                }
+            }
+            let u = dd.zdd_union(fam, s).unwrap();
+            dd.ref_(u);
+            dd.recursive_deref_zdd(fam);
+            dd.recursive_deref_zdd(s);
+            fam = u;
+        }
+        // Keep some BDDs alive so that sifting has work to do.
+        let t: Vec<bool> = (0..1usize << N).map(|_| rng.below(2) == 0).collect();
+        let g = build(&mut dd, &vars, &t);
+        dd.ref_(g);
+
+        let before = dd.read_reorderings();
+        dd.set_next_reordering(0);
+        let s = dd.zdd_support(fam).expect("Cudd_zddSupport");
+        reordered += dd.read_reorderings() - before;
+        dd.ref_(s);
+        let want: Vec<bool> =
+            (0..1usize << N).map(|a| (0..N).all(|v| !used[v] || (a >> v) & 1 == 1)).collect();
+        assert_eq!(truth_table(&dd, s, N), want, "zddSupport cube, support {:?}", used);
+        dd.recursive_deref(s);
+        dd.recursive_deref(g);
+        dd.recursive_deref_zdd(fam);
+        assert_invariants(&mut dd);
+    }
+    assert!(reordered > 0, "Cudd_zddSupport never reordered inside the call");
+    dd.autodyn_disable();
+    assert_eq!(dd.check_zero_ref(), 0);
+}
