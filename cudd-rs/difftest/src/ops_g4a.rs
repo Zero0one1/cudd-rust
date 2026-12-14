@@ -314,6 +314,28 @@ fn ithvar_c_bug(i: usize, level: usize, sz: usize) -> bool {
     i + 1 < sz && level + 1 >= sz
 }
 
+/// True when a cover operation is undefined in C because the manager has an
+/// odd number of ZDD variables. The cover code pairs ZDD variables `2i` and
+/// `2i + 1`: `cuddZddGetCofactors3` (cuddZddFuncs.c:1341) and so
+/// `cuddZddProduct`, `cuddZddWeakDiv(F)` and `cuddMakeBddFromZddCover`
+/// (cuddZddIsop.c:797) read `permZ[cuddZddGetNegVarIndex(v)]` =
+/// `permZ[v | 1]` (cuddZddFuncs.c:1543-1549), which for `v = sizeZ - 1` is
+/// `permZ[sizeZ]`: an entry C never set (`cuddResizeTableZdd` initialises
+/// only `permZ[0..=index]`, cuddTable.c:2331), so C's result depends on heap
+/// garbage, and the port's `perm_z` has no such entry (it panics). The
+/// harness reaches an odd `sizeZ` with multiplicity 2: `Cudd_zddSupport`
+/// makes BDD variables for every ZDD index, and `Cudd_zddIsop` on such a BDD
+/// variable `v` creates only ZDD variable `2v` when the cover has only the
+/// positive literal (cuddZddIsop.c:493-508), giving `sizeZ = 2v + 1` (seen
+/// at salt 471236, seed 471245: Isop at step 1237 makes sizeZ 21,
+/// Complement at step 1699 reads permZ[21]). Such steps are skipped on
+/// both sides. (`Cudd_zddIsop` itself is kept: its products multiply a
+/// single literal, so they never reach the `2v` cofactor of both operands.)
+fn cover_op_c_ub(op: &ZOp, sz: usize) -> bool {
+    sz % 2 == 1
+        && matches!(op, ZOp::Product(..) | ZOp::WeakDiv(..) | ZOp::WeakDivF(..) | ZOp::Complement(_) | ZOp::MakeBdd(_))
+}
+
 /// Renames hexadecimal tokens (`0x...`) by order of first appearance.
 pub fn rename_hex(s: &str) -> String {
     let mut map: HashMap<String, usize> = HashMap::new();
@@ -466,10 +488,13 @@ fn c_family_set(dd: *mut CMgr, f: *mut CNode) -> FamSet {
 }
 
 impl ZCounters {
-    /// The address-independent part: live BDD nodes (`keys - dead`), live
-    /// ZDD nodes (`Cudd_zddReadNodeCount`), variable counts and ZDD order.
-    pub fn live(&self) -> (i64, i64, i32, i32, &[i32]) {
-        (self.keys as i64 - self.dead as i64, self.zdd_node_count, self.size, self.size_z, &self.perm_z)
+    /// The address-independent part read from the counters: variable counts
+    /// and ZDD order. The live node measure is `Cudd_CheckZeroRef` (see
+    /// `run_lockstep`), as in `crate::check_counters_soft`; `keys - dead`
+    /// and `Cudd_zddReadNodeCount` (keysZ - deadZ) are not used, because the
+    /// dead counts themselves depend on the cache.
+    pub fn live(&self) -> (i32, i32, &[i32]) {
+        (self.size, self.size_z, &self.perm_z)
     }
 }
 
@@ -552,6 +577,7 @@ impl ZCSide {
                 ZOp::IthVar(i) if ithvar_c_bug(i % sz, Cudd_ReadPermZdd(dd, (i % sz) as c_int) as usize, sz) => {
                     ZRes::Scalar("zddIthVar C UB case skipped".to_string())
                 }
+                _ if cover_op_c_ub(op, sz) => ZRes::Scalar("cover op with odd sizeZ skipped".to_string()),
                 ZOp::PrintMinterm(a) | ZOp::PrintCover(a) | ZOp::PrintDebug(a, _) | ZOp::Paths(a)
                     if Cudd_zddCountDouble(dd, self.z(a)) > PRINT_MAX_PATHS =>
                 {
@@ -711,6 +737,13 @@ impl ZCSide {
         // SAFETY: plain C call (its error messages go to the manager's err).
         unsafe { ffi::Cudd_DebugCheck(self.dd) }
     }
+
+    /// `Cudd_CheckZeroRef`: nodes (BDD, ZDD and constants) with references
+    /// other than the projection functions; clears the death row.
+    pub fn check_zero_ref(&self) -> i32 {
+        // SAFETY: plain C call on this manager.
+        unsafe { ffi::Cudd_CheckZeroRef(self.dd) }
+    }
 }
 
 impl Drop for ZCSide {
@@ -864,6 +897,7 @@ impl ZRSide {
             ZOp::IthVar(i) if ithvar_c_bug(i % sz, self.dd.read_perm_zdd((i % sz) as i32) as usize, sz) => {
                 ZRes::Scalar("zddIthVar C UB case skipped".to_string())
             }
+            _ if cover_op_c_ub(op, sz) => ZRes::Scalar("cover op with odd sizeZ skipped".to_string()),
             ZOp::PrintMinterm(a) | ZOp::PrintCover(a) | ZOp::PrintDebug(a, _) | ZOp::Paths(a)
                 if self.dd.zdd_count_double(self.z(a)) > PRINT_MAX_PATHS =>
             {
@@ -1110,6 +1144,11 @@ impl ZRSide {
         self.dd.set_stdout(old);
         self.dd.debug_check() | ck
     }
+
+    /// `Cudd_CheckZeroRef` (see [`ZCSide::check_zero_ref`]).
+    pub fn check_zero_ref(&mut self) -> i32 {
+        self.dd.check_zero_ref()
+    }
 }
 
 impl Drop for ZRSide {
@@ -1307,22 +1346,26 @@ pub fn run_lockstep(cfg: &ZConfig) -> Result<ZStats, ZMismatch> {
         let cc = c.counters(full);
         let rc = r.counters(full);
         if cc != rc {
-            /* Address-dependent divergence (see ZStats::diverged_at): allowed
-             * only once the cache statistics differ, with equal live node
-             * counts and clean DebugChecks; afterwards only the
-             * address-independent counters are compared. */
+            /* Address-dependent divergence (see ZStats::diverged_at), with
+             * the rule of crate::check_counters_soft: allowed only once the
+             * cache statistics differ, with equal Cudd_CheckZeroRef (the live
+             * measure; it clears the death row, on both sides alike), equal
+             * variable counts and ZDD order, and clean DebugChecks; afterwards
+             * only that live state is compared. */
             let (cd, rd) = (c.debug_check(), r.debug_check());
             let cache_differs = c_cache_stats(&c) != r_cache_stats(&r);
-            if st.diverged_at.is_none() && cache_differs && cc.live() == rc.live() && cd == 0 && rd == 0 {
+            let (czr, rzr) = (c.check_zero_ref(), r.check_zero_ref());
+            let same_live = czr == rzr && cc.live() == rc.live();
+            if st.diverged_at.is_none() && cache_differs && same_live && cd == 0 && rd == 0 {
                 st.diverged_at = Some(step);
             }
-            if st.diverged_at.is_none() || cc.live() != rc.live() {
+            if st.diverged_at.is_none() || !same_live {
                 return Err(fail(
                     step,
                     Some(op),
                     format!(
-                        "counters differ (DebugCheck C {} Rust {}, cache stats differ: {}):\n  C    {:?}\n  Rust {:?}",
-                        cd, rd, cache_differs, cc, rc
+                        "counters differ (DebugCheck C {} Rust {}, cache stats differ: {}, CheckZeroRef C {} Rust {}):\n  C    {:?}\n  Rust {:?}",
+                        cd, rd, cache_differs, czr, rzr, cc, rc
                     ),
                 ));
             }
