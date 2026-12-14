@@ -68,3 +68,6 @@ was printed before. Traced re-runs (seeds 10040.., 30040..): not a hang, operand
 keep META_SCALE <= 2, or lower the size caps in `Ctx::bdd`.
 Gates: `cargo build --workspace --all-targets` 0 warnings; `cargo test --workspace` all pass.
 Final state: 4 commits on trans-v2-meta, nothing pushed; no core-fix (no port bug found).
+
+## 2026-12-14 05:53 UTC - follow-up (meta2)
+meta_c_classify: the "C defect shows" assertions (CD-004 hits > 0, linear Eval mismatches > 0) now apply only at the committed seeds (salt 0, scale 1); other salts assert C == Rust per run/point only (salt 88002 has 0 CD-004 hits on both sides). Checked at salts 0, 87002, 88002: CD-004 C/Rust 2/2, 2/2, 0/0; linear 164/164, 213/213, 119/119.
