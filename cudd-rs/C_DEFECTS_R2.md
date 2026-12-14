@@ -43,6 +43,12 @@ Other entries cite existing tests: on trans-v2 by path, on unmerged branches mar
 
 ## Counts
 
+*Update 2026-12-14 (CATFIX, from the upstream reports):* CD-140's memset part is now VERIFIED (malloc injection in
+its upstream report), so round 2 has 27 VERIFIED; CD-127, CD-136, CD-143 and CD-151 got corrections in their entries.
+Round 3 (CD-152 to CD-163, at the end of this file) adds 10 new VERIFIED defects (0 high, 1 medium, 9 low) and 2
+duplicates (CD-161 of CD-119, CD-163 of CD-132); its 12 reproducers pass (`run_all.sh cd152 ... cd163`: 12 passed,
+0 failed). Overall totals are in C_DEFECTS.md "Counts". The text below is the round-2 state.
+
 **SYNTH's 26 candidates (CD-122 to CD-147):**
 - **24 VERIFIED.**
 - **1 DUPLICATE:** CD-131 is CD-130's rule applied to the root.

@@ -7,6 +7,40 @@ reported upstream yet. The entries are written so that they can be filed as they
 them (not sent) are in [`upstream_reports/`](upstream_reports/README.md); each entry links to its draft. See the
 [changelog](#changelog) for the corrections those drafts brought back into this catalogue.
 
+<a id="changelog"></a>
+
+## Changelog
+
+**2026-12-14 (CATFIX): corrections from the upstream reports.** UPSTREAM-A/B/C wrote upstream-ready drafts for 146
+entries ([`upstream_reports/`](upstream_reports/README.md)) and found errors and understatements in this catalogue
+(their journals `journal/upstream-{a,b,c}.md`). Each correction was checked against its report and, where cheap, the C
+source, and applied to the entry with a dated note (old values kept). Every entry now has an **Upstream report** line.
+- **Status (6):** CD-071, CD-088, CD-103, CD-118 SOURCE-ONLY -> VERIFIED; CD-089 NOT REPRODUCED -> VERIFIED; CD-140's
+  memset part SOURCE-ONLY -> VERIFIED. CD-044 gained two reproduced sites (Xeqy, OuterSum) and CD-084 its BDD case.
+- **Severity (4):** CD-027 low -> medium, CD-029 medium -> high, CD-044 low -> medium, CD-103 low -> medium.
+  **Category (2):** CD-027 UB -> wrong result, CD-032 doc mismatch -> wrong result.
+- **Wrong or understated facts (locations, lines, counts, mechanism; 22):** CD-002 (plain build crashes too), 003
+  (dead-count message is a reproducer artefact), 004 (BDD arguments too; title), 011 (not called by the library;
+  unsigned wrap, not UB), 013 (a read, not a write), 017, 023, 027, 029 (plain build crashes; `beforep` line), 039
+  (recursion is in `mintermsFromUniverse`), 052, 056 (wrong matrix, not only UB), 060, 064 (plain build crashes), 075
+  (non-optimality measured; second cause in `computeLB`), 098, 117 (crash is in the dump), 118 (write at :331), 120,
+  136 (root cause: `isolated` drift), 143, 151.
+- **Missed sites (12):** CD-014 (`CorrelHash`), 046 (read at cuddCompose.c:1571), 070 (root-cause lines), 071 (second
+  leak), 072 (`ddUpdateMtrTree`), 077 (dispatch in `zddReorderChildren`), 087 (three more unchecked GCs), 091 (memory
+  leak), 103 (ADD store), 121 (testmulti comparison), 127 (unused `Cudd_Support`, unchecked `Cudd_bddAnd`), 119 (`-f`).
+- **Suggested fixes that were wrong or insufficient (7):** CD-029, 046, 056, 073 (would return 0), 075, 096
+  (`Cudd_Ref` does not reclaim), 136; CD-032/070/088 are now marked as design decisions. Each now points to the report's diff.
+- **New entries (round 3, in C_DEFECTS_R2.md):** CD-152 to CD-163 from the reports' "Seen while writing, not
+  reported": 10 new, all VERIFIED with reproducers in `c_defects/repro/` (CD-152, 153, 154, 155, 156, 157, 158, 159,
+  160, 162), and 2 duplicates with reproducers (CD-161 of CD-119, CD-163 of CD-132). The two items the reports called
+  unverified are CD-162 (real, but a lost optimisation only) and CD-163 (duplicate of CD-132).
+- **Counts:** 150 -> 160 defects; VERIFIED 138 -> 154, SOURCE-ONLY 7 -> 2, NOT REPRODUCED 5 -> 4; severity 15/44/91
+  -> 16/47/97 (high/medium/low).
+- **Still inconsistent with `upstream_reports/README.md`** (not edited here, other agents own it): its index keeps
+  CD-029 at medium and CD-044 at low (their reports suggest high and medium, as applied here), so its severity count
+  (15 high, 46 medium, 85 low over 146 reports) differs from this catalogue's 16 high for the same entries. Its
+  "Seen while writing, not reported" list has no CD ids; they are CD-152 to CD-163 here.
+
 ## Sources
 
 The entries come from the following material:
@@ -161,23 +195,29 @@ The new defects these audits found are listed in the [addendum](#addendum) at th
 
 ## Counts
 
-Round 1 covered CD-001 to CD-121; round 2 covered the addendum. CD-131 is a duplicate and is not counted.
-- **CD-044** now counts as VERIFIED, since two of its sites have a standalone reproducer in round 2.
-- **CD-089** still counts as NOT REPRODUCED. It has been reproduced only in lockstep (AUDIT5), not with a standalone
-  C reproducer.
-- **CD-140** counts as SOURCE-ONLY: its use after free was refuted, and only the memset part remains.
+Round 1 covered CD-001 to CD-121; round 2 covered the addendum (CD-122 to CD-151); round 3 (2026-12-14, CATFIX) added
+CD-152 to CD-163 from the issues the upstream reports' authors saw but did not report. Duplicates are not counted:
+CD-131 (of CD-130), CD-161 (of CD-119) and CD-163 (of CD-132).
+- **CD-044** counts as VERIFIED: four of its sites now have a reproducer (two in round 2, two in its upstream report).
+- **CD-140** counts as VERIFIED: its use after free was refuted, and its memset part was reproduced by `malloc`
+  injection in its upstream report.
+- **CD-071, CD-088, CD-089, CD-103 and CD-118** count as VERIFIED since 2026-12-14. Their reproducers are in their
+  upstream reports (`upstream_reports/CD-NNN.md`), not in `c_defects/repro/`, so `run_all.sh` does not run them.
 
-The totals depend on C_DEFECTS_R2.md and its reproducers. They hold once trans-v2-defects2 is merged.
+The totals depend on C_DEFECTS_R2.md and its reproducers.
 
-- **Total:** 150 defects:
-  - 138 VERIFIED (round 1: 112; round 2: 26);
-  - 7 SOURCE-ONLY;
-  - 5 NOT REPRODUCED (CD-042, CD-089, CD-111; CD-148, CD-150).
-- **By severity:** 15 high, 44 medium, 91 low. Round 2 alone: 0 high, 5 medium, 24 low.
-- **By category:** 40 wrong result, 27 crash, 31 memory safety, 15 doc mismatch, 12 UB, 9 accounting, 10 ref leak,
-  4 nondeterminism, 2 other.
-- **Round 1 only (CD-001 to CD-121, for comparison with earlier reports):** 121 defects, 112 VERIFIED (111 before the
-  CD-044 update), 6 SOURCE-ONLY, 3 NOT REPRODUCED.
+- **Total:** 160 defects:
+  - 154 VERIFIED (round 1: 117; round 2: 27; round 3: 10);
+  - 2 SOURCE-ONLY (CD-092, CD-120);
+  - 4 NOT REPRODUCED (CD-042, CD-111; CD-148, CD-150).
+- **By severity:** 16 high, 47 medium, 97 low. Round 2 alone: 0 high, 5 medium, 24 low. Round 3 alone: 0 high,
+  1 medium (CD-156), 9 low.
+- **By category:** 44 wrong result, 29 crash, 32 memory safety, 15 doc mismatch, 11 UB, 9 accounting, 11 ref leak,
+  4 nondeterminism, 5 other.
+- **Round 1 only (CD-001 to CD-121, for comparison with earlier reports):** 121 defects, 117 VERIFIED (112 before the
+  2026-12-14 upstream corrections), 2 SOURCE-ONLY, 2 NOT REPRODUCED; 16 high, 41 medium, 64 low.
+- **Before the 2026-12-14 corrections** (for comparison): 150 defects, 138 VERIFIED, 7 SOURCE-ONLY, 5 NOT REPRODUCED;
+  15 high, 44 medium, 91 low.
 
 ## Summary table
 
@@ -2210,6 +2250,21 @@ Round-2 verdicts:
 | CD-149 | Cudd_addResidue does not release its projection function when Cudd_addIte fails | `src_c/cudd/cuddAddWalsh.c:213-224` | ref leak / low | VERIFIED | kept faithful |
 | CD-150 | Cudd_DumpDDcal computes its address mask before Cudd_VectorSupport, which can reorder (suspected name collisions) | `src_c/cudd/cuddExport.c:745-771` | nondeterminism / low | NOT REPRODUCED | n/a |
 | CD-151 | One-key local hash tables lose entries on resize (rehash uses ddLCHash2(k,k), lookups use ddLCHash1(k)) | `src_c/cudd/cuddLCache.c:1346` | accounting / low | VERIFIED | kept faithful |
+| CD-152 | EpdNormalize treats subnormal doubles as normal: EpdPow2(n < -1022) and EpdConvert(subnormal) are wrong by orders of magnitude | `src_c/epd/epd.c:802-816` | wrong result / low | VERIFIED | kept faithful |
+| CD-153 | The epd NaN tests recognise only the negative default NaN: EpdConvert(+NaN) gives 2.696540e+308, EpdGetString of a raw +NaN fails an assertion | `src_c/epd/epd.c:1021-1034` | wrong result / low | VERIFIED | kept faithful |
+| CD-154 | Cudd_addResidue's sanity check uses `&&` (n < 1 && m < 2): m = 0 divides by zero, odd negative n dereferences NULL, n = 0 returns a constant | `src_c/cudd/cuddAddWalsh.c:154` | crash / low | VERIFIED | kept faithful (check); panics instead of SIGFPE |
+| CD-155 | Cudd_DebugCheck crashes in debugFindParent when the node with a reference-count error is a constant | `src_c/cudd/cuddCheck.c:767` | crash / low | VERIFIED | fixed in the port |
+| CD-156 | A failed CNF load frees the caller's root-array variable (DDDMP_FREE(rootsPtrPtr) instead of rootsPtr) | `src_c/dddmp/dddmpLoadCnf.c:1070` | memory safety / medium | VERIFIED | fixed in the port |
+| CD-157 | Dddmp_cuddBddDisplayBinary leaks its input and output FILEs on every error | `src_c/dddmp/dddmpDbg.c:93-148` | ref leak / low | VERIFIED | fixed in the port |
+| CD-158 | `make install` installs neither mtr.h nor the util.h / config.h that the installed dddmp.h includes; cudd.h hides the group-tree API behind `#ifdef MTR_H_` | `src_c/Makefile.am:3-8` | other / low | VERIFIED | not applicable (no install step) |
+| CD-159 | DD_NON_CONSTANT, a documented return value of four public functions, is not in cudd.h; Cudd_IsConstant on it dereferences NULL | `src_c/cudd/cuddInt.h:90` | doc mismatch / low | VERIFIED | fixed in the port (public `DD_NON_CONSTANT`) |
+| CD-160 | testdddmp reads file names with fgets(..., 80): `make check` dddmp tests 2 and 4 fail when the source tree is at a long path | `src_c/dddmp/testdddmp.c:2281` | other / low | VERIFIED | kept faithful (test port) |
+| CD-161 | (duplicate of CD-119) `nanotrav -f` without a file name passes argv[argc] (NULL) to fopen and to printf %s | `src_c/nanotrav/main.c:625-626` | UB / low | DUPLICATE of CD-119 (missed site; reproduced) | defined behaviour (same message) |
+| CD-162 | cuddExact's checkSymmInfo compares an absolute level with a relative one: symmetry pruning is lost when the range does not start at level 0 | `src_c/cudd/cuddExact.c:934` | other / low | VERIFIED (performance only) | kept faithful |
+| CD-163 | (duplicate of CD-132) ANNEALING never returns on one variable with a group of size 2 | `src_c/cudd/cuddAnneal.c:172-175` | crash / medium | DUPLICATE of CD-132 (reproduced) | kept faithful |
+
+CD-152 to CD-163 (round 3, 2026-12-14, CATFIX) come from the upstream reports' "Seen while writing, not reported"
+list; their full entries are in C_DEFECTS_R2.md ("Round 3").
 
 The round-2 additions to earlier entries are also in C_DEFECTS_R2.md ("Additions to round-1 entries"):
 - CD-044: two sites now have a fault-injection reproducer (`cd044b`), and its double-deref site is `BuildConjuncts`;
