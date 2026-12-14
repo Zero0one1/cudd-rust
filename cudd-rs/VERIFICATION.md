@@ -15,18 +15,23 @@ Some work had finished but was not merged into `trans-v2` when this was written.
 depend on it are marked **pending: `<branch>`**. Numbers quoted from those branches come from their
 own commits, journals or the manager's log, and the integrator has not re-checked them yet.
 
-Status of the inputs (2026-12-14, about 02:30 UTC):
+Status of the inputs (2026-12-14, about 04:15 UTC; first written at 02:30). "Not merged" means
+not in trans-v2 at 5ca2355. The integrator was merging these branches while this was written.
 
 | Branch | Content | State |
 |---|---|---|
-| trans-v2-panic | public-API panic audit, fuzzers, 7 core-fixes | done, not merged |
-| trans-v2-spec3 | spec items for reordering, manager, dddmp, I/O | merged (8190c57) |
-| trans-v2-stress | stress regimes C vs Rust | done (round 2), not merged |
-| trans-v2-defects | `C_DEFECTS.md`, the catalogue with reproducers | merged (2a58e8f) |
-| trans-v2-audit, -audit2, -auditz, -auditr, -audit5 | line-by-line audits against C | audit done; the others running |
-| trans-v2-appdiff | application-level differential campaign | running |
-| trans-v2-cov | coverage measurement and gap tests | running |
-| trans-v2-deduct | deductive verification (Verus) feasibility | running |
+| trans-v2-spec3, -defects | spec of reordering/manager/dddmp/I/O; `C_DEFECTS.md` | merged (8190c57, 2a58e8f) |
+| trans-v2-spec4 | corrected spec totals (docs only) | done, queued (9edf869) |
+| trans-v2-panic | public-API panic audit, fuzzers, 7 core-fixes | held, then reworked; round 3 **pending** (3d8b33a) |
+| trans-v2-stress | stress regimes C vs Rust | resubmitted after a hold, not merged (874aba1) |
+| trans-v2-audit, -audit2, -auditz, -auditr | line-by-line audits: core, G1/G3, ZDD, reordering | done, not merged (e2f9183, e0c533a, 9a82abc, c857c58) |
+| trans-v2-audit5, -audit6, -audit7, -auditn | audits: G5 + dddmp, obj + capi, support libs, apps + test programs | done, not merged (95bdf0f, aa9d2d5, a5adbe8, 7a86709) |
+| trans-v2-cov | coverage measurement and gap tests, 2 rounds | done, not merged (3fa45be) |
+| trans-v2-deduct | Verus proofs, 2 rounds | done, not merged (aef702a) |
+| trans-v2-usable | new-user usability study, `USABILITY.md` | round 1 done, not merged (0fc03a2); round 2 **pending** |
+| trans-v2-appdiff | application-level differential campaign | campaign 2 running; **pending** |
+| trans-v2-auditc2, -meta, -mut2, -sweep | second core audit, metamorphic laws, mutation round 2, salt sweep | running; **pending** |
+| trans-v2-perf3 | re-measurement after the fixes, capi and obj overhead | running; **pending** |
 
 ---
 
@@ -295,6 +300,14 @@ the full testobj (603 lines) are identical to C (`run_upstream.sh`, PROGRESS cap
   success without reordering. The Rust-side tests had not flagged it.
 - 4 bugs in its own shim layer.
 
+**Pending: trans-v2-audit6 (aa9d2d5).** An identical output did not mean the FFI code was correct.
+AUDIT6 reviewed every capi `unsafe` block and ran the C programs under valgrind:
+- `Cudd_addRead`/`Cudd_bddRead`/`Cudd_addHarwell` reallocated the variable arrays with the 4-byte
+  handle size instead of the 8-byte pointer size, so every matrix read overflowed the heap;
+- `run_diff.sh` could not see this, because the outputs stayed identical; valgrind reported 22 errors;
+- the fix is 237267a, and the new `capi/ctests/run_valgrind.sh` passes 8/8 clean (MANAGER 03:35);
+- 3 smaller shim bugs were fixed in 7bda356 (P-27).
+
 **Blind spots.**
 - Programs that read `cuddInt.h` internals (testcudd, nanotrav) cannot use it, because the
   `DdNode *` values are fake pointers.
@@ -413,7 +426,9 @@ Six regimes were compared C against Rust (stress journal; MANAGER 01:58):
 - threads.
 
 Round 2 added ZDD regimes: about 1,000 ZDD reorderings inside operations at scale 10, with no
-divergence. It found 1 port bug (P-13, the hook-list walk) and 13 C defects. The C side cannot be
+divergence. It found 1 port bug (P-13, the hook-list walk) and 13 C defects. The integrator held
+the branch once: an oracle bug in `stress_timeout` at salt 84001, where C and Rust agree. STRESS
+fixed it and resubmitted at 874aba1 (MANAGER 03:10, 03:30). The C side cannot be
 reproduced under autodyn because of ASLR, so mismatches are classified by re-running C.
 
 ### 10. Application-level differential campaign — pending: trans-v2-appdiff
@@ -422,10 +437,11 @@ Random BLIF circuits and mutations of the 13 circuits run under random nanotrav 
 testcudd on random `.mat` files, on C and Rust. Each mismatch is minimised and classified (appdiff
 journal). Its first finding was a rediscovery of the WINDOW_CONV bug (P-12), independent of PERF2
 (its 8af86f0 duplicates 5b9fde0; MANAGER 02:00). It also showed that C itself is nondeterministic
-under ASLR: over 6 runs of the same C880 job, peak live nodes were 9673 or 9674. Final numbers are
-pending.
+under ASLR: over 6 runs of the same C880 job, peak live nodes were 9673 or 9674.
 
-### 11. Code audits — pending: trans-v2-audit, -audit2, -auditz, -auditr, -audit5
+**Pending: trans-v2-appdiff.** Final numbers from campaign 2 (still running at 04:15) go here.
+
+### 11. Code audits — pending: trans-v2-audit, -audit2, -auditz, -auditr, -audit5, -audit6, -audit7, -auditn, -auditc2
 
 Line-by-line, side-by-side reading of the C source and the port, with a test for each suspected
 divergence. The auditors form their own judgement first and read PROGRESS.md only afterwards.
@@ -439,7 +455,33 @@ divergence. The auditors form their own judgement first and read PROGRESS.md onl
 **AUDITZ** (ZDD) found the hook bug a third time (4baf3f1). It also found that
 `addMultiplicityGroups` overflows a C heap buffer where the port panicked (e03fea3; auditz journal).
 
-AUDIT2 (G1/G3), AUDITR (reordering) and AUDIT5 (G5, dddmp) were running when this was written.
+AUDITZ round 2 (9a82abc) added 7 ZDD-reordering lockstep scenarios: nested, fixed and partial
+trees; RANDOM*; symmetry groups 2-4 and CONV; early stops; multiplicity realignment. It found no port
+bug and 1 new C defect, stale group lows after `cuddBddAlignToZdd` (C_DEFECTS addendum CD-130).
+
+The later audits (all on unmerged branches; numbers from their journals and MANAGER 02:50-03:48):
+
+| Audit | Scope | Port bugs | C defects (addendum IDs) |
+|---|---|---|---|
+| AUDIT2 (e0c533a) | about 200 G1/G3 functions; all 140 cache tags match C | 1 new (P-19), 1 rediscovered (P-17) | 2 leaks (CD-144, CD-145) |
+| AUDITR (c857c58) | 144 reordering and mtr functions | 3 (P-20 to P-22) | one-level-range hangs, GENETIC > 120 vars, Exact int overflow, SetTree use after free (CD-132 to CD-134; refines CD-073/074) |
+| AUDIT5 (95bdf0f) | 93 G5 functions and about 75 dddmp functions | 0 | CD-044 reachable, CD-089 reproduced; CD-122 to CD-124 |
+| AUDIT6 (aa9d2d5) | 244 obj members against cuddObj.cc; every capi `unsafe` block | capi heap overflow (P-26), shim state (P-27), obj ref leaks (P-28) | CD-125, CD-126 |
+| AUDIT7 (a5adbe8) | st, mtr, epd, util, cuddUtil, Apa, Read, Harwell, LevelQ, Init, Export | 4, of which 1 duplicates AUDITR's (P-22 to P-25) | CD-127 to CD-129 |
+| AUDITN (7a86709) | nanotrav and the ported C test programs, about 150 C-vs-Rust runs | 8 I/O-parsing divergences in apps and test programs (P-29) | CD-137 to CD-143 |
+
+Details:
+- **AUDITR** also triaged the C assertion at salt 85002. It came from the harness: it called
+  `Cudd_ReadLinear` (cuddLinear.c:156) where C never builds the linear matrix. Valgrind then showed
+  that the reference build's `ddWindowConv2(low, low)` writes into a `malloc(0)` block
+  (cuddWindow.c:252/258), which crashed later C calls at salts 31337 and 4096. The test now runs
+  only the Rust side there.
+- **AUDIT5** added a G5 sweep under automatic sifting, so the `reordered` retry loops run (about 250
+  C reorderings per 40 seeds), and 14 byte-for-byte dddmp lockstep tests.
+- AUDIT5, AUDIT7 and AUDITN found no bug in the core algorithms.
+
+**Pending: trans-v2-auditc2.** AUDITC2 (a second, unanchored audit of the core against the
+table/ref/cache/ite/swap invariants) is still running. Its results go here.
 
 ### 12. Coverage — pending: trans-v2-cov
 
@@ -453,6 +495,22 @@ Gap tests found 2 new C defects:
 - `bddFixTree` moves the root out of range.
 
 They also found `Cudd_Reserve(INT_MAX)` signed-overflow UB in C, where the port is correct.
+
+Round 1 results (MANAGER 03:00):
+- line coverage 85.96% → 90.38%;
+- public functions never run: 518 → 19;
+- (b)-class untested lines: 2,205 → 649;
+- no port bugs.
+
+Round 2 (3fa45be) applied the manager's decisions in 4 core-fixes:
+- `311f39d`: ZDD sifting loops stop where C provably never returns. This breaks the CD-085 hang only
+  in part; a residual hang class is shared with C;
+- `be22dd4`: `Cudd_PrintGroupedOrder` is defined for groups past the last level, where C reads out
+  of bounds (CD-131);
+- `2e2f565`: the `ddPermuteWindow3/4` debug assertions were dropped; they fail in a DD_DEBUG C
+  build too (CD-136);
+- `beedbe5`: `Cudd_EpdCountMinterm` handles an ADD with a background leaf. C aborts in
+  `EpdMultiply` (epd.c:172); the port gives exact counts (CD-135).
 
 ### 13. Kani bounded proofs
 
@@ -486,9 +544,23 @@ power-of-two; and the unique-table insertion point of `cuddUniqueInter`:
 - sortedness is preserved;
 - canonicity of the lookup in a sorted chain.
 
-The journal's latest status line says 183 verification conditions, 0 errors. f64-based code
-(`ApaIntDivision`) is out of reach for Verus. This is the first unbounded result about the unique
-table, but it covers a copy of one function, not the manager.
+Round 1 ended at 183 verification conditions with 0 errors, over 63 token-for-token copies
+(MANAGER 03:00). f64-based code (`ApaIntDivision`) is out of reach for Verus. Its exactness was
+shown on paper plus 6M tests: exact if and only if the divisor is at most 2^21. This is the first
+unbounded result about the unique table, but it covers a copy of one function, not the manager.
+
+**Round 2** (`verif-deduct/REPORT.md` on trans-v2-deduct aef702a, unmerged; MANAGER 03:47):
+- 261 verification conditions, 0 errors; `check_sync` covers 91 items, and 3,931/3,931 mutations
+  are caught;
+- `util_qsort`: proved to return a sorted permutation, to terminate and to stay in bounds, for all
+  inputs. That ties are ordered as in C was tested on 49.5k inputs, not proved;
+- cache keys: proved injective across the 3-, 2- and 1-operand keys; the slot range and the resize
+  were proved too. The arity discipline is checked by a script (`check_arity.py`), not proved;
+- `Cudd_Prime`: proved correct for p <= 4294836197. It returns 1 for p > 4294967279, as C does,
+  where C gets there through UB (refines CD-011);
+- the st table is checked **only within bounds**: 204.8M exhaustive replays plus random runs. Verus
+  cannot copy it (Cell, Rc dyn, f64), and Kani ran out of memory;
+- no port bug.
 
 ### 15. Panic audit and fuzzers — pending: trans-v2-panic
 
@@ -507,6 +579,13 @@ C-style public functions reach a panic site.
 - about 45 obj argument checks.
 
 Each core-fix gives identical results on valid input; the difftests passed at two salts.
+
+The integrator held the branch at fresh salts: a fuzz_api hang after autodyn, a misclassified C-UB
+cover-op panic, a group.rs negative index and an infallible dddmp loader allocation (MANAGER
+02:25-02:50).
+
+**Pending: trans-v2-panic round 3** (3d8b33a at 04:15). The final state of the fuzzers and fixes
+goes here.
 
 ### 16. Independent integration with fresh seeds
 
@@ -538,6 +617,30 @@ Each performance change was gated by a bit-identical fingerprint of all counters
 included, over 28 and then 52 workloads (bench/RESULTS.md). Bench-scale workloads found the
 WINDOW_CONV bug, which reorder_g2's small sweeps did not show (P-12).
 
+**Pending: trans-v2-perf3.** The re-measurement after the late fixes, the drop-in capi speed with the
+C nanotrav/testcudd, and the obj-layer overhead go here.
+
+### 18. Later methods — pending
+
+These agents were launched at 03:17-03:37 and had not reported at 04:15. Each gets a short entry in
+the final pass:
+- **META** (trans-v2-meta): oracle-free metamorphic tests of algebraic laws at scale, under
+  reordering. Results pending.
+- **MUT2** (trans-v2-mut2): re-runs the original mutant set on current trans-v2, plus a new set of
+  about 250 mutants weighted to bug-dense files. Results pending.
+- **SWEEP** (trans-v2-sweep): runs the whole C-comparison suite at fresh salts to find rare
+  salt-dependent failures. Report `verif-sweep/REPORT.md`, pending.
+- **USABLE** (trans-v2-usable, 0fc03a2): a new user writes 7 tasks from the docs only.
+  `cudd-rs/USABILITY.md` (22 findings, top 10) is on the unmerged branch. Round 1 found real API
+  traps:
+  - `Zdd::count()` of 2^40 sets returned `Ok(0)` (silent i32 wrap);
+  - unchecked slice-length preconditions panicked inside `cudd/src/cudd/*.rs`;
+  - mixed managers panicked;
+  - `and_limit(0)` means unlimited, as in C.
+
+  It also fixed a wrong crate-doc claim: the handler is not called for TooManyNodes. Round 2 (obj
+  argument checks, a `Zdd::count` overflow error, a mixed-manager error, iterators) is pending.
+
 ---
 
 ## (c) Port bugs found by verification
@@ -561,16 +664,31 @@ bug separately.
 | P-10 | First g3fix version changed behaviour where C is defined (termination without reordering) | integrator review (hold) | — | narrowed in 93c7030, merged a7fd7a3 |
 | P-11 | C-ABI shim bugs: bddTransfer result slot, VerifySol ownership, addRead error return; dump functions read `Cudd_ReadSize` names past a shorter C array (SIGSEGV) | C programs through the C ABI (`run_diff.sh`, full testobj) | — | capi e058b97 (71bbf13), capi2 8c6bd96 (035b368) |
 | P-12 | `cuddWindowReorder` ran C's `#ifdef DD_DEBUG` second pass for WINDOW3/4_CONV: same order, larger unique table (C 9,472 slots, port 10,240) | benchmark fingerprints (PERF2) | **yes**: app-level differential campaign (appdiff 8af86f0) | 5b9fde0 (7f44416) |
-| P-13 | Hook lists iterated over a snapshot; C walks the live list (a hook added or removed by a running hook) | stress hook fuzzer (e56faad) | **3 ways**: AUDIT line-by-line (b7bfb69), AUDITZ (4baf3f1) | **pending**: trans-v2-stress, -audit, -auditz |
+| P-13 | Hook lists iterated over a snapshot; C walks the live list (a hook added or removed by a running hook) | stress hook fuzzer (e56faad) | **4 ways**: AUDIT line-by-line (b7bfb69), AUDITZ (4baf3f1), AUDITR (MANAGER 03:10) | **pending**: trans-v2-stress, -audit, -auditz |
 | P-14 | `Cudd_DumpBlif` node names (arena index) could collide with input or constant names | executable spec, spec3 (reading output back) | — | spec3 b4aa101 (8190c57) |
 | P-15 | obj `deref_node` released a node before applying the queued refs | panic fuzzer (obj) | — | **pending**: trans-v2-panic (e0db32f) |
 | P-16 | `Cudd_Inequality`/`Disequality` overflow of `c ± 1`, port only (C returns at the terminal case first) | panic fuzzer | C_DEFECTS re-verification showed it is port-only (CD-027) | **pending**: trans-v2-panic (e3b9c22) |
 | P-17 | Port panicked or aborted where C returns an error or is defined: negative n in SetVarMap/SwapVariables; `ddResizeTable` allocation failure; LongDouble huge exponents; malformed dddmp input; Harwell OOM and INT_MIN sizes; `DddmpReadInt` | panic inventory and fuzzers | the SwapVariables case again by AUDIT2 (08ac7a0) | **pending**: trans-v2-panic, -audit2 |
 | P-18 | `addMultiplicityGroups` index past `dd->size` panicked (C: heap overflow) | AUDITZ lockstep probe | — | **pending**: trans-v2-auditz (e03fea3) |
+| P-19 | `Cudd_Decreasing` did not cache an interrupted (NULL) result, where C does. The port had fixed part of CD-044, which changed observable cache behaviour | AUDIT2 line-by-line | — | **pending**: trans-v2-audit2 (046df70) |
+| P-20 | `Cudd_MakeTreeNode` compared `level + size - 1` with `MTR_MAXHIGH` signed; C compares unsigned | AUDITR line-by-line | — | **pending**: trans-v2-auditr (7f1ae3d) |
+| P-21 | `ddWindowConv2` on a one-level range returned 0. The C source recurses forever, but the reference build (gcc -O2) returns 1 | AUDITR, checked with objdump | — | **pending**: trans-v2-auditr (9e50f77) |
+| P-22 | `Mtr_ReadGroups` token separators: C `isspace` includes `\v`, and the flag string stops at NUL | AUDITR line-by-line | **2 ways**: AUDIT7 (26957ab) | **pending**: trans-v2-auditr (393fb74), -audit7 |
+| P-23 | `%lf` in `Cudd_addRead`/`Harwell`: hex floats and dangling exponents parsed differently from glibc | AUDIT7, fuzzed against glibc (60k cases × 5 salts) | — | **pending**: trans-v2-audit7 (14d16a7) |
+| P-24 | `cstringstream` mixed capacity with `inUse`, so old bytes came back after shrink or clear plus grow | AUDIT7, C lockstep on random op sequences | — | **pending**: trans-v2-audit7 (1571204) |
+| P-25 | `util_file_search`/`check_file` ignored the fopen mode (the library is built without UNIX) | AUDIT7 lockstep | — | **pending**: trans-v2-audit7 (72923d1) |
+| P-26 | **capi memory-safety bug**: the variable arrays of `Cudd_addRead`/`bddRead`/`addHarwell` were reallocated with the 4-byte handle size instead of the 8-byte pointer size, so every matrix read overflowed the heap | AUDIT6, valgrind (22 errors). `run_diff.sh` was blind to it because the outputs stayed identical | — | **pending**: trans-v2-audit6 (237267a) |
+| P-27 | capi shim state: side tables (timeout handler, OOM callback, app hook, MtrNode map) survived `Cudd_Quit`; `Cudd_UnregisterOutOfMemoryCallback` did not install `Cudd_OutOfMemSilent`; `Cudd_ReadTimeoutHandler` returned NULL inside the running handler | AUDIT6 `unsafe` review | — | **pending**: trans-v2-audit6 (7bda356) |
+| P-28 | obj `add_read`/`bdd_read`/`harwell` leaked references, a faithful copy of a C++ `Cudd::Read`/`Harwell` bug | AUDIT6 | — | **pending**: trans-v2-audit6 (a771db5) |
+| P-29 | 8 divergences in nanotrav and test-program I/O parsing: `\v` and NUL in `getStateCube`; a `-sink` directory; hex `atof`; `atoi` saturation; testextra `%d` truncation; `-g` range; `perror` text | AUDITN, C-vs-Rust runs of the binaries | — | **pending**: trans-v2-auditn (687a13f, a19008a, ae79eac, 910fe1f) |
+| P-30... | *placeholder*: results of AUDITC2, META, MUT2, SWEEP, PANIC round 3, PERF3, USABLE round 2 and APPDIFF | | | **pending** |
 
-Summary:
-- 13 bugs fixed on trans-v2 (P-01 to P-12, P-14); 5 more fixed on unmerged branches (P-13,
-  P-15 to P-18).
+Summary (P-19 to P-29 added at 04:15 from unmerged branches):
+- 13 bugs fixed on trans-v2 (P-01 to P-12, P-14). 16 more rows are fixed on unmerged branches:
+  P-13, P-15 to P-18, and P-19 to P-29. P-29 groups 8 small divergences in the application and
+  test-program I/O parsing. None of P-19 to P-29 is in a core BDD/ADD/ZDD algorithm.
+- One is a memory-safety bug in the `unsafe` C-ABI layer (P-26). Output-identical differential
+  testing could not see it; valgrind found it.
 - Of the first twelve (P-01 to P-12; P-14 was found by the executable spec):
   - 4 are behavioural divergences of the faithful C-style layer: P-01, P-03, P-04, P-05;
   - 1 is a faithful reproduction of a C defect that gave wrong values: P-09;
@@ -579,8 +697,10 @@ Summary:
   - 1 is in the obj layer: P-08;
   - 1 is in the C-ABI shim: P-11;
   - 1 is a regression in a fix: P-10.
-- Four were found by more than one method independently: P-06 (4 ways), P-13 (3 ways), P-12
-  (2 ways) and P-09 (2 ways).
+- Five were found by more than one method or agent independently: P-06 (4 ways), P-13 (4 ways),
+  P-12 (2 ways), P-09 (2 ways) and P-22 (2 ways). AUDIT2 also refound the SwapVariables case of
+  P-17. The hook walk (P-13) was found 4 times and P-22 twice, partly because the fixes sat on
+  unmerged branches. That is why the manager started `PENDING_FIXES.md` (MANAGER 02:20).
 - The package's own gates caught only 3 of the 12 merged ones: P-01 and P-05 by the package's own
   difftest, P-11 by capi's own C programs. The other 9 were caught by integration-level methods
   (golden, C-ABI, spec, mutation, benchmarks) or by another agent.
@@ -628,8 +748,20 @@ raised false alarms (PROGRESS Integration log):
   53 entries name two or more sources.
 - The re-verification corrected 5 earlier claims, e.g. the V-panic Inequality overflow is port-only
   (CD-027), and the CharToVect defect does crash C under autodyn (CD-035).
-- Not yet in the catalogue: the C defects reported by STRESS (13), COV (2), AUDIT and AUDITZ; these
-  branches are still unmerged.
+- **Corrections from the late audits** (C_DEFECTS "Corrections"; evidence on unmerged branches):
+  - CD-044 was wrong to call the `cuddConjunctsAux` double deref memory-out only; it is reachable
+    through reordering (AUDIT5);
+  - CD-089, NOT REPRODUCED, has now been reproduced in lockstep as an infinite loop in
+    `ddGroupSiftingDown` (AUDIT5);
+  - CD-011, CD-073, CD-074 and CD-085 were refined (DEDUCT round 2, AUDITR, COV).
+
+  The counts above do not yet include these corrections.
+- **Addendum** (C_DEFECTS.md, provisional CD-122 to CD-145): 24 candidates from AUDIT2, AUDIT5,
+  AUDIT6, AUDIT7, AUDITN, AUDITR, AUDITZ and COV. They have file:line locations, but they have not
+  been re-verified with standalone reproducers and they are not in the counts. Of these, 7 are in
+  nanotrav or the C test programs (CD-137 to CD-143). STRESS's 13 C defects are mapped against the
+  catalogue there; most are duplicates.
+- Pending: defects from AUDITC2, PANIC round 3, META and SWEEP.
 
 ---
 
@@ -663,13 +795,22 @@ What no method covers, or covers only thinly:
 8. **Address-dependent output.** DumpDot line order, node names and cache statistics differ from
    C. Comparisons rely on renaming and sorting filters; the integrator validated those filters by
    seeding faults (G5).
-9. **Unmerged fixes.** At the time of writing, the fixes P-13 and P-15 to P-18 are on unmerged branches, so
-   trans-v2 still has the hook-list snapshot and the obj deref order.
+9. **Unmerged fixes.** At the time of writing, the fixes P-13, P-15 to P-29 are on unmerged branches.
+   So trans-v2 at 5ca2355 still has the hook-list snapshot, the obj deref order and the capi
+   matrix-reader heap overflow (P-26).
 10. **Stale user docs.** `cudd-rs/README.md` had gone stale (ZDD reordering, `Cudd_addRestrict`, the
     applications) and was corrected in 8b41221. PROGRESS.md is the authoritative status.
 11. **Single model family.** Porters, integrator, auditors and reviewer are all agents of one model
     family. Independence comes from different methods, fresh seeds and C as the oracle, not from
     different reviewers. No human has reviewed the code line by line.
+12. **Memory safety of the C ABI.** `cudd-capi` is `unsafe` FFI code. It is tested, not proven:
+    `run_diff.sh` compares outputs only, and P-26 showed that memory corruption can leave the
+    outputs identical. Since AUDIT6, `run_valgrind.sh` is a gate (8/8 clean on trans-v2-audit6). It
+    covers only the paths the 8 programs exercise.
+13. **Known hangs shared with C.** Some reordering configurations loop forever in C and in the
+    port alike: RANDOM/ANNEALING/GENETIC on one-level ranges, a raw `Mtr_MakeGroup` tree under
+    autodyn (CD-089), stale lows after ZDD realignment (CD-130), and a residual CD-085 class. The
+    harnesses exclude them, so they are documented rather than tested.
 
 ---
 
@@ -736,7 +877,12 @@ Pending branches bring their own entry points:
 - trans-v2-appdiff: `appdiff/appdiff.py`;
 - trans-v2-deduct: the `verif-deduct/` crate and `check_sync.py`;
 - trans-v2-panic: the `fuzz_*` tests;
-- trans-v2-cov: the coverage scripts.
+- trans-v2-cov: the coverage scripts;
+- trans-v2-audit6: `capi/ctests/run_valgrind.sh` (valgrind over the C programs linked to the port);
+- trans-v2-auditn: `nanotrav/tests/regress_auditn.rs` and `ctests/tests/regress_auditn.rs`;
+- trans-v2-audit5, -auditr, -auditz, -audit7: `difftest/tests/audit5_*.rs`, `audit_reorder.rs`,
+  `auditz_zdd_reorder.rs` and the `audit7_*` lockstep tests;
+- pending: trans-v2-sweep (`verif-sweep/REPORT.md`), -meta, -mut2, -auditc2, -perf3.
 
 ---
 
@@ -772,7 +918,7 @@ that mattered:
    - Mutation testing showed where the suite was blind (retry loops 19%, cache inserts 0%) and
      turned that into tests.
    - The strongest single signal was **independent rediscovery**: the `TODO(G4b)` gap 4 ways, the
-     hook walk 3 ways, WINDOW_CONV 2 ways.
+     hook walk 4 ways, WINDOW_CONV 2 ways.
 5. **Loud failure for unported code.** 2025's GC, autodyn and `bdd_to_add` were plausible no-ops.
    This attempt still had two silent placeholders (P-06, P-07). Integration-level methods caught
    them, not the package gates. The rule now is: a placeholder must panic or return a dedicated
@@ -787,6 +933,14 @@ that mattered:
      log records the commands and salts.
    - Not everything held: the user-facing README went stale (risk 10; corrected in 8b41221), and manager event labels ran
      up to 35 minutes ahead of the clock (MANAGER 21:30 note).
-8. **What remains the same.** All the agents, including the reviewers and this synthesis, are one
+8. **Identical output is not memory safety.** The C-ABI layer passed every output diff while every
+   matrix read overflowed the heap (P-26). Only valgrind saw it. Differential testing of `unsafe`
+   glue needs a memory checker as a gate, not just an output diff (`run_valgrind.sh` since AUDIT6).
+9. **Unmerged fixes get rediscovered.** Four agents found the hook walk, two found the
+   `Mtr_ReadGroups` separators, and AUDIT2 refound panic's SwapVariables fix. Independent
+   rediscovery is good evidence, but here part of it was waste: the fixes sat on unmerged branches
+   that the later auditors could not see. A shared list of pending fixes (`PENDING_FIXES.md`,
+   02:20) reduced this.
+10. **What remains the same.** All the agents, including the reviewers and this synthesis, are one
    model family. The protection here is methodological (C as the oracle, fresh seeds, several
    methods), not a second opinion of a different kind.
