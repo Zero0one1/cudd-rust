@@ -128,7 +128,10 @@ pub fn print_grouped_order(dd: &mut DdManager, str_: &str, _data: usize) -> i32 
     let tree = if is_bdd { dd.tree } else { dd.tree_z };
     let size = if is_bdd { dd.size } else { dd.size_z };
     if let Some(tree) = tree {
+        // Only the existing levels: past `size` C reads stale or
+        // uninitialised entries (CD-072); see `MtrArena::print_grouped_order`.
         let invperm = if is_bdd { &dd.invperm } else { &dd.invperm_z };
+        let invperm = &invperm[..(size.max(0) as usize).min(invperm.len())];
         return dd.mtr.print_grouped_order(tree, invperm, &mut *dd.out);
     }
     for i in 0..size as usize {
