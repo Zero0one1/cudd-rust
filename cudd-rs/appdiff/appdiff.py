@@ -167,6 +167,20 @@ RESIZE_LABELS = [
     "Memory in use:",
 ]
 
+# Counters that vary between C runs (computed-table hits revive dead nodes,
+# which moves garbage collections). Ignored only when deciding whether C
+# itself is unstable (c_unstable); always compared C vs Rust.
+COUNT_LABELS = tuple(RESIZE_LABELS) + (
+    "Peak number of live nodes:",
+    "Total number of nodes allocated:",
+    "Number of BDD and ADD nodes:",
+    "Number of ZDD nodes:",
+    "Number of dead BDD and ADD nodes:",
+    "Number of dead ZDD nodes:",
+    "Garbage collections so far:",
+    "Time for garbage collection:",
+)
+
 
 def _canon_block(lines, names=None):
     """Renames address tokens by order of first appearance within the block."""
@@ -1068,6 +1082,10 @@ def compare_phase(prog, wd, argv, meta, label):
                 rec["status"] = "c_nondet"
                 rec["c_nondet_lines"] = sorted({rv["out"][i].split(":")[0] for i in diff})[:10]
                 return rec
+        c_variants = len({tuple(ln for ln in v["out"] if not ln.startswith(COUNT_LABELS))
+                          for v in views})
+    else:
+        c_variants = 1
     # Known C defects that change what follows (both reruns must agree):
     # - genetic roulette (cuddGenetic.c:882) reads wheel[numvars-1] past the
     #   popsize-entry array when popsize < numvars (-genepop N): rerun with
@@ -1088,6 +1106,9 @@ def compare_phase(prog, wd, argv, meta, label):
                               argv[:k + 1] + [str(nv)] + argv[k + 2:]))
         if "-sign" in argv and any("Positive cofactor" in ln for ln in cv["out"]):
             fixes.append(("c_bug_cofminterm_oob", [x for x in argv if x != "-sign"]))
+        if len(fixes) == 2:
+            fixes.append(("c_bug_genetic_roulette+cofminterm_oob",
+                          [x for x in fixes[0][1] if x != "-sign"]))
         for tag, fargv in fixes:
             cf = run_one([cexe] + fargv, cdir, label + ".fix")
             rf = run_one([rexe] + fargv, rdir, label + ".fix")
@@ -1097,6 +1118,29 @@ def compare_phase(prog, wd, argv, meta, label):
                     rec["status"] = tag
                     rec["fix_argv"] = fargv
                     return rec
+    # - ntrTestCofEstAux (ntrBddTest.c:1610) with a constant output leaves
+    #   errorVar NULL and dumps {f, NULL, cof}: C truncates the dump file and
+    #   then fails (empty file for daVinci/DDcal, "f = CONST0\nvar = " for the
+    #   factored form; dot/blif crash). The port returns before opening the
+    #   file (documented deviation: the API has no NULL handle), so the file
+    #   keeps the previous output's dump. Only the dump may differ, and only
+    #   when the last output tested is constant.
+    if prog == "nanotrav" and "-cofest" in argv and "-dumpfile" in argv:
+        tc = [ln for ln in cv["out"] if ln.startswith("TEST-COF::")]
+        if (tc and "(0 vars)" in tc[-1] and rres["rc"] == cres["rc"]
+                and all(p.startswith("dump") for p in problems)):
+            rec["status"] = "c_bug_cofest_null_errorvar"
+            return rec
+    # C itself gives different (filtered) outputs from run to run, with
+    # different line structure, so c_nondet cannot match lines. Typical
+    # causes: results that depend on computed-table hits (the clipping
+    # operations cache depth-limited approximations under (f, g) only,
+    # cuddClip.c:288/423; Cudd_bddClosestCube caches bound-limited results).
+    # Reported separately (c_unstable) and reviewed by hand.
+    if c_variants > 1:
+        rec["status"] = "c_unstable"
+        rec["c_variants"] = c_variants
+        return rec
     # Big-cache check: with a computed table large enough that collisions
     # (which depend on C addresses vs Rust pseudo-addresses) all but vanish,
     # do C and Rust agree? If so the difference is attributed to the
@@ -1222,8 +1266,14 @@ def cmd_recheck(a):
             continue
         with open(p) as f:
             r = json.load(f)
-        if r["status"] == "mismatch":
-            cases.append((os.path.join(md, d), r))
+        if r["status"] != "mismatch":
+            continue
+        rp = os.path.join(md, d, "recheck.json")
+        if a.open_only and os.path.exists(rp):
+            with open(rp) as f:
+                if json.load(f).get("status") != "mismatch":
+                    continue
+        cases.append((os.path.join(md, d), r))
     jobs = [(d, r, a.reruns) for d, r in cases]
     with multiprocessing.Pool(a.jobs) as pool:
         for d, st, pr in pool.imap_unordered(_recheck_one, jobs):
@@ -1308,6 +1358,8 @@ def main():
     p.add_argument("--jobs", type=int, default=6)
     p.add_argument("--timeout", type=int, default=60)
     p.add_argument("--prefix", default="")
+    p.add_argument("--open-only", action="store_true",
+                   help="skip cases whose recheck.json is already classified")
     a = ap.parse_args()
     if a.cmd == "summary":
         cmd_summary(a)
