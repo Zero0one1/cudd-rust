@@ -13,7 +13,7 @@
 
 #![allow(non_snake_case)]
 
-use cudd::{DdManager, DdNode};
+use cudd::{CuddErrorType, DdManager, DdNode};
 use difftest::ffi::{self, DdManager as CMgr, DdNode as CNode};
 use difftest::Rng;
 use std::os::raw::{c_double, c_int, c_void};
@@ -55,6 +55,28 @@ extern "C" {
     fn Cudd_addComputeCube(dd: *mut CMgr, v: *mut *mut CNode, ph: *mut c_int, n: c_int) -> *mut CNode;
     fn Cudd_EstimateCofactorSimple(f: *mut CNode, i: c_int) -> c_int;
     fn free(p: *mut c_void);
+
+    fn fault_truncate_free_list(dd: *mut CMgr, keep: usize) -> usize;
+    fn Cudd_SetMaxLive(dd: *mut CMgr, m: std::os::raw::c_uint);
+    fn Cudd_ReadMaxLive(dd: *mut CMgr) -> std::os::raw::c_uint;
+    fn Cudd_ClearErrorCode(dd: *mut CMgr);
+    fn Cudd_CheckKeys(dd: *mut CMgr) -> c_int;
+    fn Cudd_bddPickOneMinterm(dd: *mut CMgr, f: *mut CNode, v: *mut *mut CNode, n: c_int) -> *mut CNode;
+    fn Cudd_bddPickArbitraryMinterms(
+        dd: *mut CMgr,
+        f: *mut CNode,
+        v: *mut *mut CNode,
+        n: c_int,
+        k: c_int,
+    ) -> *mut *mut CNode;
+    fn Cudd_SubsetWithMaskVars(
+        dd: *mut CMgr,
+        f: *mut CNode,
+        v: *mut *mut CNode,
+        n: c_int,
+        m: *mut *mut CNode,
+        nm: c_int,
+    ) -> *mut CNode;
 }
 
 #[allow(non_camel_case_types)]
@@ -601,4 +623,312 @@ fn audit7_srandom_extreme_seeds_match_c() {
     let cr = unsafe { c.random() };
     let rr = rs.random();
     compare("Srandom", &cr, &rr);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Out of nodes at every allocation                                         */
+/* ------------------------------------------------------------------------ */
+
+/// Node-producing cuddUtil.c operations for the fault sweep.
+#[derive(Clone, Copy, Debug)]
+enum FOp {
+    VectorSupport,
+    ClassifySupport,
+    IndicesToCube,
+    CubeArrayToBdd,
+    BddComputeCube,
+    AddComputeCube,
+    PickOneMinterm(usize),
+    PickArbitraryMinterms(usize, i32),
+    SubsetWithMaskVars(usize),
+}
+
+/// Not `Cudd_SubsetWithMaskVars`: it uses the results of `Cudd_Support`
+/// (cuddUtil.c:1701-1702) and `Cudd_Cofactor` (:1718-1726) without a NULL
+/// check, so C dereferences NULL when an allocation fails (segfault seen);
+/// the port returns `None` (`?`).
+const FOPS: [FOp; 10] = [
+    FOp::VectorSupport,
+    FOp::ClassifySupport,
+    FOp::IndicesToCube,
+    FOp::CubeArrayToBdd,
+    FOp::BddComputeCube,
+    FOp::AddComputeCube,
+    FOp::PickOneMinterm(0),
+    FOp::PickOneMinterm(2),
+    FOp::PickArbitraryMinterms(1, 5),
+    FOp::PickArbitraryMinterms(0, 3),
+];
+
+impl CS {
+    /// Runs `op`; describes and releases its result(s).
+    unsafe fn fop(&mut self, op: FOp, r: &Recipe) -> String {
+        let dd = self.dd;
+        let p = self.p.clone();
+        let mut all: Vec<*mut CNode> = p[..N].to_vec();
+        match op {
+            FOp::VectorSupport => {
+                let mut v = vec![p[N + 2], p[N + 3], p[N + 4]];
+                self.take(Cudd_VectorSupport(dd, v.as_mut_ptr(), 3), false)
+            }
+            FOp::ClassifySupport => {
+                let (mut c, mut f1, mut g1) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+                let ok = Cudd_ClassifySupport(dd, p[N], p[N + 5], &mut c, &mut f1, &mut g1);
+                if ok == 0 {
+                    return "0".into();
+                }
+                [c, f1, g1].iter().map(|&n| self.take(n, false)).collect::<Vec<_>>().join(" | ")
+            }
+            FOp::IndicesToCube => {
+                let mut ix: Vec<c_int> = (0..N as c_int).rev().chain(r.idx.iter().copied()).collect();
+                self.take(Cudd_IndicesToCube(dd, ix.as_mut_ptr(), ix.len() as c_int), false)
+            }
+            FOp::CubeArrayToBdd => {
+                let mut a: Vec<c_int> = r.arr.iter().map(|&x| if x == 2 { 1 } else { x }).collect();
+                self.take(Cudd_CubeArrayToBdd(dd, a.as_mut_ptr()), false)
+            }
+            FOp::BddComputeCube => {
+                let mut ph: Vec<c_int> = (0..N as c_int).map(|i| i & 1).collect();
+                self.take(Cudd_bddComputeCube(dd, all.as_mut_ptr(), ph.as_mut_ptr(), N as c_int), false)
+            }
+            FOp::AddComputeCube => {
+                let mut av: Vec<*mut CNode> = (0..N).map(|i| p[N + 7 + i]).collect();
+                let mut ph: Vec<c_int> = (0..N as c_int).map(|i| (i + 1) & 1).collect();
+                self.take(Cudd_addComputeCube(dd, av.as_mut_ptr(), ph.as_mut_ptr(), N as c_int), true)
+            }
+            FOp::PickOneMinterm(k) => {
+                ffi::Cudd_Srandom(dd, 7);
+                self.take(Cudd_bddPickOneMinterm(dd, p[N + k], all.as_mut_ptr(), N as c_int), false)
+            }
+            FOp::PickArbitraryMinterms(k, m) => {
+                ffi::Cudd_Srandom(dd, 11);
+                let v = Cudd_bddPickArbitraryMinterms(dd, p[N + k], all.as_mut_ptr(), N as c_int, m);
+                if v.is_null() {
+                    return "NULL".into();
+                }
+                let mut out = Vec::new();
+                for i in 0..m as usize {
+                    // Returned unreferenced (cuddDeref before the return).
+                    out.push(self.take(*v.add(i), false));
+                }
+                free(v as *mut c_void);
+                out.join(" | ")
+            }
+            FOp::SubsetWithMaskVars(k) => {
+                ffi::Cudd_Srandom(dd, 13);
+                let mut m: Vec<*mut CNode> = p[..3].to_vec();
+                self.take(Cudd_SubsetWithMaskVars(dd, p[N + k], all.as_mut_ptr(), N as c_int, m.as_mut_ptr(), 3), false)
+            }
+        }
+    }
+
+    /// Adds the N ADD projection functions to the pool (positions N+7..).
+    unsafe fn add_vars(&mut self) {
+        for i in 0..N {
+            let v = Cudd_addIthVar(self.dd, i as c_int);
+            ffi::Cudd_Ref(v);
+            self.p.push(v);
+        }
+    }
+}
+
+impl RS {
+    fn fop(&mut self, op: FOp, r: &Recipe) -> String {
+        let p = self.p.clone();
+        let all: Vec<DdNode> = p[..N].to_vec();
+        match op {
+            FOp::VectorSupport => {
+                let v = self.dd.vector_support(&[p[N + 2], p[N + 3], p[N + 4]]);
+                self.take(v, false)
+            }
+            FOp::ClassifySupport => match self.dd.classify_support(p[N], p[N + 5]) {
+                None => "0".into(),
+                Some((c, f1, g1)) => {
+                    [c, f1, g1].iter().map(|&n| self.take(Some(n), false)).collect::<Vec<_>>().join(" | ")
+                }
+            },
+            FOp::IndicesToCube => {
+                let ix: Vec<i32> = (0..N as i32).rev().chain(r.idx.iter().copied()).collect();
+                let c = self.dd.indices_to_cube(&ix);
+                self.take(c, false)
+            }
+            FOp::CubeArrayToBdd => {
+                let a: Vec<i32> = r.arr.iter().map(|&x| if x == 2 { 1 } else { x }).collect();
+                let c = self.dd.cube_array_to_bdd(&a);
+                self.take(c, false)
+            }
+            FOp::BddComputeCube => {
+                let ph: Vec<i32> = (0..N as i32).map(|i| i & 1).collect();
+                let c = self.dd.bdd_compute_cube(&all, Some(&ph), N as i32);
+                self.take(c, false)
+            }
+            FOp::AddComputeCube => {
+                let av: Vec<DdNode> = (0..N).map(|i| p[N + 7 + i]).collect();
+                let ph: Vec<i32> = (0..N as i32).map(|i| (i + 1) & 1).collect();
+                let c = self.dd.add_compute_cube(&av, Some(&ph), N as i32);
+                self.take(c, true)
+            }
+            FOp::PickOneMinterm(k) => {
+                self.dd.srandom(7);
+                let c = self.dd.bdd_pick_one_minterm(p[N + k], &all, N as i32);
+                self.take(c, false)
+            }
+            FOp::PickArbitraryMinterms(k, m) => {
+                self.dd.srandom(11);
+                match self.dd.bdd_pick_arbitrary_minterms(p[N + k], &all, N as i32, m) {
+                    None => "NULL".into(),
+                    Some(v) => {
+                        let mut out = Vec::new();
+                        for n in v {
+                            out.push(self.take(Some(n), false));
+                        }
+                        out.join(" | ")
+                    }
+                }
+            }
+            FOp::SubsetWithMaskVars(k) => {
+                self.dd.srandom(13);
+                let c = self.dd.subset_with_mask_vars(p[N + k], &all, N as i32, &p[..3], 3);
+                self.take(c, false)
+            }
+        }
+    }
+
+    fn add_vars(&mut self) {
+        for i in 0..N {
+            let v = self.dd.add_ith_var(i as i32).unwrap();
+            self.dd.ref_(v);
+            self.p.push(v);
+        }
+    }
+}
+
+/// One case: fresh managers, free list cut after `keep` nodes and maxLive 0.
+/// Returns whether the operation failed.
+fn fault_case(op: FOp, r: &Recipe, keep: usize, ctx: &str) -> bool {
+    // SAFETY: the C manager is used only through this CS.
+    let mut c = unsafe { CS::new(r) };
+    let mut rs = RS::new(r);
+    unsafe { c.add_vars() };
+    rs.add_vars();
+    let (cmax, rmax) = (unsafe { Cudd_ReadMaxLive(c.dd) }, rs.dd.read_max_live());
+    unsafe {
+        fault_truncate_free_list(c.dd, keep);
+        Cudd_SetMaxLive(c.dd, 0);
+    }
+    rs.dd.fault_truncate_free_list(keep);
+    rs.dd.set_max_live(0);
+    let ct = unsafe { c.fop(op, r) };
+    let rt = rs.fop(op, r);
+    assert_eq!(ct, rt, "{ctx}: result under the limit");
+    let cerr = unsafe { ffi::Cudd_ReadErrorCode(c.dd) };
+    let rerr = rs.dd.read_error_code() as i32;
+    assert_eq!(cerr, rerr, "{ctx}: error code");
+    let failed = ct.contains("NULL") || ct == "0";
+    if failed {
+        assert_eq!(rerr, CuddErrorType::TooManyNodes as i32, "{ctx}: error code of a failure");
+    }
+    assert_eq!(unsafe { ffi::Cudd_ReadKeys(c.dd) }, rs.dd.read_keys(), "{ctx}: keys");
+    assert_eq!(unsafe { ffi::Cudd_ReadDead(c.dd) }, rs.dd.read_dead(), "{ctx}: dead");
+    unsafe {
+        Cudd_SetMaxLive(c.dd, cmax);
+        Cudd_ClearErrorCode(c.dd);
+    }
+    rs.dd.set_max_live(rmax);
+    rs.dd.clear_error_code();
+    let ct = unsafe { c.fop(op, r) };
+    let rt = rs.fop(op, r);
+    assert_eq!(ct, rt, "{ctx}: result without the limit");
+    assert!(!rt.contains("NULL"), "{ctx}: fails without a limit");
+    let cc = unsafe { c.checks() };
+    let ck = unsafe { Cudd_CheckKeys(c.dd) };
+    let rc = rs.checks();
+    let rk = rs.dd.check_keys();
+    assert_eq!((cc, ck), (rc, rk), "{ctx}: CheckZeroRef / DebugCheck / CheckKeys C vs Rust");
+    assert_eq!(cc.0, 0, "{ctx}: references left after the failure");
+    if cc.1 != 0 || ck != 0 {
+        // CD-003: a failed cuddUniqueConst (Cudd_CountMinterm stores its
+        // counts as constants, e.g. inside Cudd_bddPickArbitraryMinterms)
+        // leaves the constant key count one too high; the port keeps it.
+        println!("{ctx}: C and Rust both report DebugCheck {} CheckKeys {ck} (CD-003)", cc.1);
+    }
+    failed
+}
+
+#[test]
+fn audit7_util_out_of_nodes_at_every_allocation() {
+    let salt = env_u64("CUDD_DIFFTEST_SALT", 0);
+    let scale = env_u64("CUDD_DIFFTEST_SCALE", 1).max(1);
+    let mut total = 0;
+    let mut never = Vec::new();
+    for case in 0..(3 * scale) {
+        let seed = 0xa7fa_0000 + case + salt * 1_000_003;
+        let r = recipe(seed);
+        for op in FOPS {
+            let mut keep = 0;
+            let mut failures = 0;
+            loop {
+                let ctx = format!("seed {seed:#x} {op:?} keep {keep}");
+                total += 1;
+                if !fault_case(op, &r, keep, &ctx) {
+                    break;
+                }
+                failures += 1;
+                keep += 1;
+                assert!(keep < 2000, "{ctx}: still failing");
+            }
+            if failures == 0 {
+                never.push(format!("{op:?}"));
+            }
+        }
+    }
+    println!("util fault sweep: {total} cases; never failed: {never:?}");
+}
+
+/// `Cudd_SubsetWithMaskVars` under allocation failure, Rust only (C
+/// dereferences NULL there, see `FOPS`): the port fails cleanly, leaves no
+/// references behind, and succeeds once the limit is lifted with the C
+/// result.
+#[test]
+fn audit7_subset_with_mask_vars_out_of_nodes_rust_only() {
+    let mut cases = 0;
+    for case in 0..3u64 {
+        let seed = 0xa7fb_0000 + case;
+        let r = recipe(seed);
+        // Reference result from C without a limit.
+        let expected = {
+            // SAFETY: the C manager is used only through this CS.
+            let mut c = unsafe { CS::new(&r) };
+            unsafe { c.add_vars() };
+            unsafe { c.fop(FOp::SubsetWithMaskVars(3), &r) }
+        };
+        let mut keep = 0;
+        loop {
+            let ctx = format!("seed {seed:#x} keep {keep}");
+            let mut rs = RS::new(&r);
+            rs.add_vars();
+            let rmax = rs.dd.read_max_live();
+            rs.dd.fault_truncate_free_list(keep);
+            rs.dd.set_max_live(0);
+            let rt = rs.fop(FOp::SubsetWithMaskVars(3), &r);
+            let failed = rt.contains("NULL");
+            if failed {
+                assert_eq!(rs.dd.read_error_code(), CuddErrorType::TooManyNodes, "{ctx}: error code");
+            } else {
+                assert_eq!(rt, expected, "{ctx}: result under the limit");
+            }
+            rs.dd.set_max_live(rmax);
+            rs.dd.clear_error_code();
+            let rt = rs.fop(FOp::SubsetWithMaskVars(3), &r);
+            assert_eq!(rt, expected, "{ctx}: result without the limit");
+            assert_eq!(rs.checks().0, 0, "{ctx}: references left after the failure");
+            cases += 1;
+            if !failed {
+                break;
+            }
+            keep += 1;
+            assert!(keep < 2000, "{ctx}: still failing");
+        }
+    }
+    println!("SubsetWithMaskVars (Rust only): {cases} cases");
 }
