@@ -22,3 +22,26 @@
   314159, 777001, 4096123 pass (no skips). Workspace: 0 warnings (debug and release), 345 tests pass.
 - Note: the core lockstep loop in difftest/src/lib.rs uses the same generator and has no such guard;
   some other salt could hit the same abort there.
+
+## 2026-12-14 Printable-tree guard for every runner (same branch)
+
+- The helpers moved from ops_g1b.rs to difftest/src/lib.rs: `group_tree_printable` (Rust tree),
+  `c_group_tree_printable` (C `struct MtrNode_`) and `skip_tree_print(c, r, op)`. For
+  `Op::Tree(1, ..)` it requires both trees to be identical (an error otherwise) and returns whether the
+  print must be skipped (C would abort at mtrGroup.c:648).
+- Applied in every runner that applies the core generator's ops: `difftest::run` (main lockstep),
+  `run_g1a`, `run_g1b`, the G5 runner, both G2 reorder loops (`gen_op_g2`) and the G6 pool
+  construction. Skipped steps become `(Unit, Unit)`, so the per-step checks (counters, DebugCheck) still
+  run. Counters: `RunStats::tree_print_skipped`, `G1bStats::tree_print_skipped`,
+  `ReorderStats::tree_print_skipped`, `DddmpStats::tree_print_skipped`.
+- New difftest/tests/tree_print_guard.rs:
+  - `unprintable_tree_is_skipped`: a deterministic tree that fails the mtrGroup.c:648 condition (var 0
+    at level 3 of 7, a group over all levels, then an insertion at level 0, so low 4 and size 7 in an
+    8-level root). C and Rust agree, and the guard skips the print.
+  - Two salted runs of the main `difftest::run`, which `lockstep.rs` does not salt.
+- Verification:
+  - `cargo test --release -p difftest` (25 binaries, 64 tests) passes at salts 82003, 82005, 91234,
+    271001, 600613 and 3141593.
+  - Guard hits: 82003 (g1b small_tables, 2) and 91234 (g1b permuted_order, 1; this one would also have
+    aborted before). The main runner hit no unprintable tree at these salts.
+  - Workspace: 0 warnings (debug and release); `cargo test --workspace --release`: 348 passed.

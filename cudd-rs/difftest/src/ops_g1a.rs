@@ -746,9 +746,14 @@ pub fn run_g1a_stats(cfg: &RunConfig, g1a_percent: usize) -> Result<(RunStats, G
                 if cfg.verbose {
                     eprintln!("step {} {:?}", step, op);
                 }
-                let co = c.apply(&op);
-                let ro = r.apply(&op);
                 let what = |m: String| fail(step, format!("{:?}: {}", op, m));
+                /* Tree(1): C would abort at mtrGroup.c:648 on an inconsistent tree. */
+                let (co, ro) = if crate::skip_tree_print(&c, &r, &op).map_err(&what)? {
+                    stats.tree_print_skipped += 1;
+                    (OpResult::Unit, OpResult::Unit)
+                } else {
+                    (c.apply(&op), r.apply(&op))
+                };
                 match (co, ro) {
                     (OpResult::Node(None), OpResult::Node(None)) | (OpResult::Unit, OpResult::Unit) => {}
                     (OpResult::Node(Some(cn)), OpResult::Node(Some(rn))) => {
