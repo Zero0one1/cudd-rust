@@ -76,3 +76,17 @@ Worktree .temp/wt/synth, branch trans-v2-synth (from trans-v2 ab10b4b). Docs onl
 - AUDITC2 done (c144291): 0 port bugs; rediscovered CD-087 (2nd trigger), CD-003, AUDIT's debug overflow; missed
   the hook walk -> added to rediscovery lesson (VERIFICATION (g) 9, EXPERIMENT).
 - Commits 7595233, 486f844, a930747, 26e639c. Waiting until ~05:12 for the merge-state update.
+
+## 2026-12-14 05:14 UTC: final pass, part 2
+- Pending agents folded in from their journals: META (0 port bugs; CD-044/CD-004/CD-086 re-finds), MUT2 (interim:
+  71 new mutants, 4 real gaps killed), SWEEP (75 salts, 2,542 runs, 0 port bugs; round 3 pending), PERF3 (0.92/52,
+  capi 0.98/0.78, obj 1.00), USABLE r2, APPDIFF (port bug P-31 dump NULL names, 4106efc). Deduct round 3 (287 VCs).
+- DEFECTS round 2 (C_DEFECTS_R2.md on trans-v2-defects2 380503c, not merged into this branch): addendum now copies
+  its verdict table (CD-122..CD-151); counts 150 = 138 VERIFIED / 7 SOURCE-ONLY / 5 NOT REPRODUCED; severity
+  15/44/91; CD-044 site is BuildConjuncts, CD-044 counted VERIFIED (2 sites, cd044b). Category totals computed by
+  script from the R2 table.
+- META: spec/AMBIGUITIES.md O-2 corrected (linear sifting does not preserve functions over the original variables,
+  164/5760 Eval points, C-identical); user caveat in cudd-rs/README.md.
+- Merge states from origin/trans-v2 4cec0b9 at 05:12: audit, audit2, auditr, deduct r1, synth pass 1 merged; the
+  rest not. Updated inputs table, port-bug fix column (18 merged, 13 pending), risk 9, README.
+- Commits 57e4a16 .. c3dd3a0. Will re-check merge states before 05:40.
