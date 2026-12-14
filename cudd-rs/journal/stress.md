@@ -1,8 +1,9 @@
 # V-stress journal (branch trans-v2-stress, worktree .temp/wt/stress)
 
-**Current status (round 3 + rustdoc gate, done):** the stress_timeout oracle is fixed (a3f132b),
-and the rustdoc links in stress/mod.rs are fixed, so `cargo doc --workspace --no-deps` has 0
-warnings. Tests: 398/0 in debug. Nothing pushed; `cargo clean` done.
+**Current status (2026-12-14 05:25 UTC, stress2):** the salt-86002 termination_callback failure is
+diagnosed (C computed-table collision, not a port bug) and the oracle fix is committed (791f397) on
+trans-v2-stress2 (.temp/wt/stress2). Workspace tests are running; then commit PROGRESS + journal,
+report, and `cargo clean`.
 
 Resume notes:
 - Triage tools are in `.temp/scratch-stress/`: the instrumented C library `cinstr/`, logs, and
@@ -185,3 +186,42 @@ ZDD regimes (9a2661f):
   `work` and `regimes`. `cfg` "resolved", most likely to the built-in `cfg` macro.
 - Fix: explicit `crate::stress::...` link targets. The rerun of `cargo doc --workspace --no-deps`
   printed no warnings. Then `cargo clean`.
+
+## 2026-12-14 05:25 UTC — stress2: termination_callback at salt 86002
+
+- Setup:
+  - Worktree `.temp/wt/stress2`, branch trans-v2-stress2, from origin/trans-v2 4cec0b9. The
+    remote fetch fails (no credentials), so I used the local ref.
+  - Merged trans-v2-stress for the stress tests. That left two `run_hooks` (audit's and mine,
+    semantically identical); I kept trans-v2's (6cd20c7), so the library equals trans-v2 again.
+- Reproduced on both branches:
+  - `mixed:10:250:49841`, Terminate(1): C fails at op 221 (cube, e5); the port at op 222.
+  - C-vs-C (1-13 spacer managers, 6 separate processes with ASLR) is always op 221.
+- Diagnosis:
+  - Terminate(1) stops at the first poll. The poll is `checkWhetherToGiveUp`:
+    `cacheMisses & 0x7ff == 0`.
+  - The initial cacheMisses is (int)(262144 * 30/70 + 1) = 112348. C has 292 misses by op 221
+    (112640 = 55 * 2048); the port has 291.
+  - The per-op cache stats first differ at op 116 (`addmax`): the port hits, C misses.
+  - A temporary count of used cache entries (not committed) showed the cause at op 74
+    (`addexist`, 1 miss and 1 insert): the port gained an entry, C did not. C's insert overwrote a
+    colliding entry, because C hashes real pointers and the port hashes pseudo-addresses.
+- Determinism:
+  - C is stable for 86002 in this binary.
+  - Salt 86035 (cnf:24:70:3:6:168, Terminate(5)) shows a cache divergence in about 3 of 6 test
+    runs. With several test threads the malloc layout differs from run to run, so C's collisions
+    are layout-dependent.
+- Fix (791f397):
+  - `Outcome.cache` holds per-op (lookups, hits); it is not part of the comparison.
+  - `compare_outcomes_or_cache` tolerates a difference only if the cache stats diverged no later
+    than the first trace difference.
+  - The per-side oracles still apply.
+  - `sweep` fails if more than 10% of its runs are tolerated.
+  - New triage command: `stress terminate-trace`.
+- Results:
+  - Scanned salts 86000-86039: 2 need the tolerance, 0 failures.
+  - Also ran 0, 84001, 86010-12, 87001, 88123, 90001 and 91234.
+  - Workspace builds with 0 warnings; cargo doc has 0 warnings.
+- Lesson: a C-vs-C check with spacer managers shifts all addresses uniformly. Hash differences
+  depend only on address differences, so that check does not show layout dependence.
+  Multi-threaded runs (different malloc arenas) do.
