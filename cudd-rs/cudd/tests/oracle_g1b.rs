@@ -571,6 +571,9 @@ fn clipping_and() {
             .collect();
         for depth in [0, 1, 2, 3, 100] {
             for dir in [0, 1] {
+                // V-gaps: every call must leave the reference counts as it
+                // found them (a missing deref in the recursion is a leak).
+                let z0 = dd.check_zero_ref();
                 let r = dd.bdd_clipping_and(f, g, depth, dir).unwrap();
                 dd.ref_(r);
                 canon(&mut dd, &vars, r);
@@ -584,6 +587,7 @@ fn clipping_and() {
                     assert_eq!(tr, fg, "ClippingAnd exact at large depth");
                 }
                 dd.recursive_deref(r);
+                assert_eq!(dd.check_zero_ref(), z0, "ClippingAnd leaks references");
                 let r = dd.bdd_clipping_and_abstract(f, g, cube, depth, dir).unwrap();
                 dd.ref_(r);
                 canon(&mut dd, &vars, r);
@@ -597,6 +601,7 @@ fn clipping_and() {
                     assert_eq!(tr, ex, "ClippingAndAbstract exact at large depth");
                 }
                 dd.recursive_deref(r);
+                assert_eq!(dd.check_zero_ref(), z0, "ClippingAndAbstract leaks references");
             }
         }
         for x in [f, g, cube] {

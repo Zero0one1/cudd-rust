@@ -70,6 +70,27 @@ impl CImpl {
         // SAFETY: valid manager.
         unsafe { Cudd_ClearErrorCode(self.dd) }
     }
+    /// Forgets the memoized truth tables of internal nodes. Must be called after anything
+    /// that can free or move internal nodes (variable reordering, loading into a manager
+    /// that garbage-collects): the memo is keyed by node address.
+    pub fn clear_memo(&mut self) {
+        self.tt_memo.get_mut().clear();
+    }
+    /// Updates the number of ZDD variables after the manager created some
+    /// (`Cudd_zddVarsFromBddVars`), so that [`DdImpl::zdd_to_family`] accepts them.
+    pub fn set_nz(&mut self, nz: usize) {
+        self.nz = nz;
+    }
+    /// Updates the number of BDD variables after the manager created some (loading
+    /// creates variables), so that [`DdImpl::bdd_to_tt`] accepts them.
+    pub fn set_n(&mut self, n: usize) {
+        self.n = n;
+        self.clear_memo();
+    }
+    /// The `FILE *` the manager's stdout is normally redirected to (`/dev/null`).
+    pub fn devnull(&self) -> *mut std::os::raw::c_void {
+        self.devnull
+    }
     /// The projection functions of variables `0..n` as raw pointers (for C arrays).
     pub fn bdd_var_array(&mut self) -> Vec<*mut DdNode> {
         (0..self.n).map(|i| self.bdd_ith_var(i).0).collect()

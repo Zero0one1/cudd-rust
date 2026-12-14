@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 
 use spec_vs_c::harness::{run_checks, Check};
-use spec_vs_c::{ops_add, ops_approx, ops_bdd, ops_bdd_util, ops_zdd, CImpl, Cfg, RustImpl, Stats};
+use spec_vs_c::{ops_add, ops_approx, ops_bdd, ops_bdd_util, ops_dddmp, ops_extra, ops_io, ops_mgr, ops_order, ops_zdd, CImpl, Cfg, RustImpl, Stats};
 
 /// Spec items where C and Rust disagree, with the reason. `(item, failing side)`.
 const DOCUMENTED_DIFFERENCES: &[(&str, &str, &str)] = &[
@@ -117,4 +117,44 @@ fn rust_zdd_crashing_checks() {
     let st = run_checks(&Cfg::from_env(), &ops_zdd::crashing_checks::<RustImpl>());
     println!("{}", st.table());
     assert!(st.failing().is_empty(), "Rust fails: {:?}", st.failing());
+}
+
+/// Variable reordering and the order API. The check that exhausts memory on both sides
+/// (`zdd_group_tree@symm_sift_conv`) is compared in `tests/order.rs`
+/// (`rust_vs_c_order_crashing_checks`), in child processes with a memory limit.
+#[test]
+fn rust_vs_c_order() {
+    let (c, r) = run(ops_order::checks::<CImpl>(), ops_order::checks::<RustImpl>());
+    compare("order", &c, &r);
+}
+
+/// Manager API: limits, error codes, hooks, parameters, variable flags.
+#[test]
+fn rust_vs_c_mgr() {
+    let (c, r) = run(ops_mgr::checks::<CImpl>(), ops_mgr::checks::<RustImpl>());
+    compare("mgr", &c, &r);
+}
+
+/// dddmp: store/load, variable matching, header, CNF. The crashing CNF load of constants is
+/// compared in `tests/dddmp.rs` (`rust_vs_c_dddmp_crashing_checks`).
+#[test]
+fn rust_vs_c_dddmp() {
+    let (c, r) = run(ops_dddmp::checks::<CImpl>(), ops_dddmp::checks::<RustImpl>());
+    compare("dddmp", &c, &r);
+}
+
+/// Printing and dumping, read back.
+#[test]
+fn rust_vs_c_io() {
+    let (c, r) = run(ops_io::checks::<CImpl>(), ops_io::checks::<RustImpl>());
+    compare("io", &c, &r);
+}
+
+/// The remaining documented functions: readers, daVinci, zddPrintCover, reordering
+/// reports, and the dddmp prefix/BLIF/SMV stores, conversion and CNF array load/header
+/// (the crashing CNF array check is compared in `tests/extra.rs`).
+#[test]
+fn rust_vs_c_extra() {
+    let (c, r) = run(ops_extra::checks::<CImpl>(), ops_extra::checks::<RustImpl>());
+    compare("extra", &c, &r);
 }

@@ -4,9 +4,12 @@
 //! Node names: C prints `(ptruint) f / sizeof(DdNode)` (possibly masked to
 //! the hex digits in which the addresses of the dumped nodes differ). Here
 //! the address is the handle's pseudo-address `DdNode::ptr`
-//! (`index << 4 | complement`) and the node size is 16, so a printed name
-//! is the arena index of the node (the same IDs as `Cudd_PrintDebug`).
-//! The text is therefore identical to C's after renaming the node names.
+//! (`index << 4 | complement`) and the node size is 16, so a masked name is
+//! the arena index of the node, masked like C's (the same IDs as
+//! `Cudd_PrintDebug` for small managers). The unmasked names of the BLIF
+//! dumps are offset by a large base so that they cannot collide with input
+//! names. The text is therefore identical to C's after renaming the node
+//! names.
 //!
 //! Iteration order: `Cudd_DumpDot` lists the nodes of each level in
 //! unique-table bucket order, and bucket positions are hashes of
@@ -40,9 +43,20 @@ fn hash_x(v: u64) -> String {
     }
 }
 
-/// `(ptruint) f / sizeof(DdNode)` printed with `%lx`.
+/// Offset of the unmasked node IDs (`plain_id`). C prints `(ptruint) f /
+/// sizeof(DdNode)`, a large heap-derived number; the arena index alone is a
+/// small number, and in BLIF a small number written in hex can be the name
+/// of an input (inputs are named by their decimal index when `inames` is
+/// NULL: the constant node with arena index 1 was named `1`, like input 1).
+/// With this offset every ID has the hex digit `a` in its high part, so it
+/// never reads as a decimal index or as another small name, and it looks
+/// like a C ID.
+const PLAIN_ID_BASE: u64 = 0x2aaa_aaaa_0000;
+
+/// `(ptruint) f / sizeof(DdNode)` printed with `%lx`: [`PLAIN_ID_BASE`] plus
+/// the arena index.
 fn plain_id(f: DdNode) -> u64 {
-    f.ptr() / NODE_SIZE
+    PLAIN_ID_BASE + f.ptr() / NODE_SIZE
 }
 
 /// `(mask & (ptruint) f) / sizeof(DdNode)`.
