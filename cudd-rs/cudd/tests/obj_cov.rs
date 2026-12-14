@@ -262,24 +262,41 @@ fn abdd_members_match_the_c_style_calls() {
 
 /// `ABDD::EpdPrintMinterm` on an ADD with a background (zero) leaf.
 ///
-/// C DEFECT (kept, V-cov): inherited from C, not from the obj layer. `ddEpdCountMintermAux`
+/// C DEFECT (fixed in the port, V-cov): `ddEpdCountMintermAux`
 /// (cuddUtil.c:3637-3660) turns a background leaf into an EPD zero
-/// (`EpdMakeZero`) and then calls `EpdMultiply(&minT, 0.5)` /
-/// `EpdMultiply(&minE, 0.5)`, whose
-/// `assert(epd1->type.bits.exponent == EPD_MAX_BIN)` (epd.c:172) does not
-/// hold for zero. The port keeps the check as a `debug_assert!`
-/// (src/epd/mod.rs:170), so in a debug build `Add::epd_print_minterm[_to]`
-/// panics for any ADD with a zero leaf (for example every 0-1 ADD); a C
-/// build with assertions aborts the same way. BDDs are not affected (their
-/// only leaf is one).
+/// (`EpdMakeZero`) and then calls `EpdMultiply(&minT, 0.5)` and `EpdAdd3`,
+/// whose `assert(epd1->type.bits.exponent == EPD_MAX_BIN)` (epd.c:172) does
+/// not hold for zero: libcudd 3.0.0 aborts on any ADD with a zero leaf (for
+/// example every 0-1 ADD). The port keeps a zero half as zero
+/// (`dd_epd_count_minterm_aux`), so the count is exact; it used to panic
+/// here in debug builds. BDDs are not affected (their only leaf is one).
 #[test]
-#[ignore = "debug_assert in EpdMultiply inherited from C (epd.c:172)"]
-fn epd_count_of_an_add_with_a_zero_leaf_trips_the_epd_assertion() {
+fn epd_count_of_an_add_with_a_zero_leaf() {
     let mgr = Cudd::new();
     let x = mgr.add_var(0).unwrap(); // leaves: then 1, else 0 (the background)
+    let y = mgr.add_var(1).unwrap();
     let mut w = Vec::new();
-    x.epd_print_minterm_to(1, &mut w).unwrap(); // panics in debug builds
-    assert!(!w.is_empty());
+    x.epd_print_minterm_to(1, &mut w).unwrap();
+    let mut expect = Vec::new();
+    c(&mgr, |dd| {
+        let (r, e) = dd.epd_count_minterm(x.node(), 1);
+        assert_eq!(r, 0);
+        write!(expect, "{}", cudd::epd::epd_get_string(&e)).unwrap(); // no newline, as in C
+    });
+    assert_eq!(String::from_utf8(w).unwrap(), String::from_utf8(expect).unwrap());
+    // Exact counts, the same as the double version: x: 1 of 2, x + y: 3 of 4,
+    // x * y: 1 of 4 (over 2 variables: 2, 3, 1).
+    let sum = &x + &y;
+    let prod = &x * &y;
+    c(&mgr, |dd| {
+        for (f, n) in [(x.node(), 2.0), (sum.node(), 3.0), (prod.node(), 1.0)] {
+            let (r, e) = dd.epd_count_minterm(f, 2);
+            assert_eq!(r, 0);
+            let (v, d) = cudd::epd::epd_get_value_and_decimal_exponent(&e);
+            assert_eq!(v * 10f64.powi(d), n);
+            assert_eq!(dd.count_minterm(f, 2), n);
+        }
+    });
 }
 
 // ----------------------------------------------------------------------
@@ -1608,8 +1625,10 @@ fn manager_vector_functions_match_the_c_style_calls() {
 /// "index out of bounds: the len is 10 but the index is 2147483647"
 /// (src/cudd/bdd_ite.rs:933, `cudd_bdd_xor_recur` under `add_hamming`).
 /// Expected (C++ contract): an ADD of the Hamming distance, or an error.
+/// Already fixed on `trans-v2-panic` (`Cudd::hamming` maps the ADD variables
+/// to BDD variables, C_DEFECTS CD-115); un-ignore after that merge.
 #[test]
-#[ignore = "C++ API flaw: Cudd::Hamming takes ADDs, Cudd_addHamming needs BDD variables"]
+#[ignore = "C++ API flaw (C_DEFECTS CD-115): fixed on trans-v2-panic, not merged here yet"]
 fn hamming_with_add_variables_panics() {
     let mgr = Cudd::new();
     let ax: Vec<Add> = (0..2).map(|i| mgr.add_var(i).unwrap()).collect();
