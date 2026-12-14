@@ -1,5 +1,7 @@
 # Status of the 146 draft reports on the current upstream CUDD (cuddorg/cudd)
 
+> **Snapshot from before the retarget (2026-12-14, ~11:00 UTC).** The reports have since been retargeted to these upstream lines; their own "Upstream status" rows are current. Kept for the record of how each defect was matched to upstream issues and PRs.
+
 Checked 2026-12-14 by agent UPCHECK (process and dead ends: `../journal/upcheck.md`). Machine-readable copy:
 `upstream_status.csv` (same rows, plus title and severity). The CD-*.md reports themselves were not edited.
 
