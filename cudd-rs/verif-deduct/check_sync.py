@@ -43,6 +43,30 @@ ITEMS = [
     ("apa.rs", "apa.rs", "fn", "apa_compare"),
     ("apa.rs", "apa.rs", "fn", "c_double_to_uint"),
     ("apa.rs", "apa.rs", "fn", "apa_int_division"),
+    ("handles.rs", "cudd_int.rs", "const", "DD_MAX_ARENA_NODES"),
+    ("handles.rs", "cudd_int.rs", "struct", "DdNode"),
+    ("handles.rs", "cudd_int.rs", "const", "NULL"),
+    ("handles.rs", "cudd_int.rs", "fn", "not"),
+    ("handles.rs", "cudd_int.rs", "fn", "not_cond"),
+    ("handles.rs", "cudd_int.rs", "fn", "regular"),
+    ("handles.rs", "cudd_int.rs", "fn", "complement"),
+    ("handles.rs", "cudd_int.rs", "fn", "is_complement"),
+    ("handles.rs", "cudd_int.rs", "fn", "is_null"),
+    ("handles.rs", "cudd_int.rs", "fn", "idx"),
+    ("handles.rs", "cudd_int.rs", "fn", "from_idx"),
+    ("handles.rs", "cudd_int.rs", "fn", "raw"),
+    ("handles.rs", "cudd_int.rs", "fn", "ptr"),
+    ("handles.rs", "cudd_int.rs", "fn", "from_ptr"),
+    ("handles.rs", "raw_handle.rs", "fn", "from_raw"),
+    ("handles.rs", "cudd_int.rs", "fn", "uptr"),
+    ("handles.rs", "cudd_int.rs", "fn", "cudd_clean"),
+    ("hashes.rs", "cudd_int.rs", "const", "DD_P1"),
+    ("hashes.rs", "cudd_int.rs", "const", "DD_P2"),
+    ("hashes.rs", "cudd_int.rs", "const", "DD_P3"),
+    ("hashes.rs", "cudd_int.rs", "fn", "dd_hash"),
+    ("hashes.rs", "cudd_int.rs", "fn", "dd_chash"),
+    ("hashes.rs", "cudd_int.rs", "fn", "dd_chash2"),
+    ("hashes.rs", "cache.rs", "fn", "cudd_compute_floor_log2"),
 ]
 
 TOKEN_RE = re.compile(
@@ -111,8 +135,11 @@ def match_close(toks, i):
 
 
 def find_item(toks, kind, name, where):
-    """Token slice of the item `kind name` (first occurrence)."""
-    for i in range(len(toks) - 1):
+    """Token slice of the item `kind name`; it must occur exactly once."""
+    hits = [i for i in range(len(toks) - 1) if toks[i] == kind and toks[i + 1] == name]
+    if len(hits) > 1:
+        raise SystemExit(f"{where}: item `{kind} {name}` is ambiguous ({len(hits)} occurrences)")
+    for i in hits:
         if toks[i] == kind and toks[i + 1] == name:
             # include leading `pub`, `pub(crate)`, `const` (for const fn)
             start = i
@@ -120,7 +147,7 @@ def find_item(toks, kind, name, where):
                 start -= 1
             if start > 2 and toks[start - 1] == ")" and toks[start - 3] == "(" and toks[start - 4] == "pub":
                 start -= 4
-            if kind in ("const", "type"):
+            if kind in ("const", "type", "struct"):
                 j = i
                 while toks[j] != ";":
                     j += 1

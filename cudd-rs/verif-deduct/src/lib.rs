@@ -5,3 +5,5 @@
 pub mod bignum;
 pub mod apa_consts;
 pub mod apa;
+pub mod handles;
+pub mod hashes;

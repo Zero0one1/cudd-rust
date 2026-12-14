@@ -1,6 +1,6 @@
 # Journal: V-deduct (deductive verification feasibility study)
 
-**Now:** APA helpers proved in Verus (add, subtract, short division, shift right, set-to-literal, compare; int division panic-free only). Next: handle encoding, hashes, Cudd_Random.
+**Now:** APA, handles, hashes and floor-log2 are proved (134 obligations, about 4 s). Next: Cudd_Random/Srandom (range, no overflow, state invariant), then REPORT.md.
 
 Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:41 from the session log and commit times.
 
@@ -33,3 +33,20 @@ Append-only below. Times are `date -u`. Entries before 01:41 were written at 01:
 - `apa_int_division`: memory safety only.
 - 66 obligations in about 4 s.
 - `check_sync.py`: 15 items in sync. Its `--selftest` detects all 905 single-token mutations.
+
+## 2026-12-14 01:45 UTC: handles and hashes proved
+- Handles (`handles.rs`, 17 port items): each method has an exact bit-level postcondition. The laws are proved as exec `law_*` functions that call the real methods:
+  - `Not` is an involution with no fixed point and keeps the index;
+  - `Regular` and `Complement` are idempotent;
+  - `x ∈ {Reg(x), !Reg(x)}`;
+  - `NotCond(Reg f, IsC f) = f`;
+  - the index/complement round trip holds for every index below 2^28;
+  - `from_ptr ∘ ptr = id` on valid handles;
+  - handle order equals pointer order;
+  - the 2^28 cap is tight (index 2^28 aliases index 0).
+- Obstacle: Verus visibility. Public specs cannot read the `pub(crate)` field, so I added a closed spec view `bits()`. The exec bodies are untouched, and `debug_assert!` is accepted.
+- Hashes (`hashes.rs`): ddHash, ddCHash and ddCHash2 are below 2^(32-s) for every s in 0..=31 (`>> s` with s ≥ 32 would panic, so that range is a real precondition).
+  - Rehash split law: `ddHash(s-1) >> 1 == ddHash(s)`.
+  - `cuddComputeFloorLog2`: `value >> r == 1`.
+  - Combined law: for slots = 2^k (1 ≤ k ≤ 31), the shift `32 - floorlog2(slots)` is in 1..=31 and all three hashes are below slots. Everything is proved by `bit_vector`.
+- `check_sync.py`: 39 items in sync. The self-test detects all 1471 single-token mutations.
