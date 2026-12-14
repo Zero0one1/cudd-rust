@@ -864,23 +864,27 @@ fn close_dump_file(mut dfp: Box<dyn Write>) -> bool {
 }
 
 /// Dispatches on the dump format (the common tail of `Bnet_bddDump` and
-/// `Bnet_bddArrayDump`).
+/// `Bnet_bddArrayDump`). A `None` input name is C's NULL entry: the dot
+/// and DDcal dumps test for it (and print the variable index), the other
+/// formats pass it to `%s`, which glibc prints as `(null)`.
 fn dump_by_format(
     dd: &mut DdManager,
     outputs: &[DdNode],
-    inames: &[&str],
+    nullable_inames: &[Option<&str>],
     onames: &[&str],
     mname: &str,
     dfp: &mut dyn Write,
     dump_fmt: i32,
 ) -> i32 {
+    let plain: Vec<&str> = nullable_inames.iter().map(|s| s.unwrap_or("(null)")).collect();
+    let inames: &[&str] = &plain;
     match dump_fmt {
         1 => dd.dump_blif(outputs.len() as i32, outputs, Some(inames), Some(onames), Some(mname), dfp, 0),
         2 => dd.dump_da_vinci(outputs.len() as i32, outputs, Some(inames), Some(onames), dfp),
-        3 => dd.dump_ddcal(outputs.len() as i32, outputs, Some(inames), Some(onames), dfp),
+        3 => dd.dump_ddcal_nullable(outputs.len() as i32, outputs, Some(nullable_inames), Some(onames), dfp),
         4 => dd.dump_factored_form(outputs.len() as i32, outputs, Some(inames), Some(onames), dfp),
         5 => dd.dump_blif(outputs.len() as i32, outputs, Some(inames), Some(onames), Some(mname), dfp, 1),
-        _ => dd.dump_dot(outputs.len() as i32, outputs, Some(inames), Some(onames), dfp),
+        _ => dd.dump_dot_nullable(outputs.len() as i32, outputs, Some(nullable_inames), Some(onames), dfp),
     }
 }
 
@@ -989,6 +993,7 @@ fn bnet_bdd_dump_body(
     }
 
     // Dump the BDDs.
+    let inames: Vec<Option<&str>> = inames.into_iter().map(Some).collect();
     dump_by_format(dd, &outputs, &inames, &onames, network.name_str(), dfp, dump_fmt)
 }
 
@@ -1017,21 +1022,21 @@ pub fn bnet_bdd_array_dump(
     let mut retval = 0;
     'endgame: {
         // Initialize data structures.
-        let mut inames: Vec<&str> = vec!["(null)"; dd.read_size() as usize];
+        let mut inames: Vec<Option<&str>> = vec![None; dd.read_size() as usize];
         // Find the input names.
         for i in 0..network.ninputs as usize {
             let node = match network.lookup(&network.inputs[i]) {
                 Some(n) => n,
                 None => break 'endgame,
             };
-            inames[network.nodes[node].var as usize] = &network.inputs[i];
+            inames[network.nodes[node].var as usize] = Some(&network.inputs[i]);
         }
         for latch in &network.latches {
             let node = match network.lookup(&latch[1]) {
                 Some(n) => n,
                 None => break 'endgame,
             };
-            inames[network.nodes[node].var as usize] = &latch[1];
+            inames[network.nodes[node].var as usize] = Some(&latch[1]);
         }
         // Dump the BDDs.
         retval = dump_by_format(dd, outputs, &inames, onames, network.name_str(), &mut *dfp, dump_fmt);
