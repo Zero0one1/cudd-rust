@@ -89,6 +89,32 @@ ITEMS = [
     ("qsort.rs", "../util/qsort.rs", "const", "MTHRESH"),
     ("qsort.rs", "../util/qsort.rs", "fn", "util_qsort"),
     ("qsort.rs", "../util/qsort.rs", "fn", "qst"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_ADD_ITE_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_BDD_AND_ABSTRACT_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_BDD_XOR_EXIST_ABSTRACT_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_BDD_ITE_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_ADD_BDD_DO_INTERVAL_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_BDD_CLIPPING_AND_ABSTRACT_UP_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_BDD_CLIPPING_AND_ABSTRACT_DOWN_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_BDD_COMPOSE_RECUR_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_ADD_COMPOSE_RECUR_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_ADD_NON_SIM_COMPOSE_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_EQUIV_DC_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_ZDD_ITE_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_ADD_ITE_CONSTANT_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_ADD_EVAL_CONST_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_BDD_ITE_CONSTANT_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_ADD_OUT_SUM_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_BDD_LEQ_UNLESS_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_ADD_TRIANGLE_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_BDD_MAX_EXP_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_VARS_SYMM_BEFORE_TAG"),
+    ("cache_keys.rs", "cudd_int.rs", "const", "DD_VARS_SYMM_BETWEEN_TAG"),
+    ("cache_keys.rs", "cache.rs", "enum", "CacheOp"),
+    ("cache_keys.rs", "cache.rs", "fn", "h"),
+    ("cache_keys.rs", "cache.rs", "snippet", "let uf = uptr(f.ptr()) | (op & 0xe) as u32;"),
+    ("cache_keys.rs", "cache.rs", "snippet", "let ug = uptr(g.ptr()) | (op >> 4) as u32;"),
+    ("cache_keys.rs", "cache.rs", "snippet", "let uh = uptr(h.ptr());"),
     ("../kani/src/lib.rs", "apa.rs", "fn", "c_double_to_uint"),
     ("../kani/src/lib.rs", "apa.rs", "fn", "apa_int_division"),
     ("../kani/src/lib.rs", "apa.rs", "const", "DD_APA_BASE"),
@@ -252,6 +278,10 @@ def erase(toks):
 GHOST_WORDS = {"proof", "ghost", "tracked", "spec", "final", "old"} | CLAUSES
 
 
+def count_occ(toks, sn):
+    return sum(1 for i in range(len(toks) - len(sn) + 1) if toks[i : i + len(sn)] == sn)
+
+
 def selftest(pairs):
     """Every single-token mutation of a port item must be detected, and no
     Verus keyword may survive erasure."""
@@ -287,6 +317,19 @@ def main():
     for copy_file, port_file, kind, name in ITEMS:
         cpath = os.path.join(HERE, "src", copy_file)
         ppath = os.path.join(PORT, port_file)
+        if kind == "snippet":
+            # a statement restated in a proof: its tokens must occur in the
+            # erased copy and in the port
+            sn = tokenize(name)
+            hc = count_occ(erase(load(cpath)), sn)
+            hp = count_occ(load(ppath), sn)
+            pairs.append((name, sn if hc else [], sn))
+            if hc and hp:
+                print(f"ok       snippet `{name}`  (copy x{hc}, port x{hp})")
+            else:
+                ok = False
+                print(f"MISSING  snippet `{name}`  (copy x{hc}, port x{hp})")
+            continue
         c = erase(find_item(load(cpath), kind, name, cpath))
         p = find_item(load(ppath), kind, name, ppath)
         pairs.append((name, c, p))
