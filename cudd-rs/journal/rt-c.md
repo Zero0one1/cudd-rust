@@ -43,3 +43,5 @@ Range (34 reports): CD-112..121, 123, 125..130, 132..142, 144..147, 149, 151 (CD
   only assertion builds abort); keep test hunks in CD-128/CD-151?; CD-121 worth sending (legacy only)?
 - Cleanup: review_queue/rt-c-clean-builds.py (+.md), ~900 MB of build trees and binaries; sources/outputs kept
   (scratch ~100 MB after). Helper notes: scratch-rt-c/notes-h1.md, notes-h2.md.
+- Count precision: Patch tested yes 30 + CD-120 (source-only, no reproducer: patched nanotrav checked for unchanged
+  output and suite only) + no 3 (CD-113, CD-129, CD-136) = 34.
