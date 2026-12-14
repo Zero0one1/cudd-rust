@@ -581,6 +581,15 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
     12/12.
   - Release with overflow checks, at salt 83003: lockstep_g5, reorder_g2 and reorder_g4b pass.
   - Workspace at salt 83002: 0 warnings, rustdoc 0, 359/359 (60 ignored).
+- 2026-12-14 defects ffa0eee MERGED (2a58e8f).
+  - No library changes. The diff stat shows only C_DEFECTS.md, c_defects/ (112 reproducers +
+    run_all.sh), journal/defects.md and PROGRESS.md.
+  - `c_defects/run_all.sh` with CD_OUT in my scratch area: 111 passed, 0 failed, 1 skipped. The
+    merged c_defects/ is identical to the copy I ran.
+  - run_all.sh writes only under CD_OUT. Each reproducer runs with its cwd set to its own CD_OUT
+    subdirectory and uses relative file names only (dumps, valgrind logs, cmp.sh). Nothing was
+    written to the default scratch-defects dir.
+  - `cargo build --workspace --all-targets` and `cargo doc --workspace --no-deps`: 0 warnings.
 
 ## Work packages
 
