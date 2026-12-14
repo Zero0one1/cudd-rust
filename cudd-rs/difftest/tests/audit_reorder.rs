@@ -387,3 +387,90 @@ fn one_level_partial_group() {
         assert_eq!((cret, cstate), (rret, rs), "{:?}", m);
     }
 }
+
+/// Automatic reordering (inside cuddUniqueInter) with the extreme
+/// parameters, a growth-alternation cycle and the lazy/group options, for
+/// every method: every step compares results and all counters.
+#[test]
+fn autodyn_extreme_parameters() {
+    let mut fails = Vec::new();
+    let mut total = 0;
+    for (k, &m) in ALL_METHODS.iter().enumerate() {
+        for seed in seeds(3, 500 + k as u64) {
+            let mut params = ReorderParams::default();
+            params.max_growth = Some([0.5, 1.0, 10.0][(seed % 3) as usize]);
+            params.max_growth_alt = Some([0.0, 2.0, 1.01][((seed / 3) % 3) as usize]);
+            params.reord_cycle = Some([1, 2, 3][((seed / 9) % 3) as usize]);
+            params.sift_max_var = Some([0, 2, 1000][((seed / 5) % 3) as usize]);
+            params.sift_max_swap = Some([1, 40, 1_000_000][((seed / 7) % 3) as usize]);
+            params.groupcheck = Some([A::GroupCheck7, A::GroupCheck5, A::NoCheck][((seed / 11) % 3) as usize]);
+            params.recomb = Some([-100, 1000, 0][((seed / 13) % 3) as usize]);
+            params.symmviolation = Some([100, 0][((seed / 17) % 2) as usize]);
+            params.arcviolation = Some([100, 0][((seed / 19) % 2) as usize]);
+            let cfg = AutodynConfig {
+                seed,
+                nvars: 4 + (seed % 5) as u32,
+                max_vars: 12,
+                steps: 400,
+                method: m,
+                next_reordering: 20 + (seed % 40) as u32,
+                params,
+                pool_max: 40,
+            };
+            match run_autodyn(&cfg) {
+                Ok(s) => total += s.reorders,
+                Err(e) => fails.push(format!("{:?} seed {}: {}", m, seed, e)),
+            }
+        }
+    }
+    eprintln!("autodyn extreme: {} reorderings", total);
+    assert!(fails.is_empty(), "{} failures:\n{}", fails.len(), fails.join("\n"));
+}
+
+/// Group trees (nested, fixed and free) with bound variables, under the
+/// extreme parameters, for every method: ddTreeSiftingAux /
+/// ddReorderChildren / ddMergeGroups on each method, bindVar skips in
+/// cuddSifting and ddGroupSifting. RANDOM_PIVOT is excluded: C draws the
+/// pivot in `[0, upper - lower]` without adding `lower` (reproduced by the
+/// port), so on a group that does not start at level 0 it swaps variables
+/// out of their groups and C's Mtr_PrintGroupedOrder assertion aborts.
+#[test]
+fn grouped_bound_extreme_all_methods() {
+    let mut fails = Vec::new();
+    for (k, &m) in ALL_METHODS.iter().enumerate().filter(|(_, &m)| m != R::RandomPivot) {
+        for seed in seeds(5, 700 + k as u64) {
+            let mut cfg = ReorderConfig::new(seed, m);
+            cfg.nvars = 6 + (seed % 7) as u32;
+            cfg.rounds = 3;
+            let mut rng = difftest::Rng::new(seed ^ 0x5151);
+            let mut low = 0u32;
+            while low + 1 < cfg.nvars {
+                let size = (2 + rng.below(3) as u32).min(cfg.nvars - low);
+                cfg.params.groups.push(Group { low, size, fixed: rng.below(5) == 0 });
+                if size >= 3 && rng.below(2) == 0 {
+                    cfg.params.groups.push(Group { low: low + 1, size: 2, fixed: rng.below(3) == 0 });
+                }
+                low += size + rng.below(2) as u32;
+            }
+            if rng.below(2) == 0 {
+                cfg.params.groups.push(Group { low: 0, size: cfg.nvars, fixed: false });
+            }
+            cfg.params.bind = (0..cfg.nvars as i32).filter(|_| rng.below(4) == 0).collect();
+            cfg.params.max_growth = Some([0.5, 1.0, 1.2, 10.0][(seed % 4) as usize]);
+            cfg.params.groupcheck = Some([A::GroupCheck7, A::GroupCheck5, A::NoCheck][((seed / 4) % 3) as usize]);
+            cfg.params.recomb = Some([-100, 1000, 0][((seed / 12) % 3) as usize]);
+            cfg.params.sift_max_swap = Some([2, 1_000_000][((seed / 36) % 2) as usize]);
+            if m == R::Genetic {
+                cfg.params.population = Some(cfg.nvars as i32 + 3);
+            }
+            cfg.shuffle = seed % 2 == 0;
+            if std::env::var("AUDITR_TRACE").is_ok() {
+                eprintln!("{:?} seed {} nvars {} {:?}", m, seed, cfg.nvars, cfg.params);
+            }
+            if let Err(e) = run_reorder(&cfg) {
+                fails.push(format!("{:?} {:?}: {}", m, cfg.params, e));
+            }
+        }
+    }
+    assert!(fails.is_empty(), "{} failures:\n{}", fails.len(), fails.join("\n"));
+}
