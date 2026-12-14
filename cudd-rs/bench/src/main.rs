@@ -5,6 +5,8 @@
 //! cudd-bench run <c|rust> <workload>      one run in this process; prints one line
 //! cudd-bench suite [reps] [filter...]     every workload on both sides, each run
 //!                                         in a fresh child process; prints a table
+//!                                         (filter words: substrings, `pass1`, `pass2`)
+//! cudd-bench list [filter...]             workload names
 //! ```
 //!
 //! Workloads are named `kind:param[:gc]`, e.g. `queens:9`, `mult-good:11`,
@@ -49,6 +51,54 @@ const SUITE: &[&str] = &[
     "image:40:gc",
     "addmm:9:gc",
 ];
+
+/// Pass-2 workloads: reordering (`reord-<method>:n` on a multiplier,
+/// `reordadd-<method>:n` on an adder, both in the bad order), dynamic
+/// reordering during construction (`autodyn-<method>:n`), ZDDs (ISOP covers,
+/// cover algebra, set operations, ZDD reordering) and dddmp store/load.
+const PASS2: &[&str] = &[
+    "reord-sift-conv:12",
+    "reord-symm:12",
+    "reordadd-symm:16",
+    "reord-group:12",
+    "reordadd-group:16",
+    "reord-win3:12",
+    "reord-win4-conv:11",
+    "reord-linear:12",
+    "reord-exact:6",
+    "reord-anneal:8",
+    "reord-genetic:8",
+    "autodyn-sift:12",
+    "autodyn-symm:12",
+    "autodyn-group:12",
+    "autodyn-linear:12",
+    "autodyn-win3:12",
+    "zisop:9",
+    "zcover:5",
+    "zsetops:30",
+    "zreord-sift:9",
+    "zreord-symm:9",
+    "zreord-linear:9",
+    "dddmp-text:13",
+    "dddmp-bin:13",
+];
+
+/// Every workload: `suite` and `list` run [`SUITE`] then [`PASS2`]. The
+/// filter words `pass1` and `pass2` select one of the two lists.
+fn all_workloads(filter: &[String]) -> Vec<&'static str> {
+    let p1 = filter.iter().any(|f| f == "pass1");
+    let p2 = filter.iter().any(|f| f == "pass2");
+    let rest: Vec<&String> = filter.iter().filter(|f| *f != "pass1" && *f != "pass2").collect();
+    let mut v = Vec::new();
+    if p1 || !p2 {
+        v.extend_from_slice(SUITE);
+    }
+    if p2 || !p1 {
+        v.extend_from_slice(PASS2);
+    }
+    v.retain(|name| rest.is_empty() || rest.iter().any(|f| name.contains(f.as_str())));
+    v
+}
 
 /// Peak resident set size of this process in KiB (`VmHWM`).
 fn peak_rss_kib() -> u64 {
@@ -138,10 +188,7 @@ fn suite(reps: usize, filter: &[String]) {
     let mut ratios = Vec::new();
     let mut all_ok = true;
     let mut all_counters = true;
-    for &name in SUITE {
-        if !filter.is_empty() && !filter.iter().any(|f| name.contains(f.as_str())) {
-            continue;
-        }
+    for name in all_workloads(filter) {
         let mut ct = Vec::new();
         let mut rt = Vec::new();
         let mut c = RunResult::default();
@@ -211,12 +258,12 @@ fn main() {
             suite(reps, &args[3.min(args.len())..]);
         }
         Some("list") => {
-            for s in SUITE {
+            for s in all_workloads(&args[2.min(args.len())..]) {
                 println!("{}", s);
             }
         }
         _ => {
-            eprintln!("usage: cudd-bench run <c|rust> <workload> | suite [reps] [filter..] | list");
+            eprintln!("usage: cudd-bench run <c|rust> <workload> | suite [reps] [filter..] | list [filter..]");
             std::process::exit(2);
         }
     }

@@ -38,8 +38,13 @@ fn lockstep_g5_16_vars_small_tables() {
         cfg.max_vars = 16;
         cfg.unique_slots = 16;
         cfg.cache_size = 64;
-        if let Err(m) = difftest::ops_g5::run_g5(&cfg, 50) {
-            panic!("{}", m);
+        match difftest::ops_g5::run_g5(&cfg, 50) {
+            Ok((rs, _)) => {
+                if let Some(d) = rs.diverged_at {
+                    eprintln!("seed {}: keys/dead soft after cache divergence at step {}", cfg.seed, d);
+                }
+            }
+            Err(m) => panic!("{}", m),
         }
     }
 }

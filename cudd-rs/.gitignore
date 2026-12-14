@@ -1,2 +1,5 @@
 target/
 *.tst
+
+# Python bytecode
+__pycache__/

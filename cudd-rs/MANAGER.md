@@ -66,14 +66,33 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | docs | crate docs, examples, publish dry-run | .temp/wt/docs | 19:52 | 20:22 | 236k | done; queued |
 | san | ASan/UBSan audit of C defects | .temp/wt/san | 20:32 | | | |
 | ergo | additive obj conveniences | .temp/wt/ergo | 20:32 | | | |
+| capi | (done) C-ABI | .temp/wt/capi | 19:52 | 20:45 | 343k | MERGED a1d8ce3 |
+| perf2 | 2nd perf pass | .temp/wt/perf2 | 21:32 | | | |
+| gaps | mutation-gap tests | .temp/wt/gaps | 21:32 | | | |
+| panic | public-API panic/robustness audit | .temp/wt/panic | 22:12 | | | |
+| spec3 | spec coverage extension | .temp/wt/spec3 | 22:33 | | | |
+| g1b (g1b-flake) | MinHammingDist harness | .temp/wt/g1b-flake | 22:05 | | | |
+| g3 (g3fix) | addApply NULL-on-reorder fix | .temp/wt/g3fix | 21:28 | | | |
+| g1a (g1a-flake) | NonSimCompose harness flake | .temp/wt/g1a-flake | 21:20 | | | |
+| review | old-attempt review.md (text) | .temp/wt/review (read-only) | 20:56 | | | |
+| stress | stress/robustness regimes | .temp/wt/stress | 20:57 | | | |
+| g5 (flakefix) | soft counters for g1b/g5 lockstep | .temp/wt/flakefix | 20:48 | | | |
+| appdiff | app-level differential campaign | .temp/wt/appdiff | 22:50 | | | |
+| audit | unanchored core audit | .temp/wt/audit | 22:50 | | | |
+| cov | coverage + gap tests | .temp/wt/cov | 01:32 | | | |
+| deduct | deductive verification feasibility | .temp/wt/deduct | 01:32 | | | |
+| defects | C defect catalogue | .temp/wt/defects | 01:32 | | | |
 
 The phase-B agents branch from trans-v2-core and follow `.temp/briefs/COMMON.md` (the shared brief:
 rules, gates, hazards, conflict-avoidance).
 
 ## Lessons (process)
 
+- Agent memory lived only in transcripts and final reports. Make each agent keep a committed journal file from the start; it allows resuming and auditing.
+- Wait loops of the form `while pgrep -f X` match their own command line and never exit. Wait on a PID or a done file instead.
+
 - From the 2025 attempt: the agent's self-reports and self-reviews ("A+, no critical issues", 100%
-  tests passing) hid a broken core invariant and hanging functions. Never accept a package
+  tests passing) hid a broken core invariant, wrong results and an infinite loop (see ../review.md). Never accept a package
   on its own report. Gates are re-run by a separate agent with fresh seeds.
 - A manager doing hands-on work (probing, reading C) stops responding. Delegate it.
 
@@ -134,7 +153,7 @@ rules, gates, hazards, conflict-avoidance).
 
 - 17:20 **g1a done** (329k tokens, 20 min). 54/73 ported, 3 replaced by HashMap, 16 blocked (11 on G3,
   2 on G3 + cuddLiteral, 3 on G5). Oracle: all 65,536 pairs of 3-var functions × 3 orders, plus 13.6k hang
-  regressions on the 2025-failing ops (all instant). Difftest: about 760k steps, identical to C. An injected
+  regressions on the ops the manager wrongly thought hung in 2025 (all instant; see the 21:30 correction). Difftest: about 760k steps, identical to C. An injected
   mutation was caught at seed 1, step 69. Merge order: core → g1a (g1b already merged g1a). Reviewed and ran
   g1a's stray-file cleanup script. **Follow-up WP "G1a-add"**: the ADD compose/permute family after G3 merges.
 
@@ -326,8 +345,129 @@ rules, gates, hazards, conflict-avoidance).
   capi e058b97 (addRestrict wired) queued, and the integrator is on it now.
   Open: g1b/g5 small-table lockstep harnesses are flaky (C keys/dead are address-dependent) → resumed the g5 agent on
   wt/flakefix to apply the shared soft-counter rule. Told ERGO that docs has merged.
+- 20:55 **capi merged** (a1d8ce3, 265/265 tests). Usage 25%, about 3–5%/h, projecting about 60–70%, well under target. Launched:
+  - REVIEW (a0985085b6840ce40): the old-attempt review.md, which the user paused at 16:xx "to translate first". The
+    translation core is done and spare budget exists, so it runs now at low priority. The reply is text; the manager saves it.
+  - STRESS (a0c691755ea705269, wt/stress): memory limits, autodyn inside ops, timeouts, large n, hooks, threads.
+- 21:00 **G4b done** (4ee7311, 330k tokens, 2.7 h): ZDD reordering 52/52, G4-zdd 140/140, so **every CUDD package is now
+  ported**. 0 failures in 258k reorder ops (6M ZDD comparisons); 5 of 5 injected mutants caught. It found 7 more C
+  misbehaviours (group-tree corruption, hangs in subgroup methods, illegal ZDDs under autodyn in zddIthVar, ...); the
+  generator avoids them. Queued to the integrator with priority. After the merge: nanotrav 13/13, xcpp (testobj in order,
+  SymmProfile/MakeZddTreeNode), capi (drop 3 stubs).
+- 21:10 ERGO done (303k): obj dddmp I/O, from_referenced, DdManager::new/Default, MSRV 1.85 (checked with clippy), count_u64.
+  It found 4 more C bugs (dddmp ADD load revives a dead node, which explains G6's "difference=1"; stores cut the constant-table
+  links; zddDiffConst returns an unreferenced node; the binary-load ref). **Decision:** fix them in the obj layer and keep
+  the C-style layer faithful. Queued after g4b.
+- 21:15 flakefix done (4cf7c2c): shared check_counters_soft/soft_gc_result; 20/20 at salt 70909. Queue: g4b → flakefix → ergo.
+  Disk: .temp grew 36→54G in 80 min (about 13G/h) and /utils had 123G free. Ran manager-clean-finished-targets.py (deletes only
+  <wt>/cudd-rs/target with CACHEDIR.TAG for 11 finished worktrees), so 138G free now. Re-check every tick; ask the integrator
+  to queue cleanup of its probe/ and target-trial/ (8G) if needed.
+- 21:25 SAN done (240k): **upstream `make check` is clean under ASan+UBSan (30/30)**, yet 22 distinct C defects exist. Every
+  one the sanitizers flag under our harnesses was already known. Two are new: Inequality UB shifts, and st_strhash
+  INT_MIN → negative bin heap overflow. 9 known defects show up only in unguarded probes, because the differential harnesses
+  skip UB inputs on purpose. The manager saved verif-san/REPORT.md (7b33b9e). Queued after ergo, plus a st bin-index no-panic fix.
+- 21:30 **REVIEW done** (246k); saved as `../review.md`. Main points:
+  - Measured with a truth-table oracle: cofactor is wrong 88% of the time, compose 86%, count_minterm 90%, exist 40%, and
+    get_one_assignment loops forever on 40% of inputs. There is no real GC or reordering, and ZDDs use the BDD reduction rule.
+  - Its tests never check the key ops. Its proptests ignore the seed. A failing De Morgan check was weakened to XOR-equivalence.
+  - **Correction of the manager's 16:xx finding:** constrain, restrict, and_abstract and xor_exist_abstract do NOT hang. The
+    probe only labelled some calls, and the unlabelled get_one_assignment loop was blamed on the last labelled op. Fixed in
+    DESIGN.md, the lessons and memory.
+- 21:45 **G4b merged** (daad4fe; the integrator also wired testobj in order and the obj ZDD-reorder wrappers, 3d20847).
+  Every package is now on trans-v2. Resumed nanotrav (target 13/13) and capi (capi2: drop the 3 stubs).
+  SAN late finding: lockstep_g1a_add_non_sim_interacting fails at salt 1 (cache-dependent C NonSimCompose), so the g1a
+  agent is on wt/g1a-flake. Stopped the leftover duplicate SAN campaign with a reviewed script (manager-stop-san-leftovers.py).
+- 21:55 capi2 8c6bd96: 0 stubs; all 7 C programs and full testobj (603 lines) identical to C; fixed a short-name-array
+  overread in its shim. **nanotrav 13/13 golden** (12f3d5f). Hard counters match C on all 13 circuits. It also found that the
+  g7tests merge dropped the G4a design-issue bullets from PROGRESS.md and restored them. Both are queued.
+  Lesson: union-merging PROGRESS.md by hand loses lines; the integrator should diff sections after each merge.
+- 22:05 **MUT done** (361k, 2.7 h): 256 viable mutants.
+  - Kill rate: 67% as configured, 70% running every suite, 80% with 5 new small tests.
+  - By layer: oracle 55%, difftest 61%, golden 20%.
+  - Reordering is only verifiable by comparing against C (oracle 46% vs difftest 88%).
+  - Weak spots: dropped reorder retries (19%), skipped cache inserts (0%), Regular→Not (22%; mostly equivalent in Rust).
+  - Cheapest gains: forced-autodyn property tests and cache-contract tests.
+  - 3 new C defects; the worst is addApply(Minus) under in-call reordering (C segfaults, the port is wrong). The g3 agent is
+    fixing it on g3fix. Ran the mut cleanup script (2.8G; also removed the agent's stray 24-byte /tmp file).
+- NOTE: the real clock was 21:30 at this tick. The event labels 21:25–22:05 above ran ahead by up to about 35 min.
+  From now on, take labels from `date -u`.
+- 21:30 (real) usage 28%: about 3%/h for the last 20 min, 4.9%/h on average, projecting about 70%. **Launched 2 agents:**
+  - PERF2 (a1d564f96f6b30fcb, wt/perf2): reordering, ZDD and dddmp benches; SwapInPlace/DagSize/permute hotspots;
+    bit-identical gate.
+  - GAPS (a10b3dda57d1bb9ca, wt/gaps): mutation-study gaps: fault injection for error paths, cache contract, the ZDD paths
+    no test runs, memory_in_use, and a re-run of the survivor list.
+  Merged so far: san + st_strhash core-fix (e6a6db0). Integrator queue: flakefix, ergo, capi2, nanotrav, mut.
+- 21:45 verif cc28f2d: L3–L5 recorded as intractable (cuddUniqueInter step out of memory at 8 GiB, 340–446 s). FFI proofs are done
+  for ddHash, the cache slots, Cudd_Prime (<2^8) and ApaCompare; Kani found that ApaIntDivision is inexact (C defect, kept).
+  g1a-flake 6b666f4: a model of the C recursion classifies each NonSimCompose call as cache-(in)dependent; the strict
+  comparison is stronger than before.
+  g3fix 5e4a7df: ADD apply operators propagate terminal-case failure (fixes the C segfault on Minus under reorder); queued.
+- 21:55 **Integrator round: merged g4b, ergo, st_strhash fix, san, capi2, nanotrav, mut, g1a-flake.** trans-v2 = 764ef97,
+  323/323 tests, 0 warnings, 0 rustdoc warnings. It checked the g4b generator restrictions against the C source and its own
+  C probes; all are justified.
+  - It audited all 64 merges for lost PROGRESS.md lines; only the 18 G4a lines were lost (restored by nanotrav).
+  - HOLD flakefix: `keys-dead` depends on GC timing, so it isn't a valid live measure; use CheckZeroRef. Sent back to g5.
+  - HOLD g3fix: the Minus negation failure without a reorder is defined in C ("not terminal, continue"); narrow the fix to
+    reordered==1. Sent back to g3.
+  The integrator's careful holds are paying off: both were subtle.
+- 21:55 (real) Disk: 123G free (−15G in 35 min). Ran manager-clean-finished-targets-2.py on 7 finished worktrees: 138G free.
+  Asked the integrator to queue a cleanup of its 23G area. Usage 30% (6%/h recently; projecting about 75–80%).
+  Six agents are active (verif, stress, perf2, gaps, g5-flakefix, g3fix); hold the agent count.
+- 22:10 Ran integrator-cleanup.py (20.7G; it saved uncommitted patches first), so 156G free. Resubmitted after the holds:
+  - g3fix 93c7030: a Minus negation NULL fails only on a reorder or a constant G; a new termination difftest
+    matches C on 7,475 cases. New C defect: cuddUniqueConst key count off by one on allocation failure.
+  - flakefix 537f27d: CheckZeroRef as the live measure; 10/10 at both problem salts; a leak is still caught.
+  - New flake: lockstep_g1b_permuted_order at salt 271828 (C MinHammingDist result is cache-dependent). The g1b agent is on
+    wt/g1b-flake with a model-based classification.
+- 22:12 Usage 32% (6%/h; projecting about 79%). Launched PANIC (a91d0d630af73c155, wt/panic): reachable panics in the public
+  API, a hostile-input fuzzer (both layers), compared against C error codes; fix (a)/(c) and graceful obj errors.
+- 22:20 **VERIF-1 done** (293k, about 4 h). 12 Rust-only and 12 C-vs-Rust Kani harnesses are proven: handle algebra, hash bounds,
+  the rehash split law, cache-key injectivity, and C≡Rust for ddHash, the cache slots, Cudd_Prime(<2^8) and Apa
+  add/sub/compare/shift. The manager-level proofs (unique-table canonicity, ITE, GC) are intractable: one symbolic
+  cuddUniqueInter step exceeds 8 GiB. 2 C defects found (Cudd_Prime wrap; ApaIntDivision through double; Kani produced
+  the counterexample class). The manager saved verif/REPORT.md (9c90bae). Queued.
+- 22:35 **flakefix and verif merged**; trans-v2 = cd1cbae, 326/326 tests. g3fix is HOLD again, only for its new test (strict counters
+  fail at salt 79003 because of C cache hits), and was sent back for the soft rule. Integrator note: clipping AND is only
+  value-checked, so its ref counts are never compared with C (a gap). Forwarded to GAPS.
+- 22:30 g1b-flake merged (cd123b7, 327 tests): the integrator confirmed with an injected leak that the constant pinning can't hide one.
+  g3fix resubmitted at 2b7788e (soft rule via captured state). Usage 33% (about 4%/h; projecting about 70–75%). Launched
+  SPEC3 (ab6b733798876d456, wt/spec3): spec items for reordering properties, dddmp round-trip, counting/IO, limits and hooks,
+  and any remaining documented functions. Added two rules to COMMON.md: rustdoc must have 0 warnings, and difftests use the
+  shared soft rule. Plan: a final synthesis agent (VERIFICATION.md, text) around 01:30–02:00.
+- 22:45 g3fix merged (a7fd7a3; trans-v2 415c4e5, 329 tests). **PERF2 done** (367k): 24 new workloads (reordering, ZDD, dddmp);
+  Rust/C geomean over 52 workloads 0.96 → 0.93; instructions 1.49 → 1.32 of C; peak RAM still about 40% below C.
+  **Found a G2 port bug** (5b9fde0): WINDOW*_CONV ran C's DD_DEBUG-only second pass. Results were the same, but the unique table
+  grew. The reorder_g2 sweeps were too small to see it; bench-scale workloads found it. Queued.
+- 22:50 Usage 34%. Launched APPDIFF (app-level C-vs-Rust campaign: random BLIF/.mat + option sets, wt/appdiff) and AUDIT (unanchored line-by-line audit of core rare paths, wt/audit).
+- 23:00–01:25 (no manager ticks recorded: the context was compacted). **perf2 merged** 7f44416 (trans-v2 883d10c, 330 tests; all gates pass with integrator salts 80417–80420).
+  **GAPS done** (197k): fault-injection lockstep (2319 OOM points, C≡Rust), memory_in_use_wo_cache is now a hard counter, per-call clipping ref balance, cache contract; mutation study 237/255 killed, with 18 equivalent survivors; 6 new C defects (addApply const-OOM SIGSEGV, UniqueInterZdd/UniqueConst key count, TimesPlus/zddDivide OOM leaks, swap OOM with no rollback, DestroySubtables).
+  **PANIC done** (268k): inventory, 7 core-fixes to error paths, obj panic contract, 4 fuzzers. **SPEC3 done** (354k): 138 new items in order/mgr/dddmp/io; 13 new C-vs-doc deviations;
+  **1 port bug**: DumpBlif names collide (arena index vs inputs/constant). SAN finished (leftover wait loops only).
+- 01:30 User online: usage 37% (about 1.2%/h since 22:50, low, the ticks were lost). 4.5 h left to 85–95% means about 11%/h, so scale up. Queued gaps then panic to the integrator.
+  SPEC3 resumed: fix dump_blif, write REPORT.md, then P5 (uncovered functions). Launched COV (llvm-cov coverage and closing gaps, wt/cov),
+  DEDUCT (Verus/Creusot feasibility on APA, handles, hashes; wt/deduct) and DEFECTS (re-verified C_DEFECTS.md catalogue with reproducers, wt/defects).
+- 01:50 User asked for: periodic hang/dead checks, a timer that survives, and per-agent records. Hang scan (python over /proc cwd) found no
+  leftovers, only active gates and the usage helper. Added COMMON.md rules: an append-only `cudd-rs/journal/<agent>.md` per agent, and every long
+  command gets a timeout with no self-matching pgrep wait loops (SAN and GAPS each left one running for hours). Told all 7 running agents.
+  Re-created the cron tick (fc8cfdb5) with a hang-check step. The final synthesis agent will also back-fill journals for finished agents
+  from PROGRESS, MANAGER and git logs.
+- 01:58 **STRESS done** (321k, about 4.8 h): 6 regimes C-vs-Rust: memory pressure, autodyn inside operations (19 methods × 20 salts), timeouts,
+  large problems (20 runs, Rust faster on 16/20, 20–50% less RSS), hooks/veto, threads. 1 port bug fixed (e56faad: C walks the live hook list),
+  13 C defects (GC veto during reordering corrupts dead counts, SolveEqn/addResidue/PermuteRecur leaks, CharToVect uninitialised free,
+  local-cache resize hash mismatch, …). The branch predates G4b (ZDD reordering was a stub there), so it was sent back to merge trans-v2,
+  extend run_hooks to the ZDD reordering code, and add a ZDD stress regime. Ran stress-scratch-targets.py (450 MB).
 
 ## Lessons (verification)
+- Bigger, realistic workloads catch what small random lockstep sweeps miss (WINDOW_CONV debug pass: identical results, different
+  table growth). Run hard-counter fingerprints on bench-scale workloads too.
+- Kani/CBMC: pure kernels prove in seconds, division doesn't scale, and the full manager is the wall (Vec heap +
+  field sensitivity). Prove an abstract model and refine to it; use exhaustive concrete testing for small n.
+- Mutation study: forcing auto-reordering inside every API call is the cheapest strong test; it killed mutants no difftest
+  reached and exposed 2 C defects. Run every suite rather than scaling up one.
+- Label every call in a probe and use a watchdog that names the running op. Classify a hang by RSS: flat means a loop,
+  growing means blowup. The manager's own early probe blamed an unlabelled infinite loop on 4 innocent functions.
+- Sanitizers and differential testing barely overlap. Differential harnesses must guard against C UB, so they run clean
+  over exactly the paths ASan would flag; sanitizers can't judge answers. Use both, and run probes without the guards.
 - A C-ABI layer turns every existing C client into a differential harness. It found a silent stub (ZDD reorder no-op) that
   the Rust-side tests had not flagged, and it re-detected the zddShuffleHeap gap. That gap has now been detected 4 ways:
   nanotrav golden, spec, testobj, capi.
@@ -361,6 +501,14 @@ rules, gates, hazards, conflict-avoidance).
 | 19:50 | 21% | about 3%/h for the last 40 min; projecting about 72%. Added CAPI and DOCS agents. |
 | 20:10 | 23% | 6%/h with CAPI and DOCS running; projecting about 82%. Fine; re-check 20:30. |
 | 20:30 | 24% | 3%/h; projecting about 70%. Added SAN and ERGO. |
+| 20:50 | 25% | about 3%/h recently, 5%/h on average; projecting 60–70%. Added REVIEW and STRESS. |
+| 21:10 | 27% | 6%/h; projecting about 80%. The g4b follow-ups (nanotrav, xcpp, capi) will add more. Hold. |
+| 21:30 | 28% | 3%/h recently, 4.9%/h average; projecting about 70%. Added PERF2 and GAPS. |
+| 21:50 | 30% | 6%/h; projecting about 79%. 6 agents active. Plan a final synthesis agent around 01:00 if still under. |
+| 22:10 | 32% | 6%/h; projecting about 79%. Added PANIC. |
+| 01:30 | 37% (user) | ~1.2%/h since 22:50; need ~11%/h to reach 85% by 06:00. Added COV, DEDUCT, DEFECTS; SPEC3 resumed. |
+| 22:50 | 34% | ~3%/h; added APPDIFF, AUDIT. |
+| 22:30 | 33% | about 4%/h; projecting about 72%. Added SPEC3. |
 | 18:44 | 17% | about 9 (g6-fix, g4a-fix, nanotrav, mut, verifier2, spec2, perf, verif, g4b). About 5%/h → about 75%. |
 | 18:30 | 16% | 7 (spec2, perf, xcpp, verif, g4b, integrator, core-fix). 6%/h → about 85%. |
 | 18:10 | 14% | 5 active, so +3 launched (xcpp, g7tests, verif) → 8. |

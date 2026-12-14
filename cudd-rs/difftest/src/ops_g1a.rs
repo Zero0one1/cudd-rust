@@ -1450,24 +1450,160 @@ mod add {
         assert_eq!(r.side.dd.set_var_map(&[], &[], 0), 1);
     }
 
-    /// `Cudd_addNonSimCompose` with substituted functions that depend on
-    /// substituted variables (`calls` calls on one manager with `nvars`
+    /// Value-vector model of `cuddAddNonSimComposeRecur` without a computed
+    /// table, used to decide whether C's result is cache-independent.
+    ///
+    /// C caches each recursive call under (f, key, cube), where key is the
+    /// replacement relation with the already processed substituted
+    /// variables summed out. When two calls with the same triple have
+    /// different results (their cofactored vectors differ), a computed-table
+    /// hit returns the wrong one, and whether it hits depends on slot
+    /// collisions. The model records the result of every call per triple;
+    /// if no triple has two different results, every possible hit returns
+    /// the recomputed value, so C's result is the model's whatever the
+    /// cache contents (`conflict == false`).
+    struct NonSimModel {
+        n: usize,
+        perm: Vec<i32>,
+        seen: std::collections::HashMap<(Vec<u64>, Vec<u64>, u32), Vec<f64>>,
+        conflict: bool,
+    }
+
+    impl NonSimModel {
+        fn depends(t: &[f64], j: usize) -> bool {
+            (0..t.len()).any(|a| t[a] != t[a ^ (1 << j)])
+        }
+
+        fn cof(t: &[f64], j: usize, v: bool) -> Vec<f64> {
+            (0..t.len()).map(|a| t[if v { a | 1 << j } else { a & !(1 << j) }]).collect()
+        }
+
+        fn proj(&self, j: usize) -> Vec<f64> {
+            (0..1usize << self.n).map(|a| (a >> j & 1) as f64).collect()
+        }
+
+        /// Top variable (lowest level) of the support, if any.
+        fn top(&self, t: &[f64]) -> Option<usize> {
+            (0..self.n).filter(|&j| Self::depends(t, j)).min_by_key(|&j| self.perm[j])
+        }
+
+        fn level(&self, t: &[f64]) -> i64 {
+            self.top(t).map_or(i64::MAX, |j| self.perm[j] as i64)
+        }
+
+        fn bits(t: &[f64]) -> Vec<u64> {
+            t.iter().map(|x| x.to_bits()).collect()
+        }
+
+        /// Top-level call: `vector[i]` is `None` for unsubstituted variables.
+        fn compose(&mut self, f: &[f64], vector: &[Option<Vec<f64>>]) -> Vec<f64> {
+            let rows = 1usize << self.n;
+            let mut key = vec![1.0; rows];
+            let mut cube = 0u32;
+            for (i, g) in vector.iter().enumerate() {
+                if let Some(g) = g {
+                    cube |= 1 << i;
+                    for (a, k) in key.iter_mut().enumerate() {
+                        *k *= if (a >> i & 1) as f64 == g[a] { 1.0 } else { 0.0 };
+                    }
+                }
+            }
+            let vect: Vec<Option<Vec<f64>>> =
+                vector.iter().enumerate().map(|(i, g)| Some(g.clone().unwrap_or_else(|| self.proj(i)))).collect();
+            self.rec(f, &vect, &key, cube)
+        }
+
+        fn rec(&mut self, f: &[f64], vect: &[Option<Vec<f64>>], key: &[f64], cube: u32) -> Vec<f64> {
+            if cube == 0 || f.iter().all(|&v| v == f[0]) {
+                return f.to_vec();
+            }
+            let topf = self.level(f);
+            let topk = self.level(key);
+            let topc = (0..self.n).filter(|&j| cube >> j & 1 == 1).map(|j| self.perm[j] as i64).min().unwrap();
+            let top = topf.min(topk).min(topc);
+            let index = (0..self.n).find(|&j| self.perm[j] as i64 == top).unwrap();
+            let (f1, f0) =
+                if topf == top { (Self::cof(f, index, true), Self::cof(f, index, false)) } else { (f.to_vec(), f.to_vec()) };
+            let (cube1, key1, key0);
+            if topc == top {
+                cube1 = cube & !(1 << index);
+                let (k1, k0) = (Self::cof(key, index, true), Self::cof(key, index, false));
+                let k: Vec<f64> = k1.iter().zip(&k0).map(|(x, y)| x + y).collect();
+                key1 = k.clone();
+                key0 = k;
+            } else {
+                cube1 = cube;
+                if topk == top {
+                    key1 = Self::cof(key, index, true);
+                    key0 = Self::cof(key, index, false);
+                } else {
+                    key1 = key.to_vec();
+                    key0 = key.to_vec();
+                }
+            }
+            let mut vect1 = Vec::new();
+            let mut vect0 = Vec::new();
+            for g in vect {
+                match g {
+                    Some(g) if self.top(g) == Some(index) => {
+                        vect1.push(Some(Self::cof(g, index, true)));
+                        vect0.push(Some(Self::cof(g, index, false)));
+                    }
+                    g => {
+                        vect1.push(g.clone());
+                        vect0.push(g.clone());
+                    }
+                }
+            }
+            vect1[index] = None;
+            vect0[index] = None;
+            let t = self.rec(&f1, &vect1, &key1, cube1);
+            let e = self.rec(&f0, &vect0, &key0, cube1);
+            let g = vect[index].clone().unwrap_or_else(|| self.proj(index));
+            let r: Vec<f64> = (0..f.len()).map(|a| if g[a] != 0.0 { t[a] } else { e[a] }).collect();
+            let k = (Self::bits(f), Self::bits(key), cube);
+            match self.seen.get(&k) {
+                Some(old) if *old != r => self.conflict = true,
+                Some(_) => {}
+                None => {
+                    self.seen.insert(k, r.clone());
+                }
+            }
+            r
+        }
+    }
+
+    /// Counts of [`run_non_sim_interacting`].
+    #[derive(Clone, Debug, Default)]
+    pub struct NonSimStats {
+        /// Calls whose substituted functions depend on substituted variables.
+        pub interacting: usize,
+        /// Calls whose result is cache-independent (`NonSimModel`); C,
+        /// Rust and the model must agree exactly, and so must all counters.
+        pub deterministic: usize,
+        /// Calls whose result depends on the computed-table contents.
+        pub conflicts: usize,
+        /// Among those, calls where C and Rust differ (not an error).
+        pub conflict_mismatches: usize,
+    }
+
+    /// `Cudd_addNonSimCompose` with substituted functions that may depend
+    /// on substituted variables (`calls` calls on one manager with `nvars`
     /// variables at random levels; the computed table is cleared on both
     /// sides before each call through `Cudd_SetVarMap`).
     ///
-    /// C's result then depends on the computed-table contents (see
-    /// `non_sim_filter`): within one call, whether the entry stored for
-    /// one cofactor is still there when the other cofactor looks it up
-    /// depends on slot collisions, i.e. on node addresses in C and arena
-    /// indices in Rust, and on the cache size. The mismatch rate falls with
-    /// the cache size (3000 seeds, 7 variables, one call: 478 mismatches
-    /// with 32 slots, 110 with 4096, none with the default size or 2^20;
-    /// later calls on the same manager occasionally differ even with the
-    /// default size), so the test uses one call per fresh manager with
-    /// `cache_size = 2^20` (`0`: default). Returns the number of calls
-    /// whose substituted functions interact, and the first mismatch, if
-    /// any (values, `Cudd_DagSize`, NULL results, counters).
-    pub fn run_non_sim_interacting(seed: u64, nvars: usize, calls: usize, cache_size: u32) -> Result<usize, Mismatch> {
+    /// C's result then can depend on the computed-table contents (see
+    /// `non_sim_filter` and `NonSimModel`): which stale entry is still
+    /// there when it is looked up depends on slot collisions, i.e. on node
+    /// addresses in C and arena indices in Rust. `ddCHash2` adds two of the
+    /// operands, so some collisions occur at every cache size (salt 1, seed
+    /// 100734: C 109 cache hits, Rust 110 at every size from 4096 to 2^22;
+    /// Rust equals the model with a perfect cache, C does not). The model
+    /// decides per call whether the result is cache-independent: then C,
+    /// Rust and the model must agree exactly (values, `Cudd_DagSize`,
+    /// counters); otherwise only the NULL status is compared and the call
+    /// is counted. Returns the counts, or the first mismatch.
+    pub fn run_non_sim_interacting(seed: u64, nvars: usize, calls: usize, cache_size: u32) -> Result<NonSimStats, Mismatch> {
         let n = nvars;
         let mut rng = Rng::new(seed ^ 0x6A1A_5157);
         let mut c = G3C::new(0);
@@ -1487,7 +1623,8 @@ mod add {
         r.nvars = n;
         flush_caches(&c, &mut r);
         let rows = 1usize << n;
-        let mut interacting = 0;
+        let mut stats = NonSimStats::default();
+        let mut gvals: Vec<Vec<f64>> = Vec::new();
         for step in 1..=calls {
             let dom = [0.0, 1.0, 2.0, 3.0, -1.0];
             let fv: Vec<f64> = (0..rows).map(|_| dom[rng.below(dom.len())]).collect();
@@ -1504,6 +1641,7 @@ mod add {
                     let (cg, rg) = (build_c(&c, &gv), build_r(&mut r, &gv));
                     c.pools.add01.push(cg);
                     r.pools.add01.push(rg);
+                    gvals.push(gv);
                     entries.push(Some(r.pools.add01.len() - 1));
                 } else {
                     entries.push(None);
@@ -1511,8 +1649,12 @@ mod add {
             }
             let entries = non_sim_filter(&r, entries, false);
             if non_sim_filter(&r, entries.clone(), true) != entries {
-                interacting += 1;
+                stats.interacting += 1;
             }
+            let perm: Vec<i32> = (0..n as i32).map(|i| r.side.dd.read_perm(i)).collect();
+            let mut model = NonSimModel { n, perm, seen: Default::default(), conflict: false };
+            let gv: Vec<Option<Vec<f64>>> = entries.iter().map(|e| e.map(|k| gvals[k].clone())).collect();
+            let mv = model.compose(&fv, &gv);
             let op = G1aAddOp::NonSimCompose(fpos, entries);
             let what = |m: String| fail(step, format!("{:?}: {}", op, m));
             flush_caches(&c, &mut r);
@@ -1521,8 +1663,21 @@ mod add {
                     let (cv, rv) = (c.values(cn), r.values(rn));
                     c.pools.add.push(cn);
                     r.pools.add.push(rn);
-                    if cv != rv {
-                        return Err(what(format!("ADD values differ:\n  C    {:?}\n  Rust {:?}", cv, rv)));
+                    if model.conflict {
+                        /* Cache-dependent in C: nothing to compare but the
+                        ** NULL status (and DebugCheck below). */
+                        stats.conflicts += 1;
+                        if cv != rv {
+                            stats.conflict_mismatches += 1;
+                        }
+                        continue;
+                    }
+                    let ms: Vec<String> = mv.iter().map(|x| format!("{:?}", x)).collect();
+                    if cv != rv || cv != ms {
+                        return Err(what(format!(
+                            "ADD values differ:\n  C     {:?}\n  Rust  {:?}\n  model {:?}",
+                            cv, rv, ms
+                        )));
                     }
                     if c.side.dag_size(cn) != r.side.dd.dag_size(rn) {
                         return Err(what("DagSize differs".into()));
@@ -1531,6 +1686,7 @@ mod add {
                 (None, None) => {}
                 (cn, rn) => return Err(what(format!("NULL mismatch: C {:?} Rust {:?}", cn.is_some(), rn.is_some()))),
             }
+            stats.deterministic += 1;
             let (cc, rc) = (c.side.counters(), r.side.counters());
             if cc != rc {
                 return Err(what(format!("counters differ:\n  C    {:?}\n  Rust {:?}", cc, rc)));
@@ -1539,7 +1695,7 @@ mod add {
         if c.side.debug_check() != 0 || r.side.debug_check() != 0 {
             return Err(fail(calls, "DebugCheck failed".into()));
         }
-        Ok(interacting)
+        Ok(stats)
     }
 
     fn push<N>(p: &mut crate::ops_g3::Pools<N>, k: Kind, n: N) {
@@ -1552,4 +1708,6 @@ mod add {
     }
 }
 
-pub use add::{gen_add_op, run_g1a_add, run_non_sim_interacting, AddConfig, AddStats, G1aAddOp, ADD_OP_NAMES};
+pub use add::{
+    gen_add_op, run_g1a_add, run_non_sim_interacting, AddConfig, AddStats, G1aAddOp, NonSimStats, ADD_OP_NAMES,
+};

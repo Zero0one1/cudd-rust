@@ -311,6 +311,235 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
   testobj aborts on the Rust side (`Invalid argument` from the unported `Cudd_zddShuffleHeap`, G4b) and C's
   own testobj differs from test.out by an upstream newline quirk (3 lines). capi tests 2/2. Merged
   tree: 0 warnings, 265/265 tests (31 ignored).
+- 2026-12-13 g4b 4ee7311 (ZDD reordering) MERGED (daad4fe), plus integrator follow-ups 3d20847 and
+  39883ef. No new `unsafe` outside difftest FFI. Generator restrictions reviewed against the C source
+  and the agent's probes, which I rebuilt and re-ran myself: RANDOM_PIVOT's `x` lacks `+ lower`
+  (cuddZddReord.c:735); SymmSiftConv's later passes read stale `var[]` entries past `classes` without
+  the range test; ZDD reordering never calls `Mtr_ReorderGroups` (only zddFixTree at alignment);
+  `Cudd_zddShuffleHeap` ignores the tree; `Mtr_MakeGroup` accepts a partial overlap (probe_mtr:
+  `(0(0(0,2)4)(3,5)7)`); `Cudd_zddIthVar` computes `lower` before its retry loop (probe_ithvar:
+  DebugCheck errors, then SIGSEGV); the cover ops need paired levels (`level >> 1` in
+  cuddZddGetCofactors3; probe_cover: illegal children). ZDD LINEAR changes the families in C
+  (probe_lin: 200/200, LINEAR_CONVERGE 50/50); the port matches C. The restrictions apply to both
+  sides and only to regimes where C misbehaves. Kept C quirk: the memused wrap is checked against
+  zddReorderPostprocess (`unsigned int` `slots - oldslots`, times 8, about 34 GB per shrink, so about
+  206 GB after 6). The port uses wrapping_sub then `as usize`, which is the same.
+  Fresh lockstep runs on a frozen release binary with checks on:
+  - seeds 731101-731900 × 400 steps at 25 %, and 742001-742200 × 1000 steps at 50 %;
+  - 0 failures, about 179k reorder ops, 2.9M ZDD comparisons.
+  Mutation check (env-gated, wt-g4bx): `limit_size` not updated after a group move in
+  zddGroupSiftingDown. Caught in 3 of the first 18 seeds.
+  - Spec `rust_port`: 7/7 at SPEC_SEED 731731/200 and 88001/400. The remaining documented differences
+    are all C-only (cof_minterm, zdd_divide, zdd_divide_f).
+  - capi `run_diff.sh`: 7/7 identical, t_zddreord included (47 lines).
+  - capi `run_upstream.sh`: testobj now gets past testZdd2, then segfaults in testBdd5.
+    - Cause: a shim bug. `Cudd_DumpDot` (generated) reads `names_in(inames, Cudd_ReadSize)`, i.e. 14
+      entries, but testBdd5 passes 4 names. C reads only the names of support variables.
+    - The 3 capi stubs (zddShuffleHeap, zddSymmProfile, MakeZddTreeNode) can now be real calls.
+    - Both are capi follow-ups.
+  - Integration fix: obj_testobj failed on the merged tree. G4b makes `zddVarsFromBddVars(2)` succeed,
+    while the test still expected the old InvalidArg path.
+    - 3d20847 removes the PENDING range, so testobj now compares 602/602 lines in sequence.
+    - It also adds the 3 pending obj wrappers `make_zdd_tree_node`, `zdd_shuffle_heap` and
+      `zdd_symm_profile`, with the test `obj_refcount::zdd_shuffle_group_and_symm_profile`.
+  - 39883ef: rustdoc had 7 private-link warnings (3 from G4b, 4 from capi), now 0.
+  - Merged tree: 0 warnings, 283/283 tests (31 ignored).
+- 2026-12-13 flakefix 4cf7c2c HELD. At salt 74001 with scale 3,
+  `lockstep_g5_16_vars_small_tables` fails nondeterministically: 1 of 3 runs, then 1 of 7.
+  - The failure is at seed 74001106, step 2265 (NewVar), at the first divergence. C has 18 GCs,
+    Rust 17.
+  - `keys - dead` is 26566 in C and 26612 in Rust, while `Cudd_CheckZeroRef` (nodes with ref > 0)
+    is 26563 on both sides.
+  - Cause: `keys - dead` also counts nodes left at ref 0 by `cuddDeref` that were never counted
+    dead. A GC removes them, so after GC timing differs the measure is not live.
+  - Fix: use `Cudd_CheckZeroRef` (or `check_zero_ref`) as the live measure. It is exact, does not
+    depend on GC timing, and still catches a leaked ref as +1. The probe patch is in
+    `.temp/integrator/runs/ff_probe_checkzeroref.patch`.
+- 2026-12-13 ergo e9d48db (obj conveniences) MERGED (537839f).
+  - The faithful layer changes only additively:
+    - `DdManager::new`, `Default` and `with_vars`;
+    - `dddmp_cudd_dd_array_load_counting`, whose only change from the faithful loader is
+      `*unref_terminals += 1` at the binary TERMINAL code. `dddmp_cudd_dd_array_load` delegates
+      to it with a dummy counter, so the faithful loader behaves byte for byte as before.
+  - Dddmp difftest at salt 75003, scale 10: 300 seeds, 8030 files byte-identical, 0 DisplayBinary
+    skips. testdddmp 7/7.
+  - The four C bugs were checked against the C source:
+    - dddmpLoad.c:966 binary TERMINAL without `Cudd_Ref`, and the final deref loop at :1168;
+    - the ADD load's `Cudd_Ref`/`addIte`/`RecursiveDeref` of the projection node;
+    - `RestoreInUniqueRecurBdd`/`Add` setting a constant's `next = NULL`;
+    - `Cudd_zddDiffConst` cache revival.
+    They are now in the C-defect lists under Deviations: G6 (store/load) and G4a (DiffConst).
+  - No `unsafe`.
+  - Gates:
+    - `obj_ergo` 16/16 at salt 75003 ×10;
+    - `cargo doc` 0 warnings;
+    - all 9 examples exit 0;
+    - merged tree: 0 warnings, 311/311 tests (31 ignored, doc-tests included).
+- 2026-12-13 core-fix e6a6db0 (integrator, requested by the manager from the SAN audit): `st_strhash`
+  takes `val.unsigned_abs() % modulus`, so a string hashing to INT_MIN (C: UB, negative bin index)
+  no longer panics. The result equals C's for every other value. Unit test with the crafted key
+  `"dOhCPJ"` (checked in C: accumulator `INT_MIN`, C's bin `-2` for modulus 11). Documented
+  under Deviations/P0-support.
+- 2026-12-13 san 7b33b9e (verif-san/ scripts + REPORT.md, one PROGRESS log line) MERGED (a655fdc).
+  No library changes. `verif-san/` is not a workspace member and has no build.rs, so nothing in
+  it runs under `cargo test`. Merged tree with e6a6db0: 0 warnings, 312/312 tests (31 ignored).
+- 2026-12-13 capi2 8c6bd96 MERGED (035b368).
+  - The last 3 stubs (`Cudd_zddShuffleHeap`, `Cudd_zddSymmProfile`, `Cudd_MakeZddTreeNode`) are
+    now real calls.
+  - Dump/print wrappers read only `inames[i]` for the indices of reachable nodes (`used_indices`
+    + `names_in_used`), as C does. Before this, they read `Cudd_ReadSize` entries: an out-of-bounds
+    read inside the shim's own `unsafe`, which segfaulted testobj at testBdd5.
+  - Reviewed: no other `unsafe` change.
+  - `run_diff.sh`: 7/7 identical to C, t_misc 414 and t_zddreord 100 lines included.
+  - `run_upstream.sh`:
+    - testobj: C and Rust identical (603 lines);
+    - testextra and testmulti match the golden files;
+    - testobj_noz2: 337 lines identical.
+  - Full workspace at salt 76021 (the agent hadn't run it): 311 passed. One failure, in the G4b
+    test `zdd_reorder_shrinks_subtables`: at salts 76021 and 76041 none of its four seeds shrank a
+    subtable (C and Rust agree, `freed == 0`). Fixed in 00ebe23, which tries up to 8 rounds of
+    seeds.
+- 2026-12-13 nanotrav 12f3d5f MERGED (971d662). As asked, the merge also:
+  - removed the empty `nanotrav/src/pending.rs` and `mod pending;`;
+  - untracked the committed `nanotrav/__pycache__/golden.cpython-312.pyc` (`git rm --cached`;
+    `__pycache__/` added to .gitignore).
+  `#![forbid(unsafe_code)]`. Golden: `golden.py` 13/13 (own release build). Stage-1 harness
+  (copy with its paths moved to `.temp/integrator/nanotrav/`) 486/486 identical. PROGRESS audit:
+  - Every merge reachable from trans-v2 (64) was checked for lines dropped from either side
+    (`.temp/integrator/audit/loss2.py`).
+  - The only trans-v2 content lost is the 18 lines of G4a core-fix and cache bullets. They were
+    dropped by the g7tests agent's own merge 959e818 (merging trans-v2 350e7ae), which I then
+    merged as 3dedfcb without noticing.
+  - The nanotrav merge restores all 18 (4/4 `core-fix (G4a)` bullets present).
+  - No other merge dropped lines kept by both sides.
+  - The nanotrav doc comment had 1 rustdoc warning; fixed in 176beb2.
+- 2026-12-13 mut 5d49889 MERGED (07cd014).
+  - `verif/` (report, harness, data, minus_reorder.c) and `cudd/tests/oracle_mutation_gaps.rs`;
+    the new test passes 5/5.
+  - Its three C defects were checked:
+    - `verif/minus_reorder.c` segfaults against libcudd;
+    - cuddGenCof.c:503 releases `vect[dd->invperm[j]]`;
+    - cuddCompose.c `cuddAddPermuteRecur` returns NULL without releasing T and E.
+    They are listed under Deviations, "VERIF-2 mutation study: C defects kept".
+  - Merged tree (capi2 + nanotrav + mut, salt 76041): 0 warnings, rustdoc 0 warnings, 322 passed.
+    The one failure is the shrink-test salt issue above (passes after 00ebe23).
+- 2026-12-13 g1a-flake 6b666f4 MERGED (91c8bd3).
+  - With salts 77001/77002/77003 at scale 3, the NonSim test passes:
+    - per salt, about 1300 deterministic and about 490 cache-dependent (conflict) calls;
+    - `conflict_mismatches` 0 throughout, so C and Rust agreed even on conflict calls.
+  - The whole `lockstep_g1a` passes 10/10 at salt 77011.
+  - Mutation check, env-gated in wt-g4bx: key1/key0 swapped in the `topk == top` branch of
+    `cudd_add_non_sim_compose_recur`. Caught at the first seed: C, Rust and the model differ.
+  - Limitation: on conflict calls (about 27 %) Rust is checked only for NULL status and
+    DebugCheck, not against the model. A port bug can hide there only if it shows on no
+    deterministic call.
+  - Merged tree at salt 78011: 0 warnings, 323/323 tests (31 ignored).
+- 2026-12-13 g3fix 5e4a7df HELD.
+  - Gates pass:
+    - salt 78001 ×5: lockstep_g3 and readers_g3;
+    - `difftest_g3`: seeds 780001-780400 × 3000 steps, all ok;
+    - `oracle_g3_reorder` and `oracle_mutation_gaps` 5/5 on the merged tree;
+    - workspace 324/324 at salt 78021.
+  - One path changes behaviour where C does not crash.
+    - When `cuddAddNegateRecur` inside `Cudd_addMinus` (f == 0) fails without a reordering
+      (`checkWhetherToGiveUp`: time limit or termination callback, or a failing
+      `cuddUniqueInter`), C reads the NULL as "not terminal" and keeps recursing in the same
+      order.
+    - The `checkWhetherToGiveUp` in `cuddAddApplyRecur` is sampled (`cacheMisses & CUDD_CHECK_MASK`),
+      so C can finish with a correct result and the error code set. The port now returns NULL.
+  - Suggested narrowing: `Failed` only when `self.reordered == 1`; otherwise `NotTerminal`, as in
+    C. `cudd_unique_const` failures can stay `Failed`: with two constants C goes on to read
+    `cuddT` of a constant and crashes.
+- 2026-12-13 flakefix 537f27d (resubmitted) MERGED (428e9f4). The live measure is now
+  `Cudd_CheckZeroRef` plus size and order.
+  - g1b and g5 lockstep at scale 3: 8/8 runs green (salt 74001 ×5, 79101 ×2, 79102).
+  - Leak injection: I injected a ref leak (env-gated, the missing `cuddDeref(res2)` in
+    `cuddCProjectionRecur`). It is caught in 3 of 5 g1b tests, both before divergence
+    (CheckZeroRef 282 vs 285) and after it ("live state differs after cache divergence",
+    434 vs 436).
+  - Workspace at salt 79111: 323/323.
+  - A first leak injection into clipping AND went unnoticed. That is not a flakefix issue:
+    clipping is only checked semantically (`clipping_semantic`), never in lockstep, so its
+    reference counts are not compared.
+- 2026-12-13 g3fix 93c7030 (resubmitted, narrowed) HELD, for the new test only.
+  - The library change is right. A failed negation in Minus is a failure only after a
+    reordering or for a constant G; otherwise C's continuation is kept.
+  - I confirmed the new C defect: cuddTable.c increments `keys`/`constants.keys` before
+    `cuddAllocNode`.
+  - `minus_termination_g3` passes at salts 79001/79002 ×3 (about 450 cases each). It fails
+    deterministically at salt 79003 ×50, case 1509 (slots 8, F random):
+    - the callback is never reached, and result, error code and DebugCheck are equal;
+    - only `slots`/`minDead` differ: C 672, Rust 688.
+  - The same Rust result comes from trans-v2's add_apply.rs, so this is not caused by the fix.
+  - Cause: cache hits C 42 vs Rust 45 (same 857 look-ups). This is the known address-dependent
+    cache, and the test compares hard counters strictly whenever no give-up point was reached.
+  - Needed: apply the soft rule (`check_counters_soft` or equivalent) when the cache statistics
+    differ.
+- 2026-12-13 verif 9c90bae (VERIF-1) MERGED (c6f272e).
+  - The non-Kani changes are `#[cfg(kani)]`-gated (`verif_kani` module, `DD_MEM_CHUNK`) plus a
+    check-cfg lint entry.
+  - `verif/` has its own `[workspace]` and is not a member. A workspace build creates nothing
+    in `verif/`. Its auto-discovered target is only `src/lib.rs`, so the mut files (`data/`,
+    `harness/`, `MUTATION_REPORT.md`, `minus_reorder.c`) are not picked up; no file names
+    collide.
+  - A standalone `cargo check` in verif/ succeeds. That creates an untracked
+    `verif/Cargo.lock`, which is not committed.
+  - `verif_c_defects` 3/3.
+  - Workspace at salt 79121: 326/326.
+  - rustdoc had 2 warnings, from g1a-flake (private `NonSimModel` links; my miss at that
+    merge). I fixed them in the commit after the merge; rustdoc is at 0.
+- 2026-12-13 g1b-flake 6519357 MERGED (d90c060).
+  - lockstep_g1b at scale 3 passes 6/6 for each of 79201, 79202, 79203 and 271828 ×3.
+    `min_hamming_dist_model` covers both paths: per run about 3530 exact and 65-80 set calls, a
+    few of the set calls with C != Rust (both in the model's set).
+  - Constant pinning cannot hide a leak, because it is symmetric:
+    - a leaked ref on a constant leaves it alive after `unpin` on one side only. Strict
+      counters (dead) catch it, and after a cache divergence CheckZeroRef does.
+    - Injected: an extra `cuddRef` of the stored constant in `cuddMinHammingDistRecur`
+      (env-gated). Caught in 3 of 6 tests, e.g. "CheckZeroRef C 223 Rust 224" with equal cache
+      statistics and "167 vs 169" after divergence.
+  - Workspace at salt 79211: 327/327.
+  - 2 rustdoc private-link warnings fixed in the commit after the merge.
+- 2026-12-13 g3fix 2b7788e (third submission) MERGED (a7fd7a3).
+  - The new `check_counters_soft_states` is the captured-state form of `check_counters_soft`.
+    NULL status, values, DagSize, error code, callback count and DebugCheck stay strict.
+  - `minus_termination_g3` passes at every salt I tried:
+
+    | Salt | Scale | Cases | Soft rule | C segfaults (Rust NULL) |
+    |---|---|---|---|---|
+    | 79003 | ×50 | 7473 | 1 (case 1509) | 27 |
+    | 79301 | ×50 | 7481 | 0 | 19 |
+    | 79302 | ×20 | 2992 | 1 | 8 |
+
+    In the segfault cases, all with cuddUniqueConst's key count off by one.
+  - lockstep_g3 and readers_g3 pass at salt 79311 ×5.
+  - `difftest_g3` seeds 793001-793200 × 3000 steps: 200/200 ok.
+  - `oracle_g3_reorder` and `oracle_mutation_gaps` 5/5 on the merged tree.
+  - Workspace at salt 79321: 0 warnings, rustdoc 0, 329/329.
+- 2026-12-13 perf2 4f2a99a MERGED (7f44416).
+  - No `unsafe` under `cudd/`. The new `unsafe` blocks are only C FFI, in `bench/src/mgr.rs` and
+    `difftest/tests/window_conv_mult.rs`.
+  - G2 fix 5b9fde0 checked against cuddWindow.c. C re-runs ddWindow3/ddWindow4 after the conv
+    variants only under `#ifdef DD_DEBUG`.
+  - `window_conv_mult` fails on 0c38921 (before the fix) and passes after it.
+  - reord-win3-conv:11 and reord-win4-conv:11: slots and the other hard counters equal C's.
+  - Bench counter fingerprint, 52 workloads: identical at 5b9fde0, 4f2a99a and the merged tree.
+  - Agent's gate (verify.sh) on the trial merge with salt 80417: VERIFY OK.
+    - difftest 300/300, GC pressure 200/200, g3 200/200.
+    - g4a/g4b pass at the default salt and at 80417.
+  - reorder_g2 17/17, reorder_g4b 4/4 and window_conv_mult 1/1 at salt 80419, with overflow
+    checks on.
+  - spec `rust_port` 7/7 at SPEC_SEED=80420, 200 cases.
+  - capi run_diff 7/7 identical.
+  - Timing spot check (min of 5, machine load about 5):
+
+    | Workload | Rust/C | RESULTS.md |
+    |---|---|---|
+    | queens:10 | 0.73 | – |
+    | reord-sift-conv:12 | 1.03 | 0.98 |
+    | reord-exact:6 | 1.02 | 1.09 |
+
+  - Workspace at salt 80418: 0 warnings, rustdoc 0, 330/330 (31 ignored).
 
 ## Work packages
 
@@ -328,17 +557,18 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
 | G3-add | cuddAddAbs, cuddAddApply, cuddAddFind, cuddAddInv, cuddAddIte, cuddAddNeg, cuddAddWalsh, cuddMatMult, cuddHarwell, cuddBridge | verified (see notes) | Branch `trans-v2-g3`. coverage.py: G3-add **77/77** (the 4 cuddAPI.c rows `Cudd_addNewVar/NewVarAtLevel/IthVar/Const` were already in P0-core), plus `Cudd_addComputeCube` (cuddUtil.c, in `util_add.rs`). **Also ported from cuddRead.c (G5-approx): `Cudd_addRead`, `Cudd_bddRead`** (`read.rs`, with `CFile`, an `fscanf` emulation over a `BufRead`, shared with `Cudd_addHarwell`); G5 must not port them again. Not ported: none. Gates: zero warnings, `cargo test` green; oracle `cudd/tests/oracle_g3.rs` (12 tests: every operator/function pointwise over all 2^n assignments, canonicity, DebugCheck/CheckKeys/zero refs after each test); difftest vs libcudd.a (`difftest/src/ops_g3.rs`, bin `difftest_g3`, `tests/lockstep_g3.rs`, `tests/readers_g3.rs`); testcudd ADD parts (`cudd/tests/testcudd_g3.rs`) match `r7x8.1.out` line by line. testcudd's `Cudd_ShortestPath` (G1) is replaced by the golden's cube `000000--` built with `Cudd_bddComputeCube`; G7 should switch to the real call once G1 lands. |
 | G4-zdd | cuddZddCount, cuddZddFuncs, cuddZddGroup, cuddZddIsop, cuddZddLin, cuddZddMisc, cuddZddPort, cuddZddReord, cuddZddSetop, cuddZddSymm, cuddZddUtil | todo | |
 | G4a-zdd-algebra | cuddZddSetop, cuddZddFuncs, cuddZddCount, cuddZddIsop, cuddZddPort, cuddZddMisc, cuddZddUtil, cuddZddGetNodeIVO (cuddTable), ZDD part of cuddAPI (zddVarsFromBddVars, Read/Set/FreeZddTree, addMultiplicityGroups) | ported (all gates below pass; awaiting integrator) | branch `trans-v2-g4a`. coverage.py: the 88 G4-zdd rows outside cuddZddReord/Group/Lin/Symm are all covered (G4-zdd total 92/140; the 48 missing are G4b files). Not ported: the branch of `Cudd_zddVarsFromBddVars` taken when ZDD variables already exist (needs `Cudd_zddShuffleHeap`, G4b): returns 0 with `CUDD_INVALID_ARG`. Tests: `cudd/tests/oracle_g4a.rs` (family-of-sets oracle, ISOP bounds/irredundancy, divisions, port round trip, testextra `testZdd` output = extra.out, print formats, dot structure), `difftest` `ops_g4a` + `tests/zdd_g4a.rs` + `difftest_g4a` binary (numbers in Log) |
+| G4b-zdd-reorder | cuddZddReord, cuddZddGroup, cuddZddLin, cuddZddSymm; existing-ZDD-variables branch of Cudd_zddVarsFromBddVars | ported (all gates below pass; awaiting integrator) | Branch `trans-v2-g4b`. coverage.py: G4-zdd 140/140 (the 52 api_map rows of the four files: Reord 20, Group 13, Lin 7, Symm 12). Modules `zdd_reord` (core stub replaced: `Cudd_zddReduceHeap`, `Cudd_zddShuffleHeap`, `cuddZddAlignToBdd`, swap/sifting), `zdd_group` (`Cudd_MakeZddTreeNode`, `cuddZddTreeSifting`, group sifting), `zdd_lin`, `zdd_symm` (`Cudd_zddSymmProfile`). No core-fix. Tests: `cudd/tests/oracle_g4b.rs`, `difftest` `ops_g4b` + `tests/reorder_g4b.rs` + `difftest_g4b` binary (numbers in Log). Deviations and harness constraints (all C misbehaviour) under Deviations/G4b |
 | G5-approx | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddLCache, cuddExport, cuddRead | verified (all G5 rows except cuddRead/cuddLCache, see notes) | Branch `trans-v2-g5`. Ported (api_map rows with `doc(alias)`): cuddApprox 20/20, cuddSubsetHB 12/12, cuddSubsetSP 11/11, cuddDecomp 18/18, cuddSplit 5/5, cuddExport 12/12; also cuddLevelQ 9/9 (api_map says G2-reorder; ported here because cuddApprox needs it, `pub(crate) mod level_q`) and, for G1a, `Cudd_bddMinimize`/`Cudd_SubsetCompress`/`Cudd_SupersetCompress` (gen_cof.rs, api_map G1-bdd rows). Not ported here: cuddRead (`Cudd_addRead`/`Cudd_bddRead` ported by G3), cuddLCache (core). Tests: `cudd/tests/oracle_g5.rs`, `difftest/src/ops_g5.rs`, `difftest/tests/lockstep_g5.rs` |
 | G6-dddmp | dddmp/* | ported (awaiting integrator) | Branch `trans-v2-g6`, module `cudd::dddmp`. api_map: 111/111 functions ported (all 13 C files), plus the macros `Dddmp_Warning`/`Dddmp_CheckAndReturn`/`Dddmp_CheckAndGotoLabel`; not ported: `Dddmp_Assert` (only under `DDDMP_DEBUG`), `DDDMP_ALLOC`/`DDDMP_FREE` (Vec). Gates: zero warnings; testdddmp.c ported (`cudd/tests/dddmp_testdddmp.rs`, scripts test1-7: all diff checks pass, transcripts equal to the C program, every written file byte-identical to C, DebugCheck/CheckKeys verdicts equal to C); `cudd/tests/oracle_g6.rs` (11 tests); `difftest/src/ops_g6.rs` + `difftest/tests/dddmp_g6.rs` against libcudd.a. Depends on two **temporary shims** (see Design issues): `Cudd_addIte` (G3) and `Cudd_bddExistAbstract` (G1). |
 | G6-dddmp (update) | dddmp/* | ported (awaiting integrator); supersedes the row above | Merged `trans-v2` (core, g1a, g1b, g3, g2, g5, corefix1). `shim.rs` now only forwards to the real `DdManager::add_ite` (G3) and `DdManager::bdd_exist_abstract` (G1); no temporary ports left. With G2's real reordering, testdddmp's `4b.bdd.tmp` (stored after sifting) is byte-identical to C and now compared (22 files). Two difftest harness defects fixed (see Deviations/G6-dddmp and Log). |
-| G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | todo | |
+| G7-apps | testcudd.c, testextra.c → tests; nanotrav → `nanotrav/` reproducing `*.out` | ported (golden 13/13; awaiting integrator) | Branch `trans-v2-nanotrav`. nanotrav **ported** (all of main.c, bnet.c, ntr.c, ntrHeap.c, ntrBddTest.c, ntrZddTest.c, ntrShort.c, ntrMflow.c; ucbqsort.c is `cudd::util::util_qsort`), `#![forbid(unsafe_code)]`, zero warnings. Every package call is a real library call (after merging trans-v2 e795315, G4b); no stand-ins left (`nanotrav/src/pending.rs` is an empty module kept only because files are not deleted here; drop it and `mod pending;` at integration). Stage 1 (options, BLIF reader, printing): 486/486 runs identical to the C binary. Golden tests: **13/13** (table below). testcudd.c/testextra.c are G7-tests. |
 | G7-tests | testcudd.c, testextra.c (mtr/st tests: already ported by P0-support) | verified (testcudd 319/319, testextra 31/31) | Branch `trans-v2-g7tests`. Crate `ctests/` (workspace member): bins `testcudd`, `testextra` (faithful ports: same options, calls, printing via `util::cfmt`), `src/lib.rs` = the `sed` script + `diff -b` of `test_cudd.test.in`, `tests/golden.rs` (runner checked on the C binaries first). See "Golden tests" below. No stubs left (after merging trans-v2 350e7ae: G2, G4a, G5 all present). `cudd/tests/testcudd_g3.rs` now uses the real `Cudd_ShortestPath`. |
 | V-spec | executable spec `spec/` + `spec-vs-c/` (C and Rust adapters) | done for bdd, bdd_util, add (C and Rust); zdd, approx (C only) | Branch `trans-v2-spec`. 233 spec items, AMBIGUITIES.md 122 entries. Port divergence: `Cudd_bddIsVar(!x)` returns 1 (C: 0 via UB; doc: 0), fix suggested in api.rs:194. |
 | X-cpp | cplusplus/cuddObj.hh, cuddObj.cc (+ testobj.cc, testmulti.cc) | ported (awaiting integrator) | Branch `trans-v2-xcpp`. Module `cudd::obj` (`Cudd`, `Bdd`, `Add`, `Zdd`, `CuddError`; design in `cudd/src/obj/DESIGN_OBJ.md`). api_map X-cpp rows: **410/496 ported** (353 methods matched by `#[doc(alias)]`, 57 constructors/destructors/operators/assignments as `Clone`/`Drop`/`std::ops`/`PartialEq`/`PartialOrd`), 5 not ported on purpose (empty constructors `BDD()`/`ADD()`/`ZDD()`/`ABDD()`, `DD::operator bool`), 81 pending because the C function is not on trans-v2: ZDD algebra/printing/tree/port + ZDD operators (G4a), approx/decomp/subset/dump/factored form + `operator<<` (G5), `ADD::Restrict` (`Cudd_addRestrict`). Every row whose C callees exist is ported. Tests: `cudd/tests/obj_testobj.rs` (testobj.cc; 209 of 602 filtered C-binary lines compared, 393 pending G4a/G5), `cudd/tests/obj_testmulti.rs` (equals `multi.out`), `cudd/tests/obj_refcount.rs` (12 tests). Examples `cudd/examples/{n_queens,reachability,add_arithmetic}.rs`; `cudd-rs/README.md` "Using cudd-rs" |
 | PERF | (no C files; `bench/`) | done | Branch `trans-v2-perf`. `cudd-bench` crate (C vs Rust on identical workloads, FFI to libcudd.a; `cargo build -p cudd-bench --profile perf`). Rust/C wall time geomean 1.04 -> 0.91 over 28 workloads, peak RSS about 40% below C, instructions 1.59x -> 1.31x C. Behaviour gated by bit-identical bench fingerprints (all counters) plus tests and difftest. Details: `bench/RESULTS.md` |
 | X-docs | (no C files; docs, examples, metadata) | done | Branch `trans-v2-docs` (merges trans-v2 incl. PERF). No library behaviour changed. `cargo doc --workspace --no-deps`: 0 warnings (was 14 on f437e2a, plus 3 from the PERF merge). Crate docs in `cudd/src/lib.rs` (layers, C-name -> Rust-name rules, ref counting, errors, status, deviations); `cudd/src/cudd/mod.rs` overview. Examples `cudd/examples/{n_queens,circuit_equiv,reorder_sift,add_matrix,zdd_sets,dddmp_roundtrip,c_style_api}.rs` (new or now asserting; plus the existing reachability/add_arithmetic), each < 2 s in debug. 26 doc-tests in `cudd` (was 1). `#[doc(alias)]` on the cuddLCache ports in `lcache.rs` (coverage G5-approx 80 -> 103/105). Publishing metadata in `cudd/Cargo.toml`, `LICENSE` (upstream CUDD notice; `cudd/LICENSE` is a symlink). `cargo publish --dry-run -p cudd` packages and verifies, but the name `cudd` is taken on crates.io (see Design issues). README rewritten |
-| X-capi | C ABI drop-in layer: cudd.h over the Rust port (no C files; `capi/`) | done (awaiting integrator) | Branch `trans-v2-capi`. Crate `cudd-capi` (cdylib + staticlib, `libcudd_capi.{so,a}`); `unsafe` only there. **All 468 cudd.h functions exported** (`nm` = cudd.h prototypes; the 10 macros work on the fake pointers): 374 generated by `capi/gen/gen_capi.py` from api_map `signature` + the aliased Rust signatures, 91 hand-written (`manual.rs`: out-parameters, generators, hooks/callbacks, APA, MtrNode*, DdTlcInfo*, FILE* readers, x87 `long double`), 3 stubs that abort because the Rust function does not exist (`Cudd_MakeZddTreeNode`, `Cudd_zddShuffleHeap`, `Cudd_zddSymmProfile`); per-function list in `capi/gen/coverage.txt`. Also `EpdGetString` (for cuddObj.cc). `DdNode *` = `0xdd00..|slot<<32|raw()` (bit 0 = complement, works with both handle layouts; slot finds the manager for `Cudd_Ref`/`Cudd_T`/`Cudd_DagSize`..., several managers/threads OK). Differential (same C program linked to libcudd and to the shim, outputs diffed): `capi/ctests/run_diff.sh` t_bdd 281, t_add 942, t_zdd 88, t_reorder 90 (all 20 `CUDD_REORDER_*` methods, shuffle, autodyn, C hooks), t_misc 369 (dumps, decomp, APA/EPD, approx, solve, picks, bddTransfer, streams), t_extra 49 lines: **identical**; t_zddreord differs (G4b stub). `run_upstream.sh`: testextra = extra.out; testmulti = C = multi.out; testobj identical to C up to testZdd2 (needs `Cudd_zddShuffleHeap`, G4b), testobj without testZdd2 identical to C (337 filtered lines). `capi/tests/encoding.rs`. Deviations/blockers under X-capi |
 | V-stress | (no C files; `difftest/src/stress/`, `difftest/tests/stress_*.rs`, bin `stress`) | done (awaiting integrator) | Branch `trans-v2-stress`. Six regimes the other harnesses do not reach, C vs Rust (FFI to libcudd.a) where deterministic, oracles otherwise: (1) memory pressure `stress_limits` (SetMaxLive/SetMaxMemory/termination callbacks/tiny tables, also under autodyn): same failing operation, error code and counters, no leaks, manager reusable; (2) autodyn inside operations `stress_autodyn` (all 6 lockstep runners x 19 methods, storms, hook logs and final checks compared; structured workloads with per-operation counters); (3) time limits + timeout handler `stress_timeout` (oracle: retry fingerprint = reference); (4) large problems `stress_large` + `stress large-cmp` (20-81 vars, up to 2.9M peak nodes; time and peak RSS per side, see V-stress notes); (5) hooks `stress_hooks` + `runners_veto` (hook-list fuzz, vetoing hooks); (6) threads `stress_threads` (raw API and obj layer, threaded == sequential). One core-fix (hook traversal, `e56faad`). 13 C defects hit (11 new, Walsh and Squeeze already documented), port faithful or already safer; plus linear-sifting precondition failures (Deviations/V-stress). Salts 0-15, 77, 4242, 9001, 31337 |
+| X-capi | C ABI drop-in layer: cudd.h over the Rust port (no C files; `capi/`) | done (awaiting integrator; `trans-v2-capi2`) | Branch `trans-v2-capi`. Crate `cudd-capi` (cdylib + staticlib, `libcudd_capi.{so,a}`); `unsafe` only there. **All 468 cudd.h functions exported** (`nm` = cudd.h prototypes; the 10 macros work on the fake pointers): 376 generated by `capi/gen/gen_capi.py` from api_map `signature` + the aliased Rust signatures, 92 hand-written (`manual.rs`: out-parameters, generators, hooks/callbacks, APA, MtrNode*, DdTlcInfo*, FILE* readers, x87 `long double`), **0 stubs**; per-function list in `capi/gen/coverage.txt`. Also `EpdGetString` (for cuddObj.cc). `DdNode *` = `0xdd00..|slot<<32|raw()` (bit 0 = complement, works with both handle layouts; slot finds the manager for `Cudd_Ref`/`Cudd_T`/`Cudd_DagSize`..., several managers/threads OK). Differential (same C program linked to libcudd and to the shim, outputs diffed): `capi/ctests/run_diff.sh` t_bdd 281, t_add 942, t_zdd 88, t_reorder 90 (all 20 `CUDD_REORDER_*` methods, shuffle, autodyn, C hooks), t_misc (dumps, decomp, APA/EPD, approx, solve, picks, bddTransfer, streams), t_extra 49 lines, t_zddreord 100 lines (G4b: sift, symm sift, group sift with `Cudd_MakeZddTreeNode`, `Cudd_zddShuffleHeap`, `Cudd_zddSymmProfile`): **identical**. `run_upstream.sh`: testextra = extra.out; testmulti = C = multi.out; **full testobj identical to C (603 filtered lines, testZdd2 included)**; both C and Rust differ from test.out only at line 82 (C's missing newline, see X-cpp). `capi/tests/encoding.rs`. Deviations/blockers under X-capi |
 
 ## Golden tests (G7-tests)
 
@@ -362,6 +592,48 @@ names (addresses), DOT equal up to addresses and line order (st order, see Desig
 `-p 3` (equal after replacing `0x...` IDs), Harwell input `-H` (single and `-m` multi-matrix,
 `-p 1/2/3`); testextra verbosity 0, 1, 3, " 4", and the usage errors `x`, `1a` (exit 255 both).
 | X-cpp (update, xcpp2) | cuddObj.cc wrappers of G4a/G5 C functions | ported (awaiting integrator); supersedes the X-cpp row above | Branch `trans-v2-xcpp2` (from xcpp, merges trans-v2 350e7ae incl. G4a, G5). `coverage.py --wp X-cpp`: **445/496**. Of the 51 rows it misses, 41 are ported but unmatchable (their api_map names contain spaces, e.g. `Cudd::SharingSize(DD *, int)`, `DD::checkReturnValue(int, int)`, and rustdoc rejects whitespace in aliases), 6 are not ported on purpose (`DD()`, `ABDD()`, `BDD()`, `ADD()`, `ZDD()`, `DD::operator bool`), and 4 are pending: `Cudd::zddShuffleHeap`, `zddSymmProfile`, `MakeZddTreeNode` (G4b) and `ADD::Restrict` (`Cudd_addRestrict`). So 486/496 are ported. testobj: all 602 filtered lines of the C++ binary output are compared (426 in the main sequence, 2 of them emulated "empty DD."; the 176 lines after `zddVarsFromBddVars(2)` in testZdd2 need `Cudd_zddShuffleHeap` (G4b) and are compared by a second test in a manager without ZDD variables). testmulti equals `multi.out`. RefCell fixes (verifier notes): clones during `manager()` are deferred, termination-callback panics are caught and resumed after cleanup (no leaked refs), re-entrant use panics with a clear message, Rc cycles documented. Tests: `obj_refcount` 20, `obj_testobj` 2, `obj_testmulti` 1 |
+| X-ergo | (no C files; additions to `cudd::obj`, `DdManager::new`) | done (awaiting integrator) | Branch `trans-v2-ergo` (from trans-v2 4d16555, merges trans-v2 bb7d1ba incl. X-docs). Additive only; no C-style signature changed. New: obj dddmp store/load (`Bdd/Add::store`/`store_to`, `Cudd::{bdd,add}_array_store[_to]`, `Cudd::{bdd,add}_[array_]load[_from]`, `StoreOptions`, `LoadOptions`, `VarMatch`, `DddmpMode`, `DddmpError`), `Bdd/Add/Zdd::from_referenced` and `cudd()`, `DdManager::new`/`Default`/`with_vars`, `Cudd::with_vars`, `Cudd::zdd_empty_set_family`, `Bdd::is_tautology`, `Zdd::count_u64`, `Zdd::leq` public; `rust-version = "1.85"`. The obj dddmp methods work around three C bugs (binary load drops a reference of the constant one; ADD load revives a killed projection node without fixing dead counts; store cuts the constant table's collision lists), and `Zdd::leq`/`<=` one more (`Cudd_zddDiffConst` returns a cache-revived node unreferenced); each reproduced with libcudd (GC abort) and documented in DESIGN_OBJ.md "Rust conveniences beyond cuddObj". Internal: `dddmp_cudd_dd_array_load_counting` (load.rs; counts binary terminal entries, behaviour unchanged). Tests: `cudd/tests/obj_ergo.rs` (16), 13 new doc-tests. Examples `dddmp_roundtrip`, `zdd_sets` now use the obj layer |
+
+## nanotrav golden tests
+
+Run with `python3 -I cudd-rs/nanotrav/golden.py` (needs `cargo build --release -p nanotrav`):
+`-p 1 ARGS NAME.blif`, the sed filter of `test_ntrv.test.in` on both sides, then `diff -b`; each
+run is bounded (default 600 s). The same runner passes 13/13 on the C binary. State after merging
+trans-v2 e795315 (all library work packages, G4b included): **13/13**. All 13 runs take about
+26 s in total (release).
+
+| Test | Arguments | Status | Notes |
+|------|-----------|--------|-------|
+| C17 | `-cover` | **pass** | Passes since the G4b merge (`Cudd_zddVarsFromBddVars(dd, 2)` with existing ZDD variables uses `Cudd_zddShuffleHeap`; before it, "ISOP test failed."). |
+| C880 | `-ordering dfs -autodyn -automethod sifting -reordering sifting -drop` | **pass** | |
+| s27 | `-ordering hw -reordering annealing -trav` | **pass** | |
+| s27b | `-ordering dfs -reordering win4 -verify s27.blif` | **pass** | |
+| s27c | `-trav -image depend -depend` | **pass** | |
+| mult32a | `-autodyn -reordering sifting -trav` | **pass** | |
+| s382 | `-trav -image part -autodyn -automethod sifting -drop -scc -shortpaths bellman` | **pass** | |
+| s641 | `-trav -autodyn -automethod group -drop -clauses -density -decomp -zdd` | **pass** | Passes since the G4b merge (`Cudd_zddVarsFromBddVars(dd, 2)` with existing ZDD variables uses `Cudd_zddShuffleHeap`; before it, "ISOP test failed."). |
+| closest | `-reordering genetic -drop -closest` | **pass** | |
+| adj49 | `-ordering dfs -reordering cogroup -drop -char2vect -cofest` | **pass** | |
+| ham01 | `-reordering linear` | **pass** | |
+| miniFirst | `-second miniSecond.blif` | **pass** | |
+| rcn25 | `-envelope` | **pass** | |
+
+Beyond the golden filter (scratch scripts, C binary vs Rust, same arguments): the full `-p 1`
+output, including the statistics after "modifiable" that the filter drops, is identical except
+for (a) times and process statistics (`util_print_cpu_stats`: resident size, page faults, input
+blocks, context switches) and (b) the address-dependent soft counters documented under
+"Deviations" (cache look-ups/hits/insertions/collisions/deletions, "Cache used slots",
+"Used buckets in unique table", which counts non-empty unique-table buckets and so depends on the
+pseudo-address hash, and "Total number of nodes reclaimed" in adj49 and s382: a cache miss that
+C does not have recomputes a result and resurrects dead nodes). All hard counters (nodes, peak, dead, GCs, reorderings, swaps) match. At
+`-p 2` the same holds, plus one address artefact: `-depend` dumps the dependency BDDs as BLIF,
+and `Cudd_DumpBlif` names nodes by address (`.names 2bc57345f5b` in C, `.names 1` in Rust; see
+the export deviation).
+dddmp (`-store N -storefile F`, `-loadfile F`, not part of the golden set), checked on s382 and
+s641: the stored text files are byte-identical to C's, and loading C's file gives the same
+output as C. Loading a missing file prints dddmp's fatal error in both; C then crashes
+(SIGSEGV), Rust exits with status 2.
+| VERIF-1 | (no C files; `cudd/src/verif_kani.rs`, `verif/`) | partial (L1, L2, L6 proven; L3-L5 intractable with Kani, see notes) | Branch `trans-v2-verif`. Kani 0.68 / CBMC 6.11 bounded proofs. Proven for all inputs: handle algebra and the `index<<4` pseudo-pointer encoding (5 harnesses), unique-table and cache hashes stay in bounds for every valid shift plus the rehash split law (4), cache keys of 3-operand tags are injective and never equal 2-/1-operand keys, tags distinct (3); C-vs-Rust (CBMC, real C macros/sources via `-Z c-ffi`): `ddHash`, unique-table slot, both cache slots, `Cudd_ApaAdd/Subtract/Compare/ShiftRight/PowerOfTwo` (2-digit numbers) equal on all inputs, `Cudd_Prime` for p < 2^8; `Cudd_ApaShortDivision`/`IntDivision` equivalence timed out (20 min, divider circuits). Manager-level harnesses (unique-table canonicity, ite/and truth tables, GC safety) are written but out of reach: a concrete `Cudd_Init` alone costs 213 s / 3.7 GB, one symbolic `cuddUniqueInter` exceeds 8 GB. Two C defects kept (Deviations). Kani-only hook `DD_MEM_CHUNK = 16` (Design issues). Write-up: `verif/REPORT.md` |
 
 ## P0-support API (for core / ZDD / reordering agents)
 
@@ -484,6 +756,11 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
 - st: `st_delete` on tables with a non-zero `reorder_flag` unlinks through a stale pointer in C
   after the move-to-front (corrupts the chain unless the entry was first); Rust unlinks correctly.
   CUDD never creates such tables.
+- st: `st_strhash` returns `((val < 0) ? -val : val) % modulus`; for `val == INT_MIN` the
+  negation overflows (UB; in practice a negative bin index and a heap underflow, found by the
+  sanitizer audit, trans-v2-san). Rust takes `val.unsigned_abs() % modulus`, the same value for
+  every other `val`, always in range (unit test `st::tests::strhash_int_min_is_in_range` with
+  the crafted key `"dOhCPJ"`).
 - mtr: `Mtr_FindGroup` dereferences NULL when the range lies after the last child; Rust returns
   `None`. `Mtr_ReadGroups` leaks the partial tree on an unknown flag letter; Rust frees it.
   `Mtr_PrintTree` prints handle numbers where C prints addresses (the C test filters addresses).
@@ -517,6 +794,12 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
 - `cuddCacheLookup2Zdd` skips the reclaim test for a cached `DD_NON_CONSTANT` (core-fix below);
   C dereferences `Cudd_Regular(DD_NON_CONSTANT)` and crashes on the second identical
   `Cudd_zddDiffConst` (repro: `.temp/scratch-g4a/c/diffconst.c`).
+- C defect kept (found by X-ergo): `Cudd_zddDiffConst` shares the cache with `cuddZddDiff`;
+  `cuddCacheLookup2Zdd` revives a dead cached result (`cuddReclaimZdd`) and returns it with
+  ref 0 and no dead count, so a caller that only compares the result (C++ `ZDD::operator<=`)
+  leaves a node that the next GC miscounts (`dead count != deleted`, abort). Sequence:
+  `d = zddDiff(a, b)`, deref `d`, `zddDiffConst(a, b)`, GC. The obj `Zdd::leq` references and
+  releases the result.
 - `Cudd_zddIthVar` with a non-identity ZDD order: C tests the *index* against `sizeZ - 1` but
   reads `univ[permZ[i] + 1]`. **C defect kept**: index `sizeZ - 1` at a level above the last
   gets `DD_ONE` as lower part (not the i-th variable function; C is defined here, the port
@@ -535,6 +818,7 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   `Cudd_zddCoverPathToString` returns an owned `String`; `Cudd_zddIsop` returns
   `(bdd, zdd)`; `Cudd_zddDagSize` takes `&self` (C uses an st table, no marks).
 - `Cudd_zddVarsFromBddVars` when ZDD variables already exist: not ported (G4b, see WP row).
+- (G4b) That branch is now ported: it builds the permutation and calls `zdd_shuffle_heap` as C does.
 - G1a `cuddBddSqueeze`: the two "c-remap" branches call `cuddRef` on the result of a recursive
   call without a NULL check (C would crash on NULL); the port returns NULL there instead.
 - G1a `Cudd_bddLICompaction`: the two `st_table`s keyed by pointers and the mark cache
@@ -551,6 +835,56 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   replacement relation with the variable abstracted), so the else branch can get the then
   branch's result (f = x1, x1 := x0, x0 := x2 gives 1 instead of x2, in C too). The result then
   depends on cache contents, so C and Rust may differ when slot collisions differ.
+### G4b (ZDD reordering)
+
+- `zddReorderPostprocess` adds `(slots - oldslots) * sizeof(DdNode *)` to `memused` with
+  unsigned `slots`: when subtables shrink the difference wraps, and `memused` grows by
+  `(2^32 - d) * 8`. Reproduced (the core stub subtracted); `reorder_g4b::zdd_reorder_shrinks_subtables`
+  compares the change of `Cudd_ReadMemoryInUse` with C.
+- `cuddZddTreeSifting` returns `zddTreeSiftingAux`'s 1, so `Cudd_zddReduceHeap(SYMM_SIFT)`
+  returns 1, not `1 + symvars` (C confirmed). ZDD `LINEAR`/`LINEAR_CONVERGE` change the
+  represented families in C (200/200 probe seeds) and in the port; WINDOW*, ANNEALING,
+  GENETIC, EXACT and LAZY_SIFT return 0 as in C.
+- `zddFindNodeHiLo` skips subgroups with `low >= sizeZ` before reading `permZ[low]` (C reads an
+  uninitialised entry), as G2 does for `ddFindNodeHiLo`.
+- Where C reads or writes out of bounds the port panics on the index (e.g. `zddFixTree` leaving
+  a group past the last level, then `subtableZ[sizeZ]`). The cases below are excluded by the
+  difftest generator, each confirmed on the C side (probes in `.temp/scratch-g4b/`):
+  - `Cudd_zddShuffleHeap` neither checks nor updates the ZDD group tree: a permutation that
+    splits a group makes the next tree sifting loop forever. Shuffle only without a tree.
+  - ZDD reordering updates only the `index` fields of the tree (no `Mtr_ReorderGroups`, unlike
+    BDDs), so `low` is stale and siblings are unsorted. `Mtr_MakeGroup` then builds overlapping
+    or non-contiguous groups, and group sifting loops forever. `Mtr_MakeGroup` also checks only
+    the last included child for a cut, not the next one: a group that partially overlaps a later
+    sibling is accepted (`probe_mtr.c`: `(0(0(0,2)4)(3,5)7)`). New groups are only made on a
+    consistent tree (`low == permZ[index]`, sorted siblings), never partially overlapping.
+  - `cuddZddAlignToBdd` permutes the level blocks `[kM, kM+M)` (`M = sizeZ/size`) of the current
+    ZDD order: BDD variable `i` takes the block that holds ZDD variable `i*M`. If two such
+    variables share a block, `invpermZ` is not a permutation. `zddFixTree` recomputes only
+    `low`, so a group that is not exactly one level block (a user group, or multiplicity groups
+    after the number of BDD variables changed) is split. BDD reordering with ZDD realignment
+    runs only when neither happens.
+  - `Cudd_zddCountDouble` above 2^53 rounds differently after a reordering (summation order),
+    so before/after counts are compared with relative tolerance 1e-12 there; C and Rust are
+    still compared exactly.
+  - `cuddZddSwapping` with RANDOM_PIVOT draws `x = Cudd_Random() % (pivot - lower - 1)` without
+    adding `lower`. `cuddZddSymmSiftingConv`'s convergence passes iterate over stale `var`
+    entries without the range test of the first pass. Both move variables of other groups
+    inside a subgroup, which breaks the `next` rings: `Cudd_zddSymmProfile` or group sifting
+    then loop forever. These two methods never run with a ZDD tree.
+  - `Cudd_zddIthVar` computes `lower = univ[permZ[i]+1]` and the filler range before its retry
+    loops; when `cuddUniqueInterZdd` auto-reorders, it builds an illegal ZDD and later a cycle
+    (`probe_ithvar.c`: DebugCheck fails, wrong count, then a crash). No IthVar under ZDD
+    auto-dyn.
+  - `Cudd_zddPortFromBdd` needs equal BDD/ZDD orders. The cover operations (`Product`,
+    `WeakDiv*`, `Complement`, `MakeBddFromZddCover`, `PrintCover`) and `Cudd_zddIsop`
+    (`cuddZddGetNodeIVO` uses `cuddZddProduct`) need each pair (2i, 2i+1) on levels
+    (2k, 2k+1) with 2i on top (`cuddZddGetCofactors3` uses `level >> 1`; `probe_cover.c`).
+    After a reordering these run only when the precondition holds, and never under ZDD
+    auto-dyn, where the order can change inside the call.
+- The difftest also checks an invariant that holds in C whenever none of the above applies:
+  ZDD reordering keeps the variable set of every group (from `index`/`size`).
+
 ### G5-approx
 
 - Page-allocated node records (cuddApprox `NodeData`, cuddSubsetHB `NodeData_t` with its minterm/node/
@@ -620,6 +954,68 @@ All of these only change behaviour where C crashes, leaks or has undefined behav
   addresses vs. Rust handles); results, DagSize and live node counts always agree.
   `addLog` on a non-positive leaf creates NaN constants, which never match in
   `cuddUniqueConst`, so their count is also cache-dependent.
+- **Failure inside an operator's terminal case is propagated (C: UB/crash).** C's operators
+  return NULL both for "not a terminal case" and when the terminal computation fails:
+  `Cudd_addMinus` returns `cuddAddNegateRecur(dd, G)` when F is the zero ADD, which is NULL
+  when automatic reordering (or a timeout / termination request) interrupts it; `Cudd_addPlus`,
+  `Cudd_addTimes`, `Cudd_addDivide`, `Cudd_addMinus` and `Cudd_addLog` return
+  `cuddUniqueConst(...)`, which is NULL on a timeout / termination request.
+  `cuddAddApplyRecur` and `cuddAddMonadicApplyRecur` read every NULL as "not terminal" and keep
+  recursing with the levels of the old order: the C library segfaults
+  (`verif/minus_reorder.c` on `trans-v2-mut`) and the faithful port returned ADDs with wrong
+  values. The port keeps the two cases apart internally (`AopTerm` in `add_apply.rs`:
+  Terminal / NotTerminal / Failed) and returns NULL from the recursion on Failed, so the
+  `reordered` retry loop of `Cudd_addApply`/`Cudd_addMonadicApply` (and of the callers of
+  `cuddAddApplyRecur`) recomputes the result. The public operator functions keep the C
+  signature (`None` = not terminal or failed). The other 12 operators cannot fail in a
+  terminal case. Audit: the two `(*op)` call sites in cuddAddApply.c are the only places in
+  the C library where a callback's NULL means "not terminal"; every other `!= NULL` return
+  in the ADD files is a cache look-up. Behaviour is unchanged wherever C does not crash.
+  Regression test: `cudd/tests/oracle_g3_reorder.rs` (sifting forced inside each of the 16
+  operators and Log; values vs. specification and canonicity).
+- **Narrowed after the integrator's hold (supersedes the Minus part of the entry above).** A
+  NULL from `cuddAddNegateRecur` in Minus's terminal case counts as a failure only if a
+  reordering happened during it (`reordered == 1`, or the `Cudd_ReadReorderings` count
+  changed: `cuddUniqueInter` reports a reordering followed by a termination request / timeout
+  with `reordered == 0`, and the pending levels would still build nodes in the old order) or
+  if G is a constant (the failed call was `cuddUniqueConst`; C then recurses into two
+  constants and segfaults). A timeout / termination without reordering on a non-constant G
+  stays "not terminal", exactly as in C: the recursion continues and can return a correct
+  result with `CUDD_TERMINATION` / `CUDD_TIMEOUT_EXPIRED` set. A failed `cuddUniqueConst` on
+  two constants (Plus, Times, Divide, Minus, Log) remains a failure (C crashes there).
+  Difftest: `difftest/tests/minus_termination_g3.rs` (fire-once termination callback, consulted
+  at deterministic points: an empty free list in `cuddAllocNode`, the GC paths of
+  `cuddUniqueInter`/`cuddUniqueConst`; cache cannot resize, cases whose miss count reaches a
+  `checkWhetherToGiveUp` point would be cache-dependent and are only checked for correctness;
+  C runs in child processes because it segfaults on some inputs). Compared with C: NULL status,
+  values, DagSize, error code, number of callback calls, DebugCheck, hard counters.
+- C defect found by that test, kept (core, not G3): `cuddUniqueConst` increments `keys` and
+  `constants.keys` *before* `cuddAllocNode`, so when the allocation fails (termination /
+  timeout / memory) the constant table's key count is one too high and `Cudd_DebugCheck`
+  reports "wrong number of keys found in the constant table". The port does the same (C and
+  Rust agree on it in the difftest). `cuddUniqueInter` counts after the allocation.
+
+### VERIF-2 mutation study: C defects kept
+
+These were found by the retry-after-reordering tests (`cudd/tests/oracle_mutation_gaps.rs`,
+`verif/MUTATION_REPORT.md` section 6). The integrator checked each one against the C source.
+- `Cudd_addApply(Cudd_addMinus, F, G)` with a reordering inside the call.
+  - When F is the zero constant, `Cudd_addMinus` returns `cuddAddNegateRecur(dd, G)` as its
+    terminal case. If that call returns NULL because of a reordering, `cuddAddApplyRecur`
+    reads it as "no terminal case" and keeps recursing with the old order's levels.
+  - C segfaults: `verif/minus_reorder.c` gives SIGSEGV against libcudd (integrator re-run).
+  - Fixed in the port by g3fix (merged a7fd7a3): a failed negation after a reordering is
+    reported as a failure and the retry loop recomputes (see Deviations/G3-add). C still
+    segfaults.
+- `Cudd_bddCharToVect`: after a reordering, the clean-up loop releases `vect[dd->invperm[j]]` with
+  the new `invperm` (cuddGenCof.c:503), not the slots it filled.
+  - C dereferences uninitialised `malloc` memory there.
+  - The port releases placeholder slots and leaks the filled ones (4 references in 12 calls).
+    The results are correct.
+- `cuddAddPermuteRecur` (also behind `Cudd_addSwapVariables`): `var = cuddUniqueInter(..);
+  if (var == NULL) return(NULL);` returns without releasing `T` and `E`.
+  - The port does the same: 28 references leaked in 12 calls after forced reorderings. The result
+    after the retry is correct.
 
 ### G1b (cuddSat rest, cuddLiteral, cuddEssent, cuddClip, cuddPriority, cuddSign, cuddSolve, cuddBddCorr, cuddUtil rest)
 
@@ -734,17 +1130,34 @@ and the unique-table link helpers `Link`, `link_get`, `link_set`, `find_link` (t
 `zdd_reord.rs` remain G4's. `cudd::interact`: `cudd_set_interact`, `cudd_test_interact`,
 `cudd_init_interact` (manager field `interact: Vec<u64>`); `cudd::linear`: `linear: Vec<u64>`
 persists across reorderings as in C.
+- nanotrav (G7): where C dereferences NULL (a missing second network for `-clip`/`-dontcares`,
+  a NULL BDD in an output, a NULL `Ntr_buildTR` result, an unchecked package result in
+  ntrShort.c/ntrMflow.c, `-cofest -dumpfile` on a constant), the port fails cleanly (`return 0`,
+  exit status 2) instead. Option values are read with glibc `strtol`/`strtod` semantics
+  (`atoi`/`atof` on overlong numbers saturate like glibc); a missing option value prints
+  `option: (null) is not defined` and the usage text, where C reads `argv[argc]`. NULL names print
+  as `(null)` like glibc. Non-UTF-8 bytes in BLIF names are read lossily. `Ntr_maximum01Flow`
+  allocates `MAXLAYER + 1` layers (C writes `neW[MAXLAYER]` out of bounds before exiting).
+  `Cudd_EstimateCofactorSimple` gets the manager as an extra argument (the port needs it to read
+  nodes).
 
 ### G6-dddmp
 
 Faithfully replicated C bugs (each one is visible in the tests and identical on both sides):
-- Storing an ADD unlinks its constants from the constant table for numbering and relinks them
-  with `next` cut (`DddmpUnnumberAddNodes` sets `next = NULL`), so constant-table chains lose
-  their tails and later DebugCheck/CheckKeys report errors. Loading an ADD (e.g. `exp/1.add`)
-  already leaves a wrong dead count in a subtable ("difference=1"), in C and in Rust.
+- Storing a BDD or an ADD unlinks the stored nodes from the unique tables for numbering and
+  relinks constants with `next` cut (`RestoreInUniqueRecurBdd`/`Add` set `next = NULL`), so
+  constant-table chains lose their tails and later DebugCheck/CheckKeys report errors (X-ergo:
+  with 4000 constants an ADD store duplicates 9 of them at the next lookup). The obj stores save
+  and restore the constants' `next` fields.
+- Loading an ADD (e.g. `exp/1.add`) leaves a wrong dead count in a subtable ("difference=1"),
+  in C and in Rust. Cause (found by X-ergo): `DddmpCuddDdArrayLoad` does `Cudd_Ref(var)`,
+  `Cudd_addIte(var, T, E)`, `Cudd_RecursiveDeref(var)`, `cuddRef(result)`; when the result is the projection node and nothing else holds it, the deref kills it and
+  `cuddRef` revives it without a reclaim, so the dead count stays one too high (C aborts at the
+  next GC). The obj layer holds the projection nodes during ADD loads.
 - A binary load never references the constant one but dereferences it at the end: each binary
   load lowers its reference count by one (after a few loads in one manager C frees the constant
-  one and crashes; the difftest compensates with a `Cudd_Ref` on both sides).
+  one and crashes; the difftest compensates with a `Cudd_Ref` on both sides). The obj loads
+  count the terminal entries (`dddmp_cudd_dd_array_load_counting`) and give the references back.
 - CNF load: root clause ranges overlap (`toLine = rootids[i+1]`), so some clause BDDs are
   dereferenced twice; mode 2 returns unreferenced roots; mode 0/1 leak. DebugCheck fails
   afterwards in both (test6/test7 of testdddmp, compared with C).
@@ -848,6 +1261,10 @@ Deviations (only where C has undefined behaviour, crashes or depends on addresse
 
 ### X-capi (C ABI layer)
 
+- Name arrays (`inames`, `names`) of the dump/print functions are read only at the indices of the
+  variables of the reachable nodes (`ffi::used_indices`), as C does; cuddObj's testBdd5 passes 4
+  names in a 14-variable manager. A `NULL` entry inside a name array becomes `""` (C prints the
+  index for `Cudd_DumpDot`): the Rust API takes `&str` names.
 - Unsupported in C callers (abort with a message): user-defined `DD_AOP`/`DD_MAOP` operators in
   `Cudd_addApply`/`Cudd_addMonadicApply` (the port dispatches on the `DdAop` enum; the cudd.h
   operators work), user-defined `DD_PRFP` in `Cudd_PrioritySelect`, more than 8 user hooks per
@@ -971,16 +1388,36 @@ growing early and GCs run: adder-bad:18 2 GCs, mult:11 4 GCs on both sides):
 | mult:11 | none, 96 MB budget | 22 | 1602496 | 0 | 1183 ms | 1032 ms | 93 MB | 56 MB | equal | equal |
 | cnf:36:160:3:20:4 | none, 96 MB budget | 36 | 509978 | 0 | 211 ms | 173 ms | 39 MB | 22 MB | equal | equal |
 | queens:9 | none, 96 MB budget | 81 | 169652 | 0 | 74 ms | 63 ms | 18 MB | 12 MB | equal | equal |
+- VERIF-1, C defects kept (pinned by `cudd/tests/verif_c_defects.rs`):
+  `Cudd_Prime` tests divisors while `(unsigned)(i * i) <= p`; above 65535^2 the square wraps, so
+  every prime there is rejected and the search wraps past 2^32: `Cudd_Prime(4294967291) == 1` in
+  libcudd.a and in the port (also `Cudd_Prime(2) == 3` and `Cudd_Prime(0) == 1`). Unused near
+  2^32 inside CUDD. `Cudd_ApaIntDivision` (deprecated in C) divides through `double`: with
+  2-digit dividends the quotient digit can round up to 2^32 and wrap to 0
+  (`0xfffffffe_ffffffff / 0xffffffff` gives q = 0, r = 0 in C and Rust); found by the Kani
+  harness `apa_int_division_exact`. Not called inside CUDD (only by `Cudd_ApaCompareRatios`).
 
 ## Design issues
 
+- PERF2 fix in G2's `cudd/src/cudd/window.rs` (`5b9fde0`): `cuddWindowReorder` ran the `#ifdef DD_DEBUG`
+  re-check (`ddWindow3`/`ddWindow4` after `ddWindowConv3`/`ddWindowConv4`, plus the "Convergence failed!"
+  print) unconditionally and returned its result; the reference C build has no `DD_DEBUG`. Same final order
+  and sizes, but extra swaps grew the unique table (11-bit multiplier: C 9472 slots, port 10240). Regression
+  test `difftest/tests/window_conv_mult.rs` (windows 2/3/4 and convergent variants on 9..11-bit multipliers,
+  C vs Rust keys/dead/slots/minDead/order); `reorder_g2`'s random sweeps are too small to show it.
 - X-capi core-fix (`2c2dc6d`): `DdNode::from_raw(u32)`, the public inverse of `raw()`, in the new
   file `cudd/src/cudd/raw_handle.rs` (so it merges cleanly with the perf layout). The C layer needs it
   to turn a `DdNode *` back into a handle. Safe: an invalid value is just an invalid handle.
 - X-capi: `Cudd_zddReduceHeap` reports success but does not reorder (`cuddZddTreeSifting` is still
   the core stub returning 1, pending G4b). C programs get a different ZDD order silently
   (`capi/ctests/t_zddreord.c`: C sifts 24 -> 15 nodes, the port keeps 24). Until G4b lands,
-  consider returning 0 there.
+  consider returning 0 there. (Resolved: G4b merged in e795315; t_zddreord now identical.)
+- VERIF-1 Kani hook: `DD_MEM_CHUNK` is 16 under `cfg(kani)` (1022 otherwise; normal builds are
+  unchanged). With 1022 the model checker must unroll 1022-iteration allocation and GC loops and
+  a concrete `Cudd_Init` did not finish in 20 min (> 5.5 GB). Only chunk-granular memory
+  accounting differs, which matters to table policies far beyond the bounded scenarios.
+  `cudd/src/lib.rs` has `#[cfg(kani)] pub mod verif_kani` (exports for `verif/`), and
+  `cudd/Cargo.toml` declares `cfg(kani)` for `check-cfg`.
 - V-spec: `bdd_is_var` (api.rs:194) returns 1 for a complemented projection function; C's
   cuddAPI.c:241 reads the complemented pointer (UB) and returns 0, which the doc and the spec
   require. Suggested core-fix: `!f.is_complement() && ...`. Found by `spec-vs-c` (`rust_port` test).
@@ -1024,6 +1461,31 @@ growing early and GCs run: adder-bad:18 2 GCs, mult:11 4 GCs on both sides):
   (`add_ite`, `bdd_to_add`, `add_apply`, `cudd_add_bdd_do_pattern`): merge G1a/G3 before G1b.
 - G1b's difftest `build.rs` compiles `difftest/csrc/g1b_shim.c` with `$CC` (default `cc`).
 
+- core-fix (G4a): `DdGen` fields `pub(crate)` (ZDD path generators live in zdd_util.rs).
+- core-fix (G4a): `cudd_cache_lookup2_zdd` does not reclaim `DD_NON_CONSTANT` (C crashes there).
+- core-fix (G4a): `Cudd_zddIthVar` guards C's out-of-bounds `univ[sizeZ]` read (c217036, narrowed
+  after review to the UB case only; the defined-but-wrong case keeps C's behaviour).
+- core-fix (G4a): `CacheOp::h()` tags spaced `1 << 20` apart (were 16). The two-operand hash adds
+  the tag to the pseudo-pointer `index << 4`, so keys `(f, op)` and `(f - 16, op + 1)` aliased to
+  the same slot in every cache size. Rust then missed where C hits; after a GC the recomputation
+  re-creates intermediate ZDD nodes and `keys`/`dead` drifted from C (7 of 200 G4a seeds × 3000
+  steps before, 0 after). Core `difftest` (20 seeds × 2000): hard counters equal before and after;
+  the first soft (cache-hit) mismatch moves from step ~912 to ~1527 on average.
+- Cache hits still depend on addresses on the C side (C's heap addresses alias in other slots,
+  and differ with the heap layout of the process), so a long run can legitimately see one side
+  recompute what the other finds in the cache. The G4a lockstep therefore accepts a `keys`/`dead`
+  difference, or a different `cuddGarbageCollect` return value (nodes freed), only when the cache
+  statistics already differ, live node counts (BDD and ZDD) are equal and both
+  `Cudd_DebugCheck`s pass, and from then on still compares results, DAG sizes, text, live counts,
+  sizes and the ZDD order (`ZStats::diverged_at`). Heap-layout dependent: seed 59286 (salt
+  50000) diverged at step 2664 in 5 of 24 runs (integrator: GC return 12 vs 11 at step 2668).
+- nanotrav `ntrPartCompare` (ntr.c, `-image depend` / quantification schedule) sorts parts by
+  `DdNode *` address (`util_qsort` on pointers). The port compares `DdNode` handles, which follow
+  allocation order but not C's heap addresses, so the clustering order may differ. It is used by
+  `ntrEliminateDependencies` (`-depend`); the order only decides which group of identical parts is
+  extracted first. `s27c` (`-trav -image depend -depend`) is identical to C at `-p 1` and `-p 2`, so
+  no golden output is affected. Same for the `st` iteration-order issue above.
+
 - G7-tests core-fix `1906b8d`: `cuddUniqueInter`, `cuddDestroySubtables`, `cuddHeapProfile`,
   `cuddCacheProfile` are `pub` (testcudd.c includes cuddInt.h), plus a doc-hidden
   `testcudd_clear_cache_data` for testcudd's `-c` loop over `dd->cache[i].data`.
@@ -1040,6 +1502,33 @@ growing early and GCs run: adder-bad:18 2 GCs, mult:11 4 GCs on both sides):
   does not. The port iterated over a clone of the Vec. Regression test `cudd/tests/hook_traversal.rs`;
   C == Rust in `difftest/tests/stress_hooks.rs` (fuzz with 20k list changes inside hooks at scale 10).
 
+- X-ergo: C bugs found while adding the obj conveniences (all reproduced with libcudd from
+  `.temp/cinstall`, each ends in `cuddGarbageCollect: dead count != deleted` + `abort()`; the
+  C-style port keeps them, the obj layer works around them):
+  (1) `Cudd_zddDiffConst` looks up the cache it shares with `cuddZddDiff` through
+  `cuddCacheLookup2Zdd`, which revives a dead result (`cuddReclaimZdd`) and returns it with
+  ref 0 and no dead count; a caller that only compares the result (C++ `ZDD::operator<=`)
+  leaves a node the next GC miscounts. Sequence: `d = zddDiff(a,b)`, deref `d`,
+  `zddDiffConst(a,b)`, GC. obj `Zdd::leq` now does `Cudd_Ref` + `Cudd_RecursiveDerefZdd` on
+  the result.
+  (2) `DddmpCuddDdArrayLoad` (ADD): `Cudd_Ref(var)`, `Cudd_addIte(var,T,E)`,
+  `Cudd_RecursiveDeref(var)`, `cuddRef(result)`: if the result is the projection node and
+  nothing else holds it, the deref kills it and `cuddRef` revives it without reclaiming (this
+  is the G6 note "Loading an ADD (e.g. exp/1.add) leaves a wrong dead count"). obj ADD loads
+  hold the projection nodes during the load.
+  (3) The BDD and ADD stores relink stored constants with `next = NULL`: in a manager with
+  4000 constants, an ADD store duplicates 9 of them on the next lookup (DebugCheck and
+  CheckKeys fail). obj stores save/restore the constants' `next` with GC and autodyn paused.
+  A faithful C-style fix would change behaviour that difftest compares with C, so none is
+  proposed for the core; the integrator may decide otherwise.
+- X-ergo: `cargo clippy -W clippy::incompatible_msrv` with `rust-version = "1.84"` flags only
+  `std::ptr::fn_addr_eq` (api.rs, 3 uses); at 1.85 it reports nothing. Edition 2021, no
+  supertrait objects (no trait upcasting), so no newer language feature is used either.
+- (G3 fix, for the core owner) `cuddUniqueConst` counts the new key before `cuddAllocNode`; a
+  failed allocation (termination / timeout / memory) leaves `keys` and `constants.keys` one
+  too high (C defect, ported faithfully; `Cudd_DebugCheck` then reports the constant table).
+  A sane-behaviour fix would move the two increments after the allocation, as in
+  `cuddUniqueInter`; it would change the hard counters only on that failure path.
 ## Re-running the differential tests
 
 `cargo test -p support-difftest` uses the committed seeds. Two environment variables let
@@ -1354,3 +1843,231 @@ on them). `CUDD_C_PREFIX` selects the C install (default `/utils/trans_proj/.tem
   16 of 20 and 20-50% less peak RSS). Shared files touched additively: `difftest/src/lib.rs`,
   `ops_g1a.rs`, `ops_g1b.rs` (AddXeqy harness fix), `ops_g3.rs`, `ops_g5.rs` (skip hooks for the
   stress configuration).
+- 2026-12-13 (G4b, branch `trans-v2-g4b`, trans-v2 incl. perf merged in): ZDD reordering
+  ported (cuddZddReord, cuddZddGroup, cuddZddLin, cuddZddSymm; coverage G4-zdd 140/140) and the
+  existing-ZDD-variables branch of `Cudd_zddVarsFromBddVars` (spec gate entry removed). No
+  core-fix. 0 warnings; `cargo test -p cudd` green; `cargo test -p difftest --test reorder_g4b`
+  4 tests (36 s debug); spec gate `rust_port` green. oracle_g4b: 13 tests (12 seeds x 9 methods x 3
+  rounds with families/canonicity, all 120 orders of 5 variables vs sifting, shuffles, linear
+  invariants, groups contiguous, realignment both ways, auto-dyn, SymmProfile and C-ABI
+  `t_zddreord` golden values from C). difftest vs C (release, frozen binary on the merged tree):
+  seeds 1-1000 x 400 steps (99 528 reorder ops: 51 985 zddReduceHeap, 26 318 order changes,
+  4 274 shuffles, 21 755 realignment checks, 51 263 reorderings incl. auto-dyn, 2 082 198 ZDD
+  comparisons) and fresh seeds 900001-900400 x 1000 steps at 40 % reorder ops (158 792 reorder
+  ops, 83 908 zddReduceHeap, 43 428 order changes, 7 054 shuffles, 39 114 realignments, 81 732
+  reorderings, 3 900 758 ZDD comparisons): 0 failures. Every reorder op compares return value,
+  memory-in-use change, counters (keys/dead/keysZ/deadZ/slots/minDead/GCs), permZ/perm, group
+  tree, univ, SymmProfile text, all pool ZDDs (families <= 12 vars, canonical DAGs, counts) and
+  BDDs, and DebugCheck on both sides. Subtable-shrink scenario (memused wrap) and
+  `Cudd_zddVarsFromBddVars(2)` + `Cudd_zddIsop` scenario (1200 ISOPs) also equal to C. Earlier
+  campaigns found the C misbehaviours listed under Deviations/G4b; each is excluded by the
+  generator. Mutation checks, all detected: `sort_by` instead of `util_qsort` in
+  cuddZddSifting, missing `univ` update in cuddZddSwapInPlace, `<=` in symmetric sifting
+  backward, linear-step undo threshold (lockstep, seed 1 each), memused without the C wrap
+  (shrink test).
+- 2026-12-13 (X-ergo, branch `trans-v2-ergo`, merges trans-v2 bb7d1ba): obj conveniences and
+  dddmp store/load (see X-ergo row). `cudd/tests/obj_ergo.rs` 16 tests (random cases vs the C-style
+  dddmp functions: byte-identical files for text/binary, single/array, names/auxids; loads vs the
+  C-style loader for Ids/Names/AuxIds/ComposeIds and semantically incl. PermIds; truth tables;
+  `count`/`count_double`; `Cudd_Init`; CheckZeroRef/DebugCheck/CheckKeys clean after GC) green
+  with salts 0/911/31337/4242/77 at scale 5. Gates: `cargo build --workspace --all-targets`
+  0 warnings; `cargo doc --workspace --no-deps` 0 warnings; `cargo test --workspace` 291 passed,
+  0 failed, 31 ignored.
+- 2026-12-13 (SAN: C under ASan+UBSan as a C-bug finder). Built an instrumented C CUDD into
+  `.temp/cbuild-san` / `.temp/cinstall-san` (`-O1 -g -fsanitize=address,undefined,float-cast-overflow
+  -fsanitize-recover=all`; configure needs `unset LD_PRELOAD` so libasan comes first). Helpers in
+  `cudd-rs/verif-san/`: `build-c-san.sh`, `run-san.sh` (links libasan/libubsan into the Rust test
+  bins via RUSTFLAGS `-lasan -lubsan` + LD_PRELOAD, LeakSanitizer off since CUDD frees on Quit),
+  `known-defects.c` (unguarded minimal triggers of every known C defect), `dedup-san.py`,
+  `run-all.sh`. Separate CARGO_TARGET_DIR `.temp/scratch-san/target`, logs in `.temp/scratch-san/logs2`
+  (full dedup in `.temp/scratch-san/dedup-final.txt`). **Upstream `make check` 30/30 PASS under
+  sanitizers; zero memory errors** in testcudd/testextra/testdddmp/testmtr/testst/testobj/testmulti.
+  The only reports from the C suite are benign signed-overflow-in-hashing UB in nanotrav/testst
+  (st_strhash st.c:923, MarkCacheHash cuddGenCof.c:1885, array_hash testst.c:372 / cuddGenetic.c:647:
+  the hash is masked to the modulus, result deterministic — not a wrong answer). 50 deduplicated
+  signatures total. Every real memory-corruption defect ASan flagged under the differential/spec
+  harnesses is one the port already documents and does **not** reproduce (no `unsafe` in `cudd`):
+  CofMinterm OOB (cuddSign.c:137/140, conformance+bdd_util), cuddExact subtables[-1]
+  (cuddExact.c:241, reorder_g2), Harwell UB shift (cuddHarwell.c:359/496, readers_g3), addDoIthBit/
+  addBddDoIthBit float-cast (cuddAddFind.c:258/cuddBridge.c:771, difftest_g3), zddDiffConst NULL deref
+  (cuddCache.c:558, spec-vs-c zdd), zddVarsFromBddVars (addMultiplicityGroups cuddAPI.c, spec-vs-c
+  zdd), AndAbstract negative cube (cuddBddAbs.c:390, spec-vs-c bdd B-1), Cudd_bddIsVar misaligned
+  (cuddAPI.c:241, conformance), ApaIntDivision float-cast (cuddApa.c:327, diff_apa). New UBSan finds
+  not previously in the defect list: the shift UB behind the known `Cudd_Inequality`/`Cudd_Disequality`
+  N=0 bug (cuddPriority.c:724/764/779/794/912/951/966/981, conformance; port uses `wrapping_shl`), and
+  a latent `st_strhash` INT_MIN heap overflow — a string hashing to exactly INT_MIN makes
+  `((val<0)?-val:val)%modulus` negative, so `st_insert` writes to `bins[-2]` (crafted `sth.c`, and a
+  6-char BLIF name crashes nanotrav: SIGSEGV at st.c:536); the routine overflow above is harmless, this
+  value is not (port uses wrapping arithmetic and would panic on the bin index, never corrupt memory).
+  **Defects ASan does NOT flag under our harnesses, only under `known-defects.c`** (the harnesses skip
+  the exact inputs that trigger the C UB, by design): Mtr_ReadGroups overflow (diff_mtr skips >32-char
+  tokens), addNonSimCompose heap overflow cuddCompose.c:1547 (non_sim_filter drops the index>=lastsub
+  vector), cuddEssent two-literal-clause overrun cuddEssent.c:793-825/1368 (difftest skips f with var0
+  not on top), ddWindowConv2 infinite recursion cuddWindow.c:237 (harness windows are non-degenerate),
+  genetic roulette overrun cuddGenetic.c:882 (harness keeps population>=nvars), ApaPrintExponential
+  negative precision cuddApa.c:691 (diff_apa avoids it), dddmp LoadCnf `*rootsPtrPtr[i]`
+  dddmpLoadCnf.c:123 (harness drives ArrayLoad, not the single-root wrapper), zddIthVar out-of-order
+  universe cuddAPI.c:356 (difftest skips), group-past-size ddCheckPermuation cuddReorder.c:2047
+  (difftest defines groups within size). All difftest/spec-vs-c/support-difftest binaries and bins run
+  green under ASan (difftest seeds 1-100 and 5001-5100 x3000, difftest_g3 1-200, difftest_g4a 50 seeds
+  x100000 steps + 197 oneshots, reorder_g2/g1a/g1b/g5/g4a, conformance s1+s2, support-difftest salts
+  1/3). Reproduce: `verif-san/build-c-san.sh && verif-san/run-san.sh build && verif-san/run-all.sh &&
+  python3 -I verif-san/dedup-san.py .temp/scratch-san/logs2`.
+- 2026-12-13 (X-capi2, branch `trans-v2-capi2` from trans-v2 e795315 with G4b): the last 3 stubs
+  are real exports (`Cudd_zddShuffleHeap`, `Cudd_zddSymmProfile` generated, `Cudd_MakeZddTreeNode`
+  manual): 376 generated + 92 manual = 468, 0 stubs. Shim bug found by full testobj (testBdd5):
+  the dump functions read `SIZE` input names, past the end of a shorter C array (SIGSEGV in
+  `Cudd_DumpDot`); now only the names of reachable variables are read, as in C (regression in
+  t_misc). run_diff.sh: all 7 programs identical (t_add 1033, t_bdd 281, t_extra 49, t_misc 414,
+  t_reorder 90, t_zdd 88, t_zddreord 100). run_upstream.sh: testextra = extra.out; testmulti = C =
+  multi.out; full testobj C = Rust (603 lines), both = test.out except C's line-82 newline.
+- 2026-12-13 (G7, branch `trans-v2-nanotrav`): merged trans-v2-support and trans-v2-core (to
+  e145a66; `Cudd_SetTree` now from the core). nanotrav ported in full (crate `cudd-rs/nanotrav`, `#![forbid(unsafe_code)]`, zero
+  warnings). Stage 1 harness (scratch, not committed): C binary vs Rust on every .blif at -p 2/3
+  with -nobuild, the -second pair, 32 edge cases, 400 random BLIF mutations, option errors and -f
+  option files: 486/486 identical stdout/stderr/exit status. Golden runner `nanotrav/golden.py`:
+  C 13/13, Rust 1/13 (s27b); blockers per test in the table above. 81 package functions are
+  stand-ins in `nanotrav/src/pending.rs` (G1, G2 linear/symmetry, G3, G4, G5, G6,
+  `Cudd_MakeTreeNode`, `ApaDdView` for DdManager).
+- 2026-12-13 (G7): merged trans-v2 585e8f1 (G1a/G1b/G2/G3/G5/G6/corefix1). All stand-ins except
+  the 14 ZDD functions replaced by library calls (dddmp through `cudd::dddmp::cudd_bdd_store` /
+  `cudd_bdd_load`). Golden 11/13: the two failures are the ZDD parts of C17 and s641. Full
+  C-vs-Rust comparison at `-p 1` (all output, statistics included) and `-p 2`: only times, process
+  statistics, address-dependent soft counters, the ZDD parts and the `Cudd_DumpBlif` address names
+  differ; no port bug found. Stage-1 harness still 486/486. Note: `cargo test --workspace` in this
+  worktree fails `dddmp_testdddmp::test2_load_dddmp1_bdd_array` with "path too long for testdddmp":
+  the test replicates C's `fgets(row, 80, stdin)` limit and the paths under
+  `.temp/wt/nanotrav/cudd-rs/target/tmp` are longer than in the main checkout (environment-dependent,
+  not a nanotrav change).
+- 2026-12-13 (G7): merged trans-v2 350e7ae (G4a). 13 ZDD stand-ins replaced by library calls;
+  only `Cudd_zddSymmProfile` (G4b) remains. `Cudd_zddCoverPathToString` returns `Option<String>`;
+  nanotrav prints `None` as C's printf prints NULL, "(null)". Lesson for stand-ins: a trait
+  method taking `&mut self` is chosen over an inherent `&self` method on a `&mut DdManager`
+  receiver, so the old stand-ins for `zdd_first_path`/`zdd_next_path`/`zdd_cover_path_to_string`
+  still compiled and ran after the merge (pending.rs doc updated). Golden still 11/13: the ZDD
+  tests of C17 and s641 now match C, but `Ntr_testISOP` fails because `Cudd_zddVarsFromBddVars`
+  with existing ZDD variables needs `Cudd_zddShuffleHeap` (`TODO(G4b)` in api_zdd.rs, returns 0).
+  C17/s641 full output at `-p 1` and `-p 2` matches C up to that point (`-p 3` prints node
+  addresses: artefact). Stage 1 486/486; workspace builds without warnings; tests green except
+  the environment-dependent dddmp path-length test noted above.
+- 2026-12-13 (G7): merged trans-v2 e795315 (G4b, plus perf, docs, capi, g7tests, xcpp2, g1a-r).
+  Last stand-in (`Cudd_zddSymmProfile`) replaced; `pending.rs` is now empty. Golden **13/13**
+  (C17 and s641 pass: ISOP needed G4b's `Cudd_zddShuffleHeap`). Full `-p 1` output vs the C
+  binary, statistics included: C17 83/83 lines, 3 differ (input blocks and context switches,
+  process statistics); s641 1385/1385 lines, 11 differ (cache look-ups/hits/insertions/
+  collisions/deletions, cache used slots, used unique buckets, nodes reclaimed, and the 3
+  process statistics). The other 11 tests: same line counts as C, only the same kinds of soft
+  counters and process statistics differ. Stage 1 486/486; `cargo build --workspace
+  --all-targets` 0 warnings; `cargo test -p nanotrav` green. Merge note: trans-v2 had lost the
+  G4a core-fix design-issue bullets (`DdGen` fields, `cudd_cache_lookup2_zdd`, `Cudd_zddIthVar`,
+  `CacheOp::h()` tag spacing, address-dependent cache hits); they disappeared in the g7tests
+  merge 3dedfcb (resolution in 959e818). This merge keeps them (taken from this branch).
+- 2026-12-13 G1a flake fix (trans-v2-g1a-flake, from e795315): `lockstep_g1a_add_non_sim_interacting`
+  failed at salt 1, seed 100734 (7 vars). Root cause: the documented C defect of
+  `Cudd_addNonSimCompose` (cache key (f, abstracted key, cube) shared by calls with different
+  cofactored vectors) plus a slot collision. `ddCHash2` adds two operands, so the collision
+  happened at every cache size (4096 to 2^22): C had 109 cache hits and Rust 110, and Rust equals a
+  perfect-cache model of the recursion while C does not. The harness now runs a value-vector model of
+  `cuddAddNonSimComposeRecur` (no cache) and records each (f, key, cube) result. If no triple has
+  two different results, the C result is cache-independent: C, Rust and the model must be equal
+  (values, DagSize, counters). Otherwise only NULL status and DebugCheck are compared. Salt 1 (447
+  deterministic calls, 153 cache-dependent of which 1 differs) passes 10 out of 10 runs; fresh salts
+  31-33 pass with 0 cache-dependent mismatches. An injected wrong Rust result (one value) and a
+  recursion mutation (swapped f cofactors) are both caught. Workspace: 0 warnings, all tests pass.
+- 2026-12-13 flakefix (`trans-v2-flakefix`): `lockstep_g1b_small_tables` and
+  `lockstep_g5_16_vars_small_tables` failed ~3/5 runs at salt 70909 x3 (C's keys/dead vary from run
+  to run because C's computed table hashes heap addresses; Rust is deterministic). Both harnesses now
+  use the g3/g4a "soft keys/dead after cache divergence" rule through shared helpers in
+  `difftest/src/lib.rs`: `check_counters_soft` (a counter difference is accepted only when the cache
+  statistics differ, live nodes `keys - dead`, size and order are equal and `Cudd_DebugCheck` is clean
+  on both sides; the step goes to `RunStats::diverged_at`, after which live nodes/size/order stay
+  strict) and `soft_gc_result` (only the freed-node count of `cuddGarbageCollect` may then differ;
+  every other result, truth table and DagSize stays strict). Evidence: 20/20 runs of both harnesses at
+  salt 70909 x3 pass (divergence accepted in 18 runs, at most 2 seeds per run); fresh salts 31337 and
+  524287 x3 pass for all of lockstep_g1b and lockstep_g5. Local mutations (not committed) are still
+  caught at salt 70909: a wrong FindEssential condition (g1b, step 78, truth tables differ), a wrong
+  heavy-branch light-child count (g5, truth tables differ) and a leaked then-branch reference in
+  BuildSubsetBdd (g5, step 547: cache stats differ and DebugCheck is clean, but the live counts
+  differ, so the difference is rejected). `cargo test --workspace`: 59 targets, 263 passed, 0 failed;
+  0 warnings.
+- 2026-12-13 flakefix v2 (`trans-v2-flakefix`, after the integrator's HOLD): merged trans-v2
+  (764ef97). The soft rule's live measure was `keys - dead`, which also counts unreferenced nodes
+  never counted dead until a GC removes them, so it depends on GC timing (salt 74001 x3, seed
+  74001106 step 2265: C one GC ahead, `keys - dead` 26566 vs 26612, `Cudd_CheckZeroRef` 26563 on both
+  sides). `check_counters_soft`/`soft_gc_result` now compare `Cudd_CheckZeroRef` (+ size and order);
+  it is only called when the hard counters differ, on both sides alike (it clears the death row).
+  Evidence: both small-table harnesses at salt 74001 x3 10/10 runs pass (divergence accepted in 4),
+  salt 70909 x3 10/10 (6), fresh salt 271828 x3 2/2; a leaked then-branch reference in
+  BuildSubsetBdd (local mutation, not committed) is caught at seed 70909100 step 547 with
+  CheckZeroRef C 1272 / Rust 1273, a wrong FindEssential condition at seed 70909900 step 78.
+  `cargo test --workspace`: 68 targets, 323 passed, 0 failed; 0 warnings. Separate, pre-existing
+  issue (not addressed): with salt 271828 x3, `lockstep_g1b_permuted_order` fails intermittently
+  at seed 271828509 step 2388, `Cudd_MinHammingDist(.., upperBound 3)` C 3 / Rust 2, with the hard
+  counters equal up to that step; it reproduces on 764ef97 without this change (1 of 3 runs).
+  C's result depends on `F->ref != 1` (which nodes enter its local table) and on reusing values
+  computed under smaller bounds, so it is not covered by the counter rule.
+- 2026-12-13 (VERIF-1, branch `trans-v2-verif`): Kani 0.68 / CBMC 6.11 bounded proofs. 12 Rust-only
+  harnesses verified (handles, hash bounds, rehash split, cache keys; 7-24 s, about 0.4 GB each);
+  12 C-vs-Rust harnesses verified through `-Z c-ffi` (ddHash x2, cache slots x2, Cudd_Prime p < 2^8,
+  Apa add/subtract/compare/shift/power-of-two; 1-37 s, < 0.6 GB). `apa_int_division_exact` fails
+  as intended (C-deprecated inexactness, reproduced in C). Timeouts (20 min): Apa short/int
+  division equivalence, Cudd_Prime with p < 2^10 / unwind 40. Manager level: concrete Cudd_Init
+  verifies in 213 s / 3.7 GB only with chunk 16 + `--max-field-sensitivity-array-size 4096`;
+  one symbolic cuddUniqueInter step hits the 8 GiB cap (3 configurations, 340-446 s), so
+  canonicity / ite / GC harnesses (written, in `verif_kani.rs`) are recorded as intractable.
+  `cargo test -p cudd --test verif_c_defects`: 3 passed.
+- 2026-12-13 G1b flake fix (trans-v2-g1b-flake, from 831da88): `lockstep_g1b_permuted_order` failed
+  intermittently at salt 271828 x3 (seed 271828509 step 2388, `Cudd_MinHammingDist(.., 3)`: C 3,
+  Rust 2). Root cause: the documented C defect of `cuddMinHammingDistRecur` (local table keyed by
+  the node only, stores values truncated by the residual bound for `ref != 1` nodes), together with
+  the `DdHashTable` resize quirk (rehash with `ddLCHash2(k,k)`, lookup with `ddLCHash1`): hits, and
+  so the result, depend on addresses (3 of 5 C runs gave 3). The harness now runs a model of the
+  recursion (`MhdModel` in ops_g1b.rs): every returned value lies in [min(d,1), min(d,ub)], so the
+  set of (node, bound) visits is cache-independent; the model computes the values each call can
+  return (fresh values plus, for `ref != 1` nodes, values computed at the node's other bounds). If
+  that set is a singleton, C = Rust = min(d, ub) exactly (d checked against the truth table);
+  otherwise both must lie in the set, and constants 0..=ub are pinned on both sides so `keys`/`dead`
+  stay comparable. New test `min_hamming_dist_model` (threshold functions, many shared nodes)
+  asserts both paths are exercised (salt 0: 1180 exact, 20 set). Salt 271828 x3 passes 10/10
+  (C != Rust in 6 of the runs, accepted by the model); fresh salts 8675309 and 1618033 x3 pass.
+  Injected Rust bugs (dropped +1 on the E branch, cache hit returns h+1, no minterm swap, bound not
+  decremented) are all caught. Workspace: 0 warnings, all tests pass.
+- 2026-12-13 (G3 fix, branch `trans-v2-g3fix`): ADD apply operators propagate failures of their
+  terminal cases (mutation-study finding: `Cudd_addMinus` + reordering, C segfaults; see
+  Deviations, G3-add). New `oracle_g3_reorder` (8 rounds x 18 calls with sifting forced inside
+  each operator, 144 results; salt 8675309 x10: 1440 results, every operator reordered inside
+  the call) fails on the old code and passes now. Gates: `cargo build --workspace --all-targets`
+  0 warnings, `cargo test --workspace` 67 suites / 313 tests green; fresh salt 8675309 x5:
+  lockstep_g3 30 seeds / 95,041 node results, readers_g3 1500 inputs; `difftest_g3` seeds
+  9100-9299 x 2000 steps: 200/200 agree with C, 253,815 node results, no keys/dead divergence.
+- 2026-12-13 (G3 fix, narrowed after the integrator's hold; trans-v2 764ef97 merged): Minus's
+  negation failure is a failure only after a reordering or on a constant G; otherwise C's
+  "not terminal, continue" is kept. New `minus_termination_g3` difftest (C in child processes):
+  salts 0, 1, 2, 31337, 271828 at scale 10 = 7475 cases compared with C, 1225 of them finish
+  with a correct result and `CUDD_TERMINATION` set (C continued after the NULL), 25 cases
+  where C segfaults (Rust returns NULL), 0 cache-dependent cases; the 5e4a7df rule fails it
+  (NULL where C returns the result). `oracle_g3_reorder` still green (salt 271828 x10: 1440
+  results). Gates: 0 warnings, `cargo test --workspace` 70 suites / 325 tests; fresh salt
+  271828 x5: lockstep_g3 30 seeds / 95,017 node results, readers_g3 1500 inputs; `difftest_g3`
+  seeds 9400-9599 x 2000: 200/200 agree with C, 253,756 node results, no divergence.
+- 2026-12-13 (G3 fix, test hold): `minus_termination_g3` compared the hard counters strictly and
+  failed at salt 79003 x50 case 1509 whenever C's address-hashed cache got fewer hits (C 39-41,
+  Rust 45; slots C 672 vs Rust 688; callback never reached). It now applies the shared
+  soft-counter rule: new `difftest::check_counters_soft_states` = `check_counters_soft` on
+  captured states (counters, cache stats, DebugCheck, CheckZeroRef, read in that order; C runs in
+  child processes). Results, error codes, callback calls and DebugCheck stay strict. Merged
+  trans-v2 (cd1cbae). Salt 79003 x50 run 11 times: green every time, case 1509 accepted under the
+  rule in 4 runs and equal in 7 (C varies run to run); salts 79001, 79002 x50 and fresh salt 86420
+  x50: green (about 7475 cases each, 1205-1258 finish correct with CUDD_TERMINATION, 15-27 C
+  segfaults). Workspace: 0 warnings, `cargo test --workspace` 71 suites / 328 tests.
+  Correction to the line above: salt 79003 x50 was run 12 times (1 + 5 + 6), case 1509 accepted
+  under the soft rule in 4 runs and equal in 8.
+- 2026-12-13 (PERF2, branch `trans-v2-perf2`): 24 new bench workloads (reordering methods, autodyn, ZDD
+  ISOP/cover algebra/set ops/ZDD reordering, dddmp store/load); they found the G2 window-conv bug above
+  (fixed, `5b9fde0`). 6 optimisation commits (inline deref fast paths, cuddSwapInPlace/cuddLinearInPlace/
+  cuddZddSwapInPlace loops, 24-byte DdHashItem, cuddUniqueInterZdd cold paths): Rust instructions -23%
+  on exact/anneal/genetic, -11% on ZDD workloads; pass-2 wall -3.7% (direct A/B), Rust/C geomean over 52
+  workloads 0.96 -> 0.93, all results equal to C. Every commit: bit-identical fingerprint of 52 workloads,
+  cudd + difftest tests, difftests at default salt and salt 90417 (difftest 300+200 seeds, g3 200, g4a/g4b).
+  Final: workspace 0 warnings (release + debug), `cargo test --workspace --release` 313 passed / 0 failed.
+  `bench/RESULTS.md` "Pass 2".

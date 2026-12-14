@@ -10,7 +10,7 @@ use std::io::Write;
 
 use super::cudd_int::*;
 use super::reorder::{
-    find_link, link_get, link_set, IndexKey, Link, MoveList, CUDD_INVERSE_TRANSFORM_MOVE, CUDD_LINEAR_TRANSFORM_MOVE,
+    chain_find, chain_link, gc_reorder_layer, IndexKey, MoveList, CUDD_INVERSE_TRANSFORM_MOVE, CUDD_LINEAR_TRANSFORM_MOVE,
     CUDD_SWAP_MOVE,
 };
 use crate::util::util_qsort;
@@ -190,30 +190,18 @@ impl DdManager {
             let yidx = yindex as u32;
             let mut f = g;
             while f != DdNode::NULL {
-                let next = self.nodes[f.idx()].next;
+                let fd = self.nodes[f.idx()];
+                let next = fd.next;
                 /* Find f1, f0, f11, f10, f01, f00. */
-                let f1 = self.nodes[f.idx()].t;
+                let f1 = fd.t;
                 debug_assert!(!f1.is_complement());
-                let (f11, mut f10);
-                if self.nodes[f1.idx()].index == yidx {
-                    f11 = self.nodes[f1.idx()].t;
-                    f10 = self.nodes[f1.idx()].e;
-                } else {
-                    f11 = f1;
-                    f10 = f1;
-                }
+                let n1 = self.nodes[f1.idx()];
+                let (f11, mut f10) = if n1.index == yidx { (n1.t, n1.e) } else { (f1, f1) };
                 debug_assert!(!f11.is_complement());
-                let f0r = self.nodes[f.idx()].e;
-                let comple = f0r.is_complement();
-                let f0 = f0r.regular();
-                let (mut f01, mut f00);
-                if self.nodes[f0.idx()].index == yidx {
-                    f01 = self.nodes[f0.idx()].t;
-                    f00 = self.nodes[f0.idx()].e;
-                } else {
-                    f01 = f0;
-                    f00 = f0;
-                }
+                let comple = fd.e.is_complement();
+                let f0 = fd.e.regular();
+                let n0 = self.nodes[f0.idx()];
+                let (mut f01, mut f00) = if n0.index == yidx { (n0.t, n0.e) } else { (f0, f0) };
                 if comple {
                     f01 = f01.not();
                     f00 = f00.not();
@@ -228,9 +216,8 @@ impl DdManager {
                 } else {
                     /* Check ylist for triple (yindex,f11,f00). */
                     let posn = dd_hash(uptr(f11.ptr()), uptr(f00.ptr()), yshift) as usize;
-                    /* For each element newf1 in collision list ylist[posn]. */
-                    let (previous_p, cand) = find_link(&ylist, &self.nodes, posn, f11, f00);
-                    if self.nodes[cand.idx()].t == f11 && self.nodes[cand.idx()].e == f00 {
+                    let (prev, cand, found) = chain_find(&ylist, &self.nodes, posn, f11, f00);
+                    if found {
                         newf1 = cand;
                         self.cudd_ref(newf1);
                     } else {
@@ -239,25 +226,16 @@ impl DdManager {
                             Some(n) => n,
                             None => return self.linear_out_of_mem(xu, yu, xlist, ylist),
                         };
-                        {
-                            let n = &mut self.nodes[newf1.idx()];
-                            n.index = yidx;
-                            n.ref_ = 1;
-                            n.t = f11;
-                            n.e = f00;
-                        }
                         /* Insert newf1 in the collision list ylist[posn];
                         ** increase the ref counts of f11 and f00.
                         */
+                        self.nodes[newf1.idx()] = DdNodeData { index: yidx, ref_: 1, next: cand, t: f11, e: f00 };
                         newykeys += 1;
-                        let head = link_get(&ylist, &self.nodes, previous_p);
-                        self.nodes[newf1.idx()].next = head;
-                        link_set(&mut ylist, &mut self.nodes, previous_p, newf1);
+                        chain_link(&mut ylist, &mut self.nodes, posn, prev, newf1);
                         self.cudd_ref(f11);
                         self.cudd_ref(f00.regular());
                     }
                 }
-                self.nodes[f.idx()].t = newf1;
                 debug_assert!(!newf1.is_complement());
 
                 /* Do the same for f0, keeping complement dots into account. */
@@ -277,31 +255,26 @@ impl DdManager {
                     }
                     /* Check ylist for triple (yindex,f01,f10). */
                     let posn = dd_hash(uptr(f01.ptr()), uptr(f10.ptr()), yshift) as usize;
-                    /* For each element newf0 in collision list ylist[posn]. */
-                    let (previous_p, cand) = find_link(&ylist, &self.nodes, posn, f01, f10);
-                    if self.nodes[cand.idx()].t == f01 && self.nodes[cand.idx()].e == f10 {
+                    let (prev, cand, found) = chain_find(&ylist, &self.nodes, posn, f01, f10);
+                    if found {
                         newf0 = cand;
                         self.cudd_ref(newf0);
                     } else {
                         /* no match */
                         newf0 = match self.cudd_dynamic_alloc_node() {
                             Some(n) => n,
-                            None => return self.linear_out_of_mem(xu, yu, xlist, ylist),
+                            None => {
+                                /* C has already set f->T = newf1. */
+                                self.nodes[f.idx()].t = newf1;
+                                return self.linear_out_of_mem(xu, yu, xlist, ylist);
+                            }
                         };
-                        {
-                            let n = &mut self.nodes[newf0.idx()];
-                            n.index = yidx;
-                            n.ref_ = 1;
-                            n.t = f01;
-                            n.e = f10;
-                        }
                         /* Insert newf0 in the collision list ylist[posn];
                         ** increase the ref counts of f01 and f10.
                         */
+                        self.nodes[newf0.idx()] = DdNodeData { index: yidx, ref_: 1, next: cand, t: f01, e: f10 };
                         newykeys += 1;
-                        let head = link_get(&ylist, &self.nodes, previous_p);
-                        self.nodes[newf0.idx()].next = head;
-                        link_set(&mut ylist, &mut self.nodes, previous_p, newf0);
+                        chain_link(&mut ylist, &mut self.nodes, posn, prev, newf0);
                         self.cudd_ref(f01);
                         self.cudd_ref(f10.regular());
                     }
@@ -309,7 +282,6 @@ impl DdManager {
                         newf0 = newf0.not();
                     }
                 }
-                self.nodes[f.idx()].e = newf0;
 
                 /* Re-insert the modified f in xlist.
                 ** The modified f does not already exists in xlist.
@@ -317,10 +289,14 @@ impl DdManager {
                 */
                 let posn = dd_hash(uptr(newf1.ptr()), uptr(newf0.ptr()), xshift) as usize;
                 newxkeys += 1;
-                let (previous_p, _tmp) = find_link(&xlist, &self.nodes, posn, newf1, newf0);
-                let head = link_get(&xlist, &self.nodes, previous_p);
-                self.nodes[f.idx()].next = head;
-                link_set(&mut xlist, &mut self.nodes, previous_p, f);
+                let (prev, cand, _) = chain_find(&xlist, &self.nodes, posn, newf1, newf0);
+                {
+                    let fm = &mut self.nodes[f.idx()];
+                    fm.t = newf1;
+                    fm.e = newf0;
+                    fm.next = cand;
+                }
+                chain_link(&mut xlist, &mut self.nodes, posn, prev, f);
                 f = next;
             } /* while f != NULL */
             let _ = newxkeys;
@@ -328,26 +304,10 @@ impl DdManager {
             /* GC the y layer. */
 
             /* For each node f in ylist. */
-            for i in 0..yslots {
-                let mut previous_p = Link::Slot(i);
-                let mut f = ylist[i];
-                while f != DdNode::NULL {
-                    let next = self.nodes[f.idx()].next;
-                    if self.nodes[f.idx()].ref_ == 0 {
-                        let t = self.nodes[f.idx()].t;
-                        self.cudd_deref(t);
-                        let e = self.nodes[f.idx()].e.regular();
-                        self.cudd_deref(e);
-                        self.cudd_dealloc_node(f);
-                        newykeys -= 1;
-                    } else {
-                        link_set(&mut ylist, &mut self.nodes, previous_p, f);
-                        previous_p = Link::Node(f);
-                    }
-                    f = next;
-                } /* while f */
-                link_set(&mut ylist, &mut self.nodes, previous_p, DdNode::NULL);
-            } /* for every collision list */
+            {
+                let DdManager { nodes, next_free, .. } = self;
+                newykeys -= gc_reorder_layer(&mut nodes[..], next_free, &mut ylist[..yslots]);
+            }
 
             isolated += ((self.node(self.vars[xindex as usize]).ref_ == 1) as i32)
                 + ((self.node(self.vars[yindex as usize]).ref_ == 1) as i32);

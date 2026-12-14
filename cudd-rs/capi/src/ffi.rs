@@ -30,7 +30,7 @@ pub struct DdNodeC {
     _private: [u8; 0],
 }
 
-/// C `DdGen` (opaque). A `DdGen *` given to C points to a [`CGen`].
+/// C `DdGen` (opaque). A `DdGen *` given to C points to a `CGen`.
 #[repr(C)]
 pub struct DdGenC {
     _private: [u8; 0],
@@ -145,7 +145,7 @@ pub fn node_slot(p: *mut DdNodeC) -> u32 {
 /// of the shim.
 pub struct CMgr {
     pub dd: DdManager,
-    /// Slot in [`MANAGERS`] (1-based), encoded in every node pointer.
+    /// Slot in `MANAGERS` (1-based), encoded in every node pointer.
     pub slot: u32,
     /// The `FILE *` streams the manager prints to (`Cudd_ReadStdout`).
     pub out: *mut FILE,
@@ -370,6 +370,46 @@ pub unsafe fn names_in(p: *const *const c_char, len: i32) -> Option<Vec<String>>
     // SAFETY: per the contract.
     let s = unsafe { arr_in(p, len) };
     Some(s.iter().map(|&q| unsafe { cstr(q) }).collect())
+}
+
+/// Variable indices of the internal nodes reachable from `roots`, as a mask
+/// of length `n`. This is the set of names C's dump and print functions read
+/// (`inames[i]` only for `sorted[i]`, or `names[f->index]` for visited
+/// nodes), so C callers may pass shorter name arrays.
+pub fn used_indices(dd: &DdManager, roots: &[DdNode], n: i32) -> Vec<bool> {
+    let mut used = vec![false; n.max(0) as usize];
+    let mut seen = std::collections::HashSet::new();
+    let mut stack: Vec<DdNode> = roots.iter().map(|r| r.regular()).filter(|r| r.raw() != 0).collect();
+    while let Some(f) = stack.pop() {
+        if !seen.insert(f) || dd.is_constant(f) != 0 {
+            continue;
+        }
+        if let Some(u) = used.get_mut(dd.node_read_index(f) as usize) {
+            *u = true;
+        }
+        stack.push(dd.t(f).regular());
+        stack.push(dd.e(f).regular());
+    }
+    used
+}
+
+/// Reads the names `p[i]` for which `used[i]` is set (others become empty
+/// strings and are never read); `None` for `NULL`. `NULL` entries become
+/// empty strings.
+///
+/// # Safety
+/// `p` must be `NULL` or readable at every index where `used` is set.
+pub unsafe fn names_in_used(p: *const *const c_char, used: &[bool]) -> Option<Vec<String>> {
+    if p.is_null() {
+        return None;
+    }
+    Some(
+        used.iter()
+            .enumerate()
+            // SAFETY: per the contract, `p.add(i)` is readable when `used[i]`.
+            .map(|(i, &u)| if u { unsafe { cstr(p.add(i).read()) } } else { String::new() })
+            .collect(),
+    )
 }
 
 /// `Option<Vec<String>>` -> `Option<Vec<&str>>` (for `Option<&[&str]>`).

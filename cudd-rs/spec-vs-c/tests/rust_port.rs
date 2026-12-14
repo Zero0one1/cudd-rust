@@ -7,7 +7,8 @@
 //!
 //! History: `bdd_is_var` used to be a Rust-only failure (the port read the children of a
 //! complemented handle where C relies on UB); fixed by corefix2 (67fdc4f), so it is no longer
-//! listed and the gate now requires both sides to pass it.
+//! listed and the gate now requires both sides to pass it. Likewise `zdd_vars_from_bdd_vars`
+//! (port gap until G4b wired `Cudd_zddShuffleHeap` into the existing-ZDD-variables branch).
 
 use std::collections::BTreeSet;
 
@@ -32,14 +33,6 @@ const DOCUMENTED_DIFFERENCES: &[(&str, &str, &str)] = &[
         "zdd_divide_f",
         "c",
         "Cudd_zddDivideF: same cuddZddGetCofactors2 dead-count defect in C, fixed in the port.",
-    ),
-    (
-        "zdd_vars_from_bdd_vars",
-        "rust",
-        "PORT GAP: Cudd_zddVarsFromBddVars when ZDD variables already exist needs Cudd_zddShuffleHeap; the \
-         port's branch is a stub (TODO(G4b), cudd/src/cudd/api_zdd.rs:55-61) that returns 0 with \
-         CUDD_INVALID_ARG. Reproducer: 1 BDD and 2 ZDD variables, zdd_vars_from_bdd_vars(1): C returns 1 \
-         (ZDD order [0, 1]), Rust returns 0. Remove this entry when G4b lands.",
     ),
 ];
 
@@ -118,7 +111,7 @@ fn rust_vs_c_zdd() {
 /// The ZDD checks that crash C (run for C only in a child process, `tests/zdd.rs`) run
 /// in-process for the memory-safe port, and must pass: `zdd_diff_const_repeat` (C: SIGSEGV
 /// from the cached DD_NON_CONSTANT) and `zdd_vars_from_bdd_vars` with 0 BDD variables and
-/// m > 1 (C: undefined behaviour). The G4b stub is not reached here (no ZDD variables yet).
+/// m > 1 (C: undefined behaviour).
 #[test]
 fn rust_zdd_crashing_checks() {
     let st = run_checks(&Cfg::from_env(), &ops_zdd::crashing_checks::<RustImpl>());

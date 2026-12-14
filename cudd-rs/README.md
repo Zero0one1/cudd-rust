@@ -76,10 +76,20 @@ methods of `cudd::obj` types: `BDD::ExistAbstract` is `Bdd::exist_abstract`.
 - **Threads.** A `Cudd` and its DDs are not `Send`, so use one manager per
   thread. `cudd/tests/obj_testmulti.rs` runs four managers in four threads.
 - **Dropping to the C API.** `mgr.manager()` borrows the `DdManager` for any
-  function of the C-style port. `Bdd::from_node(&mgr, node)` wraps a raw node
-  and adds a reference, and `f.node()` returns the raw handle. While that borrow
-  is alive, DDs can be cloned and dropped (the reference counting is queued), but
-  any other call into the object layer panics.
+  function of the C-style port (`f.cudd()` is the `Cudd` that owns `f`).
+  `Bdd::from_node(&mgr, node)` wraps a raw node and adds a reference;
+  `Bdd::from_referenced(&mgr, node)` takes over a reference you already hold
+  (after `ref_`, or a root returned by a `cudd::dddmp` loader). `f.node()`
+  returns the raw handle. While that borrow is alive, DDs can be cloned and
+  dropped (the reference counting is queued), but any other call into the
+  object layer panics.
+- **Storing and loading.** `f.store(path, &StoreOptions::default())`,
+  `mgr.bdd_load(path, &LoadOptions::default())` and the `_to`/`_from`
+  (writer/reader) and `array` variants store `Bdd`s and `Add`s in the dddmp
+  text or binary format. They work around three C bugs that the C-style
+  `cudd::dddmp` functions keep: the reference count of the constant one after a
+  binary load, the dead counts after an ADD load, and the constant table after
+  a store (`cudd/src/obj/DESIGN_OBJ.md`).
 - **Callbacks** (the termination callback, hooks, output writers) run while the
   manager is busy, so they cannot call the object layer either. A panic in the
   termination callback is resumed after the interrupted operation has cleaned up.
@@ -102,8 +112,8 @@ result with `assert!`. Times are for the debug build (`cargo run`), excluding co
 | `reachability` | a fixpoint loop with `and_abstract` (relational product) and `swap_variables` | 0.03 s |
 | `add_arithmetic` | ADD `+ * max`, `find_max`, `eval`, `bdd_threshold`, `exist_abstract` as a sum | < 0.01 s |
 | `add_matrix` | matrices as ADDs: `matrix_multiply`, and all-pairs shortest paths with the min-plus `triangle` | < 0.01 s |
-| `zdd_sets` | families of sets with ZDDs: union, intersection, difference, `subset1`, unate product, path enumeration | < 0.01 s |
-| `dddmp_roundtrip` | storing BDDs with `dddmp` (text and binary, one or several roots) and loading them into another manager | 0.01 s |
+| `zdd_sets` | families of sets with ZDDs: union, intersection, difference, `subset1`, unate product, inclusion, exact counting (`count_u64`), path enumeration | < 0.01 s |
+| `dddmp_roundtrip` | storing BDDs with `dddmp` (text and binary, one or several roots), loading them into another manager, matching variables by name | 0.01 s |
 | `c_style_api` | the C-style API with explicit `ref_`/`recursive_deref`, `None` plus `read_error_code` on failure, `check_zero_ref` | 0.02 s |
 
 ## Status
@@ -124,7 +134,7 @@ differential tests against the C library pass (see `PROGRESS.md`).
 | ZDDs | algebra: cuddZddSetop, cuddZddFuncs, cuddZddCount, cuddZddIsop, cuddZddPort, cuddZddMisc, cuddZddUtil | 92/140 | algebra verified. **ZDD reordering (cuddZddReord, cuddZddGroup, cuddZddLin, cuddZddSymm) is in progress and not in this version.** `zdd_reduce_heap` and ZDD auto-reordering leave the order unchanged |
 | Approximation, export | cuddApprox, cuddSubsetHB, cuddSubsetSP, cuddDecomp, cuddSplit, cuddExport | 103/105 | verified. The 2 missing rows are local-cache list helpers that a `Vec` replaces |
 | dddmp | dddmp/*.c | 111/111 | testdddmp ported, and written files are byte-identical to C |
-| C++ wrapper | cuddObj.hh, cuddObj.cc | 323/496 | 410 counting operators, `Clone` and `Drop`. ZDD algebra, approximation and dump methods are pending in `cudd::obj`. Until then, call them through `mgr.manager()` (see `examples/zdd_sets.rs`) |
+| C++ wrapper | cuddObj.hh, cuddObj.cc | 446/496 | 487 counting the 41 overloads whose C++ names rustdoc cannot alias. Not ported on purpose: the empty DDs (6 rows). Pending: `zddShuffleHeap`, `zddSymmProfile`, `MakeZddTreeNode` (ZDD reordering). Plus Rust conveniences such as dddmp store/load (`cudd/src/obj/DESIGN_OBJ.md`) |
 | Applications | nanotrav, testcudd, testextra | | in progress |
 
 ## Verification

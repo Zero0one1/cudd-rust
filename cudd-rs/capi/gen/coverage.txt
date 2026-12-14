@@ -1,4 +1,4 @@
-cudd.h public functions: 468; generated 374, manual 91, stub (aborts) 3, not exported 0
+cudd.h public functions: 468; generated 376, manual 92, stub (aborts) 0, not exported 0
 generated  Cudd_addNewVar
 generated  Cudd_addNewVarAtLevel
 generated  Cudd_bddNewVar
@@ -439,7 +439,7 @@ generated  Cudd_zddDivide
 generated  Cudd_zddWeakDivF
 generated  Cudd_zddDivideF
 generated  Cudd_zddComplement
-stub       Cudd_MakeZddTreeNode: exported, aborts when called
+manual     Cudd_MakeZddTreeNode
 manual     Cudd_zddIsop
 generated  Cudd_bddIsop
 generated  Cudd_MakeBddFromZddCover
@@ -449,7 +449,7 @@ generated  Cudd_zddPrintSubtable
 generated  Cudd_zddPortFromBdd
 generated  Cudd_zddPortToBdd
 generated  Cudd_zddReduceHeap
-stub       Cudd_zddShuffleHeap: exported, aborts when called
+generated  Cudd_zddShuffleHeap
 generated  Cudd_zddIte
 generated  Cudd_zddUnion
 generated  Cudd_zddIntersect
@@ -458,7 +458,7 @@ generated  Cudd_zddDiffConst
 generated  Cudd_zddSubset1
 generated  Cudd_zddSubset0
 generated  Cudd_zddChange
-stub       Cudd_zddSymmProfile: exported, aborts when called
+generated  Cudd_zddSymmProfile
 generated  Cudd_zddPrintMinterm
 generated  Cudd_zddPrintCover
 generated  Cudd_zddPrintDebug
