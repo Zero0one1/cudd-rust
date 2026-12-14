@@ -152,7 +152,7 @@ differential tests against the C library pass (see `PROGRESS.md`).
   operation sequences in lockstep in the C library (through FFI) and in the
   port. After each step they compare truth tables, `Cudd_DagSize`, variable
   orders and printed output strictly. The manager counters (keys, dead nodes,
-  slots, GC count, peak nodes) are compared strictly in the core, g1a, g2,
+  slots, GC count, peak nodes) are compared strictly in the core, g1a (BDD), g2,
   g4b and g6 suites. The other suites compare them strictly until C's
   address-hashed computed table makes a cache hit on one side a miss on the
   other; from then on only the live state (`Cudd_CheckZeroRef` or
