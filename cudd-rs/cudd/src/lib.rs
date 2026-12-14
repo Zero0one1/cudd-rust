@@ -135,6 +135,21 @@
 //!   own memory limit (`max_memory`, `set_max_memory`) works as in C.
 //! - **Threads.** A manager is single-threaded (in C as well). `obj::Cudd` and
 //!   its DDs are not `Send`; use one manager per thread.
+//! - **Panics (V-panic).** Where C returns an error code or `NULL`, the port
+//!   does too and does not panic (checked by the seeded fuzzers
+//!   `tests/fuzz_api.rs`, `tests/fuzz_obj.rs` and `tests/fuzz_files.rs`).
+//!   Where C has undefined behaviour (out-of-range indices, short arrays,
+//!   bad permutations, stale or foreign handles, re-entrant reordering, ...)
+//!   the C-style layer may panic, or overflow the stack for handles of freed
+//!   or foreign nodes. The object layer checks the arguments for which this
+//!   is cheap and returns `Err(CuddError::DifferentManager)` for DDs of
+//!   another manager and `Err(CuddError::InvalidArg)` for invalid arguments;
+//!   methods without a `Result` panic with a message starting with
+//!   `"Invalid argument:"`; see the panic contract in `src/obj/DESIGN_OBJ.md`.
+//!   The unique table (`ddResizeTable`), the dddmp loaders and
+//!   `Cudd_addHarwell` fail with `CUDD_MEMORY_OUT` or a load error when an
+//!   allocation sized by an argument or a file fails, as in C; malformed
+//!   dddmp files fail to load in both layers.
 //!
 //! # Status
 //!

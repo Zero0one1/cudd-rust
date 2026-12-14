@@ -73,12 +73,80 @@ timeout handler, or the termination handler. The Rust mapping:
   `logic_error` does in C++. The named methods (`and`, `or`, `xor`, `plus`, ...) are the
   fallible forms. Without limits (node, time or memory) the BDD operators fail only when
   memory runs out.
-- **Mixing managers** is a programming error. C++ calls the handler with
-  `"Operands come from different manager."`. Rust calls the handler and then panics.
-  Exception: `==` returns `false` for DDs of different managers, because `PartialEq`
-  must be total. (C++ throws.)
+- **Mixing managers**: C++ calls the handler with `"Operands come from different
+  manager."` and throws. Rust calls the handler; the methods that return a `Result`
+  then return `Err(CuddError::DifferentManager)`, the operators and the methods that
+  return a plain value (`leq`, `var_is_dependent`, `correlation`, `ite_constant`,
+  `eval_const`, `<=`, ...) panic with that message. `==` returns `false` for DDs of
+  different managers, because `PartialEq` must be total. (C++ throws.)
 - There is no "empty DD" (C++ `BDD()`): a Rust DD always has a node. The C++ errors
   `"empty DD."` cannot happen.
+
+### Panic contract (V-panic)
+
+C has no argument checks in most functions: misuse is undefined behaviour (an
+out-of-bounds read or write, a crash, an endless recursion). The object layer checks
+the arguments for which this is cheap, so that misuse gives an error instead:
+
+- **`Err(CuddError::InvalidArg)`**, after calling the handler with `"Invalid
+  argument."`, from methods that return a `Result`: substitution vectors shorter than
+  the number of variables or with entries that are not variables (`permute`,
+  `vector_compose`); permutations of the wrong length or with duplicates
+  (`shuffle_heap`, `zdd_shuffle_heap`); `y` shorter than `x` (`swap_variables`,
+  `xeqy`, `xgty`, `dxygtdxz`, `inequality`, `walsh`, `hamming`, `verify_sol`, ...);
+  variable indices or levels out of range (`decreasing`, `increasing`,
+  `estimate_cofactor`, `boolean_diff`, `*_new_var_at_level`, ZDD `subset1`,
+  `subset0`, `change`); constants or complemented nodes where C reads `x[i]->index`
+  (`swap_variables`, `adj_permute_x`, `pick_one_minterm`); vectors of ADDs that are
+  not variables (`add_xeqy`, `walsh`, `hamming`) and ADD `ite` conditions that are not
+  0-1 ADDs; counts whose C arithmetic overflows (`count_minterm`, `density`,
+  `ldbl_count_minterm`, `print`, `summary`, `apa_print_minterm*`; `apa_count_minterm`
+  returns `None`); `num_vars` below the support size (`subset_short_paths`,
+  `superset_short_paths`, `subset_compress`, `superset_compress`); `split_set` with
+  repeated variables, variables that do not cover the support, or a non-integral or
+  too large `m`; `solve_eqn` with `n` other than the size of the cube; `add_residue`
+  with `n < 0`, `m < 1` or a negative `top`; `and_abstract` and
+  `clipping_and_abstract` with a complemented cube; `clipping_and` and
+  `clipping_and_abstract` with `max_depth == i32::MIN`; 31-bit `disequality` with
+  `c >= i32::MAX - 1`; `compute_cube` with a short phase vector; ZDD `divide`,
+  `divide_f`, `weak_div` and `weak_div_f` by the empty ZDD; ZDD `product`, `weak_div`
+  and `weak_div_f` after a ZDD reordering (a C defect: `cuddZddGetCofactors3` reads
+  `permZ` of a level as if it were an index and corrupts the unique table);
+  `zdd_vars_from_bdd_vars` with more ZDD variables than `size * multiplicity` and no
+  BDD group tree.
+- **Malformed dddmp files** give `Err(DddmpError::Failed)` from the load methods (the
+  C-style loader rejects node and root ids that are not nodes of the file, missing or
+  short header arrays and ADD leaves under BDD nodes, and fails when an allocation
+  sized by the header fails, see PROGRESS.md, V-panic). Checked by
+  `tests/fuzz_files.rs`.
+- **Panics** with a message that starts with `"Invalid argument:"` from the methods
+  that cannot return a `Result` (C++ signature kept): `eval` and `min_hamming_dist`
+  with fewer entries than variables, `correlation_weights` with fewer
+  probabilities, `var_are_symmetric` with a negative index, `is_var_essential` with an
+  invalid index, `var_is_dependent` with a constant, ADD `ite_constant` and
+  `eval_const` with a non 0-1 ADD.
+- **Re-entrant calls** panic with the "already in use" message (see "Borrowing
+  the manager" under "Types"); a
+  panicking termination callback is resumed after the operation has released its
+  intermediate results. No reference is leaked by either (checked by
+  `tests/fuzz_obj.rs`).
+- **Still undefined, may panic or overflow the stack**: DDs built from stale handles
+  (`from_node`, `from_referenced` with a node that is no longer referenced),
+  `Bdd`/`Add`/`Zdd` wrappers around nodes of the wrong kind, and C-style calls made
+  through `manager()`. Requests for huge sizes (for example `bdd_var(2_000_000_000)`,
+  `add_residue` with a huge modulus) allocate accordingly: the unique table and the
+  dddmp and Harwell readers fail with `CUDD_MEMORY_OUT` / a load error when the
+  allocation fails, as C does, but other allocations abort the process. Reordering
+  (`reduce_heap`, `shuffle_heap`) after the time limit has expired works on a table
+  with dead nodes (a C defect: `cuddGarbageCollect` returns at once); debug builds
+  stop at the `DD_DEBUG` assertion of `cuddSwapInPlace`. ADD loads can leave wrong
+  dead counts when the file's variables are not variables of the manager (C bug kept
+  in `cudd::dddmp`, see `Cudd::add_load`).
+
+`tests/fuzz_obj.rs` (seeded, `catch_unwind`) checks this contract: every `Result`
+method returns `Ok` or the expected `Err` on hostile arguments, every panic has one of
+the messages above, and both managers are clean (`Cudd_CheckZeroRef`,
+`Cudd_DebugCheck`, `Cudd_CheckKeys`) at the end of every run.
 
 ## Comparisons
 
@@ -138,6 +206,10 @@ Default arguments become explicit parameters, plus a short form for the common c
   C++ reports "Unexpected error." when C returns a single piece (a trivial
   decomposition, legal in C). Rust returns that piece with the neutral element: one for
   the conjunctive, zero for the disjunctive decompositions.
+
+- `Cudd::Hamming(vector<ADD>, vector<ADD>)` passes ADD projection functions to
+  `Cudd_addHamming`, which treats them as BDDs; C crashes. Rust passes the BDD
+  variables of the same indices (other ADDs give `Err(InvalidArg)`).
 
 - `ZDD::operator<=` (`Cudd_zddDiffConst` discarded after a cache revival) can abort the
   next garbage collection in C. `Zdd::leq` and `<=` reference and release the result (see
