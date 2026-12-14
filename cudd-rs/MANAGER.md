@@ -465,6 +465,9 @@ rules, gates, hazards, conflict-avoidance).
   and was told to merge trans-v2. Integrator queue: panic → spec3 → stress (after its round 2) → audit (keep one run_hooks).
   Usage 41% (9%/h since 01:30; projecting about 77%). Added AUDIT2 (the same agent, G1/G3 algorithm files, wt/audit2) and AUDITZ (new, ZDD files, wt/auditz).
   Disk: 103G free. Freed about 18 GB of finished worktree targets (manager-clean-finished-targets-3.py) and 9120 spec3 scratch files, leaving 121G.
+- 02:10 **DEFECTS done** (240k): C_DEFECTS.md lists 121 deduplicated C defects (111 verified by standalone reproducers, 3 not reproduced, 7 source-only); run_all.sh gives
+  111 pass. By category: 36 wrong result, 23 crash, 21 memory safety, 14 doc, 9 UB, 7 accounting, 6 leak, 3 nondeterminism. Severity: 15 high, 39 medium, 67 low.
+  It corrected 5 earlier claims (e.g. the Inequality c±1 overflow is port-only; the real C defect is 1<<31). Queued after spec3.
 
 ## Lessons (verification)
 
