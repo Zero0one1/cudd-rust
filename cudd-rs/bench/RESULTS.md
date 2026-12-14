@@ -279,17 +279,19 @@ unchanged.*
 
 
 **Summary.** The safe-Rust port of CUDD (`#![forbid(unsafe_code)]`) is now
-**about 9% faster than C CUDD** in wall time. The geometric mean of the
-Rust/C time ratio over 28 workloads is **0.91**; before this work package it
-was 1.04. It uses **about 40% less peak memory**, because its nodes are
+**about 7% faster than C CUDD** in wall time: the geometric mean of the
+Rust/C time ratio over all 52 workloads is **0.93** (after pass 2, below).
+Over the 28 pass-1 workloads it was **0.91** after pass 1, and 1.04 before
+it. It uses **about 40% less peak memory**, because its nodes are
 20 bytes and its computed-table entries 16 bytes (C uses 32 for both).
 
 Rust still executes **about 1.3x as many instructions as C** (geomean
 1.31, before 1.59). These workloads are memory-bound, though, so the smaller
 data structures outweigh the extra instructions.
 
-Results agree with C on every workload. All the optimisations keep
-behaviour identical (see "Method").
+Results agree with C on every workload. The hard counters agree too, except
+on image:40:gc, where C itself varies between runs (marked `**`). All the
+optimisations keep the Rust side's behaviour identical (see "Method").
 
 ## How to run
 
@@ -391,7 +393,7 @@ GC, and a cache flush on every GC. The same mismatch was already there
 before this work package.
 
 The full tables, with nodes/s and cache hit rates, are printed by
-`cudd-bench suite`. Rust's nodes/s is 1.00x to 1.35x C's on every workload
+`cudd-bench suite` (not reproduced here). Rust's nodes/s is 1.00x to 1.35x C's on every workload
 except image:40 and addmm:9 (0.97x).
 
 ### Rust before vs Rust after, measured directly
@@ -435,8 +437,8 @@ is sifting only).
 | **geomean** | | | **0.84** |
 
 The Rust port is **16% faster** than before (geomean). The ADD and
-multiplier workloads gain the most (up to 34%), and queens:11 and sift:13
-the least (5%).
+multiplier workloads gain the most (up to 34%), and queens:11, random:32
+and sift:13 the least (5-6%).
 
 ## Instructions (callgrind), C vs Rust
 
@@ -531,7 +533,8 @@ those numbers include them.
     including the soft ones (cache look-ups, hits, reclaimed nodes, cache
     slots), plus the result checksum. This is stronger than the C vs Rust
     comparison: Rust is deterministic, so hash functions, table sizing,
-    cache and GC policy are all provably unchanged on these workloads.
+    cache and GC policy are unchanged on these workloads (bit-identical
+    fingerprints; a test over these runs, not a proof).
 - **Timing.** The minimum over repetitions, with sides alternated, because
   the machine is shared (load 10 to 23 on 20 cores).
 - **Profiling.** callgrind instruction counts, because `perf` is not
@@ -543,8 +546,8 @@ those numbers include them.
 
 **Summary.** Pass 2 added 24 workloads that pass 1 did not cover:
 reordering methods, dynamic reordering during construction, ZDDs and
-dddmp. Rust is faster than C on most of them already, with **about 40%
-less peak memory** everywhere. The weak spots were the small-table
+dddmp. Rust was already faster than C on about half of them, with **18% to
+46% less peak memory** (about 40% in the geometric mean). The weak spots were the small-table
 reordering methods (exact, annealing, genetic: 1.20 to 1.23x C). There
 the time goes almost entirely to `cuddSwapInPlace`.
 
@@ -586,9 +589,8 @@ Two workloads are excluded on purpose:
 - **Weak division by the empty family.** `Cudd_zddWeakDiv(f, 0)` makes C
   read `permZ[CUDD_MAXINDEX]` and crash. The port panics at the same
   point. `zcover` never divides by zero.
-- **nanotrav circuits.** nanotrav is on its own branch
-  (`trans-v2-nanotrav`), not on `trans-v2`, so the bench cannot drive it
-  without a merge.
+- **nanotrav circuits.** Not included: nanotrav was still on its own
+  branch (`trans-v2-nanotrav`) when pass 2 ran. It is on `trans-v2` now.
 
 ## Wall time and memory (C vs Rust)
 
