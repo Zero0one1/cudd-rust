@@ -237,6 +237,7 @@ impl DdManager {
             Some(v)
         };
         let (Some(mut colptr), Some(mut rowind)) = (alloc(ncol.saturating_add(1)), alloc(nnzero)) else {
+            super::api::mm_alloc_failed((ncol.max(nnzero).max(0) as usize).saturating_mul(4));
             self.error_code = CuddErrorType::MemoryOut;
             return 0;
         };

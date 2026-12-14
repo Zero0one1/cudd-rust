@@ -52,6 +52,7 @@ pub fn dddmp_str_array_dup(array: &[Option<String>], n: i32) -> Vec<Option<Strin
 pub(crate) fn dddmp_str_array_read(fp: &mut DddmpFile, n: i32) -> Option<Vec<String>> {
     let mut array = Vec::new();
     if array.try_reserve_exact(n.max(0) as usize).is_err() {
+        crate::cudd::api::mm_alloc_failed((n as usize).saturating_mul(8));
         eprintln!("DddmpStrArrayRead: Error allocating memory");
         return None;
     }
@@ -102,6 +103,7 @@ pub fn dddmp_int_array_dup(array: &[i32], n: i32) -> Vec<i32> {
 pub(crate) fn dddmp_int_array_read(fp: &mut DddmpFile, n: i32) -> Option<Vec<i32>> {
     let mut array = Vec::new();
     if array.try_reserve_exact(n.max(0) as usize).is_err() {
+        crate::cudd::api::mm_alloc_failed((n as usize).saturating_mul(4));
         eprintln!("DddmpIntArrayRead: Error allocating memory");
         return None;
     }

@@ -1865,6 +1865,14 @@ pub(crate) fn mm_out_of_memory_handler() -> DdOomfp {
     *MM_OUT_OF_MEMORY.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// What `MMalloc` does when an allocation of `size` bytes fails: calls the
+/// current `MMoutOfMemory` handler (the default one prints a message and
+/// exits with status 1, as in C). The caller then fails as C does when
+/// `ALLOC` returns `NULL` (a handler such as `Cudd_OutOfMemSilent` returns).
+pub(crate) fn mm_alloc_failed(size: usize) {
+    (mm_out_of_memory_handler())(size);
+}
+
 /// Port of `Cudd_InstallOutOfMemoryHandler`: installs a handler for failed
 /// memory allocations and returns the previous one.
 ///

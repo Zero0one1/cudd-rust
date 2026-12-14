@@ -1681,6 +1681,7 @@ impl DdManager {
             ** allocation fails. Reserve them all before changing anything:
             ** an infallible allocation would abort the process. */
             if !self.reserve_tables(newsize as usize) {
+                super::api::mm_alloc_failed((newsize as usize).saturating_mul(std::mem::size_of::<DdSubtable>()));
                 self.error_code = CuddErrorType::MemoryOut;
                 return false;
             }

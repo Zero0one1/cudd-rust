@@ -877,9 +877,12 @@ fn header_error(hdr: &DddmpHdr) -> Option<&'static str> {
 }
 
 /// `DDDMP_ALLOC` of `n` copies of `x`: `None` if the allocation fails.
-fn try_alloc<T: Clone>(n: usize, x: T) -> Option<Vec<T>> {
+pub(crate) fn try_alloc<T: Clone>(n: usize, x: T) -> Option<Vec<T>> {
     let mut v = Vec::new();
-    v.try_reserve_exact(n).ok()?;
+    if v.try_reserve_exact(n).is_err() {
+        crate::cudd::api::mm_alloc_failed(n.saturating_mul(std::mem::size_of::<T>()));
+        return None;
+    }
     v.resize(n, x);
     Some(v)
 }
