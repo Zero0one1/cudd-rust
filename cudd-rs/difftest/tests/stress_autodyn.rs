@@ -624,24 +624,23 @@ fn minus_of_zero<D: Dd>() -> Repro {
 /// wrap). DebugCheck then reports "wrong number of dead nodes" and the next
 /// garbage collection aborts C in `ddReportRefMess`. Seen in the G1a ADD
 /// runner (Window3Conv, seed 550593949, salt 4242, where C also returned
-/// wrong values) and the G3 runner (salt 77). The port does the same
-/// (add_apply.rs `add_minus`; a debug build panics on the subtraction
-/// overflow in `cudd_reclaim`, refs.rs); both sides are compared here.
+/// wrong values) and the G3 runner (salt 77).
+///
+/// The port no longer reproduces it: the G3 core-fix (`93c7030`, PROGRESS.md
+/// G3-add) makes a failed negation after a reordering a failure of the
+/// operator, so the retry starts clean. This test pins both: C corrupted,
+/// the port with the correct result and consistent counters.
 #[test]
 fn c_bug_add_minus_negate_reordering() {
     let c = minus_of_zero::<CDd>();
-    if cfg!(debug_assertions) {
-        // The dead counter underflow is an overflow panic in a debug build.
-        let p = std::panic::catch_unwind(minus_of_zero::<RDd>);
-        assert!(p.is_err(), "debug build: expected the overflow panic in cudd_reclaim");
-        return;
-    }
     let r = minus_of_zero::<RDd>();
-    assert_eq!(c, r);
-    eprintln!("{:?}", r);
+    eprintln!("C    {:?}\nRust {:?}", c, r);
+    assert!(c.result && c.reorderings == 1, "{:?}", c);
+    assert_eq!(c.debug.0, 1, "{:?}", c);
+    assert!(c.debug.1.contains("wrong number of dead nodes"), "{:?}", c);
     assert!(r.result && r.values_ok && r.reorderings == 1, "{:?}", r);
-    assert_eq!(r.debug.0, 1, "{:?}", r);
-    assert!(r.debug.1.contains("wrong number of dead nodes"), "{:?}", r);
+    assert_eq!((r.debug.0, r.zero_ref, r.unreachable), (0, 0, 0), "{:?}", r);
+    assert_eq!(r.keys, c.keys, "same live nodes after the retry");
 }
 
 fn permute_with_new_var<D: Dd>() -> Repro {

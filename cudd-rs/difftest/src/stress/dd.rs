@@ -351,6 +351,10 @@ impl Dd for CDd {
                 garbage_collections: cffi::Cudd_ReadGarbageCollections(dd),
                 peak_node_count: cffi::Cudd_ReadPeakNodeCount(dd) as i64,
                 perm: (0..size).map(|i| cffi::Cudd_ReadPerm(dd, i)).collect(),
+                memory_in_use_wo_cache: crate::memory_wo_cache(
+                    cffi::Cudd_ReadMemoryInUse(dd),
+                    crate::ffi::Cudd_ReadCacheSlots(dd),
+                ),
             }
         }
     }
@@ -681,6 +685,7 @@ impl Dd for RDd {
             garbage_collections: dd.read_garbage_collections(),
             peak_node_count: dd.read_peak_node_count(),
             perm: (0..size).map(|i| dd.read_perm(i)).collect(),
+            memory_in_use_wo_cache: crate::memory_wo_cache(dd.read_memory_in_use(), dd.read_cache_slots()),
         }
     }
     fn node_count(&mut self) -> i64 {
