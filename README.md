@@ -2,7 +2,7 @@
 
 An earlier attempt from 2025 was abandoned; see the [2025 attempt](../../tree/attempt-2025) (branch `attempt-2025`).
 
-**cudd-rs** is a function-by-function port of [CUDD 3.0](src_c/), the Colorado University Decision Diagram package
+**cudd-rs** is a function-by-function port of [CUDD 3.0](https://github.com/cuddorg/cudd), the Colorado University Decision Diagram package
 (BDDs, ADDs, ZDDs, dynamic variable reordering, the C++ wrapper, dddmp storage and nanotrav), to **safe Rust**. It runs
 the same algorithms as C, so it builds the same graphs: the same node counts, the same variable orders after reordering
 and the same printed output. A separate C-ABI library lets existing `cudd.h` programs link against it.
