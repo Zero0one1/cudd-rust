@@ -7,6 +7,13 @@
 //! (`Cudd_DebugCheck`, `Cudd_CheckKeys`) and usable: lifting the limit and
 //! running the workload again gives the unlimited result.
 //!
+//! Exception: once C's and the port's computed-table statistics differ
+//! (C hashes pointers, the port pseudo-addresses; see
+//! `regimes::cache_divergence`), the operation where a limit or a
+//! termination poll strikes may differ too. Such runs are reported and must
+//! still pass every per-side oracle; a difference with equal cache
+//! statistics up to it fails the test.
+//!
 //! Seeds: `CUDD_DIFFTEST_SALT`; sizes/repetitions: `CUDD_STRESS_SCALE`.
 
 use difftest::stress::cfg::{with_cfg, StressCfg};
@@ -35,12 +42,13 @@ fn workloads() -> Vec<String> {
 fn both(spec: &LimitSpec, reference: Option<&Vec<String>>) -> bool {
     let c = limit_run::<CDd>(spec);
     let r = limit_run::<RDd>(spec);
-    if let Err(e) = compare_outcomes(&c, &r) {
-        panic!("{:?} (salt {}): {}", spec, salt(), e);
-    }
+    let diverged = compare_outcomes_or_cache(&c, &r).unwrap_or_else(|e| panic!("{:?} (salt {}): {}", spec, salt(), e));
     let dc = check_outcome(&c, reference, is_linear(spec.autodyn.map(|a| a.0))).unwrap_or_else(|e| panic!("C {:?}: {}", spec, e));
     let dr = check_outcome(&r, reference, is_linear(spec.autodyn.map(|a| a.0))).unwrap_or_else(|e| panic!("Rust {:?}: {}", spec, e));
-    assert_eq!(dc, dr);
+    match diverged {
+        None => assert_eq!(dc, dr),
+        Some(d) => eprintln!("{:?} (salt {}): computed tables diverged after operation {}; oracles only", spec, salt(), d + 1),
+    }
     r.fail.is_some()
 }
 
@@ -51,6 +59,7 @@ fn sweep(limits: &[Limit], wls: Vec<String>) -> (usize, usize, std::collections:
     let mut runs = 0;
     let mut fails = 0;
     let mut codes = std::collections::BTreeMap::new();
+    let mut tolerated = 0;
     for w in wls {
         let reference = reference_summary::<RDd>(&w);
         assert_eq!(reference, reference_summary::<CDd>(&w), "{}: unlimited summaries differ", w);
@@ -59,12 +68,17 @@ fn sweep(limits: &[Limit], wls: Vec<String>) -> (usize, usize, std::collections:
             runs += 1;
             let c = limit_run::<CDd>(&spec);
             let r = limit_run::<RDd>(&spec);
-            if let Err(e) = compare_outcomes(&c, &r) {
-                panic!("{:?} (salt {}): {}", spec, salt(), e);
-            }
+            let diverged =
+                compare_outcomes_or_cache(&c, &r).unwrap_or_else(|e| panic!("{:?} (salt {}): {}", spec, salt(), e));
             let dc = check_outcome(&c, Some(&reference), false).unwrap_or_else(|e| panic!("C {:?}: {}", spec, e));
             let dr = check_outcome(&r, Some(&reference), false).unwrap_or_else(|e| panic!("Rust {:?}: {}", spec, e));
-            assert_eq!(dc, dr);
+            match diverged {
+                None => assert_eq!(dc, dr),
+                Some(d) => {
+                    eprintln!("{:?} (salt {}): computed tables diverged after operation {}; oracles only", spec, salt(), d + 1);
+                    tolerated += 1;
+                }
+            }
             drift += dr as usize;
             if let Some(f) = &r.fail {
                 fails += 1;
@@ -72,6 +86,9 @@ fn sweep(limits: &[Limit], wls: Vec<String>) -> (usize, usize, std::collections:
             }
         }
     }
+    // Collisions are rare with the default cache size: a burst of tolerated
+    // runs would hide real divergences.
+    assert!(tolerated * 10 <= runs, "{} of {} runs tolerated after a cache divergence (salt {})", tolerated, runs, salt());
     (runs, fails, codes, drift)
 }
 

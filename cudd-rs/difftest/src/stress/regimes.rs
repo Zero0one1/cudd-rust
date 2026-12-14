@@ -76,6 +76,9 @@ pub struct Outcome {
     pub final_unreachable: i64,
     pub node_count: i64,
     pub trace: Vec<String>,
+    /// Computed-table look-ups and hits after every traced operation; not
+    /// compared by [`compare_outcomes`] (see [`cache_divergence`]).
+    pub cache: Vec<(f64, f64)>,
 }
 
 const BIG_MEMORY: usize = 1 << 30;
@@ -144,6 +147,7 @@ pub fn limit_run<D: Dd>(spec: &LimitSpec) -> Outcome {
         final_unreachable,
         node_count,
         trace: vm.trace.take().unwrap_or_default(),
+        cache: std::mem::take(&mut vm.cache_trace),
     }
 }
 
@@ -200,6 +204,46 @@ pub fn check_outcome(o: &Outcome, reference: Option<&Vec<String>>, linear: bool)
     }
 }
 
+/// The first traced operation after which C's and the port's computed-table
+/// statistics differ, if that is no later than the first difference of the
+/// traces (or of the outcomes, when the traces agree).
+///
+/// C hashes node pointers (and operator function pointers) into its computed
+/// table, the port hashes pseudo-addresses: an entry one side overwrites
+/// in a collision can still be a hit on the other. From then on, the number
+/// of cache misses differs, and with it every check keyed to it:
+/// `checkWhetherToGiveUp` polls the termination callback and the clock only
+/// when `cacheMisses & CUDD_CHECK_MASK == 0` (cuddInt.h:1037), and
+/// `cuddUniqueInter` when `cacheMisses & 0x1ffff == 0` (cuddTable.c:1138);
+/// a recomputation also re-creates nodes (keys, dead, GC timing). Seen at
+/// `CUDD_DIFFTEST_SALT=86002`: `mixed:10:250:49841` with a termination
+/// callback, C's `Cudd_addExistAbstract` insertion at operation 74 overwrote
+/// an entry, the port found an `Cudd_addMaximum` result at operation 116 that
+/// C had lost, and C's 2048-miss poll came one look-up earlier (inside
+/// `Cudd_IndicesToCube`, operation 221, instead of 222). C itself is
+/// reproducible (same binary, any heap/ASLR placement: only differences of
+/// addresses enter the collisions), so this is not clock-dependent, but it is
+/// a property of C's memory layout, not of the algorithm.
+pub fn cache_divergence(c: &Outcome, r: &Outcome) -> Option<usize> {
+    let d = c.cache.iter().zip(&r.cache).position(|(x, y)| x != y)?;
+    let t = first_trace_diff(&c.trace, &r.trace).map_or(usize::MAX, |(i, _, _)| i);
+    (d <= t).then_some(d)
+}
+
+/// [`compare_outcomes`], tolerating a difference that follows a divergence
+/// of the computed tables ([`cache_divergence`]); the caller still applies
+/// the per-side oracles ([`check_outcome`]). Returns `Ok(Some(op))` for a
+/// tolerated difference.
+pub fn compare_outcomes_or_cache(c: &Outcome, r: &Outcome) -> Result<Option<usize>, String> {
+    match compare_outcomes(c, r) {
+        Ok(()) => Ok(None),
+        Err(e) => match cache_divergence(c, r) {
+            Some(d) => Ok(Some(d)),
+            None => Err(e),
+        },
+    }
+}
+
 /// First difference between two traces, for messages.
 pub fn first_trace_diff(a: &[String], b: &[String]) -> Option<(usize, String, String)> {
     let n = a.len().max(b.len());
@@ -213,7 +257,8 @@ pub fn first_trace_diff(a: &[String], b: &[String]) -> Option<(usize, String, St
 /// Compares the outcomes of C and Rust; on a difference, names the first
 /// differing trace line.
 pub fn compare_outcomes(c: &Outcome, r: &Outcome) -> Result<(), String> {
-    if c == r {
+    let no_cache = |o: &Outcome| Outcome { cache: Vec::new(), ..o.clone() };
+    if no_cache(c) == no_cache(r) {
         return Ok(());
     }
     if let Some((i, x, y)) = first_trace_diff(&c.trace, &r.trace) {

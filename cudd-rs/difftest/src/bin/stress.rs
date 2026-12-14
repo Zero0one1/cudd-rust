@@ -1,6 +1,10 @@
 //! V-stress driver (triage and large problems).
 //!
 //! ```text
+//! stress terminate-trace <workload> <k> [from] [spacers]
+//!     both sides of one Terminate(k) limit run (as in tests/stress_limits.rs):
+//!     operation traces (with cache look-ups/hits) from `from` on, then C again
+//!     after [spacers] other live managers (C-vs-C)
 //! stress lockstep <seed> <steps> <max_live> [verbose]
 //!     core runner under a node limit, DebugCheck every step
 //! stress runner <core|g1a|g1b|g5|g3|g1a-add> <method> <seed> <steps> <next> <storm|0> [verbose] [check_every]
@@ -96,6 +100,33 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
     match arg(1).as_str() {
+        "terminate-trace" => {
+            // Both sides of one termination-callback limit run; prints the
+            // operation traces with the cache statistics from `from` on.
+            use difftest::stress::dd::{CDd, RDd};
+            use difftest::stress::regimes::{limit_run, Limit, LimitSpec};
+            let k: u64 = arg(3).parse().unwrap();
+            let from: usize = arg(4).parse().unwrap_or(0);
+            let spec = LimitSpec::new(&arg(2), Limit::Terminate(k));
+            let c = limit_run::<CDd>(&spec);
+            let r = limit_run::<RDd>(&spec);
+            for i in from..c.trace.len().max(r.trace.len()) {
+                println!("C {:?} {:?}\nR {:?} {:?}", c.trace.get(i), c.cache.get(i), r.trace.get(i), r.cache.get(i));
+            }
+            println!("computed tables diverged: {:?}", difftest::stress::regimes::cache_divergence(&c, &r));
+            println!("fail C {:?} R {:?}", c.fail, r.fail);
+            // C again with a live manager in between (other node addresses).
+            let spacers: Vec<CDd> = (0..arg(5).parse::<usize>().unwrap_or(1))
+                .map(|i| <CDd as difftest::stress::dd::Dd>::init(3 + i as u32, 256, 1 << 12, 1 << 26))
+                .collect();
+            let c2 = limit_run::<CDd>(&spec);
+            drop(spacers);
+            let first = c.trace.iter().zip(&c2.trace).position(|(a, b)| a != b);
+            println!("C vs C: fail {:?} / {:?}, first trace difference at {:?}", c.fail, c2.fail, first);
+            if let Some(i) = first {
+                println!("  C1 {}\n  C2 {}", c.trace[i], c2.trace[i]);
+            }
+        }
         "lockstep" => {
             let seed: u64 = arg(2).parse().unwrap();
             let steps: usize = arg(3).parse().unwrap();

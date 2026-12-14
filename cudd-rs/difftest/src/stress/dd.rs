@@ -110,6 +110,10 @@ pub trait Dd: Sized {
     fn set_next_reordering(&mut self, next: u32);
     /// Variable order (`perm` of every variable) and `Cudd_ReadNextReordering`.
     fn order_state(&mut self) -> (Vec<i32>, u32);
+    /// `Cudd_ReadCacheLookUps`, `Cudd_ReadCacheHits`. C's hits depend on
+    /// where its nodes are in memory (the computed table hashes pointers),
+    /// the port's on its pseudo-addresses: the two may differ.
+    fn cache_stats(&mut self) -> (f64, f64);
     fn reduce_heap(&mut self, m: CuddReorderingType) -> i32;
 
     fn check_zero_ref(&mut self) -> i32;
@@ -429,6 +433,10 @@ impl Dd for CDd {
             let perm = (0..cffi::Cudd_ReadSize(self.dd)).map(|i| cffi::Cudd_ReadPerm(self.dd, i)).collect();
             (perm, cffi::Cudd_ReadNextReordering(self.dd))
         }
+    }
+    fn cache_stats(&mut self) -> (f64, f64) {
+        // SAFETY: read-only accessors on a live manager.
+        unsafe { (crate::ffi::Cudd_ReadCacheLookUps(self.dd), crate::ffi::Cudd_ReadCacheHits(self.dd)) }
     }
     fn reduce_heap(&mut self, m: CuddReorderingType) -> i32 {
         unsafe { cffi::Cudd_ReduceHeap(self.dd, m as c_int, 0) }
@@ -759,6 +767,9 @@ impl Dd for RDd {
     fn order_state(&mut self) -> (Vec<i32>, u32) {
         let perm = (0..self.dd.read_size()).map(|i| self.dd.read_perm(i)).collect();
         (perm, self.dd.read_next_reordering())
+    }
+    fn cache_stats(&mut self) -> (f64, f64) {
+        (self.dd.read_cache_look_ups(), self.dd.read_cache_hits())
     }
     fn reduce_heap(&mut self, m: CuddReorderingType) -> i32 {
         self.dd.reduce_heap(m, 0)
