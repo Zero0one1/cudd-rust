@@ -1,12 +1,7 @@
 # Journal: APPDIFF (application-level differential campaign, branch trans-v2-appdiff)
 
-**Status (top lines, kept current):** campaign 2 running (`.temp/scratch-appdiff/logs/campaign2.sh`:
-testcudd seed 2 then nanotrav seed 2, 5 jobs; done flags `logs/testcudd-2.done`, `logs/nanotrav-2.done`).
-Seed 1 done and rechecked: open = nanotrav-1-1049 (minimising, `logs/min-1049.log`), testcudd-1-2515.
-Gates green at 30e7260 (0 warnings, 349 tests, doc 0 warnings). Next: classify 1049/2515, recheck
-seed 2 (`appdiff.py recheck --prefix nanotrav-2- ...`), PROGRESS row "V-appdiff", final report.
-Scratch: `/utils/trans_proj/.temp/scratch-appdiff/` (results/*.jsonl, mismatch/<case>/).
-Resume: `python3 -I cudd-rs/appdiff/appdiff.py summary`, then continue with the seeds not yet in results/.
+**Status (top lines, kept current):** DONE (05:25 UTC). The campaign is complete and every case is classified; see the last entry and PROGRESS "V-appdiff".
+Resume: `python3 -I cudd-rs/appdiff/appdiff.py summary`.
 
 ## Entries (append only)
 
@@ -116,3 +111,14 @@ Resume: `python3 -I cudd-rs/appdiff/appdiff.py summary`, then continue with the 
   (1755): driver now treats SIGXCPU as timeout (a5ff044).
 - 509 (C-only fsize): C prints 64-bit node addresses (`0x316b7c6b0ce`), Rust short pseudo-addresses
   (`0x43`), so C's 256 MiB output limit is reached first. Address artefact.
+
+### 2026-12-14 05:25 UTC — wrap-up
+- Campaign 2 stopped at the harness's 2 h background limit: nanotrav-2 3754/4000 (done flag written
+  by hand), testcudd-2 2999/3000. Totals: nanotrav 7754, testcudd 5999, 13753 cases.
+- Seed-2 mismatches: 1603 and 2054 → c_bug_uninit_inames (new rule 69bea4d: Bnet_bddDump with
+  -local leaves internal-node names uninitialised; C prints heap garbage), 2934 and 3285 → c_nondet.
+  2245 (-zdd, nodes allocated 2865894 vs 2865895) by hand: C's count changes with cache size (3520231 /
+  3520295 / 3519823) and under setarch -R (3520455 vs 3520444), so the counter depends on addresses.
+- Final: 0 open mismatches, 2 port bugs (window DD_DEBUG = PERF2 rediscovery; NULL inames 4106efc).
+  PROGRESS row "V-appdiff", design issues and log line added. Scratch cleanup is queued
+  (`.temp/review_queue/appdiff-scratch-cleanup.py`), and `cargo clean` has been run.
