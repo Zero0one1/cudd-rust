@@ -7,4 +7,6 @@ TOOLS="${VERUS_TOOLS:-/utils/trans_proj/.temp/tools}"
 export RUSTUP_HOME="${RUSTUP_HOME_VERUS:-$TOOLS/rustup}"
 VERUS="${VERUS:-$TOOLS/verus-dl/verus-x86-linux/verus}"
 ulimit -v 6291456  # 6 GiB
-exec "$VERUS" --crate-type=lib --triggers-mode silent "$HERE/src/lib.rs" "$@"
+# 4 threads: with more, thread stacks under the 6 GiB cap make by(compute)
+# fail to spawn threads (EAGAIN panics in the interpreter).
+exec "$VERUS" --crate-type=lib --triggers-mode silent --num-threads 4 "$HERE/src/lib.rs" "$@"
