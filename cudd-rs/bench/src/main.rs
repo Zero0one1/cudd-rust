@@ -7,6 +7,9 @@
 //!                                         in a fresh child process; prints a table
 //!                                         (filter words: substrings, `pass1`, `pass2`)
 //! cudd-bench list [filter...]             workload names
+//! cudd-bench run obj <workload>           one run of the `cudd::obj` (RAII) version
+//! cudd-bench objsuite [reps]              C vs Rust (C-style) vs Rust (obj) on the
+//!                                         workloads that have an obj version
 //! ```
 //!
 //! Workloads are named `kind:param[:gc]`, e.g. `queens:9`, `mult-good:11`,
@@ -15,6 +18,7 @@
 
 mod ffi;
 mod mgr;
+mod objw;
 mod workloads;
 
 use mgr::{CMgr, Mgr, RMgr};
@@ -113,9 +117,13 @@ fn peak_rss_kib() -> u64 {
 
 fn run_one<M: Mgr>(name: &str) {
     let (sum, st, secs) = workloads::dispatch::<M>(name);
+    print_run(M::NAME, name, &sum, &st, secs);
+}
+
+fn print_run(side: &str, name: &str, sum: &str, st: &mgr::Stats, secs: f64) {
     println!(
         "side={} workload={} time={:.6} rss={} allocated={} reclaimed={} lookups={} hits={} cacheslots={} | {} | {}",
-        M::NAME,
+        side,
         name,
         secs,
         peak_rss_kib(),
@@ -180,11 +188,18 @@ fn best(v: &[f64]) -> f64 {
     v.iter().copied().fold(f64::INFINITY, f64::min)
 }
 
+/// Median of the repetitions (the spread column: median / min).
+fn median(v: &[f64]) -> f64 {
+    let mut s = v.to_vec();
+    s.sort_by(f64::total_cmp);
+    s[s.len() / 2]
+}
+
 fn suite(reps: usize, filter: &[String]) {
     println!(
-        "| workload | C time (s) | Rust time (s) | Rust/C | C RSS (MiB) | Rust RSS (MiB) | nodes alloc | C Mnodes/s | Rust Mnodes/s | cache hit C / Rust | match |"
+        "| workload | C time (s) | Rust time (s) | Rust/C | C RSS (MiB) | Rust RSS (MiB) | nodes alloc | C Mnodes/s | Rust Mnodes/s | cache hit C / Rust | match | median/min C / Rust |"
     );
-    println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|");
+    println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|---:|");
     let mut ratios = Vec::new();
     let mut all_ok = true;
     let mut all_counters = true;
@@ -214,7 +229,7 @@ fn suite(reps: usize, filter: &[String]) {
         let ratio = tr / tc;
         ratios.push(ratio);
         println!(
-            "| {} | {:.3} | {:.3} | {:.2} | {:.1} | {:.1} | {:.0} | {:.2} | {:.2} | {:.1}% / {:.1}% | {} |",
+            "| {} | {:.3} | {:.3} | {:.2} | {:.1} | {:.1} | {:.0} | {:.2} | {:.2} | {:.1}% / {:.1}% | {} | {:.2} / {:.2} |",
             name,
             tc,
             tr,
@@ -230,7 +245,9 @@ fn suite(reps: usize, filter: &[String]) {
                 (true, true) => "yes",
                 (true, false) => "results (counters differ)",
                 _ => "NO",
-            }
+            },
+            median(&ct) / tc,
+            median(&rt) / tr
         );
     }
     if !ratios.is_empty() {
@@ -239,6 +256,62 @@ fn suite(reps: usize, filter: &[String]) {
     }
     println!("all results match: {}", if all_ok { "yes" } else { "NO" });
     println!("all hard counters match: {}", if all_counters { "yes" } else { "no" });
+}
+
+/// C vs Rust (C-style API) vs Rust (`cudd::obj`), min of `reps` runs per
+/// side, the three sides alternated. The obj side must give the same results
+/// as C; its counters may differ (reference timing).
+fn objsuite(reps: usize) {
+    println!(
+        "| workload | C (s) | Rust C-style (s) | Rust obj (s) | C-style/C | obj/C | obj/C-style | obj spread | C RSS | C-style RSS | obj RSS (MiB) | results match |"
+    );
+    println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|");
+    let mut g = [Vec::new(), Vec::new(), Vec::new()];
+    for name in objw::OBJ_SUITE {
+        let mut t = [Vec::new(), Vec::new(), Vec::new()];
+        let mut last = [RunResult::default(), RunResult::default(), RunResult::default()];
+        for _ in 0..reps {
+            for (k, side) in ["c", "rust", "obj"].iter().enumerate() {
+                last[k] = spawn_run(side, name);
+                t[k].push(last[k].time);
+            }
+        }
+        let b = [best(&t[0]), best(&t[1]), best(&t[2])];
+        let ok = last[0].result == last[1].result && last[0].result == last[2].result;
+        if !ok {
+            eprintln!(
+                "MISMATCH {}\n  C    {}\n  Rust {}\n  obj  {}",
+                name, last[0].result, last[1].result, last[2].result
+            );
+        }
+        let worst = t[2].iter().copied().fold(0.0, f64::max);
+        g[0].push(b[1] / b[0]);
+        g[1].push(b[2] / b[0]);
+        g[2].push(b[2] / b[1]);
+        println!(
+            "| {} | {:.4} | {:.4} | {:.4} | {:.2} | {:.2} | {:.2} | +{:.0}% | {:.1} | {:.1} | {:.1} | {} |",
+            name,
+            b[0],
+            b[1],
+            b[2],
+            b[1] / b[0],
+            b[2] / b[0],
+            b[2] / b[1],
+            100.0 * (worst / b[2] - 1.0),
+            last[0].rss as f64 / 1024.0,
+            last[1].rss as f64 / 1024.0,
+            last[2].rss as f64 / 1024.0,
+            if ok { "yes" } else { "NO" }
+        );
+    }
+    let geo = |v: &[f64]| (v.iter().map(|x| x.ln()).sum::<f64>() / v.len().max(1) as f64).exp();
+    println!(
+        "\ngeomean: C-style/C {:.2}, obj/C {:.2}, obj/C-style {:.2} over {} workloads",
+        geo(&g[0]),
+        geo(&g[1]),
+        geo(&g[2]),
+        g[0].len()
+    );
 }
 
 fn main() {
@@ -250,12 +323,20 @@ fn main() {
             match side.as_str() {
                 "c" => run_one::<CMgr>(name),
                 "rust" => run_one::<RMgr>(name),
-                _ => panic!("side must be c or rust"),
+                "obj" => {
+                    let (sum, st, secs) = objw::dispatch(name);
+                    print_run("obj", name, &sum, &st, secs);
+                }
+                _ => panic!("side must be c, rust or obj"),
             }
         }
         Some("suite") => {
             let reps = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(3);
             suite(reps, &args[3.min(args.len())..]);
+        }
+        Some("objsuite") => {
+            let reps = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(5);
+            objsuite(reps);
         }
         Some("list") => {
             for s in all_workloads(&args[2.min(args.len())..]) {
