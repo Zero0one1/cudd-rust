@@ -79,12 +79,14 @@ mod add;
 mod bdd;
 mod dddmp_io; // Rust convenience: dddmp store/load of obj DDs
 mod extra; // Rust conveniences beyond cuddObj (DESIGN_OBJ.md)
+mod iter; // Rust conveniences: Bdd::cubes, Zdd::sets
 mod manager;
 mod ops;
 mod zdd;
 
 pub use add::Add;
 pub use bdd::Bdd;
+pub use iter::{BddCubes, ZddSets};
 pub use dddmp_io::{DddmpError, DddmpMode, LoadOptions, StoreOptions, VarMatch};
 pub use zdd::Zdd;
 

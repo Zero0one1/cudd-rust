@@ -184,3 +184,137 @@ fn mixed_managers_operators_still_panic() {
     let m2 = Cudd::new();
     let _ = m1.bdd_var(0).unwrap() | m2.bdd_var(0).unwrap();
 }
+
+// ---------------------------------------------------------------------------
+// Iterators: Bdd::cubes and Zdd::sets.
+// ---------------------------------------------------------------------------
+
+/// The BDD of one cube, built after the iteration.
+fn cube_bdd(mgr: &Cudd, cube: &[Option<bool>]) -> Bdd {
+    let mut c = mgr.bdd_one();
+    for (i, l) in cube.iter().enumerate() {
+        if let Some(pos) = l {
+            let v = mgr.bdd_var(i as i32).unwrap();
+            c &= if *pos { v } else { !v };
+        }
+    }
+    c
+}
+
+#[test]
+fn cubes_partition_the_function() {
+    let mgr = Cudd::new();
+    let x = bdd_vars(&mgr, 8);
+    // A few functions, including the constants.
+    let fs = vec![
+        mgr.bdd_zero(),
+        mgr.bdd_one(),
+        x[3].clone(),
+        !&x[0],
+        (&x[0] & &x[5]) | (&x[2] ^ &x[7]) | (!&x[1] & &x[4]),
+        x.iter().fold(mgr.bdd_zero(), |a, v| a ^ v),
+    ];
+    for f in &fs {
+        let cubes: Vec<Vec<Option<bool>>> = f.cubes().collect();
+        assert!(cubes.iter().all(|c| c.len() == 8));
+        let mut union = mgr.bdd_zero();
+        let mut minterms = 0f64;
+        for c in &cubes {
+            let cb = cube_bdd(&mgr, c);
+            assert!((&union & &cb).is_zero(), "cubes overlap");
+            union |= &cb;
+            minterms += cb.count_minterm(8).unwrap();
+        }
+        assert!(union == *f);
+        assert_eq!(minterms, f.count_minterm(8).unwrap());
+    }
+    healthy(&mgr);
+}
+
+#[test]
+fn sets_enumerate_the_family() {
+    let mgr = Cudd::with_vars(0, 6);
+    let base = mgr.zdd_empty_set_family();
+    // All 2-subsets of 0..6, plus {} and {0, 2, 4}.
+    let mut fam = base.clone();
+    for i in 0..6 {
+        for j in i + 1..6 {
+            fam |= base.change(i).unwrap().change(j).unwrap();
+        }
+    }
+    fam |= base.change(0).unwrap().change(2).unwrap().change(4).unwrap();
+    let mut sets: Vec<Vec<u32>> = fam.sets().collect();
+    assert_eq!(sets.len() as u64, fam.count_u64().unwrap());
+    sets.sort();
+    sets.dedup();
+    assert_eq!(sets.len(), 17);
+    assert!(sets.contains(&vec![]) && sets.contains(&vec![0, 2, 4]) && sets.contains(&vec![3, 5]));
+    // Rebuild the family from the items.
+    let mut rebuilt = mgr.zdd_zero();
+    for s in &sets {
+        let mut z = base.clone();
+        for &e in s {
+            z = z.change(e as i32).unwrap();
+        }
+        rebuilt |= z;
+    }
+    assert!(rebuilt == fam);
+    assert_eq!(mgr.zdd_zero().sets().count(), 0);
+    assert_eq!(base.sets().collect::<Vec<_>>(), vec![Vec::<u32>::new()]);
+    mgr.debug_check().unwrap();
+    mgr.check_keys().unwrap();
+}
+
+#[test]
+fn iterators_are_safe_under_drop_and_misuse() {
+    let mgr = Cudd::new();
+    mgr.autodyn_enable(cudd::CUDD_REORDER_SIFT);
+    let x = bdd_vars(&mgr, 12);
+    let f = (0..6).fold(mgr.bdd_zero(), |acc, i| acc | (&x[i] & &x[i + 6]));
+    let total = f.cubes().count();
+    assert!(total > 1);
+
+    // Dropped half-way: the borrow ends, the manager works.
+    let mut it = f.cubes();
+    let first = it.next().unwrap();
+    drop(it);
+    assert!(cube_bdd(&mgr, &first) <= f);
+
+    // Calling the object layer during the iteration panics (it would
+    // invalidate the generator) and leaves everything consistent.
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        for _c in f.cubes() {
+            let _ = &x[0] & &x[1];
+        }
+    }));
+    assert!(r.is_err());
+    healthy(&mgr);
+
+    // Cloning and dropping DDs during the iteration is fine (queued).
+    let mut kept = Vec::new();
+    for (i, _c) in f.cubes().enumerate() {
+        let g = x[i % 12].clone();
+        if i % 2 == 0 {
+            kept.push(g);
+        }
+    }
+    drop(kept);
+    // The only handles are the DD (and its manager); the Cudd handle goes first.
+    let g = f.clone();
+    drop(x);
+    drop(f);
+    drop(mgr);
+    let n = g.cubes().count();
+    assert_eq!(n, total);
+    g.cudd().debug_check().unwrap();
+
+    // Two iterators of one manager at once: the second panics.
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _a = g.cubes();
+        let _b = g.cubes();
+    }));
+    assert!(r.is_err());
+    assert_eq!(g.cubes().count(), total);
+    g.cudd().debug_check().unwrap();
+    g.cudd().check_keys().unwrap();
+}

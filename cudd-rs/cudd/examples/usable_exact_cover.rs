@@ -10,8 +10,7 @@
 //!   unate-multiplied by the power set of the other candidates (any choice);
 //! * the exact covers are the intersection of these families.
 //!
-//! The members are enumerated with the C-style path generator
-//! (`Cudd_zddFirstPath`), through `Cudd::manager()`.
+//! The members are enumerated with `Zdd::sets()`.
 //!
 //! ```text
 //! cargo run --example usable_exact_cover
@@ -20,18 +19,10 @@
 
 use cudd::obj::{Cudd, CuddError, Zdd};
 
-/// The members of `z`, each as the sorted list of its variable indices.
+/// The members of `z`, each as the sorted list of its variable indices
+/// (`Zdd::sets`, which wraps `Cudd_zddFirstPath`/`Cudd_zddNextPath`).
 fn members(z: &Zdd) -> Vec<Vec<usize>> {
-    let dd = z.cudd().manager();
-    let mut out = Vec::new();
-    let mut gen = dd.zdd_first_path(z.node()).expect("a valid ZDD");
-    // is_gen_empty() is C's Cudd_IsGenEmpty: nonzero once the paths are exhausted.
-    while gen.is_gen_empty() == 0 {
-        // One entry per ZDD variable: 1 = in the set; 0 or 2 = not in it.
-        out.push(gen.cube().iter().enumerate().filter(|&(_, &l)| l == 1).map(|(i, _)| i).collect());
-        dd.zdd_next_path(&mut gen);
-    }
-    out
+    z.sets().map(|s| s.into_iter().map(|e| e as usize).collect()).collect()
 }
 
 /// The family of all subsets of `vars`.
@@ -107,8 +98,9 @@ fn main() -> Result<(), CuddError> {
     let tilings = exact_covers(&mgr, side * side, &sets)?;
     let n = tilings.count_u64().expect("fewer than 2^64 tilings");
     println!("{side}x{side} board: {n} domino tilings, ZDD of {} nodes; the first three:", tilings.node_count());
-    for t in members(&tilings).iter().take(3) {
-        let cells: Vec<&Vec<usize>> = t.iter().map(|&c| &sets[c]).collect();
+    for t in tilings.sets().take(3) {
+        // `sets()` is lazy: only three of the tilings are generated.
+        let cells: Vec<&Vec<usize>> = t.iter().map(|&c| &sets[c as usize]).collect();
         println!("  {cells:?}");
     }
     let expected = [(2, 2), (4, 36), (6, 6728), (8, 12988816)];
