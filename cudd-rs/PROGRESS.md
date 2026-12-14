@@ -560,6 +560,27 @@ Entries by the integrator/verifier (independent re-checks before a branch enters
     print_info, add_inf_leaves, destroy_subtables, reorder_g2 17/17 and reorder_g4b 4/4.
   - spec `rust_port` 7/7 at SPEC_SEED=81004. capi run_diff 7/7 identical.
   - Workspace at salt 81002: 0 warnings, rustdoc 0, 345/345 (31 ignored).
+- 2026-12-14 panic ef6bbf3 HELD.
+  - The new fuzzers fail at fresh salts. In the 82005-82012 sweep:
+    - fuzz_api hangs at 82007 (seed#41 step 37).
+    - A permZ[sizeZ] panic in cuddZddGetNegVarLevel, on steps marked C-well-defined, at 5 salts.
+    - A group.rs:1098 reduce_heap index panic at 82009.
+    - A 29 GB infallible allocation abort in the dddmp loader under fuzz_files at 82012.
+  - CI mode and all other gates passed. Routed to the PANIC agent for a resubmission.
+- 2026-12-14 spec3 3d71063 MERGED (8190c57).
+  - Library change: only the b4aa101 DumpBlif core-fix. `plain_id` is used only by the BLIF
+    dumps; dot, daVinci, DDcal and dddmp names are unchanged. No `unsafe`.
+  - Nothing compares BLIF text byte for byte against the old ids. capi `normalize.py` and difftest
+    `norm_blif` rename node tokens structurally. testobj dumps only dot (masked ids). The nanotrav
+    golden and stage1 runs dump no BLIF.
+  - Results: capi run_diff 7/7 identical, nanotrav golden 13/13, stage1 486/486; spec categories at
+    SPEC_SEED=83005: rust_port 12/12, order, mgr, dddmp, io and extra all pass.
+  - The 29 newly ignored tests are spec3's strict C-deviation tests (order 11, dddmp 7, extra 6,
+    mgr 3, io 2).
+  - verify.sh at salt 83001: VERIFY OK, fingerprint identical. spec `rust_port` at SPEC_SEED=83004:
+    12/12.
+  - Release with overflow checks, at salt 83003: lockstep_g5, reorder_g2 and reorder_g4b pass.
+  - Workspace at salt 83002: 0 warnings, rustdoc 0, 359/359 (60 ignored).
 
 ## Work packages
 
