@@ -82,11 +82,21 @@ against the Rust port. Possibly Kani bounded proofs of the unique-table normal f
 | cov | coverage + gap tests | .temp/wt/cov | 01:32 | | | |
 | deduct | deductive verification feasibility | .temp/wt/deduct | 01:32 | | | |
 | defects | C defect catalogue | .temp/wt/defects | 01:32 | | | |
+| audit2 | audit G1/G3 algorithm files (audit agent reused) | .temp/wt/audit2 | 02:00 | | | |
+| auditz | audit ZDD files | .temp/wt/auditz | 02:00 | | | |
+| auditr | audit reordering algorithms | .temp/wt/auditr | 02:20 | | | |
+| audit5 | audit G5 + dddmp | .temp/wt/audit5 | 02:20 | | | |
+| synth | journals back-fill + VERIFICATION.md + EXPERIMENT.md | .temp/wt/synth | 02:20 | | | |
 
 The phase-B agents branch from trans-v2-core and follow `.temp/briefs/COMMON.md` (the shared brief:
 rules, gates, hazards, conflict-avoidance).
 
 ## Lessons (process)
+
+- Disk: about 20 parallel worktrees with debug and release builds can eat 20 GB/h. Make every agent run `cargo clean` when it finishes, and check `df` every tick.
+- The integrator merges in the main checkout. The manager must not `git pull` there during a merge; use `git ls-remote` to check, and commit only between merges.
+
+- When many agents fix bugs in parallel, keep a shared "pending fixes on unmerged branches" list. Without one, later agents re-fix the same bugs; the hook walk was fixed 3 times.
 
 - Agent memory lived only in transcripts and final reports. Make each agent keep a committed journal file from the start; it allows resuming and auditing.
 - Wait loops of the form `while pgrep -f X` match their own command line and never exit. Wait on a PID or a done file instead.
@@ -456,8 +466,39 @@ rules, gates, hazards, conflict-avoidance).
   13 C defects (GC veto during reordering corrupts dead counts, SolveEqn/addResidue/PermuteRecur leaks, CharToVect uninitialised free,
   local-cache resize hash mismatch, …). The branch predates G4b (ZDD reordering was a stub there), so it was sent back to merge trans-v2,
   extend run_hooks to the ZDD reordering code, and add a ZDD stress regime. Ran stress-scratch-targets.py (450 MB).
+- 02:00 **gaps merged** (08e76c6 + cd6ac49 integrator fix; trans-v2 ea3b3de, 345 tests). The panic gates are almost done (363/363, fingerprint identical).
+  **AUDIT done** (178k): about 177 core functions audited. It found the SAME hook-list bug as STRESS, independently (b7bfb69 vs e56faad). Two methods, code reading
+  and fuzzing, agree. 9 newly documented divergences (ZDD key-count drift, universe NULL on resize, partial-create free-list, expired
+  timeout reordering with dead nodes, …). APPDIFF independently rediscovered the WINDOW_CONV DD_DEBUG bug (its 8af86f0 duplicates 5b9fde0)
+  and was told to merge trans-v2. Integrator queue: panic → spec3 → stress (after its round 2) → audit (keep one run_hooks).
+  Usage 41% (9%/h since 01:30; projecting about 77%). Added AUDIT2 (the same agent, G1/G3 algorithm files, wt/audit2) and AUDITZ (new, ZDD files, wt/auditz).
+  Disk: 103G free. Freed about 18 GB of finished worktree targets (manager-clean-finished-targets-3.py) and 9120 spec3 scratch files, leaving 121G.
+- 02:10 **DEFECTS done** (240k): C_DEFECTS.md lists 121 deduplicated C defects (111 verified by standalone reproducers, 3 not reproduced, 7 source-only); run_all.sh gives
+  111 pass. By category: 36 wrong result, 23 crash, 21 memory safety, 14 doc, 9 UB, 7 accounting, 6 leak, 3 nondeterminism. Severity: 15 high, 39 medium, 67 low.
+  It corrected 5 earlier claims (e.g. the Inequality c±1 overflow is port-only; the real C defect is 1<<31). Queued after spec3.
+- 02:05–02:15 User asked for a main-branch README notice before publishing. Pushed to `main`: dd33e1e (an archived-experiment notice: why it was discontinued,
+  links to trans-v2 and review.md; warning banners on GETTING_STARTED/MIGRATION_GUIDE). Added a BSD-3-Clause LICENSE (UC notice kept) to main (1a5b9f1)
+  and trans-v2 (ab10b4b); GitHub detects BSD-3-Clause. Asked the user whether to replace the stale 2025 root README on trans-v2.
+- 02:20 Usage 43% (6%/h; projecting about 65%). AUDIT2 and AUDITZ were re-fixing bugs already fixed on unmerged branches (panic's SwapVariables n<0; the hook walk,
+  now found 3 times). Wrote .temp/briefs/PENDING_FIXES.md (the unmerged fixes) and told them about it. Launched AUDITR (reordering algorithms),
+  AUDIT5 (G5 approx/decomp/export plus dddmp) and SYNTH (journal back-fill, VERIFICATION.md, EXPERIMENT.md; update round at 04:30).
+
+- 02:25–02:50 The user OK'd replacing the trans-v2 root README (a44cb59). **AUDITZ done** (about 150 ZDD functions). New port bug in addMultiplicityGroups (e03fea3); the hook walk was its 3rd independent find. Round 2: ZDD reorder coverage gaps, plus salt() rejecting unparseable values (a hex salt silently became 0). **SYNTH pass 1 done**: 30 back-filled journals, VERIFICATION.md, EXPERIMENT.md, README/lib.rs/DESIGN_OBJ status fixes (91e253d, docs-only, queued). It counts 18 port bugs found by verification (12 merged); only 3 of the 12 were caught by their package's own gates.
+- **panic HOLD**: the fuzzers fail at fresh salts:
+  - a fuzz_api hang after autodyn at 82007;
+  - the odd-sizeZ cover-op panic (C UB, misclassified);
+  - a group.rs negative index (possibly a port bug);
+  - an infallible dddmp loader allocation.
+  Routed to PANIC. Pre-existing: lockstep_g1b_small_tables at salt 82003 aborts on a C assert in Mtr_PrintGroupedOrder; routed to g1b (wt/g1b-assert).
+- 02:50 The user flagged disk (98G free). Ran cargo clean on audit, spec3, stress and defects (17 GB) and manager-clean-scratch-4.py, reaching 112G. Then cov-drop-profraw and integrator-cleanup2 brought it to 129G. Added a DISK rule to COMMON.md; told AUDIT5 to clean its 14.6 GB target. The user asked whether all 71k lines are translated: yes, all of src_c (115k lines with comments and tests). coverage.py gives 98.7% of the 56.7k lines of C function code; the rest is allocator/st-callback helpers, C++ overloads, and types/macros folded into other constructs.
+- 03:00 **COV done**: lines 85.96% → 90.38%, never-run public functions 518 → 19, (b)-class untested lines 2205 → 649; no port bugs. It found a C infinite loop in ZDD SYMM_SIFT_CONV under group trees, a bddFixTree OOB print, and a window.rs debug_assert that C DD_DEBUG also fails. Decisions: break the hang only if C-identical where C terminates; make the print defined; drop the assert; fix the obj-layer bugs. Round 2 is running.
+- Lesson: the integrator merges in the main checkout, so the manager must not `git pull` there while a merge is in progress (a collision happened at 02:55, nothing lost).
+- 03:05 spec3 merged (8190c57) and defects merged (2a58e8f); trans-v2 is at ef721fd. The integrator is now gating stress, then audit (keeping a single run_hooks). g1b-assert fixed the 82003 C-assert harness issue (faaa812); it was asked to also guard the main lockstep loop.
 
 ## Lessons (verification)
+
+- Independent rediscovery is strong evidence. The hook-list bug was found by both a stress fuzzer and an unanchored code audit, and the WINDOW_CONV bug by both bench
+  workloads and an app-level differential run. Line-by-line audits against C pay off on rare paths that random tests seldom reach.
 - Bigger, realistic workloads catch what small random lockstep sweeps miss (WINDOW_CONV debug pass: identical results, different
   table growth). Run hard-counter fingerprints on bench-scale workloads too.
 - Kani/CBMC: pure kernels prove in seconds, division doesn't scale, and the full manager is the wall (Vec heap +
@@ -506,6 +547,8 @@ rules, gates, hazards, conflict-avoidance).
 | 21:30 | 28% | 3%/h recently, 4.9%/h average; projecting about 70%. Added PERF2 and GAPS. |
 | 21:50 | 30% | 6%/h; projecting about 79%. 6 agents active. Plan a final synthesis agent around 01:00 if still under. |
 | 22:10 | 32% | 6%/h; projecting about 79%. Added PANIC. |
+| 02:17 | 43% | ~6%/h → ~65%. Added AUDITR, AUDIT5, SYNTH. |
+| 01:57 | 41% | ~9%/h → ~77%. Added AUDIT2, AUDITZ. |
 | 01:30 | 37% (user) | ~1.2%/h since 22:50; need ~11%/h to reach 85% by 06:00. Added COV, DEDUCT, DEFECTS; SPEC3 resumed. |
 | 22:50 | 34% | ~3%/h; added APPDIFF, AUDIT. |
 | 22:30 | 33% | about 4%/h; projecting about 72%. Added SPEC3. |
