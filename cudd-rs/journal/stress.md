@@ -100,3 +100,7 @@ The large-problem table is in PROGRESS.md under the Deviations/V-stress section:
 ## 2026-12-14 01:41 UTC — finished
 
 All committed (last: 077dcd4 PROGRESS). Final report sent to the manager. Nothing pushed.
+
+## 2026-12-14 01:42 UTC — round 2 started
+
+Coordinator: merge trans-v2 (G4b ZDD reordering, perf2, gaps...), extend run_hooks to the real ZDD reordering code, add ZDD regimes (autodyn inside ZDD ops, hooks/veto in ZDD reordering, ZDD under memory pressure; 10 salts), gates. Time box ~1.5 h.
