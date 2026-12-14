@@ -55,8 +55,9 @@ experiment has two goals:
     that were being merged when this was written (VERIFICATION.md (c)). Several were rediscovered independently by
     different methods. One was a heap overflow in the `unsafe` C-ABI layer that identical outputs had hidden and valgrind
     found.
-  - It has also found many defects in the C CUDD sources themselves: 121 are catalogued, 112 of them with a standalone C
-    reproducer. Later audits proposed 26 more candidates, which are not yet re-verified (C_DEFECTS.md addendum).
+  - It has also found many defects in the C CUDD sources themselves. The catalogue lists 150, and 138 of them are
+    verified by a standalone C reproducer. The 29 entries of the second round are summarised in the C_DEFECTS.md
+    addendum; their full entries are in `C_DEFECTS_R2.md` (branch `trans-v2-defects2`, being merged).
 
   See [`cudd-rs/VERIFICATION.md`](cudd-rs/VERIFICATION.md) (methods, port bugs found, remaining gaps),
   [`cudd-rs/C_DEFECTS.md`](cudd-rs/C_DEFECTS.md) (the C defect catalogue) and `cudd-rs/PROGRESS.md` (per-package
