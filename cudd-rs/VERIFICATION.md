@@ -599,6 +599,13 @@ unbounded result about the unique table, but it covers a copy of one function, n
   cannot copy it (Cell, Rc dyn, f64), and Kani ran out of memory;
 - no port bug.
 
+**Round 3** (`verif-deduct/REPORT.md` "Round 3", trans-v2-deduct 5d8243c, unmerged; SYNTH_UPDATE):
+- 287 verification conditions;
+- proved, on token-identical copies: the `VarToCanonical` normalisation (semantics and regularity)
+  and the terminal cases of ITE, And and Xor;
+- the regularity of then-edges is proved at the model level only;
+- the uniqueness half of canonicity is **not** proved.
+
 ### 15. Panic audit and fuzzers — trans-v2-panic (done, 74c0ec6)
 
 **Inventory** of the non-test `cudd/src` (panic branch PROGRESS row): 74 `unwrap`, 50 `expect`,
@@ -694,8 +701,8 @@ These agents were launched at 02:50-03:37. All four branches were unmerged at 05
 - **META** (trans-v2-meta 67d59bc, done): oracle-free metamorphic tests. Algebraic laws are
   checked by handle equality, which relies on canonicity, under forced GC, explicit reorderings
   with any of 19 methods, and automatic reordering (`cudd/tests/meta_laws.rs`).
-  - Long runs: 248 seeds with 345,153 checks at scale 2, and 53 seeds with 106,829 checks at
-    scale 3.
+  - 146 laws, about 467k checks in total (SYNTH_UPDATE). The long runs alone: 248 seeds with
+    345,153 checks at scale 2, and 53 seeds with 106,829 checks at scale 3.
   - **No port bug.** Every failure was classified as a wrong law, a harness bug or a known C
     defect.
   - Independent rediscoveries:
@@ -822,15 +829,25 @@ raised false alarms (PROGRESS Integration log):
 
 ## (d) C defects
 
-[`C_DEFECTS.md`](C_DEFECTS.md) (merged 2a58e8f). Numbers from its "Counts" section:
+[`C_DEFECTS.md`](C_DEFECTS.md) (round 1 merged in 2a58e8f). The second round re-verified the late-audit
+candidates; its entries are in `C_DEFECTS_R2.md` on trans-v2-defects2 (380503c), which is merged separately.
+Numbers from the "Counts" section:
 
-- **121 deduplicated C defects** in CUDD 3.0.0:
-  - 111 VERIFIED by standalone reproducers (`c_defects/run_all.sh`: 111 passed, 0 failed, 1 skipped);
-  - 7 SOURCE-ONLY;
-  - 3 NOT REPRODUCED.
-- **By category:** 36 wrong result, 23 crash, 21 memory safety, 14 doc mismatch, 9 UB,
-  7 accounting, 6 ref leak, 3 nondeterminism, 2 other.
-- **By severity:** 15 high, 39 medium, 67 low.
+- **Round 1** (CD-001 to CD-121): 121 deduplicated C defects in CUDD 3.0.0. 111 were VERIFIED by
+  standalone reproducers (`c_defects/run_all.sh`: 111 passed, 0 failed, 1 skipped), 7 were
+  SOURCE-ONLY and 3 NOT REPRODUCED. By category: 36 wrong result, 23 crash, 21 memory safety,
+  14 doc mismatch, 9 UB, 7 accounting, 6 ref leak, 3 nondeterminism, 2 other. By severity:
+  15 high, 39 medium, 67 low.
+- **Round 2** (CD-122 to CD-151):
+  - of SYNTH's 26 candidates, 24 were VERIFIED, 1 is a duplicate (CD-131 = CD-130) and 1 was
+    refuted (CD-140's use after free);
+  - STRESS's 14 items gave 2 new verified defects (CD-149, CD-151), 2 not reproduced (CD-148,
+    CD-150) and 10 duplicates;
+  - the 26 newly verified defects are 0 high, 5 medium and 21 low;
+  - the last run of `run_all.sh` passed 32, failed 0 and skipped 2;
+  - CD-044 moved to VERIFIED, with two sites reproduced by fault injection.
+- **Total after both rounds:** 150 defects: 138 VERIFIED, 7 SOURCE-ONLY, 5 NOT REPRODUCED. By
+  severity: 15 high, 44 medium, 91 low.
 - **What the port does** (from the summary table; a few rows carry free-text notes, so the counts
   are approximate): about 70 kept faithful, about 23 fixed in the port, about 22 given defined
   behaviour where C has UB, plus a few in the obj layer, the test harness or other.
@@ -850,22 +867,23 @@ raised false alarms (PROGRESS Integration log):
   53 entries name two or more sources.
 - The re-verification corrected 5 earlier claims, e.g. the V-panic Inequality overflow is port-only
   (CD-027), and the CharToVect defect does crash C under autodyn (CD-035).
-- **Corrections from the late audits** (C_DEFECTS "Corrections"; evidence on unmerged branches):
-  - CD-044 was wrong to call the `cuddConjunctsAux` double deref memory-out only; it is reachable
-    through reordering (AUDIT5);
+- **Corrections from the late audits** (C_DEFECTS "Corrections"):
+  - CD-044 was wrong to call the double deref memory-out only. It is reachable through
+    reordering (AUDIT5, META, STRESS), and its site is `BuildConjuncts`, not `cuddConjunctsAux`
+    (DEFECTS round 2);
   - CD-089, NOT REPRODUCED, has now been reproduced in lockstep as an infinite loop in
     `ddGroupSiftingDown` (AUDIT5);
-  - CD-011, CD-073, CD-074 and CD-085 were refined (DEDUCT round 2, AUDITR, COV).
-
-  The counts above do not yet include these corrections.
-- **Addendum** (C_DEFECTS.md, provisional CD-122 to CD-147): 26 candidates from AUDIT2, AUDIT5, PANIC,
-  AUDIT6, AUDIT7, AUDITN, AUDITR, AUDITZ and COV. They have file:line locations, but they have not
-  been re-verified with standalone reproducers and they are not in the counts. Of these, 7 are in
-  nanotrav or the C test programs (CD-137 to CD-143). STRESS's 13 C defects are mapped against the
-  catalogue there; most are duplicates.
-- PANIC's final round and AUDITC2 added mostly rediscoveries and refinements (CD-087, CD-132); the
-  new candidates are CD-146 and CD-147 in the addendum.
-- Pending: defects from META and SWEEP.
+  - CD-011, CD-073, CD-074 and CD-085 were refined (DEDUCT round 2, AUDITR, COV);
+  - CD-086 and CD-087 each gained a second trigger with a reproducer (STRESS, AUDITC2);
+  - CD-004 extends to the `CountMinterm` of a plain BDD (META).
+- **Where the late defects came from:** 7 of the round-2 defects are in nanotrav or the C test
+  programs (CD-137 to CD-143). META and SWEEP found no new C defect; their failures were
+  rediscoveries or harness bugs.
+- **Linear sifting is not a defect, but it is a trap.** After LINEAR or LINEAR_CONVERGE, a node's
+  index denotes an XOR combination of the original variables. `Cudd_Eval` with the original
+  assignment then differs from the function built before the reordering, at 164 of 5,760 points in
+  META's test, identically in C and Rust. `spec/AMBIGUITIES.md` O-2 had claimed the linear methods
+  preserve functions; that is corrected, and `cudd-rs/README.md` now warns users.
 
 ---
 
@@ -885,8 +903,10 @@ What no method covers, or covers only thinly:
    - Clipping and ClosestCube are checked semantically only.
    - A port bug that shows only on such calls, and on no deterministic call, could hide there.
 4. **No manager-level proof.** Canonicity, ITE correctness and GC safety are tested, not proven.
-   Kani could not scale past one symbolic `cuddUniqueInter` step. Verus covers one copied function
-   (pending).
+   Kani could not scale past one symbolic `cuddUniqueInter` step. Verus covers token-identical
+   copies of individual functions: the unique-table insertion, cache keys, `util_qsort`,
+   `VarToCanonical`, and the ITE/And/Xor terminal cases (rounds 1-3, 287 VCs). The uniqueness half
+   of canonicity is not proved (trans-v2-deduct, unmerged).
 5. **Generator reach.** Random sweeps are small (≤ 20 variables in most lockstep runs).
    - WINDOW_CONV showed that table-growth effects can appear only at bench scale.
    - The mutation study did not cover ZDD, dddmp or approximation code.
