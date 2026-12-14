@@ -57,3 +57,12 @@ verif/MUTATION_REPORT.md "Round 2, 2026-12-14". Report by 05:20 UTC.
   vs C bitwise; zddChange index bound vs C). Finding: Cudd_ReadUsedSlots differs between C and
   the port with ZDD variables (address hashing), so it is not compared.
 - w2 now runs a 12-mutant sample of round-1 phase-1 kills (all stages, prior first).
+
+## 2026-12-14 06:20 UTC (final)
+- A tool call hung ~70 min in a harness hook (report heredoc rejected); the manager cleared it.
+- Workers all ended 04:47 via the drain mechanism (none running). Gap N224 (zddSupport retry)
+  found late, test added and validated (5/5 gap mutants killed).
+- Report section "Round 2, 2026-12-14" written; PROGRESS row V-mut2 + log line.
+- Gates (worktree, 04:49-05:xx): cargo build --workspace --all-targets 0 warnings; cargo test
+  --workspace 84 result lines, 0 failures. Scratch targets cleaned (cargo clean in w0..w2).
+- Results: original 237/255 -> 228/246 (saturated); new 66/78 (85%) -> 71/78 (91%).

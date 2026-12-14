@@ -585,3 +585,159 @@ result of `oracle_mutation_gaps` on the mutant. Classes: `i-equivalent`,
 
 New tests: 30 targeted survivors validated, 29 killed
 CPU-serial runtime of all phases: 567 min (phase 1: 269 min, mean 62 s/mutant)
+
+## Round 2, 2026-12-14 (V-mut2)
+
+Question: how much did the verification work since round 1 improve the tests' ability to catch
+injected bugs? Base: trans-v2 at 29083ec (branch `trans-v2-mut2`). The audit and coverage
+branches had **not** been merged into trans-v2 yet, so their tests are not measured here.
+Journal: `journal/mut2.md`. Data: `verif/data/round2/`.
+
+### R2.1 Method
+
+* **All suites that run the port** (63 targets), staged and kill-fast (`verif/harness/mutrun2.py`):
+  1. every `cudd` test target, including the lib unit tests;
+  2. every `difftest` target and `support-difftest`, in lockstep against `libcudd.a` at the
+     default salt and scale;
+  3. spec-vs-c `rust_port`, the ctests goldens, the nanotrav goldens (13) and capi run_diff (the
+     `t_*.c` programs linked against `libcudd_capi.a`, compared with the C build).
+* A stage is built only for mutants that survive the earlier ones. The round-1 killer, or the
+  oracle of the file's package, runs first.
+* Build: profile `mut` plus `--features cudd/fault-injection`. Timeout per target: max(60 s,
+  6 × baseline). All 63 targets pass on the unmutated copy (`round2/baseline.json`).
+* **Cost.** Load was 40–50 on 20 cores. A killed mutant cost 20–150 s. A survivor cost about
+  300 s through stages 1–2, and about 500 s with stage 3. Running all 505 mutants would have
+  taken about 14 h on 3 workers, so both sets were **sampled**.
+* **Relocating the round-1 mutants.** Context matching plus a new whole-line fallback places 246
+  of the 256 viable mutants. Ten are unplaceable after code changes: M013, M021, M047, M064, M076,
+  M170, M184, M189, M196 and M226. All of them were killed in round 1 except M170, which V-gaps
+  could not place either.
+
+### R2.2 Original set: before / after
+
+| | killed / viable | rate |
+|---|---|---|
+| round 1, suite as configured | 171 / 256 | 67% |
+| round 1 + oracle_mutation_gaps | 206 / 256 | 80% |
+| **before** (after V-gaps) | 237 / 255 | **93%** |
+| **after** (round 2, all suites, the 246 placeable mutants) | 228 / 246 | **93%** |
+
+* **Survivors re-checked.** 6 of the 18 V-gaps survivors (M006, M014, M019, M024, M032, M045)
+  were re-run against stage 3, the suites V-gaps never ran. All 6 still survive. The other 12
+  were not re-run for lack of time. All 18 are the round-1 equivalents (§4(i)).
+* **Kills re-checked.** A random sample of 12 round-1 kills was re-run against all suites: M011,
+  M084, M110, M127, M142, M169, M178, M182, M212, M229, M241 and M256. All 12 are still killed.
+* **Conclusion: the original set is saturated.** Every non-equivalent mutant that can still be
+  placed is killed. The rise from 67% to 93% came from oracle_mutation_gaps and V-gaps; the
+  work merged since then (spec3, defects) could not add a kill.
+
+| file | viable | round 1 as configured | before (after V-gaps) | placeable now | after |
+|---|---|---|---|---|---|
+| add_apply.rs | 39 | 29 (74%) | 37 (95%) | 38 | 36 (95%) |
+| and_abs.rs | 7 | 3 (43%) | 7 (100%) | 7 | 7 (100%) |
+| bdd_abs.rs | 12 | 5 (42%) | 11 (92%) | 12 | 11 (92%) |
+| bdd_ite.rs | 43 | 20 (47%) | 38 (88%) | 43 | 38 (88%) |
+| cache.rs | 11 | 5 (45%) | 10 (91%) | 8 | 7 (88%) |
+| compose.rs | 32 | 28 (88%) | 32 (100%) | 32 | 32 (100%) |
+| gen_cof.rs | 31 | 19 (61%) | 28 (90%) | 31 | 28 (90%) |
+| group.rs | 30 | 27 (90%) | 29 (97%) | 30 | 29 (97%) |
+| refs.rs | 8 | 3 (38%) | 5 (62%) | 7 | 4 (57%) |
+| reorder.rs | 20 | 17 (85%) | 17 (89%) | 16 | 14 (88%) |
+| table.rs | 23 | 15 (65%) | 23 (100%) | 22 | 22 (100%) |
+| **total** | 256 | 171 (67%) | 237 (93%) | 246 | 228 (93%) |
+
+### R2.3 New set
+
+**The sample.** `verif/harness/mutgen2.py` uses the same operators as mutgen.py, with:
+* seed 20261214;
+* per-file quotas weighted toward the files where the audits found bugs;
+* candidates inside `/* */` comments dropped.
+
+It drew 250 mutants from a pool of 7215:
+* table.rs 30, reorder.rs 24, group.rs 22, window.rs 18, compose.rs 18, sat_g1.rs 18, api.rs 16,
+  mtr/group.rs 14;
+* zdd_reord.rs 12, zdd_symm.rs 10, zdd_group/lin/setop/funcs.rs 8 each, zdd_isop/util.rs 6 each;
+* as a control: cache.rs, refs.rs, bdd_ite.rs and symmetry.rs, 6 each.
+
+**What ran.** 78 of the 250 (31%), taken from a queue interleaved by file, so every file had at
+least 2 mutants run. All 78 compiled. The first 12 ran against all three stages, the other 66
+against stages 1–2 only.
+
+**Result: 66 / 78 killed (85%)**, ±8 points at 95% confidence.
+* Of the 12 survivors, 7 are equivalent and 5 are real gaps. None is C-faithful dead code.
+* With the new tests: **71 / 78 (91%)**, which is 100% of the non-equivalent mutants.
+* Every mutant run in reorder.rs, group.rs, window.rs, mtr/group.rs, compose.rs, sat_g1.rs and
+  zdd_reord/symm/group/lin was killed.
+* Fourteen kills were hangs (timeouts).
+* The first suite to fail (not an exclusive kill) was a cudd test for 48 mutants, a lockstep
+  test against C for 16 and support-difftest for 2. The V-gaps tests were first for 8.
+
+| file | mutants | run | killed | survivors | after new tests |
+|---|---|---|---|---|---|
+| table.rs | 30 | 18 | 14 | 4 | 15 |
+| api.rs | 16 | 3 | 2 | 1 | 3 |
+| zdd_setop.rs | 8 | 3 | 2 | 1 | 3 |
+| zdd_isop.rs | 6 | 3 | 1 | 2 | 2 |
+| zdd_util.rs | 6 | 3 | 1 | 2 | 2 |
+| bdd_ite.rs | 6 | 3 | 2 | 1 | 2 |
+| symmetry.rs | 6 | 3 | 2 | 1 | 2 |
+| 13 other files | 162 | 42 | 42 | 0 | 42 |
+| **total** | 250 | 78 | 66 | 12 | 71 |
+
+**Survivors (12):**
+
+| id | file:line | mutation | class | reasoning / killing test |
+|---|---|---|---|---|
+| N001 | table.rs:1308 | cuddInsertSubtables: `newsize > maxSizeZ` → `>=` | equivalent (perf only) | at equality the scratch stack is reallocated with the same size, and `memused` grows by 0 |
+| N005 | table.rs:1780 | cuddFindParent: `cuddE(f).regular() == node` → `.not()` | equivalent | T == node forces E == ¬node, because T == E cannot occur in a reduced BDD; there `.not()` equals `.regular()` |
+| N015 | table.rs:1777 | cuddFindParent scan: `.regular() > node` → `.not()` | equivalent | for a complemented E both give the same handle; for a regular E ≠ node, E\|1 > node ⇔ E > node |
+| N009 | table.rs:1583 | cuddSlowTableGrowth: minus of `cacheSlack` dropped | **gap, killed** | `oracle_mut2::slow_table_growth_after_the_stash_is_released` (node-arena limit; C reaches this path only when malloc fails) |
+| N030 | api.rs:839 | Cudd_ExpectedUsedSlots ZDD loop: `+=` → `*=` | **gap, killed** | `mut2_lockstep::expected_used_slots_with_zdd_variables_matches_c` (compared with C bit for bit) |
+| N198 | zdd_setop.rs:220 | Cudd_zddChange bound: `MAXINDEX - 1` → `MAXINDEX` | **gap, killed** | `oracle_mut2::zdd_change_rejects_the_reserved_index`, `mut2_lockstep::zdd_change_index_bound_matches_c` |
+| N218 | zdd_isop.rs:69 | Cudd_MakeBddFromZddCover: no retry after reordering | **gap, killed** | `oracle_mut2::isop_ops_retry_after_forced_reordering` |
+| N224 | zdd_util.rs:306 | Cudd_zddSupport: no retry after reordering | **gap, killed** | `oracle_mut2::zdd_support_retries_after_forced_reordering` |
+| N219 | zdd_isop.rs:148 | cuddZddIsop fatal check: `\|\|` → `&&` | equivalent | only reached for invalid input (L ⊄ U); the mutant hits the same fatal error at the terminal pair (1, 0) |
+| N220 | zdd_util.rs:202 | zddPathDescend: `sp -= 1` → `/=` when exhausted | equivalent | sp is read again only if an exhausted generator is advanced, where C reads stack[-1] |
+| N242 | bdd_ite.rs:155 | Cudd_bddIteConstant: `\|\|` → `&&` | equivalent (perf only) | the later check returns NON_CONSTANT in every case the first one misses |
+| N245 | symmetry.rs:731 | ddSymmSiftingConvAux: `x < next[x]` → `<=` | equivalent | differs only for a singleton group, but the loop runs only after x has merged upward |
+
+Validation with `validate2.py` (`round2/validate.jsonl`): the new tests kill all 5 gap mutants.
+
+**Pattern.** Two of the five gaps are again missing retries after reordering, this time in
+ZDD/ISOP entry points that round 1's hand-picked list in `ops_retry_after_forced_reordering`
+left out. The fix is to call *every* entry point that has a `reordered` loop with nextDyn = 0.
+The other three gaps are an out-of-memory path, an API that no test called with ZDD variables
+present, and an index bound.
+
+### R2.4 New tests (all pass; about 0.4 s in debug)
+
+* `cudd/tests/oracle_mut2.rs`:
+  * `slow_table_growth_after_the_stash_is_released` (N009);
+  * `isop_ops_retry_after_forced_reordering` (N218);
+  * `zdd_change_rejects_the_reserved_index` (N198);
+  * `zdd_support_retries_after_forced_reordering` (N224).
+* `difftest/tests/mut2_lockstep.rs`, lockstep against C:
+  * `expected_used_slots_with_zdd_variables_matches_c` (N030);
+  * `zdd_change_index_bound_matches_c` (N198).
+
+Side finding: `Cudd_ReadUsedSlots` differs between C and the port once ZDD variables exist. It
+depends on address hashing in C, so it is not compared strictly.
+
+### R2.5 cargo-mutants: not run
+
+It was too slow under the time box and load:
+* each mutant rebuilds `cudd` and all of its tests, 70–160 s measured here;
+* the files have 157–500 mutants each (window.rs 273, mtr/group.rs 173, zdd_lin.rs 157,
+  symmetry.rs 500);
+* by default it tests only the mutated package, so it would miss the lockstep kills.
+
+Its `--list` output is already the generic-operator source of mutgen/mutgen2. When the machine
+is idle, a cross-check could run `cargo mutants -f cudd/src/mtr/group.rs --shard 1/4 --profile
+mut -j 3 --test-workspace true`.
+
+### R2.6 Limitations
+
+* Only 78 of the 250 new mutants were run, and stage 3 ran for only 3 of the 12 survivors.
+* Of the original set, 6 of the 18 survivors and 12 of the 237 round-1 kills were re-run.
+* The audit and coverage tests are not included. Running `mutrun2.py run` over the rest of
+  `round2/new_mutants.json` after they merge is the follow-up.
