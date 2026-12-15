@@ -1,15 +1,15 @@
 > [!WARNING]
 > **Archived experiment: do not use this code.**
 >
-> This branch (`main`) is an **early experiment (November 2025)**. It tested whether an autonomous AI agent could carry out a
+> This branch (`attempt-2025`, formerly `main`) is an **early experiment (November 2025)**. It tested whether an autonomous AI agent could carry out a
 > long-horizon, large software task without supervision: translating the CUDD decision-diagram library (about 71k lines of C) to safe Rust.
 > The experiment is **discontinued** because of several fundamental failures, and the code here is kept unchanged as a record.
 >
-> **A new experiment** has started on the [`trans-v2`](https://github.com/Zero0one1/cudd-rust/tree/trans-v2) branch. It is a fresh, faithful port of CUDD 3.0 to
+> **A new experiment** is on the [`main`](https://github.com/Zero0one1/cudd-rust) branch (formerly `trans-v2`). It is a fresh, faithful port of CUDD 3.0 to
 > safe Rust, built with **correctness verification** from the start: differential testing against the original C library,
 > an executable specification, sanitizers, mutation testing and bounded model checking. It is still experimental and unreleased.
-> We will analyse the failure reasons of this first attempt in detail. A first review is already in
-> [`review.md`](https://github.com/Zero0one1/cudd-rust/blob/trans-v2/review.md) on the `trans-v2` branch.
+> Why this attempt failed: the review [`cudd-rs/review.md`](https://github.com/Zero0one1/cudd-rust/blob/main/cudd-rs/review.md)
+> and the analysis [`cudd-rs/FAILURE_ANALYSIS.md`](https://github.com/Zero0one1/cudd-rust/blob/main/cudd-rs/FAILURE_ANALYSIS.md), both on `main`.
 
 ## About this branch: read this first
 
@@ -37,7 +37,7 @@ observe how far an agent can get on a long-running task. A working library was *
 | `GETTING_STARTED.md`, `MIGRATION_GUIDE.md` | Agent-written user docs for the abandoned crate |
 
 If you need decision diagrams in Rust today, use the original C CUDD through FFI or an established Rust BDD crate. Alternatively,
-follow the `trans-v2` branch.
+follow the new port on the [`main`](https://github.com/Zero0one1/cudd-rust) branch.
 
 ## License
 
