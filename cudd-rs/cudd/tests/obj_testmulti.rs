@@ -18,14 +18,14 @@ use cudd::obj::{Bdd, Cudd};
 fn task(n: i32) -> String {
     let mgr = Cudd::new();
     mgr.autodyn_enable(CUDD_REORDER_SIFT);
-    let nvars = n + 32;
+    let nvars = n as usize + 32;
     let vars: Vec<Bdd> = (0..nvars).map(|_| mgr.bdd_new_var().unwrap()).collect();
     let mut os = format!("Report from thread {} with {} variables: ", n, nvars);
     // The hidden weight bit function is built from a tally circuit and
     // a multiplexer. First the tally circuit...
     let mut oldt = vec![mgr.bdd_one()];
     let mut t: Vec<Bdd> = Vec::new();
-    for i in 1..=nvars as usize {
+    for i in 1..=nvars {
         t.clear();
         t.push(&oldt[0] & !&vars[i - 1]);
         for j in 1..i {
@@ -36,7 +36,7 @@ fn task(n: i32) -> String {
     }
     // ...then the multiplexer.
     let mut hwb = mgr.bdd_zero();
-    for i in 0..nvars as usize {
+    for i in 0..nvars {
         hwb |= &t[i + 1] & &vars[i];
     }
     mgr.reduce_heap(CUDD_REORDER_SIFT_CONVERGE, 0).unwrap();

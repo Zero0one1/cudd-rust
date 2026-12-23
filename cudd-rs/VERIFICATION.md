@@ -915,10 +915,13 @@ bug separately.
 | P-29 | 8 divergences in nanotrav and test-program I/O parsing: `\v` and NUL in `getStateCube`; a `-sink` directory; hex `atof`; `atoi` saturation; testextra `%d` truncation; `-g` range; `perror` text | AUDITN, C-vs-Rust runs of the binaries | — | auditn 687a13f, a19008a, ae79eac, 910fe1f (8430176) |
 | P-30 | A failed large allocation (interaction matrix, CNF clause table, table resize) aborted the port where C calls the OOM handler (`MMoutOfMemory`); a huge dddmp `.nvars` made renumbering run for minutes (C-identical cost; now sorted, same result) | panic fuzzers at the integrator's fresh salts (82007, 82012, 90002) | — | panic b0e6cb5, fc1972e, merged with obj-contract in objfix (8fcd772) |
 | P-31 | `Cudd_DumpDot`/`Cudd_DumpDDcal` with a NULL name (nanotrav `Bnet_bddArrayDump` for non-inputs) printed `(null)`; C prints the index | application-level differential campaign (nanotrav cases 287, 598, 663) | — | appdiff core-fix 4106efc (c83596b) |
+| P-32 | obj layer: the result of an operation was referenced in a second access to the manager, which ran the queued derefs first. A termination callback that dropped the last handle to the node being returned killed it, and the new reference revived it without fixing the dead counts (`Cudd_DebugCheck` fails, the next GC panics with "dead count != deleted"). `Bdd::solve_eqn` also ran the queue between the call and the wrap of its first result | reading, while the review guide was written; then reproduced | — | "obj: reference results before running queued derefs" (main-objapi); tests `*_before_queued_derefs` in `panic_regress.rs` |
+| P-33 | obj layer: two missing argument checks. ADD `compose`, `vector_compose` and `non_sim_compose` with an ADD that is not 0-1 panicked with an index error and left nodes referenced (C follows a wild pointer). `subset_short_paths`, `subset_heavy_branch`, `subset_compress` and their `superset` forms, after a linear reordering had rewritten a projection function, returned functions on the wrong side of `f` or panicked (C does the same or crashes, CD-164); so did `gen_conj_decomp` and `gen_disj_decomp`. Both are `Err(InvalidArg)` now | `fuzz_obj` at fresh salts (771204, 20261223, 550917) | — | fed50bc, 935c913 (main-objapi); tests in `panic_regress.rs` |
 
 Summary (P-19 to P-31 were added at 04:15-05:00; the last column gives the fix and its trans-v2
 merge commit):
-- All 31 are fixed on trans-v2 (HANDOFF §1). At 05:30, 26 were: P-01 to P-14 and P-18 to P-29, plus
+- All 33 are fixed. P-32 and P-33 were found and fixed after the trans-v2 work, on main (2026-12-23). The other
+  31 are fixed on trans-v2 (HANDOFF §1). At 05:30, 26 were: P-01 to P-14 and P-18 to P-29, plus
   the SwapVariables part of P-17. The other 5 rows merged later: P-31 with appdiff in stack 4
   (c83596b), and P-15, P-16, the rest of P-17 and P-30 with panic, inside objfix in stack 6
   (8fcd772).
@@ -927,7 +930,7 @@ merge commit):
   AUDITB2 (its one open item, addVectorCompose under autodyn, is C's address-dependent reordering
   count; MANAGER 05:57), STRESS2 (two salt-specific failures: a cache collision in C and a dump
   filter in the harness; MANAGER 05:37, 05:50) and objfix (a fuzzer tagging gap; MANAGER 06:22).
-  So the table ends at P-31. P-29 groups 8 small divergences in the application and
+  So the table ended at P-31 until 2026-12-23. P-29 groups 8 small divergences in the application and
   test-program I/O parsing. P-19 to P-29 are mostly at the edges: I/O parsing, the C-ABI and obj
   layers, and the support libraries. Three touch core code in corner cases: caching of an
   interrupted result (P-19), and reordering with a tree group at `MTR_MAXHIGH` (P-20) or on a

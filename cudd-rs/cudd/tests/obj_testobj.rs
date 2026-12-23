@@ -300,12 +300,12 @@ fn test_zdd2(mgr: &Cudd, verbosity: i32, o: &Shared) -> R {
     let mut a: Vec<Option<Bdd>> = vec![None; N];
     let mut b: Vec<Option<Bdd>> = vec![None; N];
     for i in 0..N {
-        a[N - 1 - i] = Some(mgr.bdd_var(2 * i as i32)?);
-        b[N - 1 - i] = Some(mgr.bdd_var(2 * i as i32 + 1)?);
+        a[N - 1 - i] = Some(mgr.bdd_var(2 * i)?);
+        b[N - 1 - i] = Some(mgr.bdd_var(2 * i + 1)?);
     }
     let a: Vec<Bdd> = a.into_iter().map(Option::unwrap).collect();
     let b: Vec<Bdd> = b.into_iter().map(Option::unwrap).collect();
-    let mut c = vec![mgr.bdd_var(2 * N as i32)?];
+    let mut c = vec![mgr.bdd_var(2 * N)?];
     let mut s = Vec::with_capacity(N);
     for i in 0..N {
         s.push(a[i].xnor(&c[i])?);
@@ -318,7 +318,7 @@ fn test_zdd2(mgr: &Cudd, verbosity: i32, o: &Shared) -> R {
     if verbosity != 0 {
         for (i, pi) in p.iter().enumerate() {
             out!(o, "p[{}]", i);
-            pi.print(2 * N as i32 + 1, verbosity)?;
+            pi.print(2 * N + 1, verbosity)?;
         }
     }
     let onames = ["s0", "s1", "s2", "c3"];
@@ -341,7 +341,7 @@ fn test_zdd2(mgr: &Cudd, verbosity: i32, o: &Shared) -> R {
     if verbosity != 0 {
         for (i, zi) in z.iter().enumerate() {
             out!(o, "z[{}]", i);
-            zi.print(4 * N as i32 + 2, verbosity)?;
+            zi.print(4 * N + 2, verbosity)?;
         }
         // Print cover in two different ways: with PrintCover and with
         // enumeration over the paths. The only difference should be a
@@ -539,7 +539,7 @@ fn test_error_handling(mgr: &Cudd, verbosity: i32, o: &Shared) {
     }
 
     const N: usize = 60;
-    let vars: Vec<Bdd> = (0..N).map(|i| mgr.bdd_var(i as i32).unwrap()).collect();
+    let vars: Vec<Bdd> = (0..N).map(|i| mgr.bdd_var(i).unwrap()).collect();
     for i in 0..mgr.read_size() {
         mgr.push_variable_name(format!("var[{}]", i));
     }
@@ -573,7 +573,7 @@ fn test_error_handling(mgr: &Cudd, verbosity: i32, o: &Shared) {
         let fc = f.cofactor(&not_a_cube).map_err(|e| e.to_string())?;
         if verbosity > 0 {
             out!(o, "The cofactor is: ");
-            fc.summary(3, 0).map_err(|e| e.to_string())?;
+            fc.summary(3, false).map_err(|e| e.to_string())?;
         }
         Ok(())
     });
@@ -591,9 +591,9 @@ fn test_error_handling(mgr: &Cudd, verbosity: i32, o: &Shared) {
         }
         if verbosity > 0 {
             out!(o, "f ");
-            f.summary(N as i32, 0).map_err(|e| e.to_string())?;
+            f.summary(N, false).map_err(|e| e.to_string())?;
             out!(o, "g ");
-            g.summary(N as i32, 0).map_err(|e| e.to_string())?;
+            g.summary(N, false).map_err(|e| e.to_string())?;
         }
         // C++: BDD h = f.And(g, 1) is an empty BDD on CUDD_TOO_MANY_NODES (no
         // handler call), and h.summary() then throws "empty DD." (EMULATED,
@@ -602,7 +602,7 @@ fn test_error_handling(mgr: &Cudd, verbosity: i32, o: &Shared) {
         if verbosity > 0 {
             out!(o, "h ");
             match h {
-                Ok(h) => h.summary(N as i32, 0).map_err(|e| e.to_string())?,
+                Ok(h) => h.summary(N, false).map_err(|e| e.to_string())?,
                 Err(CuddError::TooManyNodes) => return Err("empty DD.".to_string()),
                 Err(e) => return Err(e.to_string()),
             }
@@ -617,17 +617,17 @@ fn test_error_handling(mgr: &Cudd, verbosity: i32, o: &Shared) {
         let f = mgr.interval(&vars, 122346345, 348353453).map_err(|e| e.to_string())?;
         if verbosity > 0 {
             out!(o, "f ");
-            f.summary(N as i32, 0).map_err(|e| e.to_string())?;
+            f.summary(N, false).map_err(|e| e.to_string())?;
         }
         let g = mgr.interval(&vars, 34234, 3143534534).map_err(|e| e.to_string())?;
         if verbosity > 0 {
             out!(o, "g ");
-            g.summary(N as i32, 0).map_err(|e| e.to_string())?;
+            g.summary(N, false).map_err(|e| e.to_string())?;
         }
         let h = f.xor(&g).map_err(|e| e.to_string())?;
         if verbosity > 0 {
             out!(o, "h ");
-            h.summary(N as i32, 0).map_err(|e| e.to_string())?;
+            h.summary(N, false).map_err(|e| e.to_string())?;
         }
         // But if we really insist...
         let _extra = mgr.bdd_var(60000).map_err(|e| e.to_string())?;

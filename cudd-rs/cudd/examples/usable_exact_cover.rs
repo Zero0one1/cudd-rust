@@ -22,7 +22,7 @@ use cudd::obj::{Cudd, CuddError, Zdd};
 /// The members of `z`, each as the sorted list of its variable indices
 /// (`Zdd::sets`, which wraps `Cudd_zddFirstPath`/`Cudd_zddNextPath`).
 fn members(z: &Zdd) -> Vec<Vec<usize>> {
-    z.sets().map(|s| s.into_iter().map(|e| e as usize).collect()).collect()
+    z.sets().collect()
 }
 
 /// The family of all subsets of `vars`.
@@ -31,7 +31,7 @@ fn power_set(mgr: &Cudd, vars: &[usize]) -> Result<Zdd, CuddError> {
     let mut p = empty_set.clone();
     for &v in vars {
         // {{}, {v}}
-        let choice = &empty_set | &empty_set.change(v as i32)?;
+        let choice = &empty_set | &empty_set.change(v)?;
         p = p.unate_product(&choice)?;
     }
     Ok(p)
@@ -46,7 +46,7 @@ fn exact_covers(mgr: &Cudd, nelems: usize, sets: &[Vec<usize>]) -> Result<Zdd, C
         let (with_e, without_e): (Vec<usize>, Vec<usize>) = (0..sets.len()).partition(|&c| sets[c].contains(&e));
         let mut exactly_one = mgr.zdd_zero();
         for &c in &with_e {
-            exactly_one |= empty_set.change(c as i32)?;
+            exactly_one |= empty_set.change(c)?;
         }
         covers = covers.intersect(&exactly_one.unate_product(&power_set(mgr, &without_e)?)?)?;
     }
@@ -76,7 +76,7 @@ fn k_subsets(mgr: &Cudd, n: usize, k: usize) -> Result<Zdd, CuddError> {
     by_size[0] = mgr.zdd_empty_set_family();
     for v in 0..n {
         for j in (1..=k).rev() {
-            let grown = by_size[j - 1].change(v as i32)?;
+            let grown = by_size[j - 1].change(v)?;
             by_size[j] |= grown;
         }
     }
@@ -86,7 +86,7 @@ fn k_subsets(mgr: &Cudd, n: usize, k: usize) -> Result<Zdd, CuddError> {
 fn main() -> Result<(), CuddError> {
     // Knuth's example from "Dancing links" (elements 1..7 renumbered 0..6).
     let knuth = vec![vec![2, 4, 5], vec![0, 3, 6], vec![1, 2, 5], vec![0, 3], vec![1, 6], vec![3, 4, 6]];
-    let mgr = Cudd::with_vars(0, knuth.len() as u32);
+    let mgr = Cudd::with_vars(0, knuth.len());
     let covers = exact_covers(&mgr, 7, &knuth)?;
     println!("Knuth's example: exact covers {:?}", members(&covers));
     assert_eq!(members(&covers), vec![vec![0, 3, 4]]);
@@ -94,13 +94,13 @@ fn main() -> Result<(), CuddError> {
     // Domino tilings of a side x side board (36 for 4x4, 6728 for 6x6, 12988816 for 8x8).
     let side: usize = std::env::args().nth(1).map_or(6, |a| a.parse().expect("board side"));
     let sets = dominoes(side, side);
-    let mgr = Cudd::with_vars(0, sets.len() as u32);
+    let mgr = Cudd::with_vars(0, sets.len());
     let tilings = exact_covers(&mgr, side * side, &sets)?;
     let n = tilings.count_u64().expect("fewer than 2^64 tilings");
     println!("{side}x{side} board: {n} domino tilings, ZDD of {} nodes; the first three:", tilings.node_count());
     for t in tilings.sets().take(3) {
         // `sets()` is lazy: only three of the tilings are generated.
-        let cells: Vec<&Vec<usize>> = t.iter().map(|&c| &sets[c as usize]).collect();
+        let cells: Vec<&Vec<usize>> = t.iter().map(|&c| &sets[c]).collect();
         println!("  {cells:?}");
     }
     let expected = [(2, 2), (4, 36), (6, 6728), (8, 12988816)];

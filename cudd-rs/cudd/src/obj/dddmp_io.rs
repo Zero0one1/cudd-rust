@@ -31,7 +31,7 @@ use std::fmt;
 use std::io::{Read, Write};
 use std::path::Path;
 
-use super::{Add, Bdd, Cudd, CuddError};
+use super::{c_int, Add, Bdd, Cudd, CuddError};
 use crate::cudd::cudd_h::CuddErrorType;
 use crate::cudd::cudd_int::{DdManager, DdNode};
 use crate::dddmp::load::dddmp_cudd_dd_array_load_counting;
@@ -109,8 +109,8 @@ pub enum VarMatch {
     /// variable `i`; the file needs `.suppvarnames`.
     Names(Vec<String>),
     /// By composition (`DDDMP_VAR_COMPOSEIDS`): file variable id `j` becomes
-    /// manager variable `ids[j]`.
-    ComposeIds(Vec<i32>),
+    /// the manager variable of index `ids[j]`.
+    ComposeIds(Vec<usize>),
 }
 
 /// Options of the load methods ([`Cudd::bdd_load`], ...). The file format
@@ -264,8 +264,9 @@ fn mode_code(mode: DddmpMode) -> i32 {
 }
 
 impl Cudd {
-    /// The error for a failed dddmp call: the manager's error if it has one,
-    /// otherwise [`DddmpError::Failed`].
+    /// The error for a dddmp call that just failed: the manager's error if the
+    /// call set one, otherwise [`DddmpError::Failed`]. The stores and loads run
+    /// under [`Cudd::op`], so the code is never one of an earlier operation.
     fn dddmp_failure(&self, what: &str) -> DddmpError {
         if self.with(|dd| dd.read_error_code()) != CuddErrorType::NoError {
             DddmpError::Cudd(self.mgr_error())
@@ -275,20 +276,20 @@ impl Cudd {
     }
 
     fn store_raw(&self, add: bool, roots: &[DdNode], opts: &StoreOptions, fp: &mut dyn Write) -> DResult<()> {
-        let nvars = self.with(|dd| dd.read_size()) as usize;
-        check_store_options(opts, nvars, roots.len(), add)?;
+        check_store_options(opts, self.read_size(), roots.len(), add)?;
+        let nroots = self.int(roots.len())?;
         let mut varnames: Option<Vec<Option<String>>> =
             opts.var_names.as_ref().map(|v| v.iter().cloned().map(Some).collect());
         let mut rootnames: Option<Vec<Option<String>>> =
             opts.root_names.as_ref().map(|v| v.iter().cloned().map(Some).collect());
         let mode = mode_code(opts.mode);
-        let r = self.with(|dd| {
+        let r = self.op(|dd| {
             guarded_store(dd, roots, |dd| {
                 let store = if add { cudd_add_array_store } else { cudd_bdd_array_store };
                 store(
                     dd,
                     opts.dd_name.as_deref(),
-                    roots.len() as i32,
+                    nroots,
                     roots,
                     rootnames.as_deref_mut(),
                     varnames.as_deref_mut(),
@@ -352,8 +353,8 @@ impl Cudd {
                 }
             }
             VarMatch::ComposeIds(v) => {
-                if !fits(v.len()) || v.iter().any(|&a| a < 0) {
-                    return invalid("ComposeIds needs a non-negative entry for each file variable id".into());
+                if !fits(v.len()) || v.iter().any(|&a| c_int(a).is_none()) {
+                    return invalid("ComposeIds needs an entry that fits C's int for each file variable id".into());
                 }
             }
         }
@@ -363,6 +364,11 @@ impl Cudd {
     /// Loads all roots; each returned node carries one reference owned by the caller.
     fn load_raw(&self, add: bool, mut file: DddmpFile, opts: &LoadOptions) -> DResult<Vec<DdNode>> {
         let hdr = self.check_load(add, &file, opts)?;
+        // Checked to fit by `check_load`.
+        let compose_ids = match &opts.var_match {
+            VarMatch::ComposeIds(c) => self.ints(c)?,
+            _ => Vec::new(),
+        };
         // ADD loads: the variables whose projection nodes are held during the load.
         let held_vars: Vec<i32> = if add {
             let size = self.with(|dd| dd.read_size());
@@ -370,7 +376,7 @@ impl Cudd {
             let mut v: Vec<i32> = (0..size).collect();
             match &opts.var_match {
                 VarMatch::Ids => v.extend_from_slice(ids),
-                VarMatch::ComposeIds(c) => v.extend(ids.iter().map(|&i| c[i as usize])),
+                VarMatch::ComposeIds(_) => v.extend(ids.iter().map(|&i| compose_ids[i as usize])),
                 // Levels of this manager, names and auxids map to existing variables.
                 VarMatch::PermIds | VarMatch::Names(_) | VarMatch::AuxIds(_) => {}
             }
@@ -388,10 +394,10 @@ impl Cudd {
             VarMatch::Names(n) => {
                 (DddmpVarMatchType::MatchNames, Some(n.iter().cloned().map(Some).collect()), None, None)
             }
-            VarMatch::ComposeIds(c) => (DddmpVarMatchType::ComposeIds, None, None, Some(c.as_slice())),
+            VarMatch::ComposeIds(_) => (DddmpVarMatchType::ComposeIds, None, None, Some(compose_ids.as_slice())),
         };
         let dd_type = if add { DddmpDecompType::Add } else { DddmpDecompType::Bdd };
-        let (n, roots) = self.with(|dd| {
+        let (n, roots) = self.op(|dd| {
             // ADD loads build each node as `Cudd_addIte(var, T, E)` between a
             // `Cudd_Ref`/`Cudd_RecursiveDeref` of `var = Cudd_addIthVar(..)`,
             // then `cuddRef` the result. When the result is the projection node
@@ -627,7 +633,7 @@ impl Add {
     /// let mut buf = Vec::new();
     /// f.store_to(&mut buf, &StoreOptions::default())?;
     /// let g = Cudd::new().add_load_from(&mut &buf[..], &LoadOptions::default())?;
-    /// assert_eq!(g.eval(&[1])?.value(), Some(3.5));
+    /// assert_eq!(g.eval(&[true])?.value(), Some(3.5));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn store(&self, path: impl AsRef<Path>, opts: &StoreOptions) -> DResult<()> {

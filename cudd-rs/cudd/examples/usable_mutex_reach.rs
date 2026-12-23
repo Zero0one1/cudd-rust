@@ -64,12 +64,8 @@ impl Space {
     }
 
     /// The number of states in `s`, a set over the current-state bits.
-    /// `count_minterm(n)` counts over `n` variables, so the other
-    /// `read_size() - cur.len()` variables of the manager are divided out.
     fn count(&self, s: &Bdd) -> Result<f64, CuddError> {
-        let all = self.mgr.read_size();
-        let others = all - self.cur.len() as i32;
-        Ok(s.count_minterm(all)? / 2f64.powi(others))
+        s.count_minterm_over(&self.cur)
     }
 
     /// `y[i] == x[i]`: bit `i` keeps its value.
@@ -123,7 +119,7 @@ fn peterson() -> Result<(), CuddError> {
 /// An `nbits` counter with enable input `en`: `y == (en ? x + 1 : x)`.
 /// Returns the relation's size, the reachable count, steps, reorderings and
 /// the peak live node count.
-fn counter(nbits: usize, interleave: bool, sift: bool) -> Result<(i32, f64, usize, u32, i64), CuddError> {
+fn counter(nbits: usize, interleave: bool, sift: bool) -> Result<(usize, f64, usize, u32, usize), CuddError> {
     let mgr = Cudd::new();
     if sift {
         mgr.autodyn_enable(CUDD_REORDER_SIFT);

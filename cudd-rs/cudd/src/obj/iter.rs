@@ -65,15 +65,17 @@ fn advance(dd: &DdManager, gen: &mut Option<DdGen>, started: &mut bool, zdd: boo
     g.is_gen_empty() == 0
 }
 
-/// A C cube (0, 1, 2 per variable) as literals.
+/// An entry of a C cube: 0 (negative literal), 1 (positive), 2 (don't care).
+pub(crate) fn literal(l: i32) -> Option<bool> {
+    match l {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
 fn literals(cube: &[i32]) -> Vec<Option<bool>> {
-    cube.iter()
-        .map(|&l| match l {
-            0 => Some(false),
-            1 => Some(true),
-            _ => None,
-        })
-        .collect()
+    cube.iter().map(|&l| literal(l)).collect()
 }
 
 impl Iterator for BddCubes<'_> {
@@ -102,16 +104,16 @@ impl Iterator for AddCubes<'_> {
 }
 
 impl Iterator for ZddSets<'_> {
-    type Item = Vec<u32>;
+    type Item = Vec<usize>;
 
-    fn next(&mut self) -> Option<Vec<u32>> {
+    fn next(&mut self) -> Option<Vec<usize>> {
         if !advance(&self.dd, &mut self.gen, &mut self.started, true) {
             self.finish();
             return None;
         }
         let g = self.gen.as_ref()?;
         // 1: the element is in the set; 0 (else arc) or 2 (no node on the path): not.
-        Some(g.cube().iter().enumerate().filter(|&(_, &l)| l == 1).map(|(i, _)| i as u32).collect())
+        Some(g.cube().iter().enumerate().filter(|&(_, &l)| l == 1).map(|(i, _)| i).collect())
     }
 }
 
@@ -200,7 +202,7 @@ impl Zdd {
     /// let mgr = Cudd::with_vars(0, 4);
     /// let empty = mgr.zdd_empty_set_family(); // {{}}
     /// let family = &empty.change(1)?.change(3)? | &empty.change(2)? | &empty;
-    /// let mut sets: Vec<Vec<u32>> = family.sets().collect();
+    /// let mut sets: Vec<Vec<usize>> = family.sets().collect();
     /// sets.sort();
     /// assert_eq!(sets, vec![vec![], vec![1, 3], vec![2]]);
     /// assert_eq!(mgr.zdd_zero().sets().count(), 0);

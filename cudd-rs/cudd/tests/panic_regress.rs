@@ -6,6 +6,7 @@
 //! each test).
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use cudd::obj::{Bdd, Cudd, CuddError};
 use cudd::DdManager;
@@ -103,13 +104,13 @@ fn invalid_arguments_are_errors() {
     // Substitution arrays: short, or an entry that is not a variable.
     assert_eq!(f.permute(&[1, 0]).map(|_| ()), inv);
     assert_eq!(f.permute(&[1, 0, 2, 4]).map(|_| ()), inv);
-    assert_eq!(f.permute(&[1, 0, 2, -1]).map(|_| ()), inv);
+    assert_eq!(f.permute(&[1, 0, 2, usize::MAX]).map(|_| ()), inv);
     assert_eq!(f.vector_compose(&v[..2]).map(|_| ()), inv);
     assert_eq!(f.swap_variables(&v[..2], &v[2..3]).map(|_| ()), inv);
     // Variable indices.
     assert_eq!(f.decreasing(4).map(|_| ()), inv);
-    assert_eq!(f.decreasing(-1).map(|_| ()), inv);
-    assert_eq!(mgr.bdd_new_var_at_level(-1).map(|_| ()), inv);
+    assert_eq!(f.decreasing(usize::MAX).map(|_| ()), inv);
+    assert_eq!(mgr.bdd_new_var_at_level(usize::MAX).map(|_| ()), inv);
     // Permutations of the wrong length or with duplicates.
     assert_eq!(mgr.shuffle_heap(&[0, 1, 2]), inv);
     assert_eq!(mgr.shuffle_heap(&[0, 1, 1, 3]), inv);
@@ -119,21 +120,21 @@ fn invalid_arguments_are_errors() {
     assert_eq!(mgr.xeqy(&v[..2], &v[2..3]).map(|_| ()), inv);
     // `inequality(i32::MIN, ..)` is the constant one, as in C (see
     // `extreme_constants_in_priority_functions_like_c`).
-    assert_eq!(mgr.bdd_compute_cube(&v, Some(&[1, 0])).map(|_| ()), inv);
+    assert_eq!(mgr.bdd_compute_cube(&v, Some(&[true, false])).map(|_| ()), inv);
     // Counts.
-    assert_eq!(f.count_minterm(i32::MIN).map(|_| ()), inv);
-    assert_eq!(f.apa_count_minterm(-1), None);
+    assert_eq!(f.count_minterm(usize::MAX).map(|_| ()), inv);
+    assert_eq!(f.apa_count_minterm(usize::MAX), None);
     assert_eq!(mgr.add_residue(3, 0, 0, 0).map(|_| ()), inv);
-    assert_eq!(mgr.add_residue(3, 2, 0, -1).map(|_| ()), inv);
+    assert_eq!(mgr.add_residue(3, 2, 0, usize::MAX).map(|_| ()), inv);
     let z = mgr.zdd_var(0).unwrap();
-    assert_eq!(z.subset1(-1).map(|_| ()), inv);
-    assert_eq!(z.change(i32::MAX).map(|_| ()), inv);
+    assert_eq!(z.subset1(usize::MAX).map(|_| ()), inv);
+    assert_eq!(z.change(i32::MAX as usize).map(|_| ()), inv);
     assert!(logged().iter().all(|m| m == "Invalid argument."));
     // Valid arguments still work.
     let p = f.permute(&[1, 0, 2, 3]).unwrap();
     assert_eq!(p, &v[1] & !&v[0]);
     mgr.shuffle_heap(&[3, 2, 1, 0]).unwrap();
-    assert_eq!(mgr.read_perm(0), 3);
+    assert_eq!(mgr.read_perm(0), Some(3));
     assert_eq!(f.count_minterm(4).unwrap(), 4.0);
     // C's sanity check of addResidue (n < 1 && m < 2) is kept: C returns
     // NULL without an error code, which C++ reports as unexpected.
@@ -195,6 +196,129 @@ fn queued_ref_runs_before_a_later_drop() {
     assert_eq!(dd.check_zero_ref(), 0);
 }
 
+// P-32: the result of an operation is referenced in a second access to the
+// manager. A deref queued during the operation (a termination callback
+// dropping the only handle to the node being returned) must not run before
+// that reference is taken: it killed the node, and the reference revived it
+// without fixing the dead counts ("dead count != deleted" at the next GC).
+
+/// Runs `op` (one call of the object layer) twice on `operands`. During the
+/// second run the termination callback drops the result of the first, the
+/// only handle to the nodes about to be returned.
+fn drop_result_in_callback<A, R: 'static>(
+    name: &str,
+    operands: impl Fn(&Cudd) -> A,
+    op: impl Fn(&A) -> R,
+    dds: impl Fn(&R) -> Vec<Bdd>,
+) {
+    let m = Cudd::new();
+    let other = Cudd::new(); // keeps copies of the expected functions
+    let copies = |r: &R| -> Vec<Bdd> { dds(r).iter().map(|f| f.transfer(&other).unwrap()).collect() };
+    let args = operands(&m);
+    let first = op(&args);
+    let want = copies(&first);
+    // Empties the computed table; the next operation then reorders, which
+    // polls the callback.
+    m.reduce_heap(cudd::CUDD_REORDER_SIFT, 0).unwrap();
+    let held = Rc::new(RefCell::new(Some(first)));
+    let h = Rc::clone(&held);
+    m.register_termination_callback(Box::new(move || {
+        drop(h.borrow_mut().take());
+        false
+    }));
+    m.autodyn_enable(cudd::CUDD_REORDER_SIFT);
+    m.set_next_reordering(1);
+    let second = op(&args);
+    assert!(held.borrow().is_none(), "{name}: the callback was not polled");
+    m.unregister_termination_callback();
+    m.autodyn_disable();
+    m.debug_check().unwrap_or_else(|e| panic!("{name}: debug_check: {e}"));
+    m.check_keys().unwrap_or_else(|e| panic!("{name}: check_keys: {e}"));
+    m.reduce_heap(cudd::CUDD_REORDER_SIFT, 0).unwrap(); // collects the dead nodes first
+    assert!(copies(&second) == want, "{name}: wrong result");
+    drop((second, args));
+    let mut dd = m.manager();
+    assert_eq!((dd.debug_check(), dd.check_zero_ref()), (0, 0), "{name}");
+}
+
+fn vars16(m: &Cudd) -> Vec<Bdd> {
+    (0..16).map(|i| m.bdd_var(i).unwrap()).collect()
+}
+
+/// A BDD of 16 variables that sifting shrinks.
+fn bad_order(x: &[Bdd]) -> Bdd {
+    (0..8).fold(x[0].cudd().bdd_zero(), |a, i| a | &x[i] & &x[i + 8] & &x[(i + 1) % 8])
+}
+
+// One result (`Bdd::mk`).
+#[test]
+fn single_result_is_referenced_before_queued_derefs() {
+    drop_result_in_callback(
+        "permute",
+        |m| bad_order(&vars16(m)),
+        |f| f.permute(&(0..16).map(|i| (i * 7 + 5) % 16).collect::<Vec<_>>()).unwrap(),
+        |r| vec![r.clone()],
+    );
+}
+
+// Three results, wrapped one after the other.
+#[test]
+fn classify_support_results_are_referenced_before_queued_derefs() {
+    drop_result_in_callback(
+        "classify_support",
+        |m| {
+            let x = vars16(m);
+            let f = x[..12].iter().fold(m.bdd_zero(), |a, v| a ^ v);
+            let g = x[4..].iter().fold(m.bdd_one(), |a, v| a & v);
+            (f, g)
+        },
+        |(f, g)| f.classify_support(g).unwrap(),
+        |(c, f, g)| vec![c.clone(), f.clone(), g.clone()],
+    );
+}
+
+// The consistency condition and the solutions: the solutions' references are
+// adjusted by further accesses to the manager, which run the queue.
+#[test]
+fn solve_eqn_results_are_referenced_before_queued_derefs() {
+    drop_result_in_callback(
+        "solve_eqn",
+        |m| {
+            let x = vars16(m);
+            // Condition: (x1 ^ x10) & (x2 | x11) | (x3 ^ x12) & (x4 | x13),
+            // which is not a subgraph of f.
+            let f = x[0].ite(&(&x[1] ^ &x[10]), &(&x[2] | &x[11])).unwrap();
+            let g = x[9].ite(&(&x[3] ^ &x[12]), &(&x[4] | &x[13])).unwrap();
+            (f | g, &x[0] & &x[9])
+        },
+        |(f, y)| f.solve_eqn(y, 2).unwrap(),
+        // The solutions depend on the variable order; the condition does not.
+        |(c, _, _)| vec![c.clone()],
+    );
+}
+
+// The same for a node wrapped by the caller: handles dropped during a
+// `manager()` borrow are released only after `from_raw` has taken its
+// reference.
+#[test]
+fn from_raw_references_before_queued_derefs() {
+    let m = Cudd::new();
+    let (x, y) = (m.bdd_var(0).unwrap(), m.bdd_var(1).unwrap());
+    let f = &x & &y;
+    let r = {
+        let mut dd = m.manager();
+        let r = dd.bdd_and(x.node(), y.node());
+        drop(f); // queued: the only reference to the node of `r`
+        r
+    };
+    let g = Bdd::from_raw(&m, r).unwrap();
+    m.debug_check().unwrap();
+    assert!(g == &x & &y);
+    drop((g, x, y));
+    let mut dd = m.manager();
+    assert_eq!((dd.debug_check(), dd.check_zero_ref()), (0, 0));
+}
+
 // Arguments on which C recurses without end, reads out of bounds or crashes
 // (C probes noted): the object layer returns InvalidArg.
 #[test]
@@ -223,8 +347,9 @@ fn more_invalid_arguments_are_errors() {
     assert!(a[0].ite(&a[1], &a[2]).is_ok());
     assert_eq!(mgr.add_xeqy(&[two.clone()], &a[1..2]).map(|_| ()), inv);
     assert_eq!(mgr.walsh(&a[..1], &[two.clone()]).map(|_| ()), inv);
-    // Cudd_addResidue with n < 0 returns an uninitialized entry (C crashes).
-    assert_eq!(mgr.add_residue(-1, 2, 0, 0).map(|_| ()), inv);
+    // Cudd_addResidue with n < 0 returns an uninitialized entry (C crashes):
+    // an n that does not fit C's int.
+    assert_eq!(mgr.add_residue(usize::MAX, 2, 0, 0).map(|_| ()), inv);
     assert!(mgr.add_residue(0, 3, 0, 0).is_ok());
     // Cudd_bddAndAbstract does not check the cube: a complemented cube.
     assert_eq!(f.and_abstract(&v[2], &mgr.bdd_zero()).map(|_| ()), inv);
@@ -242,10 +367,10 @@ fn more_invalid_arguments_are_errors() {
     mgr.zdd_shuffle_heap(&[1, 0, 2, 3]).unwrap();
     assert_eq!(z[0].product(&z[1]).map(|_| ()), inv);
     assert_eq!(z[0].weak_div(&z[1]).map(|_| ()), inv);
-    // Count bounds: C computes nvars + DBL_MIN_EXP (or LDBL_MIN_EXP).
-    assert_eq!(f.count_minterm(i32::MIN + 5).map(|_| ()), inv);
-    assert_eq!(f.ldbl_count_minterm(i32::MIN + 2000).map(|_| ()), inv);
-    assert!(f.count_minterm(i32::MIN + 1021).is_ok());
+    // Counts over more variables than C's int holds (as i32 they were the
+    // negative counts for which C's nvars + DBL_MIN_EXP overflows).
+    assert_eq!(f.count_minterm(i32::MAX as usize + 6).map(|_| ()), inv);
+    assert_eq!(f.ldbl_count_minterm(i32::MAX as usize + 2001).map(|_| ()), inv);
 }
 
 // Methods that cannot return a Result panic with "Invalid argument: ...".
@@ -259,12 +384,12 @@ fn non_result_methods_panic_with_a_message() {
     };
     use std::panic::{catch_unwind, AssertUnwindSafe};
     // `eval` returns a Result since V-usable: a short input is Err(InvalidArg).
-    assert_eq!(v[0].eval(&[1]).err(), Some(cudd::obj::CuddError::InvalidArg));
+    assert_eq!(v[0].eval(&[true]).err(), Some(cudd::obj::CuddError::InvalidArg));
     let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].var_is_dependent(&mgr.bdd_one()); })));
     assert!(m.starts_with("Invalid argument:"), "{m}");
-    let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].var_are_symmetric(-1, 0); })));
+    let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].var_are_symmetric(usize::MAX, 0); })));
     assert!(m.starts_with("Invalid argument:"), "{m}");
-    let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].min_hamming_dist(&[0], 2); })));
+    let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].min_hamming_dist(&[false], 2); })));
     assert!(m.starts_with("Invalid argument:"), "{m}");
 }
 
@@ -295,7 +420,8 @@ fn extreme_constants_in_priority_functions_like_c() {
     assert!(mgr.disequality(5, &x, &y).is_ok());
 }
 
-// Clipping with depth INT_MIN (C decrements it) and division by the empty
+// Clipping with a depth that does not fit C's int (INT_MIN after a wrap, which
+// C decrements) and division by the empty
 // ZDD (C takes the constant's index as a variable) are InvalidArg.
 #[test]
 fn clipping_depth_and_empty_divisor_are_errors() {
@@ -303,9 +429,9 @@ fn clipping_depth_and_empty_divisor_are_errors() {
     let inv = Err(CuddError::InvalidArg);
     let v: Vec<Bdd> = (0..3).map(|i| mgr.bdd_var(i).unwrap()).collect();
     let f = v[0].or(&v[1]).unwrap();
-    assert_eq!(f.clipping_and(&v[2], i32::MIN, 0).map(|_| ()), inv);
-    assert_eq!(f.clipping_and_abstract(&v[2], &v[1], i32::MIN, 1).map(|_| ()), inv);
-    assert_eq!(f.clipping_and(&v[2], i32::MAX, 0).unwrap(), f.and(&v[2]).unwrap());
+    assert_eq!(f.clipping_and(&v[2], i32::MAX as usize + 1, false).map(|_| ()), inv);
+    assert_eq!(f.clipping_and_abstract(&v[2], &v[1], i32::MAX as usize + 1, true).map(|_| ()), inv);
+    assert_eq!(f.clipping_and(&v[2], i32::MAX as usize, false).unwrap(), f.and(&v[2]).unwrap());
     // Four ZDD variables: the cover functions need an even number.
     let z: Vec<_> = (0..4).map(|i| mgr.zdd_var(i).unwrap()).collect();
     let p = z[0].union(&z[1]).unwrap();
@@ -403,4 +529,146 @@ fn cover_ops_with_an_odd_number_of_zdd_variables_are_errors() {
     assert_eq!(z[2].weak_div_f(&z[0]).map(|_| ()), inv);
     let _w = mgr.zdd_var(3).unwrap();
     assert!(z[2].product(&z[0]).is_ok());
+}
+
+// `Cudd_addCompose`, `Cudd_addVectorCompose` and `Cudd_addNonSimCompose` take
+// 0-1 ADDs. With another ADD, `cuddAddIteRecur` reached a constant that is
+// neither 1 nor 0 and read its value as child nodes: an index panic in the
+// port (which left the manager with referenced nodes), a wild pointer in C.
+// Found by tests/fuzz_obj.rs at salts 771204 and 20261223.
+#[test]
+fn composing_with_an_add_that_is_not_0_1_is_an_error() {
+    let m = Cudd::new();
+    let inv = Err(CuddError::InvalidArg);
+    {
+        let x: Vec<_> = (0..3).map(|i| m.add_var(i).unwrap()).collect();
+        let two = m.constant(2.0).unwrap();
+        let f = &(&x[0] * &m.constant(3.0).unwrap()) + &m.constant(5.0).unwrap();
+        for g in [two.clone(), &x[1] * &two, &x[1] + &x[2]] {
+            assert_eq!(f.compose(&g, 0).map(drop), inv);
+            for i in 0..3 {
+                let mut v = x.clone();
+                v[i] = g.clone();
+                assert_eq!(f.vector_compose(&v).map(drop), inv);
+                assert_eq!(f.non_sim_compose(&v).map(drop), inv);
+            }
+        }
+        // 0-1 ADDs, constants included, are still composed.
+        let (one, zero) = (m.add_one(), m.add_zero());
+        let and = &x[1] * &x[2];
+        for g in [&one, &zero, &and] {
+            let v = [g.clone(), x[1].clone(), x[2].clone()];
+            let want = &(g * &m.constant(3.0).unwrap()) + &m.constant(5.0).unwrap();
+            assert!(f.compose(g, 0).unwrap() == want);
+            assert!(f.vector_compose(&v).unwrap() == want);
+            assert!(f.non_sim_compose(&v).unwrap() == want);
+        }
+        // Entries after the last variable are ignored, whatever they are.
+        let mut v = x.clone();
+        v.push(two);
+        assert!(f.vector_compose(&v).unwrap() == f);
+    }
+    assert_eq!(m.manager().check_zero_ref(), 0);
+    assert_eq!(m.debug_check(), Ok(()));
+}
+
+// After a linear reordering `vars[i]` can be a function of several variables.
+// `Cudd_SubsetShortPaths` and `Cudd_SubsetHeavyBranch` rebuild nodes with
+// `ITE(vars[i], T, E)`: C and the C-style port return functions that are not
+// subsets, `Cudd_SubsetCompress` crashes in C and panicked in the port. Found
+// by tests/fuzz_obj.rs at salt 550917 (3000 seeds).
+#[test]
+fn approximations_after_a_linear_reordering_are_right_or_an_error() {
+    use cudd::CuddReorderingType;
+    let mut s = 88172645463325252u64;
+    let mut rnd = move || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        ((s >> 20) % 6) as usize
+    };
+    let (mut ok, mut rejected) = (0, 0);
+    for k in 0..200 {
+        let m = Cudd::with_vars(6, 0);
+        let x: Vec<Bdd> = (0..6).map(|i| m.bdd_var(i).unwrap()).collect();
+        let fs: Vec<Bdd> = (0..3)
+            .map(|_| (0..3).fold(m.bdd_zero(), |f, _| x[rnd()].ite(&(&x[rnd()] ^ &x[rnd()]), &f).unwrap()))
+            .collect();
+        let linear = k % 4 != 0;
+        let method = if linear { CuddReorderingType::LinearConverge } else { CuddReorderingType::SiftConverge };
+        m.reduce_heap(method, 0).unwrap();
+        for f in &fs {
+            for (sub, r) in [
+                (true, f.subset_short_paths(0, 2, false)),
+                (true, f.subset_heavy_branch(0, 2)),
+                (true, f.subset_compress(0, 2)),
+                (false, f.superset_short_paths(0, 2, false)),
+                (false, f.superset_heavy_branch(0, 2)),
+                (false, f.superset_compress(0, 2)),
+            ] {
+                match r {
+                    Ok(r) => {
+                        ok += 1;
+                        assert!(if sub { r.leq(f) } else { f.leq(&r) });
+                    }
+                    Err(e) => {
+                        rejected += 1;
+                        assert!(linear && e == CuddError::InvalidArg);
+                    }
+                }
+            }
+        }
+        assert_eq!(m.debug_check(), Ok(()));
+    }
+    assert!(ok > 0 && rejected > 0, "{ok} {rejected}");
+}
+
+// The `Gen` decompositions have the same problem as the approximations above (CD-164): they are
+// rejected after a linear reordering that matters. The other decompositions stay right.
+#[test]
+fn decompositions_after_a_linear_reordering_are_right_or_an_error() {
+    use cudd::CuddReorderingType;
+    let mut s = 88172645463325252u64;
+    let mut rnd = move || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        ((s >> 20) % 6) as usize
+    };
+    let (mut ok, mut rejected) = (0, 0);
+    for k in 0..200 {
+        let m = Cudd::with_vars(6, 0);
+        let x: Vec<Bdd> = (0..6).map(|i| m.bdd_var(i).unwrap()).collect();
+        let fs: Vec<Bdd> = (0..3)
+            .map(|_| (0..3).fold(m.bdd_zero(), |f, _| x[rnd()].ite(&(&x[rnd()] ^ &x[rnd()]), &f).unwrap()))
+            .collect();
+        let linear = k % 4 != 0;
+        let method = if linear { CuddReorderingType::LinearConverge } else { CuddReorderingType::SiftConverge };
+        m.reduce_heap(method, 0).unwrap();
+        for f in &fs {
+            for (gen, conj, r) in [
+                (true, true, f.gen_conj_decomp()),
+                (true, false, f.gen_disj_decomp()),
+                (false, true, f.approx_conj_decomp()),
+                (false, false, f.approx_disj_decomp()),
+                (false, true, f.iter_conj_decomp()),
+                (false, false, f.iter_disj_decomp()),
+                (false, true, f.var_conj_decomp()),
+                (false, false, f.var_disj_decomp()),
+            ] {
+                match r {
+                    Ok((g, h)) => {
+                        ok += 1;
+                        assert!(*f == if conj { &g & &h } else { &g | &h });
+                    }
+                    Err(e) => {
+                        rejected += 1;
+                        assert!(gen && linear && e == CuddError::InvalidArg);
+                    }
+                }
+            }
+        }
+        assert_eq!(m.debug_check(), Ok(()));
+    }
+    assert!(ok > 0 && rejected > 0, "{ok} {rejected}");
 }

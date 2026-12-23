@@ -62,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
          BDD of {} nodes",
         n,
         limit,
-        reached.count_minterm(n as i32)?,
+        reached.count_minterm(n)?,
         steps,
         reached.node_count()
     );

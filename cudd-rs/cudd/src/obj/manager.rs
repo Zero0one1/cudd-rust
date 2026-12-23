@@ -4,13 +4,13 @@ use std::cell::{Cell, RefCell};
 use std::io::{BufRead, Write};
 use std::rc::Rc;
 
-use super::{default_error, Abdd, Add, Bdd, Capsule, Cudd, DdHandle, Pfc, Result, Zdd};
+use super::{c_bools, c_int, default_error, size, Abdd, Add, Bdd, Capsule, Cudd, DdHandle, Pfc, Result, Zdd};
 use crate::cudd::apa::{self, DdApaDigit, DdApaNumber};
 use crate::cudd::cudd_h::{
     CuddAggregationType, CuddErrorType, CuddHookType, CuddReorderingType, CuddValueType, DdHfp, DdOomfp, DdThfp,
     CUDD_CACHE_SLOTS, CUDD_OUT_OF_MEM, CUDD_UNIQUE_SLOTS,
 };
-use crate::cudd::cudd_int::{DdManager, DdNode, CUDD_MAXINDEX};
+use crate::cudd::cudd_int::{DdManager, DdNode, CUDD_CONST_INDEX, CUDD_MAXINDEX};
 use crate::cudd::read::CFile;
 use crate::mtr::MtrNode;
 
@@ -27,6 +27,13 @@ fn raw<D: DdHandle>(mgr: &Cudd, v: &[D]) -> Result<Vec<DdNode>> {
 /// another manager.
 fn raw_or_panic<D: DdHandle>(mgr: &Cudd, v: &[D]) -> Vec<DdNode> {
     raw(mgr, v).unwrap_or_else(|e| panic!("{}", e))
+}
+
+/// `read(i)` for the four permutation readers. C returns -1 for an `i` that
+/// is out of range and `CUDD_CONST_INDEX` for `CUDD_CONST_INDEX`.
+fn perm_entry(i: i32, read: impl FnOnce(i32) -> i32) -> Option<usize> {
+    let r = read(i);
+    (r != CUDD_CONST_INDEX as i32).then(|| usize::try_from(r).ok()).flatten()
 }
 
 impl Default for Cudd {
@@ -84,11 +91,18 @@ impl Cudd {
     }
 
     /// Port of `Cudd::Cudd(numVars, numVarsZ, numSlots, cacheSize, maxMemory)`
-    /// (`Cudd_Init`). Panics if the manager cannot be created (C++ calls the
-    /// error handler with "Out of memory").
+    /// (`Cudd_Init`).
+    ///
+    /// # Panics
+    ///
+    /// If the manager cannot be created (C++ calls the error handler with "Out
+    /// of memory"), or if a number of variables does not fit C's `int`.
     #[doc(alias = "Capsule::Capsule")]
-    pub fn with_params(num_vars: u32, num_vars_z: u32, num_slots: u32, cache_size: u32, max_memory: usize) -> Cudd {
-        let manager = match DdManager::init(num_vars, num_vars_z, num_slots, cache_size, max_memory) {
+    pub fn with_params(num_vars: usize, num_vars_z: usize, num_slots: u32, cache_size: u32, max_memory: usize) -> Cudd {
+        let (Some(n), Some(nz)) = (c_int(num_vars), c_int(num_vars_z)) else {
+            panic!("Invalid argument: a number of variables does not fit C's int");
+        };
+        let manager = match DdManager::init(n as u32, nz as u32, num_slots, cache_size, max_memory) {
             Some(m) => m,
             None => panic!("Out of memory"),
         };
@@ -190,13 +204,13 @@ impl Cudd {
     /// Port of `Cudd::info` (`Cudd_PrintInfo`), on the manager's stdout.
     #[doc(alias = "Cudd::info")]
     pub fn info(&self) -> Result<()> {
-        let r = self.with_out(|dd, out| dd.print_info(out));
+        let r = self.op_out(|dd, out| dd.print_info(out));
         self.mgr_check_int(r != 0)
     }
 
     /// Port of `Cudd::info` writing to `fp`.
     pub fn info_to(&self, fp: &mut dyn Write) -> Result<()> {
-        let r = self.with(|dd| dd.print_info(fp));
+        let r = self.op(|dd| dd.print_info(fp));
         self.mgr_check_int(r != 0)
     }
 
@@ -223,15 +237,16 @@ impl Cudd {
     #[doc(alias = "Cudd::bddVar")]
     #[doc(alias = "Cudd::bddVar()")]
     pub fn bdd_new_var(&self) -> Result<Bdd> {
-        let r = self.with(|dd| dd.bdd_new_var());
+        let r = self.op(|dd| dd.bdd_new_var());
         self.mk_bdd(r)
     }
 
     /// Port of `Cudd::bddVar(int)`: the BDD variable with index `index`
     /// (`Cudd_bddIthVar`), created if needed.
     #[doc(alias = "Cudd::bddVar(int)")]
-    pub fn bdd_var(&self, index: i32) -> Result<Bdd> {
-        let r = self.with(|dd| dd.bdd_ith_var(index));
+    pub fn bdd_var(&self, index: usize) -> Result<Bdd> {
+        let index = self.int(index)?;
+        let r = self.op(|dd| dd.bdd_ith_var(index));
         self.mk_bdd(r)
     }
 
@@ -253,14 +268,15 @@ impl Cudd {
     #[doc(alias = "Cudd::addVar")]
     #[doc(alias = "Cudd::addVar()")]
     pub fn add_new_var(&self) -> Result<Add> {
-        let r = self.with(|dd| dd.add_new_var());
+        let r = self.op(|dd| dd.add_new_var());
         self.mk_add(r)
     }
 
     /// Port of `Cudd::addVar(int)` (`Cudd_addIthVar`).
     #[doc(alias = "Cudd::addVar(int)")]
-    pub fn add_var(&self, index: i32) -> Result<Add> {
-        let r = self.with(|dd| dd.add_ith_var(index));
+    pub fn add_var(&self, index: usize) -> Result<Add> {
+        let index = self.int(index)?;
+        let r = self.op(|dd| dd.add_ith_var(index));
         self.mk_add(r)
     }
 
@@ -281,7 +297,7 @@ impl Cudd {
     /// Port of `Cudd::constant` (`Cudd_addConst`).
     #[doc(alias = "Cudd::constant")]
     pub fn constant(&self, c: CuddValueType) -> Result<Add> {
-        let r = self.with(|dd| dd.add_const(c));
+        let r = self.op(|dd| dd.add_const(c));
         self.mk_add(r)
     }
 
@@ -312,8 +328,9 @@ impl Cudd {
     /// # Ok::<(), cudd::obj::CuddError>(())
     /// ```
     #[doc(alias = "Cudd::zddVar")]
-    pub fn zdd_var(&self, index: i32) -> Result<Zdd> {
-        let r = self.with(|dd| dd.zdd_ith_var(index));
+    pub fn zdd_var(&self, index: usize) -> Result<Zdd> {
+        let index = self.int(index)?;
+        let r = self.op(|dd| dd.zdd_ith_var(index));
         self.mk_zdd(r)
     }
 
@@ -324,8 +341,9 @@ impl Cudd {
     /// ([`Cudd::zdd_empty_set_family`]). The result depends on the number of
     /// ZDD variables that exist when it is called.
     #[doc(alias = "Cudd::zddOne")]
-    pub fn zdd_one(&self, i: i32) -> Result<Zdd> {
-        let r = self.with(|dd| dd.read_zdd_one(i));
+    pub fn zdd_one(&self, i: usize) -> Result<Zdd> {
+        let i = self.int(i)?;
+        let r = self.op(|dd| dd.read_zdd_one(i));
         self.mk_zdd(r)
     }
 
@@ -336,26 +354,31 @@ impl Cudd {
         Zdd::wrap(self, n)
     }
 
-    /// Port of `Cudd::addNewVarAtLevel`.
+    /// Port of `Cudd::addNewVarAtLevel`: a new variable, with the next free
+    /// index, at position `level` of the order.
     #[doc(alias = "Cudd::addNewVarAtLevel")]
-    pub fn add_new_var_at_level(&self, level: i32) -> Result<Add> {
-        self.require(level >= 0)?;
-        let r = self.with(|dd| dd.add_new_var_at_level(level));
+    pub fn add_new_var_at_level(&self, level: usize) -> Result<Add> {
+        let level = self.int(level)?;
+        let r = self.op(|dd| dd.add_new_var_at_level(level));
         self.mk_add(r)
     }
 
-    /// Port of `Cudd::bddNewVarAtLevel`.
+    /// Port of `Cudd::bddNewVarAtLevel`: a new variable, with the next free
+    /// index, at position `level` of the order.
     #[doc(alias = "Cudd::bddNewVarAtLevel")]
-    pub fn bdd_new_var_at_level(&self, level: i32) -> Result<Bdd> {
-        self.require(level >= 0)?;
-        let r = self.with(|dd| dd.bdd_new_var_at_level(level));
+    pub fn bdd_new_var_at_level(&self, level: usize) -> Result<Bdd> {
+        let level = self.int(level)?;
+        let r = self.op(|dd| dd.bdd_new_var_at_level(level));
         self.mk_bdd(r)
     }
 
-    /// Port of `Cudd::ReadVars`: the projection function of variable `i`.
+    /// Port of `Cudd::ReadVars`: the projection function of variable `i`,
+    /// `Err(CuddError::Unexpected)` if it does not exist (unlike
+    /// [`Cudd::bdd_var`], which creates it).
     #[doc(alias = "Cudd::ReadVars")]
-    pub fn read_vars(&self, i: i32) -> Result<Bdd> {
-        let r = self.with(|dd| dd.read_vars(i));
+    pub fn read_vars(&self, i: usize) -> Result<Bdd> {
+        let i = self.int(i)?;
+        let r = self.op(|dd| dd.read_vars(i));
         self.mk_bdd(r)
     }
 
@@ -574,7 +597,9 @@ impl Cudd {
         self.with(|dd| dd.bdd_realign_disable())
     }
 
-    /// Port of `Cudd::ReduceHeap` (C++ default heuristic: `CUDD_REORDER_SIFT`).
+    /// Port of `Cudd::ReduceHeap` (C++ default heuristic: `CUDD_REORDER_SIFT`):
+    /// reorders the BDD variables now, unless the manager has fewer than
+    /// `minsize` live nodes.
     ///
     /// # Examples
     ///
@@ -591,15 +616,18 @@ impl Cudd {
     /// # Ok::<(), cudd::obj::CuddError>(())
     /// ```
     #[doc(alias = "Cudd::ReduceHeap")]
-    pub fn reduce_heap(&self, heuristic: CuddReorderingType, minsize: i32) -> Result<()> {
-        let r = self.with(|dd| dd.reduce_heap(heuristic, minsize));
+    pub fn reduce_heap(&self, heuristic: CuddReorderingType, minsize: usize) -> Result<()> {
+        let minsize = self.int(minsize)?;
+        let r = self.op(|dd| dd.reduce_heap(heuristic, minsize));
         self.mgr_check_int(r != 0)
     }
 
-    /// Port of `Cudd::zddReduceHeap`.
+    /// Port of `Cudd::zddReduceHeap`: [`Cudd::reduce_heap`] for the ZDD
+    /// variables.
     #[doc(alias = "Cudd::zddReduceHeap")]
-    pub fn zdd_reduce_heap(&self, heuristic: CuddReorderingType, minsize: i32) -> Result<()> {
-        let r = self.with(|dd| dd.zdd_reduce_heap(heuristic, minsize));
+    pub fn zdd_reduce_heap(&self, heuristic: CuddReorderingType, minsize: usize) -> Result<()> {
+        let minsize = self.int(minsize)?;
+        let r = self.op(|dd| dd.zdd_reduce_heap(heuristic, minsize));
         self.mgr_check_int(r != 0)
     }
 
@@ -629,25 +657,35 @@ impl Cudd {
 
     /// Port of `Cudd::ReadSiftMaxVar`.
     #[doc(alias = "Cudd::ReadSiftMaxVar")]
-    pub fn read_sift_max_var(&self) -> i32 {
-        self.with(|dd| dd.read_sift_max_var())
+    pub fn read_sift_max_var(&self) -> usize {
+        self.with(|dd| dd.read_sift_max_var()).max(0) as usize
     }
 
     /// Port of `Cudd::SetSiftMaxVar`.
+    ///
+    /// # Panics
+    ///
+    /// If `smv` does not fit C's `int`.
     #[doc(alias = "Cudd::SetSiftMaxVar")]
-    pub fn set_sift_max_var(&self, smv: i32) {
+    pub fn set_sift_max_var(&self, smv: usize) {
+        let smv = c_int(smv).expect("Invalid argument: set_sift_max_var with a number that does not fit C's int");
         self.with(|dd| dd.set_sift_max_var(smv))
     }
 
     /// Port of `Cudd::ReadSiftMaxSwap`.
     #[doc(alias = "Cudd::ReadSiftMaxSwap")]
-    pub fn read_sift_max_swap(&self) -> i32 {
-        self.with(|dd| dd.read_sift_max_swap())
+    pub fn read_sift_max_swap(&self) -> usize {
+        self.with(|dd| dd.read_sift_max_swap()).max(0) as usize
     }
 
     /// Port of `Cudd::SetSiftMaxSwap`.
+    ///
+    /// # Panics
+    ///
+    /// If `sms` does not fit C's `int`.
     #[doc(alias = "Cudd::SetSiftMaxSwap")]
-    pub fn set_sift_max_swap(&self, sms: i32) {
+    pub fn set_sift_max_swap(&self, sms: usize) {
+        let sms = c_int(sms).expect("Invalid argument: set_sift_max_swap with a number that does not fit C's int");
         self.with(|dd| dd.set_sift_max_swap(sms))
     }
 
@@ -686,8 +724,9 @@ impl Cudd {
     /// `MTR_FIXED`). Like C++, a failure is `None` and is not reported to
     /// the error handler.
     #[doc(alias = "Cudd::MakeTreeNode")]
-    pub fn make_tree_node(&self, low: u32, size: u32, type_: u32) -> Option<MtrNode> {
-        self.with(|dd| dd.make_tree_node(low, size, type_))
+    pub fn make_tree_node(&self, low: usize, size: usize, type_: u32) -> Option<MtrNode> {
+        let (low, size) = (c_int(low)?, c_int(size)?);
+        self.with(|dd| dd.make_tree_node(low as u32, size as u32, type_))
     }
 
     /// Port of `Cudd::ShuffleHeap`: reorders the variables so that
@@ -698,17 +737,24 @@ impl Cudd {
     /// `Err(CuddError::InvalidArg)` if the first `read_size()` entries of
     /// `permutation` are not a permutation of `0..read_size()`.
     #[doc(alias = "Cudd::ShuffleHeap")]
-    pub fn shuffle_heap(&self, permutation: &[i32]) -> Result<()> {
-        self.check_permutation(permutation, self.read_size())?;
-        let r = self.with(|dd| dd.shuffle_heap(permutation));
+    pub fn shuffle_heap(&self, permutation: &[usize]) -> Result<()> {
+        let permutation = self.permutation(permutation, self.read_size())?;
+        let r = self.op(|dd| dd.shuffle_heap(&permutation));
         self.mgr_check_int(r != 0)
     }
 
     /// Port of `Cudd::SymmProfile`: prints the symmetry groups between
-    /// levels `lower` and `upper` (on the manager's stdout).
+    /// levels `lower` and `upper` inclusive (on the manager's stdout).
+    ///
+    /// # Panics
+    ///
+    /// If `lower <= upper` and `upper` is not a level (C reads past its table).
     #[doc(alias = "Cudd::SymmProfile")]
-    pub fn symm_profile(&self, lower: i32, upper: i32) {
-        self.with(|dd| dd.symm_profile(lower, upper))
+    pub fn symm_profile(&self, lower: usize, upper: usize) {
+        assert!(lower > upper || upper < self.read_size(), "Invalid argument: symm_profile with a level that does not exist");
+        if let (Some(lower), Some(upper)) = (c_int(lower), c_int(upper)) {
+            self.with(|dd| dd.symm_profile(lower, upper))
+        }
     }
 
     /// Port of `Cudd::MakeZddTreeNode`: creates a ZDD variable group of
@@ -716,8 +762,9 @@ impl Cudd {
     /// `MTR_FIXED`). Like C++, a failure is `None` and is not reported to
     /// the error handler.
     #[doc(alias = "Cudd::MakeZddTreeNode")]
-    pub fn make_zdd_tree_node(&self, low: u32, size: u32, type_: u32) -> Option<MtrNode> {
-        self.with(|dd| dd.make_zdd_tree_node(low, size, type_))
+    pub fn make_zdd_tree_node(&self, low: usize, size: usize, type_: u32) -> Option<MtrNode> {
+        let (low, size) = (c_int(low)?, c_int(size)?);
+        self.with(|dd| dd.make_zdd_tree_node(low as u32, size as u32, type_))
     }
 
     /// Port of `Cudd::zddShuffleHeap`: reorders the ZDD variables so that
@@ -728,55 +775,90 @@ impl Cudd {
     /// `Err(CuddError::InvalidArg)` if the first `read_zdd_size()` entries of
     /// `permutation` are not a permutation of `0..read_zdd_size()`.
     #[doc(alias = "Cudd::zddShuffleHeap")]
-    pub fn zdd_shuffle_heap(&self, permutation: &[i32]) -> Result<()> {
-        self.check_permutation(permutation, self.read_zdd_size())?;
-        let r = self.with(|dd| dd.zdd_shuffle_heap(permutation));
+    pub fn zdd_shuffle_heap(&self, permutation: &[usize]) -> Result<()> {
+        let permutation = self.permutation(permutation, self.read_zdd_size())?;
+        let r = self.op(|dd| dd.zdd_shuffle_heap(&permutation));
         self.mgr_check_int(r != 0)
     }
 
     /// Port of `Cudd::zddSymmProfile`: prints the ZDD symmetry groups between
-    /// levels `lower` and `upper` (on the manager's stdout).
+    /// levels `lower` (inclusive) and `upper` (exclusive, unlike
+    /// [`Cudd::symm_profile`]; as in C) on the manager's stdout.
+    ///
+    /// # Panics
+    ///
+    /// If `lower < upper` and `upper` is more than the number of ZDD variables.
     #[doc(alias = "Cudd::zddSymmProfile")]
-    pub fn zdd_symm_profile(&self, lower: i32, upper: i32) {
-        self.with(|dd| dd.zdd_symm_profile(lower, upper))
+    pub fn zdd_symm_profile(&self, lower: usize, upper: usize) {
+        assert!(lower >= upper || upper <= self.read_zdd_size(), "Invalid argument: zdd_symm_profile with a level that does not exist");
+        if let (Some(lower), Some(upper)) = (c_int(lower), c_int(upper)) {
+            self.with(|dd| dd.zdd_symm_profile(lower, upper))
+        }
     }
 
     /// Port of `Cudd::PrintLinear`: prints the linear transform matrix (on
     /// the manager's stdout).
     #[doc(alias = "Cudd::PrintLinear")]
     pub fn print_linear(&self) -> Result<()> {
-        let r = self.with(|dd| dd.print_linear());
+        let r = self.op(|dd| dd.print_linear());
         self.mgr_check_int(r != 0)
     }
 
-    /// Port of `Cudd::ReadLinear`.
+    /// Port of `Cudd::ReadLinear`: the entry in row `x` and column `y` of the
+    /// linear transform matrix. It exists only after a linear reordering
+    /// (`CUDD_REORDER_LINEAR`) of all the present variables.
+    ///
+    /// # Panics
+    ///
+    /// If `x` or `y` is not a variable index, or there is no matrix.
     #[doc(alias = "Cudd::ReadLinear")]
-    pub fn read_linear(&self, x: i32, y: i32) -> i32 {
-        self.with(|dd| dd.read_linear(x, y))
+    pub fn read_linear(&self, x: usize, y: usize) -> bool {
+        self.with(|dd| {
+            let n = size(dd.read_size());
+            let ok = x < n && y < n && dd.linear_size == dd.read_size() && !dd.linear.is_empty();
+            assert!(ok, "Invalid argument: read_linear without a matrix entry for the variables");
+            dd.read_linear(x as i32, y as i32) != 0
+        })
     }
 
-    /// Port of `Cudd::ReadPerm`.
+    /// Port of `Cudd::ReadPerm`: the level of variable `i`, or `None` if there is none (C
+    /// returns -1, or `CUDD_CONST_INDEX` for that index).
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::with_vars(3, 0);
+    /// mgr.shuffle_heap(&[2, 0, 1])?; // variable 2 on top
+    /// assert_eq!(mgr.read_perm(2), Some(0));
+    /// assert_eq!(mgr.read_inv_perm(0), Some(2));
+    /// assert_eq!(mgr.read_perm(3), None);
+    /// let order: Vec<usize> = (0..mgr.read_size()).map_while(|l| mgr.read_inv_perm(l)).collect();
+    /// mgr.shuffle_heap(&order)?; // no cast
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "Cudd::ReadPerm")]
-    pub fn read_perm(&self, i: i32) -> i32 {
-        self.with(|dd| dd.read_perm(i))
+    pub fn read_perm(&self, i: usize) -> Option<usize> {
+        perm_entry(c_int(i)?, |i| self.with(|dd| dd.read_perm(i)))
     }
 
-    /// Port of `Cudd::ReadPermZdd`.
+    /// Port of `Cudd::ReadPermZdd`: the level of ZDD variable `i`, or `None` if there is none (C
+    /// returns -1, or `CUDD_CONST_INDEX` for that index).
     #[doc(alias = "Cudd::ReadPermZdd")]
-    pub fn read_perm_zdd(&self, i: i32) -> i32 {
-        self.with(|dd| dd.read_perm_zdd(i))
+    pub fn read_perm_zdd(&self, i: usize) -> Option<usize> {
+        perm_entry(c_int(i)?, |i| self.with(|dd| dd.read_perm_zdd(i)))
     }
 
-    /// Port of `Cudd::ReadInvPerm`.
+    /// Port of `Cudd::ReadInvPerm`: the index of the variable at level `i`, or `None` if there is none (C
+    /// returns -1, or `CUDD_CONST_INDEX` for that index).
     #[doc(alias = "Cudd::ReadInvPerm")]
-    pub fn read_inv_perm(&self, i: i32) -> i32 {
-        self.with(|dd| dd.read_inv_perm(i))
+    pub fn read_inv_perm(&self, i: usize) -> Option<usize> {
+        perm_entry(c_int(i)?, |i| self.with(|dd| dd.read_inv_perm(i)))
     }
 
-    /// Port of `Cudd::ReadInvPermZdd`.
+    /// Port of `Cudd::ReadInvPermZdd`: the index of the ZDD variable at level `i`, or `None` if there is none (C
+    /// returns -1, or `CUDD_CONST_INDEX` for that index).
     #[doc(alias = "Cudd::ReadInvPermZdd")]
-    pub fn read_inv_perm_zdd(&self, i: i32) -> i32 {
-        self.with(|dd| dd.read_inv_perm_zdd(i))
+    pub fn read_inv_perm_zdd(&self, i: usize) -> Option<usize> {
+        perm_entry(c_int(i)?, |i| self.with(|dd| dd.read_inv_perm_zdd(i)))
     }
 
     /// Port of `Cudd::ReadGroupcheck`.
@@ -829,25 +911,35 @@ impl Cudd {
 
     /// Port of `Cudd::ReadPopulationSize`.
     #[doc(alias = "Cudd::ReadPopulationSize")]
-    pub fn read_population_size(&self) -> i32 {
-        self.with(|dd| dd.read_population_size())
+    pub fn read_population_size(&self) -> usize {
+        self.with(|dd| dd.read_population_size()).max(0) as usize
     }
 
     /// Port of `Cudd::SetPopulationSize`.
+    ///
+    /// # Panics
+    ///
+    /// If `population_size` does not fit C's `int`.
     #[doc(alias = "Cudd::SetPopulationSize")]
-    pub fn set_population_size(&self, population_size: i32) {
+    pub fn set_population_size(&self, population_size: usize) {
+        let population_size = c_int(population_size).expect("Invalid argument: set_population_size with a number that does not fit C's int");
         self.with(|dd| dd.set_population_size(population_size))
     }
 
     /// Port of `Cudd::ReadNumberXovers`.
     #[doc(alias = "Cudd::ReadNumberXovers")]
-    pub fn read_number_xovers(&self) -> i32 {
-        self.with(|dd| dd.read_number_xovers())
+    pub fn read_number_xovers(&self) -> usize {
+        self.with(|dd| dd.read_number_xovers()).max(0) as usize
     }
 
     /// Port of `Cudd::SetNumberXovers`.
+    ///
+    /// # Panics
+    ///
+    /// If `number_xovers` does not fit C's `int`.
     #[doc(alias = "Cudd::SetNumberXovers")]
-    pub fn set_number_xovers(&self, number_xovers: i32) {
+    pub fn set_number_xovers(&self, number_xovers: usize) {
+        let number_xovers = c_int(number_xovers).expect("Invalid argument: set_number_xovers with a number that does not fit C's int");
         self.with(|dd| dd.set_number_xovers(number_xovers))
     }
 
@@ -884,14 +976,14 @@ impl Cudd {
     /// Port of `Cudd::EnableReorderingReporting`.
     #[doc(alias = "Cudd::EnableReorderingReporting")]
     pub fn enable_reordering_reporting(&self) -> Result<()> {
-        let r = self.with(|dd| dd.enable_reordering_reporting());
+        let r = self.op(|dd| dd.enable_reordering_reporting());
         self.mgr_check_int(r != 0)
     }
 
     /// Port of `Cudd::DisableReorderingReporting`.
     #[doc(alias = "Cudd::DisableReorderingReporting")]
     pub fn disable_reordering_reporting(&self) -> Result<()> {
-        let r = self.with(|dd| dd.disable_reordering_reporting());
+        let r = self.op(|dd| dd.disable_reordering_reporting());
         self.mgr_check_int(r != 0)
     }
 
@@ -973,14 +1065,14 @@ impl Cudd {
 
     /// Port of `Cudd::ReadSize`: the number of BDD variables.
     #[doc(alias = "Cudd::ReadSize")]
-    pub fn read_size(&self) -> i32 {
-        self.with(|dd| dd.read_size())
+    pub fn read_size(&self) -> usize {
+        size(self.with(|dd| dd.read_size()))
     }
 
     /// Port of `Cudd::ReadZddSize`: the number of ZDD variables.
     #[doc(alias = "Cudd::ReadZddSize")]
-    pub fn read_zdd_size(&self) -> i32 {
-        self.with(|dd| dd.read_zdd_size())
+    pub fn read_zdd_size(&self) -> usize {
+        size(self.with(|dd| dd.read_zdd_size()))
     }
 
     /// Port of `Cudd::ReadSlots`.
@@ -1009,8 +1101,8 @@ impl Cudd {
 
     /// Port of `Cudd::ReadGarbageCollections`.
     #[doc(alias = "Cudd::ReadGarbageCollections")]
-    pub fn read_garbage_collections(&self) -> i32 {
-        self.with(|dd| dd.read_garbage_collections())
+    pub fn read_garbage_collections(&self) -> usize {
+        size(self.with(|dd| dd.read_garbage_collections()))
     }
 
     /// Port of `Cudd::ReadGarbageCollectionTime`.
@@ -1075,20 +1167,20 @@ impl Cudd {
 
     /// Port of `Cudd::ReadPeakNodeCount`.
     #[doc(alias = "Cudd::ReadPeakNodeCount")]
-    pub fn read_peak_node_count(&self) -> i64 {
-        self.with(|dd| dd.read_peak_node_count())
+    pub fn read_peak_node_count(&self) -> usize {
+        self.with(|dd| dd.read_peak_node_count()).max(0) as usize
     }
 
     /// Port of `Cudd::ReadNodeCount`.
     #[doc(alias = "Cudd::ReadNodeCount")]
-    pub fn read_node_count(&self) -> i64 {
-        self.with(|dd| dd.read_node_count())
+    pub fn read_node_count(&self) -> usize {
+        self.with(|dd| dd.read_node_count()).max(0) as usize
     }
 
     /// Port of `Cudd::zddReadNodeCount`.
     #[doc(alias = "Cudd::zddReadNodeCount")]
-    pub fn zdd_read_node_count(&self) -> i64 {
-        self.with(|dd| dd.zdd_read_node_count())
+    pub fn zdd_read_node_count(&self) -> usize {
+        self.with(|dd| dd.zdd_read_node_count()).max(0) as usize
     }
 
     /// Port of `Cudd::ReadMaxLive`.
@@ -1116,10 +1208,12 @@ impl Cudd {
         self.with(|dd| dd.set_max_memory(max_memory))
     }
 
-    /// Port of `Cudd::Reserve`: reserves room for `amount` more nodes.
+    /// Port of `Cudd::Reserve`: reserves room for `amount` more
+    /// BDD variables without creating them.
     #[doc(alias = "Cudd::Reserve")]
-    pub fn reserve(&self, amount: i32) -> Result<()> {
-        let r = self.with(|dd| dd.reserve(amount));
+    pub fn reserve(&self, amount: usize) -> Result<()> {
+        let amount = self.int(amount)?;
+        let r = self.op(|dd| dd.reserve(amount));
         self.mgr_check_int(r != 0)
     }
 
@@ -1130,14 +1224,14 @@ impl Cudd {
     /// Port of `Cudd::AddHook`.
     #[doc(alias = "Cudd::AddHook")]
     pub fn add_hook(&self, f: DdHfp, where_: CuddHookType) -> Result<()> {
-        let r = self.with(|dd| dd.add_hook(f, where_));
+        let r = self.op(|dd| dd.add_hook(f, where_));
         self.mgr_check_int(r != 0)
     }
 
     /// Port of `Cudd::RemoveHook`.
     #[doc(alias = "Cudd::RemoveHook")]
     pub fn remove_hook(&self, f: DdHfp, where_: CuddHookType) -> Result<()> {
-        let r = self.with(|dd| dd.remove_hook(f, where_));
+        let r = self.op(|dd| dd.remove_hook(f, where_));
         self.mgr_check_int(r != 0)
     }
 
@@ -1147,13 +1241,36 @@ impl Cudd {
         self.with(|dd| dd.is_in_hook(f, where_)) != 0
     }
 
-    /// Port of `Cudd::ReadErrorCode`.
+    /// Port of `Cudd::ReadErrorCode`: the code left by the last operation of
+    /// this module that ran, or by a C-style call made since through
+    /// [`Cudd::manager`].
+    ///
+    /// An operation is a call that can fail in C (it builds a DD, allocates,
+    /// reorders, prints or checks). It starts with a clear code, so the code
+    /// of a failure lasts until the next operation. Reads such as
+    /// [`Cudd::read_size`] or [`Bdd::node_count`], comparisons, settings,
+    /// clones and drops keep it, and so does a call that is rejected before it
+    /// runs (`Err(CuddError::InvalidArg)` from an argument check,
+    /// `Err(CuddError::DifferentManager)`).
+    ///
+    /// ```
+    /// use cudd::obj::{Cudd, CuddErrorType};
+    /// let mgr = Cudd::new();
+    /// let x = mgr.bdd_var(0)?;
+    /// assert!(x.exist_abstract(&!&x).is_err()); // not a positive cube
+    /// assert_eq!(mgr.read_size(), 1);
+    /// assert_eq!(mgr.read_error_code(), CuddErrorType::InvalidArg);
+    /// let _ = x.and(&mgr.bdd_one())?;
+    /// assert_eq!(mgr.read_error_code(), CuddErrorType::NoError);
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     #[doc(alias = "Cudd::ReadErrorCode")]
     pub fn read_error_code(&self) -> CuddErrorType {
         self.with(|dd| dd.read_error_code())
     }
 
-    /// Port of `Cudd::ClearErrorCode`.
+    /// Port of `Cudd::ClearErrorCode`. Not needed between operations, which
+    /// clear the code themselves.
     #[doc(alias = "Cudd::ClearErrorCode")]
     pub fn clear_error_code(&self) {
         self.with(|dd| dd.clear_error_code())
@@ -1188,14 +1305,14 @@ impl Cudd {
     /// Port of `Cudd::DebugCheck` (`Cudd_DebugCheck`).
     #[doc(alias = "Cudd::DebugCheck")]
     pub fn debug_check(&self) -> Result<()> {
-        let r = self.with(|dd| dd.debug_check());
+        let r = self.op(|dd| dd.debug_check());
         self.mgr_check_int(r == 0)
     }
 
     /// Port of `Cudd::CheckKeys` (`Cudd_CheckKeys`).
     #[doc(alias = "Cudd::CheckKeys")]
     pub fn check_keys(&self) -> Result<()> {
-        let r = self.with(|dd| dd.check_keys());
+        let r = self.op(|dd| dd.check_keys());
         self.mgr_check_int(r == 0)
     }
 
@@ -1203,22 +1320,25 @@ impl Cudd {
     // Variable binding, random numbers, misc.
     // ------------------------------------------------------------------
 
-    /// Port of `Cudd::bddBindVar`.
+    /// Port of `Cudd::bddBindVar`: prevents the sifting of the variable `index`
+    /// (it still moves when others are sifted). `false` if there is no such
+    /// variable.
     #[doc(alias = "Cudd::bddBindVar")]
-    pub fn bdd_bind_var(&self, index: i32) -> i32 {
-        self.with(|dd| dd.bdd_bind_var(index))
+    pub fn bdd_bind_var(&self, index: usize) -> bool {
+        c_int(index).is_some_and(|i| self.with(|dd| dd.bdd_bind_var(i)) != 0)
     }
 
-    /// Port of `Cudd::bddUnbindVar`.
+    /// Port of `Cudd::bddUnbindVar`: undoes [`Cudd::bdd_bind_var`]. `false` if
+    /// there is no such variable.
     #[doc(alias = "Cudd::bddUnbindVar")]
-    pub fn bdd_unbind_var(&self, index: i32) -> i32 {
-        self.with(|dd| dd.bdd_unbind_var(index))
+    pub fn bdd_unbind_var(&self, index: usize) -> bool {
+        c_int(index).is_some_and(|i| self.with(|dd| dd.bdd_unbind_var(i)) != 0)
     }
 
-    /// Port of `Cudd::bddVarIsBound`.
+    /// Port of `Cudd::bddVarIsBound` (`false` if there is no such variable).
     #[doc(alias = "Cudd::bddVarIsBound")]
-    pub fn bdd_var_is_bound(&self, index: i32) -> bool {
-        self.with(|dd| dd.bdd_var_is_bound(index)) != 0
+    pub fn bdd_var_is_bound(&self, index: usize) -> bool {
+        c_int(index).is_some_and(|i| self.with(|dd| dd.bdd_var_is_bound(i)) != 0)
     }
 
     /// Port of `Cudd::Prime` (`Cudd_Prime`): the smallest prime `>= pr`.
@@ -1258,7 +1378,7 @@ impl Cudd {
         let names = self.p.varnames.borrow();
         self.with(|dd| {
             let nvars = dd.read_size();
-            let has_names = names.len() == nvars as usize;
+            let has_names = names.len() == size(nvars);
             let mut s = String::new();
             for level in 0..nvars {
                 if level > 0 {
@@ -1342,12 +1462,13 @@ impl Cudd {
     /// Port of `Cudd::ApaPrintHex` with `fp = stdout` (the manager's stdout).
     #[doc(alias = "Cudd::ApaPrintHex")]
     pub fn apa_print_hex(&self, digits: i32, number: &[DdApaDigit]) -> Result<()> {
-        let r = self.with_out(|_, out| apa::apa_print_hex(out, digits, number));
+        let r = self.op_out(|_, out| apa::apa_print_hex(out, digits, number));
         self.mgr_check_int(r != 0)
     }
 
     /// Port of `Cudd::ApaPrintHex` writing to `fp`.
     pub fn apa_print_hex_to(&self, digits: i32, number: &[DdApaDigit], fp: &mut dyn Write) -> Result<()> {
+        self.clear_error_code(); // no manager call: a failure is "Unexpected error."
         let r = apa::apa_print_hex(fp, digits, number);
         self.mgr_check_int(r != 0)
     }
@@ -1355,12 +1476,13 @@ impl Cudd {
     /// Port of `Cudd::ApaPrintDecimal` with `fp = stdout`.
     #[doc(alias = "Cudd::ApaPrintDecimal")]
     pub fn apa_print_decimal(&self, digits: i32, number: &[DdApaDigit]) -> Result<()> {
-        let r = self.with_out(|_, out| apa::apa_print_decimal(out, digits, number));
+        let r = self.op_out(|_, out| apa::apa_print_decimal(out, digits, number));
         self.mgr_check_int(r != 0)
     }
 
     /// Port of `Cudd::ApaPrintDecimal` writing to `fp`.
     pub fn apa_print_decimal_to(&self, digits: i32, number: &[DdApaDigit], fp: &mut dyn Write) -> Result<()> {
+        self.clear_error_code(); // no manager call: a failure is "Unexpected error."
         let r = apa::apa_print_decimal(fp, digits, number);
         self.mgr_check_int(r != 0)
     }
@@ -1374,7 +1496,7 @@ impl Cudd {
     /// Port of `Cudd::ApaPrintExponential` with `fp = stdout`.
     #[doc(alias = "Cudd::ApaPrintExponential")]
     pub fn apa_print_exponential(&self, digits: i32, number: &[DdApaDigit], precision: i32) -> Result<()> {
-        let r = self.with_out(|_, out| apa::apa_print_exponential(out, digits, number, precision));
+        let r = self.op_out(|_, out| apa::apa_print_exponential(out, digits, number, precision));
         self.mgr_check_int(r != 0)
     }
 
@@ -1386,6 +1508,7 @@ impl Cudd {
         precision: i32,
         fp: &mut dyn Write,
     ) -> Result<()> {
+        self.clear_error_code(); // no manager call: a failure is "Unexpected error."
         let r = apa::apa_print_exponential(fp, digits, number, precision);
         self.mgr_check_int(r != 0)
     }
@@ -1400,19 +1523,23 @@ impl Cudd {
         let (xs, ys) = (raw(self, x)?, raw(self, y)?);
         let vars = self.with(|dd| xs.iter().chain(&ys).all(|&n| super::is_add_var(dd, n)));
         self.require(ys.len() >= xs.len() && vars)?;
-        let r = self.with(|dd| dd.add_walsh(&xs, &ys, xs.len() as i32));
+        let n = self.int(xs.len())?;
+        let r = self.op(|dd| dd.add_walsh(&xs, &ys, n));
         self.mk_add(r)
     }
 
-    /// Port of `Cudd::addResidue` (`Cudd_addResidue`).
+    /// Port of `Cudd::addResidue` (`Cudd_addResidue`): the residue modulo `m`
+    /// of the `n`-bit number held by the variables of index `top..top + n`
+    /// (`options`: `CUDD_RESIDUE_DEFAULT`, `CUDD_RESIDUE_MSB`,
+    /// `CUDD_RESIDUE_TC`).
     #[doc(alias = "Cudd::addResidue")]
-    pub fn add_residue(&self, n: i32, m: i32, options: i32, top: i32) -> Result<Add> {
+    pub fn add_residue(&self, n: usize, m: i32, options: i32, top: usize) -> Result<Add> {
+        let (n, top) = (self.int(n)?, self.int(top)?);
         if !(n < 1 && m < 2) {
-            // C divides by `m`, indexes the variables `top..top + n`, and
-            // for n < 0 returns an entry of an uninitialized array.
-            self.require(n >= 0 && m >= 1 && top >= 0 && (top as i64) + (n as i64) < CUDD_MAXINDEX as i64 - 1)?;
+            // C divides by `m` and indexes the variables `top..top + n`.
+            self.require(m >= 1 && (top as i64) + (n as i64) < CUDD_MAXINDEX as i64 - 1)?;
         }
-        let r = self.with(|dd| dd.add_residue(n, m, options, top));
+        let r = self.op(|dd| dd.add_residue(n, m, options, top));
         self.mk_add(r)
     }
 
@@ -1422,7 +1549,8 @@ impl Cudd {
     pub fn xgty(&self, z: &[Bdd], x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
         let (zs, xs, ys) = (raw(self, z)?, raw(self, x)?, raw(self, y)?);
         self.require(!zs.is_empty() && xs.len() >= zs.len() && ys.len() >= zs.len())?;
-        let r = self.with(|dd| dd.xgty(zs.len() as i32, &zs, &xs, &ys));
+        let n = self.int(zs.len())?;
+        let r = self.op(|dd| dd.xgty(n, &zs, &xs, &ys));
         self.mk_bdd(r)
     }
 
@@ -1431,7 +1559,8 @@ impl Cudd {
     pub fn xeqy(&self, x: &[Bdd], y: &[Bdd]) -> Result<Bdd> {
         let (xs, ys) = (raw(self, x)?, raw(self, y)?);
         self.require(!xs.is_empty() && ys.len() >= xs.len())?;
-        let r = self.with(|dd| dd.xeqy(xs.len() as i32, &xs, &ys));
+        let n = self.int(xs.len())?;
+        let r = self.op(|dd| dd.xeqy(n, &xs, &ys));
         self.mk_bdd(r)
     }
 
@@ -1441,7 +1570,8 @@ impl Cudd {
         let (xs, ys) = (raw(self, x)?, raw(self, y)?);
         let vars = self.with(|dd| xs.iter().chain(&ys).all(|&n| super::is_add_var(dd, n)));
         self.require(!xs.is_empty() && ys.len() >= xs.len() && vars)?;
-        let r = self.with(|dd| dd.add_xeqy(xs.len() as i32, &xs, &ys));
+        let n = self.int(xs.len())?;
+        let r = self.op(|dd| dd.add_xeqy(n, &xs, &ys));
         self.mk_add(r)
     }
 
@@ -1450,7 +1580,8 @@ impl Cudd {
     pub fn dxygtdxz(&self, x: &[Bdd], y: &[Bdd], z: &[Bdd]) -> Result<Bdd> {
         let (xs, ys, zs) = (raw(self, x)?, raw(self, y)?, raw(self, z)?);
         self.require(!xs.is_empty() && ys.len() >= xs.len() && zs.len() >= xs.len())?;
-        let r = self.with(|dd| dd.dxygtdxz(xs.len() as i32, &xs, &ys, &zs));
+        let n = self.int(xs.len())?;
+        let r = self.op(|dd| dd.dxygtdxz(n, &xs, &ys, &zs));
         self.mk_bdd(r)
     }
 
@@ -1459,7 +1590,8 @@ impl Cudd {
     pub fn dxygtdyz(&self, x: &[Bdd], y: &[Bdd], z: &[Bdd]) -> Result<Bdd> {
         let (xs, ys, zs) = (raw(self, x)?, raw(self, y)?, raw(self, z)?);
         self.require(!xs.is_empty() && ys.len() >= xs.len() && zs.len() >= xs.len())?;
-        let r = self.with(|dd| dd.dxygtdyz(xs.len() as i32, &xs, &ys, &zs));
+        let n = self.int(xs.len())?;
+        let r = self.op(|dd| dd.dxygtdyz(n, &xs, &ys, &zs));
         self.mk_bdd(r)
     }
 
@@ -1469,7 +1601,8 @@ impl Cudd {
         let (xs, ys) = (raw(self, x)?, raw(self, y)?);
         // C asserts `N < 32` (debug).
         self.require(ys.len() >= xs.len() && xs.len() < 32)?;
-        let r = self.with(|dd| dd.inequality(xs.len() as i32, c, &xs, &ys));
+        let n = self.int(xs.len())?;
+        let r = self.op(|dd| dd.inequality(n, c, &xs, &ys));
         self.mk_bdd(r)
     }
 
@@ -1480,7 +1613,8 @@ impl Cudd {
         // C asserts `N < 32` (debug); with 31 bits there is no terminal
         // case and the loop computes `c + 2`.
         self.require(ys.len() >= xs.len() && xs.len() < 32 && (xs.len() < 31 || c < i32::MAX - 1))?;
-        let r = self.with(|dd| dd.disequality(xs.len() as i32, c, &xs, &ys));
+        let n = self.int(xs.len())?;
+        let r = self.op(|dd| dd.disequality(n, c, &xs, &ys));
         self.mk_bdd(r)
     }
 
@@ -1488,7 +1622,8 @@ impl Cudd {
     #[doc(alias = "Cudd::Interval")]
     pub fn interval(&self, x: &[Bdd], lower_b: u32, upper_b: u32) -> Result<Bdd> {
         let xs = raw(self, x)?;
-        let r = self.with(|dd| dd.bdd_interval(xs.len() as i32, &xs, lower_b, upper_b));
+        let n = self.int(xs.len())?;
+        let r = self.op(|dd| dd.bdd_interval(n, &xs, lower_b, upper_b));
         self.mk_bdd(r)
     }
 
@@ -1501,40 +1636,36 @@ impl Cudd {
         // `Cudd_bddIte` on them), but C++ passes the ADD nodes, which crashes
         // C. Each ADD projection function is mapped to the BDD variable of
         // the same index; any other ADD is an invalid argument.
-        let bdd_vars = |dd: &mut DdManager, v: &[DdNode]| -> Option<Vec<DdNode>> {
-            v.iter()
-                .map(|&n| {
-                    if super::is_add_var(dd, n) {
-                        dd.bdd_ith_var(dd.node_read_index(n) as i32)
-                    } else {
-                        None
-                    }
-                })
-                .collect()
-        };
-        let vars = self.with(|dd| Some((bdd_vars(dd, &xs)?, bdd_vars(dd, &ys)?)));
-        let Some((bx, by)) = vars else { return Err(self.invalid_arg()) };
-        let r = self.with(|dd| dd.add_hamming(&bx, &by, bx.len() as i32));
+        let vars = self.with(|dd| xs.iter().chain(&ys).all(|&n| super::is_add_var(dd, n)));
+        self.require(vars)?;
+        let n = self.int(xs.len())?;
+        let r = self.op(|dd| {
+            // The variables exist (they are the variables of ADD nodes).
+            let mut bdd_vars =
+                |v: &[DdNode]| -> Option<Vec<DdNode>> { v.iter().map(|&x| dd.bdd_ith_var(dd.node_read_index(x) as i32)).collect() };
+            let (bx, by) = (bdd_vars(&xs)?, bdd_vars(&ys)?);
+            dd.add_hamming(&bx, &by, n)
+        });
         self.mk_add(r)
     }
 
     /// Port of `Cudd::SharingSize`: the number of nodes of the DDs in `nodes`,
     /// shared nodes counted once.
     #[doc(alias = "Cudd::SharingSize")]
-    pub fn sharing_size<D: DdHandle>(&self, nodes: &[D]) -> Result<i32> {
+    pub fn sharing_size<D: DdHandle>(&self, nodes: &[D]) -> Result<usize> {
         let ns = raw(self, nodes)?;
-        let r = self.with(|dd| dd.sharing_size(&ns));
+        let r = self.op(|dd| dd.sharing_size(&ns));
         self.mgr_check_int(ns.is_empty() || r > 0)?;
-        Ok(r)
+        Ok(size(r))
     }
 
     /// Port of `Cudd::nodeCount`: like [`Cudd::sharing_size`] for BDDs.
     #[doc(alias = "Cudd::nodeCount")]
-    pub fn node_count(&self, roots: &[Bdd]) -> Result<i32> {
+    pub fn node_count(&self, roots: &[Bdd]) -> Result<usize> {
         let ns = raw(self, roots)?;
-        let r = self.with(|dd| dd.sharing_size(&ns));
+        let r = self.op(|dd| dd.sharing_size(&ns));
         self.mgr_check_int(r > 0)?;
-        Ok(r)
+        Ok(size(r))
     }
 
     /// Port of `Cudd::VectorSupport`: the cube of the variables in the support
@@ -1542,52 +1673,62 @@ impl Cudd {
     #[doc(alias = "Cudd::VectorSupport")]
     pub fn vector_support<D: Abdd>(&self, roots: &[D]) -> Result<Bdd> {
         let ns = raw(self, roots)?;
-        let r = self.with(|dd| dd.vector_support(&ns));
+        let r = self.op(|dd| dd.vector_support(&ns));
         self.mk_bdd(r)
     }
 
     /// Port of `Cudd::SupportIndices`: the indices of the variables in the
     /// support of any of `roots`.
     #[doc(alias = "Cudd::SupportIndices")]
-    pub fn support_indices<D: Abdd>(&self, roots: &[D]) -> Vec<u32> {
+    pub fn support_indices<D: Abdd>(&self, roots: &[D]) -> Vec<usize> {
         let ns = raw_or_panic(self, roots);
-        self.with(|dd| dd.vector_support_indices(&ns)).into_iter().map(|i| i as u32).collect()
+        self.with(|dd| dd.vector_support_indices(&ns)).into_iter().map(size).collect()
     }
 
     /// Port of `Cudd::VectorSupportSize`.
     #[doc(alias = "Cudd::VectorSupportSize")]
-    pub fn vector_support_size<D: Abdd>(&self, roots: &[D]) -> Result<i32> {
+    pub fn vector_support_size<D: Abdd>(&self, roots: &[D]) -> Result<usize> {
         let ns = raw(self, roots)?;
-        let r = self.with(|dd| dd.vector_support_size(&ns));
+        let r = self.op(|dd| dd.vector_support_size(&ns));
         self.mgr_check_int(r != CUDD_OUT_OF_MEM)?;
-        Ok(r)
+        Ok(size(r))
     }
 
-    /// Port of `Cudd::bddComputeCube`: the cube of `vars`, with `phase[i] == 0`
-    /// for complemented literals (`None`: all positive).
+    /// Port of `Cudd::bddComputeCube`: the cube of `vars`, where `phase[i]`
+    /// says whether the literal of `vars[i]` is positive (`None`: all are).
+    ///
+    /// ```
+    /// use cudd::obj::Cudd;
+    /// let mgr = Cudd::new();
+    /// let v = [mgr.bdd_var(0)?, mgr.bdd_var(1)?];
+    /// assert!(mgr.bdd_compute_cube(&v, Some(&[true, false]))? == &v[0] & !&v[1]);
+    /// # Ok::<(), cudd::obj::CuddError>(())
+    /// ```
     ///
     /// # Errors
     ///
     /// `Err(CuddError::InvalidArg)` if `phase` is shorter than `vars`.
     #[doc(alias = "Cudd::bddComputeCube")]
-    pub fn bdd_compute_cube(&self, vars: &[Bdd], phase: Option<&[i32]>) -> Result<Bdd> {
+    pub fn bdd_compute_cube(&self, vars: &[Bdd], phase: Option<&[bool]>) -> Result<Bdd> {
         let vs = raw(self, vars)?;
         self.require(phase.is_none_or(|p| p.len() >= vs.len()))?;
-        let r = self.with(|dd| dd.bdd_compute_cube(&vs, phase, vs.len() as i32));
+        let (phase, n) = (phase.map(c_bools), self.int(vs.len())?);
+        let r = self.op(|dd| dd.bdd_compute_cube(&vs, phase.as_deref(), n));
         self.mk_bdd(r)
     }
 
     /// Port of `Cudd::addComputeCube`: the 0-1 ADD of the cube of `vars`,
-    /// with `phase[i] == 0` for complemented literals (`None`: all positive).
+    /// with `phase` as in [`Cudd::bdd_compute_cube`].
     ///
     /// # Errors
     ///
     /// `Err(CuddError::InvalidArg)` if `phase` is shorter than `vars`.
     #[doc(alias = "Cudd::addComputeCube")]
-    pub fn add_compute_cube(&self, vars: &[Add], phase: Option<&[i32]>) -> Result<Add> {
+    pub fn add_compute_cube(&self, vars: &[Add], phase: Option<&[bool]>) -> Result<Add> {
         let vs = raw(self, vars)?;
         self.require(phase.is_none_or(|p| p.len() >= vs.len()))?;
-        let r = self.with(|dd| dd.add_compute_cube(&vs, phase, vs.len() as i32));
+        let (phase, n) = (phase.map(c_bools), self.int(vs.len())?);
+        let r = self.op(|dd| dd.add_compute_cube(&vs, phase.as_deref(), n));
         self.mk_add(r)
     }
 
@@ -1596,7 +1737,8 @@ impl Cudd {
     #[doc(alias = "Cudd::computeCube")]
     pub fn compute_cube<D: Abdd>(&self, vars: &[D]) -> Result<D> {
         let vs = raw(self, vars)?;
-        let r = self.with(|dd| D::compute_cube_raw(dd, &vs, None));
+        let n = self.int(vs.len())?;
+        let r = self.op(|dd| D::compute_cube_raw(dd, &vs, n));
         let n = self.mgr_check(r)?;
         Ok(D::wrap_node(self, n))
     }
@@ -1605,8 +1747,9 @@ impl Cudd {
     /// literals) of the variables of index `array[i]`. As with
     /// [`Cudd::bdd_var`], variables that do not exist yet are created.
     #[doc(alias = "Cudd::IndicesToCube")]
-    pub fn indices_to_cube(&self, array: &[i32]) -> Result<Bdd> {
-        let r = self.with(|dd| dd.indices_to_cube(array));
+    pub fn indices_to_cube(&self, array: &[usize]) -> Result<Bdd> {
+        let array = self.ints(array)?;
+        let r = self.op(|dd| dd.indices_to_cube(&array));
         self.mk_bdd(r)
     }
 
@@ -1616,8 +1759,16 @@ impl Cudd {
 
     /// Port of `Cudd::Harwell` (`Cudd_addHarwell`): reads a matrix in
     /// Harwell-Boeing format. `x`, `y`, `xn`, `yn_` hold the existing row and
-    /// column variables and are extended as needed. Returns the ADD and the
-    /// numbers of rows and columns.
+    /// column variables and are extended as needed: the `i`-th row variable
+    /// has the index `bx + i * sx`, the `j`-th column variable `by + j * sy`.
+    /// `pr` is C's verbosity. Returns the ADD and the numbers of rows and
+    /// columns.
+    ///
+    /// # Errors
+    ///
+    /// `Err(CuddError::InvalidArg)` if `xn` or `yn_` is shorter than `x` or
+    /// `y`, or if the indices of 32 more variables do not fit C's `int`. A
+    /// file that cannot be read gives `Err(CuddError::Unexpected)`.
     #[doc(alias = "Cudd::Harwell")]
     #[allow(clippy::too_many_arguments)]
     pub fn harwell(
@@ -1627,12 +1778,13 @@ impl Cudd {
         y: &mut Vec<Add>,
         xn: &mut Vec<Add>,
         yn_: &mut Vec<Add>,
-        bx: i32,
-        sx: i32,
-        by: i32,
-        sy: i32,
+        bx: usize,
+        sx: usize,
+        by: usize,
+        sy: usize,
         pr: i32,
-    ) -> Result<(Add, i32, i32)> {
+    ) -> Result<(Add, usize, usize)> {
+        let ((bx, sx), (by, sy)) = (self.stride(bx, sx, x.len())?, self.stride(by, sy, y.len())?);
         self.read_matrix(fp, x, y, xn, yn_, |dd, f, e, xa, ya, xna, yna, nx, ny, m, n| {
             dd.add_harwell(f, e, xa, ya, xna, yna, nx, ny, m, n, bx, sx, by, sy, pr)
         })
@@ -1649,14 +1801,25 @@ impl Cudd {
         y: &mut Vec<Add>,
         xn: &mut Vec<Add>,
         yn_: &mut Vec<Add>,
-        bx: i32,
-        sx: i32,
-        by: i32,
-        sy: i32,
-    ) -> Result<(Add, i32, i32)> {
+        bx: usize,
+        sx: usize,
+        by: usize,
+        sy: usize,
+    ) -> Result<(Add, usize, usize)> {
+        let ((bx, sx), (by, sy)) = (self.stride(bx, sx, x.len())?, self.stride(by, sy, y.len())?);
         self.read_matrix(fp, x, y, xn, yn_, |dd, f, e, xa, ya, xna, yna, nx, ny, m, n| {
             dd.add_read(f, e, xa, ya, xna, yna, nx, ny, m, n, bx, sx, by, sy)
         })
+    }
+
+    /// The first index and the step of the variables of a matrix reader, of
+    /// which `n` exist, as C `int`s. C computes `base + i * step` for the new
+    /// ones (at most 32: the file's dimensions are `int`s); `Err(InvalidArg)`
+    /// if that could overflow.
+    fn stride(&self, base: usize, step: usize, n: usize) -> Result<(i32, i32)> {
+        let last = n.max(32).checked_mul(step).and_then(|k| k.checked_add(base));
+        self.require(last.is_some_and(|l| c_int(l).is_some()))?;
+        Ok((self.int(base)?, self.int(step)?))
     }
 
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -1680,15 +1843,16 @@ impl Cudd {
             &mut i32,
             &mut i32,
         ) -> i32,
-    ) -> Result<(Add, i32, i32)> {
+    ) -> Result<(Add, usize, usize)> {
+        self.require(xn.len() >= x.len() && yn_.len() >= y.len())?;
         let mut xa = raw(self, x)?;
         let mut xna = raw(self, &xn[..x.len()])?;
         let mut ya = raw(self, y)?;
         let mut yna = raw(self, &yn_[..y.len()])?;
-        let (mut nx, mut ny) = (x.len() as i32, y.len() as i32);
+        let (mut nx, mut ny) = (self.int(x.len())?, self.int(y.len())?);
         let (mut m, mut n) = (0, 0);
         let mut e = DdNode::NULL;
-        let r = self.with(|dd| {
+        let r = self.op(|dd| {
             let mut f = CFile::new(fp);
             call(dd, &mut f, &mut e, &mut xa, &mut ya, &mut xna, &mut yna, &mut nx, &mut ny, &mut m, &mut n)
         });
@@ -1731,7 +1895,7 @@ impl Cudd {
             created.iter().for_each(|&f| dd.deref(f));
             dd.deref(e)
         });
-        Ok((Add::wrap(self, e), m, n))
+        Ok((Add::wrap(self, e), size(m), size(n)))
     }
 
     /// Port of `Cudd::Read(FILE *, vector<BDD>& ..)` (`Cudd_bddRead`): reads a
@@ -1742,17 +1906,18 @@ impl Cudd {
         fp: &mut dyn BufRead,
         x: &mut Vec<Bdd>,
         y: &mut Vec<Bdd>,
-        bx: i32,
-        sx: i32,
-        by: i32,
-        sy: i32,
-    ) -> Result<(Bdd, i32, i32)> {
+        bx: usize,
+        sx: usize,
+        by: usize,
+        sy: usize,
+    ) -> Result<(Bdd, usize, usize)> {
+        let ((bx, sx), (by, sy)) = (self.stride(bx, sx, x.len())?, self.stride(by, sy, y.len())?);
         let mut xa = raw(self, x)?;
         let mut ya = raw(self, y)?;
-        let (mut nx, mut ny) = (x.len() as i32, y.len() as i32);
+        let (mut nx, mut ny) = (self.int(x.len())?, self.int(y.len())?);
         let (mut m, mut n) = (0, 0);
         let mut e = DdNode::NULL;
-        let r = self.with(|dd| {
+        let r = self.op(|dd| {
             let mut f = CFile::new(fp);
             dd.bdd_read(&mut f, &mut e, &mut xa, &mut ya, &mut nx, &mut ny, &mut m, &mut n, bx, sx, by, sy)
         });
@@ -1784,7 +1949,7 @@ impl Cudd {
             created.iter().for_each(|&f| dd.deref(f));
             dd.deref(e)
         });
-        Ok((Bdd::wrap(self, e), m, n))
+        Ok((Bdd::wrap(self, e), size(m), size(n)))
     }
 }
 
@@ -1795,14 +1960,15 @@ impl Cudd {
     /// `operator<<` uses).
     pub(crate) fn variable_names_if_complete(&self) -> Option<Vec<String>> {
         let names = self.p.varnames.borrow().clone();
-        let size = self.with(|dd| dd.read_size());
-        (names.len() == size as usize).then_some(names)
+        (names.len() == self.read_size()).then_some(names)
     }
 
     /// Port of `Cudd::zddVarsFromBddVars`: creates `multiplicity` ZDD
-    /// variables for each BDD variable.
+    /// variables for each BDD variable (`multiplicity` 0 is
+    /// `Err(CuddError::InvalidArg)`).
     #[doc(alias = "Cudd::zddVarsFromBddVars")]
-    pub fn zdd_vars_from_bdd_vars(&self, multiplicity: i32) -> Result<()> {
+    pub fn zdd_vars_from_bdd_vars(&self, multiplicity: usize) -> Result<()> {
+        let multiplicity = self.int(multiplicity)?;
         // Without a BDD group tree, C groups all ZDD variables in one tree
         // node and walks a mask of `size` entries over `sizeZ / multiplicity`
         // of them: extra ZDD variables write past the mask.
@@ -1812,7 +1978,7 @@ impl Cudd {
                 || size.checked_mul(multiplicity).is_some_and(|n| multiplicity == 1 || dd.read_tree().is_some() || size_z <= n)
         });
         self.require(ok)?;
-        let r = self.with(|dd| dd.zdd_vars_from_bdd_vars(multiplicity));
+        let r = self.op(|dd| dd.zdd_vars_from_bdd_vars(multiplicity));
         self.mgr_check_int(r != 0)
     }
 
@@ -1853,7 +2019,8 @@ impl Cudd {
     #[doc(alias = "Cudd::DumpDot")]
     pub fn dump_dot<D: DdHandle>(&self, nodes: &[D], inames: Option<&[&str]>, onames: Option<&[&str]>) -> Result<()> {
         let f = raw(self, nodes)?;
-        let r = self.with_out(|dd, out| dump_dot_raw::<D>(dd, &f, inames, onames, out));
+        let n = self.int(f.len())?;
+        let r = self.op_out(|dd, out| dump_dot_raw::<D>(dd, n, &f, inames, onames, out));
         self.mgr_check_int(r != 0)
     }
 
@@ -1866,7 +2033,8 @@ impl Cudd {
         fp: &mut dyn Write,
     ) -> Result<()> {
         let f = raw(self, nodes)?;
-        let r = self.with(|dd| dump_dot_raw::<D>(dd, &f, inames, onames, fp));
+        let n = self.int(f.len())?;
+        let r = self.op(|dd| dump_dot_raw::<D>(dd, n, &f, inames, onames, fp));
         self.mgr_check_int(r != 0)
     }
 
@@ -1874,7 +2042,8 @@ impl Cudd {
     #[doc(alias = "Cudd::DumpDaVinci")]
     pub fn dump_da_vinci<D: Abdd>(&self, nodes: &[D], inames: Option<&[&str]>, onames: Option<&[&str]>) -> Result<()> {
         let f = raw(self, nodes)?;
-        let r = self.with_out(|dd, out| dd.dump_da_vinci(f.len() as i32, &f, inames, onames, out));
+        let n = self.int(f.len())?;
+        let r = self.op_out(|dd, out| dd.dump_da_vinci(n, &f, inames, onames, out));
         self.mgr_check_int(r != 0)
     }
 
@@ -1887,7 +2056,8 @@ impl Cudd {
         fp: &mut dyn Write,
     ) -> Result<()> {
         let f = raw(self, nodes)?;
-        let r = self.with(|dd| dd.dump_da_vinci(f.len() as i32, &f, inames, onames, fp));
+        let n = self.int(f.len())?;
+        let r = self.op(|dd| dd.dump_da_vinci(n, &f, inames, onames, fp));
         self.mgr_check_int(r != 0)
     }
 
@@ -1904,7 +2074,8 @@ impl Cudd {
         mv: bool,
     ) -> Result<()> {
         let f = raw(self, nodes)?;
-        let r = self.with_out(|dd, out| dd.dump_blif(f.len() as i32, &f, inames, onames, mname, out, mv as i32));
+        let n = self.int(f.len())?;
+        let r = self.op_out(|dd, out| dd.dump_blif(n, &f, inames, onames, mname, out, mv as i32));
         self.mgr_check_int(r != 0)
     }
 
@@ -1919,7 +2090,8 @@ impl Cudd {
         mv: bool,
     ) -> Result<()> {
         let f = raw(self, nodes)?;
-        let r = self.with(|dd| dd.dump_blif(f.len() as i32, &f, inames, onames, mname, fp, mv as i32));
+        let n = self.int(f.len())?;
+        let r = self.op(|dd| dd.dump_blif(n, &f, inames, onames, mname, fp, mv as i32));
         self.mgr_check_int(r != 0)
     }
 
@@ -1927,7 +2099,8 @@ impl Cudd {
     #[doc(alias = "Cudd::DumpDDcal")]
     pub fn dump_ddcal(&self, nodes: &[Bdd], inames: Option<&[&str]>, onames: Option<&[&str]>) -> Result<()> {
         let f = raw(self, nodes)?;
-        let r = self.with_out(|dd, out| dd.dump_ddcal(f.len() as i32, &f, inames, onames, out));
+        let n = self.int(f.len())?;
+        let r = self.op_out(|dd, out| dd.dump_ddcal(n, &f, inames, onames, out));
         self.mgr_check_int(r != 0)
     }
 
@@ -1940,7 +2113,8 @@ impl Cudd {
         fp: &mut dyn Write,
     ) -> Result<()> {
         let f = raw(self, nodes)?;
-        let r = self.with(|dd| dd.dump_ddcal(f.len() as i32, &f, inames, onames, fp));
+        let n = self.int(f.len())?;
+        let r = self.op(|dd| dd.dump_ddcal(n, &f, inames, onames, fp));
         self.mgr_check_int(r != 0)
     }
 
@@ -1948,7 +2122,8 @@ impl Cudd {
     #[doc(alias = "Cudd::DumpFactoredForm")]
     pub fn dump_factored_form(&self, nodes: &[Bdd], inames: Option<&[&str]>, onames: Option<&[&str]>) -> Result<()> {
         let f = raw(self, nodes)?;
-        let r = self.with_out(|dd, out| dd.dump_factored_form(f.len() as i32, &f, inames, onames, out));
+        let n = self.int(f.len())?;
+        let r = self.op_out(|dd, out| dd.dump_factored_form(n, &f, inames, onames, out));
         self.mgr_check_int(r != 0)
     }
 
@@ -1961,21 +2136,23 @@ impl Cudd {
         fp: &mut dyn Write,
     ) -> Result<()> {
         let f = raw(self, nodes)?;
-        let r = self.with(|dd| dd.dump_factored_form(f.len() as i32, &f, inames, onames, fp));
+        let n = self.int(f.len())?;
+        let r = self.op(|dd| dd.dump_factored_form(n, &f, inames, onames, fp));
         self.mgr_check_int(r != 0)
     }
 }
 
 fn dump_dot_raw<D: DdHandle>(
     dd: &mut DdManager,
+    n: i32,
     f: &[DdNode],
     inames: Option<&[&str]>,
     onames: Option<&[&str]>,
     fp: &mut dyn Write,
 ) -> i32 {
     if D::is_zdd() {
-        dd.zdd_dump_dot(f.len() as i32, f, inames, onames, fp)
+        dd.zdd_dump_dot(n, f, inames, onames, fp)
     } else {
-        dd.dump_dot(f.len() as i32, f, inames, onames, fp)
+        dd.dump_dot(n, f, inames, onames, fp)
     }
 }

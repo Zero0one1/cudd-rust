@@ -45,7 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let solutions = queens.count_minterm((n * n) as i32)?;
+    let solutions = queens.count_minterm(n * n)?;
     println!(
         "{} queens: {} solutions, BDD of {} nodes ({} reorderings)",
         n,

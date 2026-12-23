@@ -168,7 +168,7 @@ with comments and blank lines it is 114,583.
 - *Formal*: Kani proves 12 Rust-only harnesses for all inputs and 10 C ≡ Rust harnesses within bounds. Verus proves 287
   verification conditions on token-identical copies of pure kernels (unique-table insertion, cache keys, `util_qsort`,
   ITE/And/Xor terminal cases).
-- *Result*: these methods found 31 port bugs, and all are fixed
+- *Result*: these methods found 33 port bugs, and all are fixed
   ([list](cudd-rs/VERIFICATION.md#c-port-bugs-found-by-verification)).
 
 **Limits and open work.**
@@ -189,8 +189,9 @@ with comments and blank lines it is 114,583.
   ([VERIFICATION.md §b.1](cudd-rs/VERIFICATION.md#1-lockstep-differential-testing-against-libcudda)).
 - **Linear sifting** changes what variable indices mean, in C too. See the
   [caveat](cudd-rs/README.md#caveat-linear-sifting-changes-what-the-variables-mean).
-- **Not on crates.io; the API may still change (0.x).** Planned obj-layer changes (from [USABILITY.md](cudd-rs/USABILITY.md)):
-  `usize`/`bool` argument types, counting and ADD construction helpers, clearing the error code between calls.
+- **Not on crates.io; the API may still change (0.x).** The obj-layer changes planned in
+  [USABILITY.md](cudd-rs/USABILITY.md) are done: `usize`/`bool` types, counting and ADD construction helpers, and an error
+  code that belongs to the last operation. Open there: `Bdd::minterms(&vars)`, clearer constructor arguments.
 - **Smaller items**: a `Cudd` and its DDs are not `Send` (one
   manager per thread, as in C); at most 2^28 nodes per manager.
 

@@ -21,31 +21,13 @@ use cudd::obj::{Add, Cudd};
 const N: usize = 4; // matrix dimension
 const BITS: usize = 2; // log2(N)
 
-/// Builds the ADD of `m` with rows on `rows` and columns on `cols`; the
-/// entries equal to `skip` are left at `background`.
-fn matrix(mgr: &Cudd, rows: &[Add], cols: &[Add], m: &[[f64; N]; N], skip: f64, background: Add) -> Result<Add, cudd::obj::CuddError> {
-    let vars: Vec<Add> = rows.iter().chain(cols).cloned().collect();
-    let mut acc = background;
-    for (r, row) in m.iter().enumerate() {
-        for (c, &v) in row.iter().enumerate() {
-            if v == skip {
-                continue;
-            }
-            // The 0/1 ADD that is 1 exactly at (r, c).
-            let phase: Vec<i32> = (0..BITS).map(|i| ((r >> i) & 1) as i32).chain((0..BITS).map(|i| ((c >> i) & 1) as i32)).collect();
-            let point = mgr.add_compute_cube(&vars, Some(&phase))?;
-            acc = point.ite(&mgr.constant(v)?, &acc)?;
-        }
-    }
-    Ok(acc)
-}
-
-/// Reads entry (r, c) of a matrix ADD with rows on `rows` and columns on `cols`.
+/// Reads entry (r, c) of a matrix ADD with rows on `rows` and columns on
+/// `cols` (bit i of a number is variable i, as in `Cudd::add_from_matrix`).
 fn entry(mgr: &Cudd, f: &Add, rows: &[Add], cols: &[Add], r: usize, c: usize) -> f64 {
-    let mut inputs = vec![0; mgr.read_size() as usize];
+    let mut inputs = vec![false; mgr.read_size()];
     for i in 0..BITS {
-        inputs[rows[i].node_read_index() as usize] = ((r >> i) & 1) as i32;
-        inputs[cols[i].node_read_index() as usize] = ((c >> i) & 1) as i32;
+        inputs[rows[i].node_read_index().expect("a variable")] = (r >> i) & 1 == 1;
+        inputs[cols[i].node_read_index().expect("a variable")] = (c >> i) & 1 == 1;
     }
     f.eval(&inputs).expect("one input per variable").value().expect("eval gives a constant")
 }
@@ -63,8 +45,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ---- Matrix multiplication -------------------------------------------
     let a = [[1.0, 2.0, 0.0, -1.0], [0.0, 3.0, 1.0, 0.0], [4.0, 0.0, 0.0, 2.0], [1.0, 1.0, 1.0, 1.0]];
     let b = [[2.0, 0.0, 1.0, 0.0], [1.0, 1.0, 0.0, 0.0], [0.0, 5.0, 0.0, 1.0], [3.0, 0.0, 2.0, 1.0]];
-    let a_xz = matrix(&mgr, &x, &z, &a, 0.0, mgr.add_zero())?;
-    let b_zy = matrix(&mgr, &z, &y, &b, 0.0, mgr.add_zero())?;
+    let a_xz = mgr.add_from_matrix(&x, &z, &a)?;
+    let b_zy = mgr.add_from_matrix(&z, &y, &b)?;
     let c_xy = a_xz.matrix_multiply(&b_zy, &z)?;
     println!("C = A * B ({} nodes):", c_xy.node_count());
     for r in 0..N {
@@ -80,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Edge weights of a directed graph; INF = no edge. Distance to self is 0.
     const INF: f64 = f64::INFINITY;
     let w = [[0.0, 4.0, INF, 9.0], [INF, 0.0, 2.0, INF], [1.0, INF, 0.0, 3.0], [INF, INF, 1.0, 0.0]];
-    let mut d_xy = matrix(&mgr, &x, &y, &w, INF, mgr.plus_infinity())?;
+    let mut d_xy = mgr.add_from_matrix(&x, &y, &w)?;
     let mut rounds = 0;
     loop {
         // D(x, z) and D(z, y) are D(x, y) with variables renamed.

@@ -76,13 +76,21 @@ methods of `cudd::obj` types: `BDD::ExistAbstract` is `Bdd::exist_abstract`.
 - **Method names** are the C++ names in snake_case, with
   `#[doc(alias = "BDD::ExistAbstract")]`. Arguments that C++ passes as
   pointers become slices or return values. For example, `BDD::SolveEqn`
-  returns `(Bdd, Vec<Bdd>, Vec<i32>)`.
+  returns `(Bdd, Vec<Bdd>, Vec<usize>)`.
+- **Numbers.** Indices, levels, counts and sizes are `usize`, phases and
+  evaluation inputs are `bool`, and C's sentinel results (-1,
+  `CUDD_CONST_INDEX`) are `None`, so programs need no casts. A number that does
+  not fit C's `int` is an invalid argument.
+- **Helpers beyond C++.** Exact counts (`count_u64`, `count_u128`,
+  `count_minterm_over`), ADDs from a closure or a matrix (`add_from_fn`,
+  `add_from_matrix`), `bdd_and_all`/`bdd_or_all`.
 - **Errors.** Methods that can fail return `Result<_, CuddError>`. Failures
   include running out of memory, the node limit (`and_limit`, `ite_limit`,
   ...), timeouts and termination. Operators (`&`, `+`, ...) panic instead,
   because the C++ wrapper throws. Use the named method when you want the
   error. An error handler installed with `set_handler` receives the same
-  messages as the C++ one.
+  messages as the C++ one. Each operation starts with a clear error code, so
+  `read_error_code` is always that of the last one.
 - **Mixing managers.** Named methods given DDs from two managers return
   `Err(CuddError::DifferentManager)`; operators and `bool`-returning methods
   such as `leq` panic. `==` between them is `false` and `partial_cmp` is
@@ -133,7 +141,7 @@ result with `assert!`. Times are for the debug build (`cargo run`), excluding co
 | `reorder_sift` | `reduce_heap(CUDD_REORDER_SIFT)` taking `x0 y0 \| .. \| x9 y9` from 2047 to 21 nodes, `read_perm`/`read_inv_perm`, `shuffle_heap` | 0.01 s |
 | `reachability` | a fixpoint loop with `and_abstract` (relational product) and `swap_variables` | 0.03 s |
 | `add_arithmetic` | ADD `+ * max`, `find_max`, `eval`, `bdd_threshold`, `exist_abstract` as a sum | < 0.01 s |
-| `add_matrix` | matrices as ADDs: `matrix_multiply`, and all-pairs shortest paths with the min-plus `triangle` | < 0.01 s |
+| `add_matrix` | matrices as ADDs: `add_from_matrix`, `matrix_multiply`, and all-pairs shortest paths with the min-plus `triangle` | < 0.01 s |
 | `zdd_sets` | families of sets with ZDDs: union, intersection, difference, `subset1`, unate product, inclusion, exact counting (`count_u64`), path enumeration | < 0.01 s |
 | `dddmp_roundtrip` | storing BDDs with `dddmp` (text and binary, one or several roots), loading them into another manager, matching variables by name | 0.01 s |
 | `usable_mutex_reach` | model checking Peterson's mutual exclusion (reachable states, invariant), and a counter's transition relation in a bad order with and without automatic sifting | 0.2 s |

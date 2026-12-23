@@ -29,7 +29,11 @@ diagrams are values that own a reference, and the compiler does the bookkeeping.
   for the duration of one C call. While the user holds `cudd.manager()` (the C-style
   API), cloning and dropping DDs still work: their `Cudd_Ref`/`Cudd_RecursiveDeref` are
   queued and run in order at the next access. A queued `Cudd_Ref` is safe because the
-  DD being cloned holds a reference until its own (queued, later) deref. Any other
+  DD being cloned holds a reference until its own (queued, later) deref. The reference
+  that a new DD takes on the result of a call (`Cudd::ref_node`) is the one access that
+  does not run the queue first: a deref queued during the call, by a termination callback
+  that drops the last handle to the same node, would otherwise kill the result (P-32 in
+  VERIFICATION.md). Any other
   method of this module panics during the borrow with a message that says so
   ("the manager is already in use"); `RefCell` cannot give out a second mutable
   borrow, and there is no `unsafe` to work around it.
@@ -50,6 +54,33 @@ diagrams are values that own a reference, and the compiler does the bookkeeping.
   DDs belong to one thread. To use several threads, give each thread its own `Cudd`,
   created inside the thread (see `tests/obj_testmulti.rs`, the port of
   `testmulti.cc`). This is the CUDD rule too: a manager is not thread-safe.
+
+## Integer types
+
+The C++ wrapper takes and returns `int` everywhere. This layer uses the Rust types that
+say what a number is, so that programs need no casts:
+
+| What | C | Rust |
+|---|---|---|
+| Variable indices, levels, positions, bit numbers, and slices of them (`permute`, `shuffle_heap`, `indices_to_cube`, `y_index`, `VarMatch::ComposeIds`, `Zdd::sets()` items) | `int` | `usize` |
+| Counts, sizes, thresholds, minimum sizes, `nvars`, clipping depth (`node_count`, `support_size`, `Zdd::count`, `read_size`, ...) | `int`, `long` | `usize` |
+| Phases, evaluation inputs, the direction of clipping, `summary`'s mode, 0/1 results (`bdd_bind_var`, `read_linear`) | `int` | `bool` |
+| Literals of a cube (`pick_one_cube`, `cubes()`): 0, 1, 2 | `int`, `char` | `Option<bool>` (`None`: not in the cube) |
+| Sentinels: -1 or `CUDD_CONST_INDEX` from the four permutation readers, `CUDD_CONST_INDEX` from `node_read_index`, 100000000 from `shortest_path`, `shortest_length` and `largest_cube` of the zero function, `CUDD_OUT_OF_MEM` from `min_hamming_dist` | `int` | `None` |
+
+These keep their C types: tuning knobs and verbosity (`recomb`, `symmviolation`,
+`arcviolation`, `verbosity`, Harwell's `pr`, option masks), the APA digit functions,
+`random`/`srandom`, signed quantities (the constant of `inequality`, path weights and
+lengths, `round_off`'s number of places, the modulus of `add_residue`), values that are
+already unsigned and not indices (`u32` slots, keys, node limits; `u32` bounds of
+`interval`), times, and dddmp auxiliary ids (names chosen by the user).
+
+C still works with `int`. `c_int` in `obj/mod.rs` is the one conversion of a caller's
+`usize`: a number that does not fit is `Err(CuddError::InvalidArg)` (after calling the
+handler), or a panic with "Invalid argument: ..." from a method that cannot return a
+`Result`, or "nothing there" where the result can say so (`read_perm`, `bdd_bind_var`,
+`make_tree_node`, `apa_count_minterm`). Nothing is truncated: `tests/obj_ergo2.rs` passes
+`usize::MAX`, 2^31, 2^32 and 2^32 + 1 to every such method.
 
 ## Errors
 
@@ -83,6 +114,34 @@ timeout handler, or the termination handler. The Rust mapping:
 - There is no "empty DD" (C++ `BDD()`): a Rust DD always has a node. The C++ errors
   `"empty DD."` cannot happen.
 
+### The error code
+
+C's error code is sticky: it stays until `Cudd_ClearErrorCode`, also after calls that
+succeed. A later failure for which C sets no code (many return only `NULL` or 0) was
+therefore reported with the old code (USABILITY.md, F3). Here:
+
+- **An operation starts with a clear code.** An operation is a call of a C function that
+  can set the code or report a failure: it builds a DD, allocates, reorders, prints or
+  checks. It runs under `Cudd::op`, which clears the code first. So the error of an
+  operation comes from that operation, and `read_error_code()` gives the code of the last
+  operation until the next one.
+- **Everything else keeps the code** and runs under `Cudd::with`: reads of the manager and
+  of DDs, comparisons and tests that cannot fail in C, settings, constants, clones, drops,
+  iterators, `Cudd::manager()`. A call that is rejected by an argument check or for mixed
+  managers did not run an operation, so it keeps the code too (the `Err` says what was
+  wrong; it is not C's code).
+- **C-style calls.** A code set through `Cudd::manager()` is visible to
+  `read_error_code()` and `from_raw` until the next operation.
+- **Internal accesses.** The accesses between a failure and the reading of its code use
+  `with` (`error_from_code`, `dddmp_failure`, the reference that `ref_node` takes).
+  `transfer` runs in the destination, so it clears and sets the code there.
+  `resume_callback_panic` still removes the `Termination` code that the callback's wrapper
+  caused, because no callback asked to terminate.
+
+Clearing once in `with` would be simpler, but then `read_size()` after a failure would
+wipe the code. Clearing it when the error is reported would lose the code for
+`read_error_code()`.
+
 ### Panic contract (V-panic)
 
 C has no argument checks in most functions: misuse is undefined behaviour (an
@@ -99,36 +158,51 @@ the arguments for which this is cheap, so that misuse gives an error instead:
   `estimate_cofactor`, `boolean_diff`, `*_new_var_at_level`, ZDD `subset1`,
   `subset0`, `change`); constants or complemented nodes where C reads `x[i]->index`
   (`swap_variables`, `adj_permute_x`, `pick_one_minterm`); vectors of ADDs that are
-  not variables (`add_xeqy`, `walsh`, `hamming`) and ADD `ite` conditions that are not
-  0-1 ADDs; counts whose C arithmetic overflows (`count_minterm`, `density`,
-  `ldbl_count_minterm`, `print`, `summary`, `apa_print_minterm*`; `apa_count_minterm`
-  returns `None`); `num_vars` below the support size (`subset_short_paths`,
+  not variables (`add_xeqy`, `walsh`, `hamming`); ADD `ite` conditions and ADDs
+  substituted by `compose`, `vector_compose` and `non_sim_compose` that are not 0-1
+  ADDs; indices, counts and sizes that do not fit C's `int` (see "Integer types");
+  `nvars == i32::MAX` where C computes in arbitrary precision (`summary`,
+  `apa_print_minterm*`; `apa_count_minterm` returns `None`); `num_vars` below the support size (`subset_short_paths`,
   `superset_short_paths`, `subset_compress`, `superset_compress`); `split_set` with
   repeated variables, variables that do not cover the support, or a non-integral or
   too large `m`; `solve_eqn` with `n` other than the size of the cube; `add_residue`
-  with `n < 0`, `m < 1` or a negative `top`; `and_abstract` and
-  `clipping_and_abstract` with a complemented cube; `clipping_and` and
-  `clipping_and_abstract` with `max_depth == i32::MIN`; 31-bit `disequality` with
+  with `m < 1` or variables beyond the largest index; `and_abstract` and
+  `clipping_and_abstract` with a complemented cube; 31-bit `disequality` with
   `c >= i32::MAX - 1`; `compute_cube` with a short phase vector; ZDD `divide`,
   `divide_f`, `weak_div` and `weak_div_f` by the empty ZDD; ZDD `product`, `weak_div`
   and `weak_div_f` after a ZDD reordering (a C defect: `cuddZddGetCofactors3` reads
   `permZ` of a level as if it were an index and corrupts the unique table);
   `zdd_vars_from_bdd_vars` with more ZDD variables than `size * multiplicity` and no
-  BDD group tree; `eval` with fewer inputs than variables, `compose` with an index
+  BDD group tree; `subset_`/`superset_` `short_paths`, `heavy_branch` and `compress`
+  after a linear reordering that changed the projection function of a variable in the
+  support (a C defect, CD-164: C rebuilds nodes from `vars[i]`, returns functions that are not
+  subsets and crashes in `Cudd_SubsetCompress`), and `gen_conj_decomp` and `gen_disj_decomp`
+  in the same situation (their pieces do not give the function back); `eval` with fewer inputs than variables, `compose` with an index
   that is not a variable, `matrix_multiply`/`times_plus`/`triangle` with a constant
   or complemented `z`, `verify_sol` with a `y_index` entry that is not a variable,
-  and `Zdd::count` when the count does not fit in an `i32` (V-usable).
+  and `Zdd::count` when the count is above `i32::MAX` (V-usable); the matrix readers with
+  `xn`/`yn_` shorter than `x`/`y`, or index steps that could overflow C's `int`; and the
+  arguments that the helpers below reject (`count_minterm_over`, `add_from_fn`,
+  `add_from_matrix`).
+- **Checks that the types made impossible** (round 4): negative indices, counts, depths
+  and sizes, for which C reads out of bounds or overflows (`max_depth == i32::MIN`,
+  `count_minterm(i32::MIN)`, `add_residue(-1, ..)`, ...), and phases or inputs other than
+  0 and 1.
 - **Malformed dddmp files** give `Err(DddmpError::Failed)` from the load methods (the
   C-style loader rejects node and root ids that are not nodes of the file, missing or
   short header arrays and ADD leaves under BDD nodes, and fails when an allocation
   sized by the header fails, see PROGRESS.md, V-panic). Checked by
   `tests/fuzz_files.rs`.
 - **Panics** with a message that starts with `"Invalid argument:"` from the methods
-  that cannot return a `Result` (C++ signature kept): `min_hamming_dist`
+  that cannot return a `Result`: `min_hamming_dist`
   with fewer entries than variables, `correlation_weights` with fewer
-  probabilities, `var_are_symmetric` with a negative index, `is_var_essential` with an
-  invalid index, `var_is_dependent` with a constant, ADD `ite_constant` and
-  `eval_const` with a non 0-1 ADD.
+  probabilities, `var_is_dependent` with a constant, ADD `ite_constant` and
+  `eval_const` with a non 0-1 ADD, `is_var_essential` with an index that C could not
+  create, `symm_profile`/`zdd_symm_profile` with levels that do not exist, `read_linear`
+  without a matrix entry, and a number that does not fit C's `int` for
+  `var_are_symmetric`, `estimate_cofactor_simple`, `Cudd::with_vars`/`with_params`,
+  `set_sift_max_var`, `set_sift_max_swap`, `set_population_size` and
+  `set_number_xovers`.
 - **Re-entrant calls** panic with the "already in use" message (see "Borrowing
   the manager" under "Types"); a
   panicking termination callback is resumed after the operation has released its
@@ -275,7 +349,8 @@ Deliberately not ported: the empty constructors `DD()`, `ABDD()`, `BDD()`, `ADD(
 Additions with no C++ counterpart (`src/obj/extra.rs`, `src/obj/dddmp_io.rs`, and
 `DdManager::new` in `src/cudd/init.rs`). The C-style API keeps its C signatures; these only
 call it. Tests: `tests/obj_ergo.rs` (random cases checked against the existing functions,
-then `Cudd_CheckZeroRef`/`Cudd_DebugCheck`/`Cudd_CheckKeys`).
+then `Cudd_CheckZeroRef`/`Cudd_DebugCheck`/`Cudd_CheckKeys`), and `tests/obj_ergo2.rs` for
+the counts, the ADD constructors and `bdd_and_all`/`bdd_or_all`.
 
 | Addition | What it is |
 |---|---|
@@ -285,8 +360,13 @@ then `Cudd_CheckZeroRef`/`Cudd_DebugCheck`/`Cudd_CheckKeys`).
 | `Cudd::with_vars(n, nz)` | `Cudd::with_params(n, nz, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0)` (C++ `Cudd(n, nz)`). |
 | `Bdd::is_tautology()` | `is_one()` under the name users look for. `Bdd::leq` (bool) already existed. |
 | `Zdd::leq(&Zdd) -> bool` | Set inclusion, the test behind `<=`, now public. |
-| `Zdd::count_u64() -> Option<u64>` | Exact number of sets, `None` past `u64::MAX`. `count()` (`Cudd_zddCount`, `i32`) overflows past 2^31-1, `count_double()` is exact only up to 2^53. One memoized pass over the DAG (no manager allocation). |
+| `Zdd::count_u64() -> Option<u64>` | Exact number of sets, `None` past `u64::MAX`. `count()` (`Cudd_zddCount`) is an error past 2^31-1, `count_double()` is exact only up to 2^53. One memoized pass over the DAG (no manager allocation). |
 | `Cudd::zdd_empty_set_family()` | `{{}}`, the ZDD terminal `DD_ONE`. It does not depend on the number of ZDD variables (unlike `zdd_one(i)`, whose meaning changes when variables are added). Equals `zdd_one(read_zdd_size())`. |
+| `Bdd::count_u64(nvars) -> Option<u64>`, `count_u128(nvars) -> Option<u128>` | Exact number of minterms over `nvars` variables; `None` if it does not fit or `nvars` is smaller than the support. One bottom-up pass over the DAG with checked arithmetic, in the order of the levels: no recursion, no manager allocation, so it cannot fail otherwise. Only the levels of the support are counted; the other variables double the result. |
+| `Bdd::count_minterm_over(&vars) -> Result<f64>` | `count_minterm` over exactly the distinct variables of `vars`. `InvalidArg` if an entry is not a variable or the support is not contained in them. |
+| `Cudd::add_from_fn(&vars, f) -> Result<Add>` | The ADD with value `f(assignment)`, where `assignment[i]` is the value of `vars[i]`. One call per assignment, at most 30 variables. Built from the bottom of the order up like a binary counter, so equal subtrees merge at once and only one path of partial results is alive. The partial results are `Add`s and the manager is not borrowed while `f` runs: `f` may use it, and an error or a panic of `f` leaks nothing. NaN is rejected: it differs from itself, so C's constant table never finds it again and the ADD would not be canonical. |
+| `Cudd::add_from_matrix(&row_vars, &col_vars, &rows) -> Result<Add>` | A `2^r x 2^c` matrix as an ADD. Bit `i` of the row number is `row_vars[i]` (the first variable is the least significant bit), the same for columns, as in `examples/add_matrix.rs`. |
+| `Cudd::bdd_and_all(iter)`, `bdd_or_all(iter)` | Conjunction and disjunction of `Bdd` or `&Bdd` items from left to right; the constant for no items. |
 | dddmp: `Bdd::store(path, &StoreOptions)`, `Bdd::store_to(&mut dyn Write, ..)`, `Add::store`/`store_to`, `Cudd::{bdd,add}_array_store(&[D], path, ..)`/`_store_to`, `Cudd::{bdd,add}_load(path, &LoadOptions)`/`_load_from(&mut dyn Read, ..)`, `Cudd::{bdd,add}_array_load`/`_array_load_from` | Store and load through `Dddmp_cudd{Bdd,Add}ArrayStore` and `DddmpCuddDdArrayLoad`. `StoreOptions` (all `Default`): `mode: DddmpMode` (`Text` default, `Binary`), `dd_name`, `var_names`, `aux_ids`, `root_names`, `var_info` (`VarIds`). `LoadOptions { var_match: VarMatch }` with `VarMatch::{Ids (default), PermIds, AuxIds(v), Names(v), ComposeIds(v)}`. The format of a load is read from the file. Roots are matched by list (`DDDMP_ROOT_MATCHLIST`); single loads return the first root, as `Dddmp_cuddBddLoad`. Errors: `DddmpError::{Io, InvalidOptions, Failed, Cudd}`. |
 
 What the dddmp methods do that a user of the C functions must do by hand:
@@ -323,7 +403,9 @@ What the dddmp methods do that a user of the C functions must do by hand:
   `root_names` of the wrong length, `var_info` `VarNames`/`VarAuxIds` without the names
   or ids, binary ADD stores, and on load `Names`/`AuxIds`/`ComposeIds`/`PermIds` tables
   that do not cover the file's variables (checked against the header first).
-- Not changed: text files hold ADD values as `printf("%g")`, so 6 significant digits
+- Not changed: a load that fails after building some nodes leaves them referenced, as in C
+  (`cudd::dddmp` keeps this; the manager stays consistent, but `Cudd_CheckZeroRef` counts
+  them). Text files hold ADD values as `printf("%g")`, so 6 significant digits
   (C format); `VarMatch::AuxIds` keeps the C matching bug (correct only when the file's
   support contains every target variable); dddmp prints its diagnostics on the process's
   stderr, as in C.
@@ -335,8 +417,8 @@ garbage collection aborts in C ("dead count != deleted", reproduced with libcudd
 method references and releases the result, which counts a revived node as dead and
 changes nothing else.
 
-Not done: `Zdd::count` and the C-style `Cudd_zddCount` keep their `i32`. There is no
-`Bdd::is_contradiction` (it would be `is_zero`). The C-style `cudd::dddmp` functions are
+Not done: `Zdd::count` still counts in C's `int` (`Err` above `i32::MAX`; use `count_u64`).
+There is no `Bdd::is_contradiction` (it would be `is_zero`). The C-style `cudd::dddmp` functions are
 unchanged, quirks included.
 
 ## Coverage

@@ -34,7 +34,10 @@
 //! Beyond the C++ wrapper, the module stores and loads DDs with dddmp
 //! ([`Bdd::store`], [`Cudd::bdd_load`], [`StoreOptions`], [`LoadOptions`]) and
 //! has a few conveniences ([`Cudd::with_vars`], [`Cudd::zdd_empty_set_family`],
-//! [`Zdd::count_u64`], [`Bdd::is_tautology`], the iterators [`Bdd::cubes`],
+//! [`Zdd::count_u64`], [`Bdd::is_tautology`], the counts
+//! [`Bdd::count_minterm_over`], [`Bdd::count_u64`] and [`Bdd::count_u128`],
+//! [`Cudd::bdd_and_all`], [`Cudd::bdd_or_all`], [`Cudd::add_from_fn`],
+//! [`Cudd::add_from_matrix`], the iterators [`Bdd::cubes`],
 //! [`Add::cubes`] and [`Zdd::sets`], and `Display` for all three DD types);
 //! see "Rust conveniences beyond cuddObj" in `src/obj/DESIGN_OBJ.md`.
 //!
@@ -63,6 +66,35 @@
 //! a `shuffle_heap` order that is not a permutation, ...), the object layer
 //! returns `Err(CuddError::InvalidArg)` before calling C. The manager is left
 //! unchanged.
+//!
+//! **Types.** Variable indices, levels, counts and sizes are `usize`, both as
+//! arguments and as results, so an index that was read can be passed back as
+//! it is. Phases and evaluation inputs are `bool`; the literals of a cube are
+//! `Option<bool>`. Where C returns a sentinel (the level of a variable that
+//! does not exist, the top variable of a constant), the result is an
+//! `Option`. A `usize` that does not fit C's `int` is an invalid argument.
+//!
+//! ```
+//! use cudd::obj::Cudd;
+//! let mgr = Cudd::new();
+//! let (x, y) = (mgr.bdd_var(0)?, mgr.bdd_var(1)?);
+//! let f = &x & !&y;
+//! let mut inputs = vec![false; mgr.read_size()];
+//! let top = f.node_read_index().expect("not a constant");
+//! inputs[top] = true;
+//! assert!(f.eval(&inputs)?.is_one());
+//! assert_eq!(f.support_indices(), [0, 1]);
+//! assert_eq!(mgr.indices_to_cube(&f.support_indices())?, x & y);
+//! assert_eq!(mgr.bdd_one().node_read_index(), None);
+//! # Ok::<(), cudd::obj::CuddError>(())
+//! ```
+//!
+//! **Error code.** An operation that can fail clears the manager's error code
+//! before it runs, so a failure never reports the code of an earlier one.
+//! [`Cudd::read_error_code`] gives the code left by the last operation, or by
+//! a C-style call made since through [`Cudd::manager`]. Reads, comparisons,
+//! settings, clones and drops do not change it, and neither does a call that
+//! rejects its arguments before running anything.
 //!
 //! **Threads.** `Cudd` and the DD types are `!Send`. A manager belongs to one thread.
 //! For parallel work, create one `Cudd` per thread inside that thread.
@@ -130,9 +162,9 @@ pub enum CuddError {
     /// `CUDD_TERMINATION`: the termination callback asked to stop. "Terminated."
     Termination,
     /// `CUDD_INVALID_ARG`: "Invalid argument." Also returned by the object
-    /// layer's own argument checks (a slice too short, an index out of range;
-    /// the manager is not called) and by [`Zdd::count`] when the count does
-    /// not fit in an `i32`.
+    /// layer's own argument checks (a slice too short, an index out of range,
+    /// a number that does not fit C's `int`; the manager is not called) and by
+    /// [`Zdd::count`] when the count does not fit in C's `int`.
     InvalidArg,
     /// `CUDD_INTERNAL_ERROR`: "Internal error."
     InternalError,
@@ -197,7 +229,7 @@ pub trait Abdd: DdHandle + Sized {
     #[doc(hidden)]
     fn wrap_node(mgr: &Cudd, node: DdNode) -> Self;
     #[doc(hidden)]
-    fn compute_cube_raw(dd: &mut DdManager, vars: &[DdNode], phase: Option<&[i32]>) -> Option<DdNode>;
+    fn compute_cube_raw(dd: &mut DdManager, vars: &[DdNode], n: i32) -> Option<DdNode>;
 }
 
 /// Port of class `Capsule`: the state shared by a [`Cudd`] handle, its clones and
@@ -269,6 +301,25 @@ pub(crate) fn is_add_var(dd: &DdManager, n: DdNode) -> bool {
     dd.is_constant(n) == 0 && dd.t(n) == dd.read_one() && dd.e(n) == dd.read_zero()
 }
 
+/// The one conversion of a caller's `usize` (index, level, count, size) to a
+/// C `int`: `None` if it does not fit. [`Cudd::int`] turns that into
+/// `Err(InvalidArg)`; methods that cannot return a `Result` panic with
+/// "Invalid argument: ...".
+pub(crate) fn c_int(n: usize) -> Option<i32> {
+    i32::try_from(n).ok()
+}
+
+/// A C `int` that is an index, a count or a size (never negative here) as `usize`.
+pub(crate) fn size(n: i32) -> usize {
+    debug_assert!(n >= 0, "negative size {n} from the C-style layer");
+    n.max(0) as usize
+}
+
+/// C's 0/1 `int` array for `v` (phases, inputs of an evaluation).
+pub(crate) fn c_bools(v: &[bool]) -> Vec<i32> {
+    v.iter().map(|&b| b as i32).collect()
+}
+
 fn apply_pending(dd: &mut DdManager, pending: Vec<(DdNode, Pending)>) {
     for (n, op) in pending {
         match op {
@@ -301,6 +352,10 @@ impl Cudd {
     /// the manager is running. If the termination callback panicked during `f`,
     /// the panic is resumed here, after `f` (which the callback's wrapper made
     /// terminate) has cleaned up.
+    ///
+    /// Leaves the manager's error code alone: for reads, settings, reference
+    /// counts and tests that cannot fail in C. Calls that can fail go through
+    /// [`Cudd::op`].
     pub(crate) fn with<R>(&self, f: impl FnOnce(&mut DdManager) -> R) -> R {
         self.resume_callback_panic(); // left over from a `manager()` borrow
         let r = {
@@ -315,7 +370,21 @@ impl Cudd {
         r
     }
 
-    /// Resumes the panic of a termination callback (see [`Cudd::with`]).
+    /// [`Cudd::with`] for an operation, a call that can fail in C: clears the
+    /// error code first. The code that `f` leaves is therefore its own, for
+    /// [`Cudd::error_from_code`] just after and for the user's
+    /// [`Cudd::read_error_code`] later. A stale code of an earlier call (C
+    /// never clears it) is not reported again.
+    pub(crate) fn op<R>(&self, f: impl FnOnce(&mut DdManager) -> R) -> R {
+        self.with(|dd| {
+            dd.clear_error_code();
+            f(dd)
+        })
+    }
+
+    /// Resumes the panic of a termination callback (see [`Cudd::with`]). The
+    /// operation was made to terminate by the callback's wrapper, not by an
+    /// answer of the callback, so its `Termination` code is removed.
     pub(crate) fn resume_callback_panic(&self) {
         let payload = self.p.callback_panic.borrow_mut().take();
         if let Some(payload) = payload {
@@ -328,10 +397,10 @@ impl Cudd {
         }
     }
 
-    /// Runs `f` on the manager and its stdout stream, which is taken out of the
-    /// manager for the duration of the call.
-    pub(crate) fn with_out<R>(&self, f: impl FnOnce(&mut DdManager, &mut dyn std::io::Write) -> R) -> R {
-        self.with(|dd| {
+    /// Runs the operation `f` (see [`Cudd::op`]) on the manager and its stdout
+    /// stream, which is taken out of the manager for the duration of the call.
+    pub(crate) fn op_out<R>(&self, f: impl FnOnce(&mut DdManager, &mut dyn std::io::Write) -> R) -> R {
+        self.op(|dd| {
             let mut out = dd.set_stdout(Box::new(std::io::sink()));
             let r = f(dd, &mut *out);
             let _ = out.flush();
@@ -383,38 +452,44 @@ impl Cudd {
         }
     }
 
-    /// `Err(InvalidArg)` unless `0 <= i < Cudd_ReadSize` (C indexes `perm`,
-    /// `vars` or asserts with `i`).
-    pub(crate) fn check_var_index(&self, i: i32) -> Result<()> {
-        let size = self.with(|dd| dd.read_size());
-        self.require(0 <= i && i < size)
+    /// `n` as a C `int` (see [`c_int`]), or `Err(invalid_arg())`.
+    pub(crate) fn int(&self, n: usize) -> Result<i32> {
+        c_int(n).ok_or_else(|| self.invalid_arg())
+    }
+
+    /// [`Cudd::int`] of every entry of `v`.
+    pub(crate) fn ints(&self, v: &[usize]) -> Result<Vec<i32>> {
+        v.iter().map(|&n| c_int(n)).collect::<Option<_>>().ok_or_else(|| self.invalid_arg())
+    }
+
+    /// `i` as a C `int`; `Err(InvalidArg)` unless `i < Cudd_ReadSize` (C
+    /// indexes `perm`, `vars` or asserts with `i`).
+    pub(crate) fn var_index(&self, i: usize) -> Result<i32> {
+        self.require(i < self.read_size())?;
+        self.int(i)
     }
 
     /// `Err(InvalidArg)` unless `p` is a substitution array (`Cudd_bddPermute`,
     /// `Cudd_addPermute`): at least one entry per variable, each entry the
     /// index of an existing variable. C reads `p[i]` for every variable and
     /// `vars[p[i]]` without checks.
-    pub(crate) fn check_substitution(&self, p: &[i32]) -> Result<()> {
-        let size = self.with(|dd| dd.read_size());
-        self.require(p.len() >= size as usize && p[..size as usize].iter().all(|&v| 0 <= v && v < size))
+    ///
+    /// Returns those entries as C's `int` array.
+    pub(crate) fn substitution(&self, p: &[usize]) -> Result<Vec<i32>> {
+        let size = self.read_size();
+        self.require(p.len() >= size && p[..size].iter().all(|&v| v < size))?;
+        self.ints(&p[..size])
     }
 
     /// `Err(InvalidArg)` unless the first `n` entries of `p` are a permutation
     /// of `0..n` (`Cudd_ShuffleHeap`, `Cudd_zddShuffleHeap`: C reads `p[i]` for
     /// `i < n`, writes `perm[p[i]]` and reads uninitialized entries after a
-    /// duplicate).
-    pub(crate) fn check_permutation(&self, p: &[i32], n: i32) -> Result<()> {
-        let n = n.max(0) as usize;
+    /// duplicate). Returns those entries as C's `int` array.
+    pub(crate) fn permutation(&self, p: &[usize], n: usize) -> Result<Vec<i32>> {
         let mut seen = vec![false; n];
-        let ok = p.len() >= n
-            && p[..n].iter().all(|&v| {
-                let fresh = 0 <= v && (v as usize) < n && !seen[v as usize];
-                if fresh {
-                    seen[v as usize] = true;
-                }
-                fresh
-            });
-        self.require(ok)
+        let ok = p.len() >= n && p[..n].iter().all(|&v| v < n && !std::mem::replace(&mut seen[v], true));
+        self.require(ok)?;
+        self.ints(&p[..n])
     }
 
     pub(crate) fn verbose(&self) -> bool {
@@ -427,14 +502,23 @@ impl Cudd {
         let _ = writeln!(dd.read_stdout(), "{} 0x{:x} ref = {}", what, n.ptr(), r);
     }
 
-    /// The constructor `DD(Capsule *, DdNode *)`: references `n` and wraps it.
+    /// The constructor `DD(Capsule *, DdNode *)`: references `n` for the
+    /// wrapper that will own it.
+    ///
+    /// Unlike [`Cudd::with`] this does not run the queued operations first. `n`
+    /// may be the unreferenced result of the call just made, and a deref queued
+    /// during that call (a termination callback dropping the last handle to the
+    /// same node) would kill it. Callers with several results must therefore
+    /// wrap all the unreferenced ones before any other access to the manager.
     pub(crate) fn ref_node(&self, n: DdNode, what: &str) {
-        self.with(|dd| {
-            dd.ref_(n);
-            if self.verbose() {
-                self.trace(dd, what, n);
-            }
-        });
+        self.resume_callback_panic(); // as `with`
+        let Ok(mut dd) = self.p.manager.try_borrow_mut() else {
+            panic!("{}", BUSY);
+        };
+        dd.ref_(n);
+        if self.verbose() {
+            self.trace(&mut dd, what, n);
+        }
     }
 
     /// The copy constructor: references `n`, which the DD being copied already
@@ -486,6 +570,10 @@ impl Cudd {
         self.error_from_code(true, true)
     }
 
+    /// The error for the code that the operation just run left (it was cleared
+    /// before the operation, see [`Cudd::op`]); for [`Bdd::from_raw`], the code
+    /// left by the caller's C-style call. Reads the code and leaves it for
+    /// [`Cudd::read_error_code`].
     fn error_from_code(&self, mgr_level: bool, nl: bool) -> CuddError {
         let (code, lag) = self.with(|dd| (dd.read_error_code(), dd.read_elapsed_time().wrapping_sub(dd.read_time_limit())));
         let p = &self.p;

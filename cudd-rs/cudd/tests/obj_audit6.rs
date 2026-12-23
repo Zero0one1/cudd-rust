@@ -196,7 +196,7 @@ fn add_operators_match_cpp_bodies() {
     assert_clean(&mgr, "add operators");
 }
 
-fn family(mgr: &Cudd, sets: &[&[i32]]) -> Zdd {
+fn family(mgr: &Cudd, sets: &[&[usize]]) -> Zdd {
     let mut f = mgr.zdd_zero();
     for s in sets {
         let mut z = mgr.zdd_empty_set_family();
@@ -217,12 +217,12 @@ fn zdd_operators_match_cpp_bodies() {
     let mut rng = Rng::new(3);
     for _ in 0..200 {
         let mk = |rng: &mut Rng| {
-            let mut sets: Vec<Vec<i32>> = Vec::new();
+            let mut sets: Vec<Vec<usize>> = Vec::new();
             for _ in 0..rng.below(5) {
-                let s: Vec<i32> = (0..4).filter(|_| rng.below(2) == 0).collect();
+                let s: Vec<usize> = (0..4).filter(|_| rng.below(2) == 0).collect();
                 sets.push(s);
             }
-            let refs: Vec<&[i32]> = sets.iter().map(|s| s.as_slice()).collect();
+            let refs: Vec<&[usize]> = sets.iter().map(|s| s.as_slice()).collect();
             family(&mgr, &refs)
         };
         let a = mk(&mut rng);
@@ -305,12 +305,12 @@ fn array_and_out_parameter_results_balanced() {
         let g = random_bdd(&mgr, &vars, &mut rng);
         if !f.is_zero() {
             let v = f.char_to_vect().unwrap();
-            assert_eq!(v.len(), n as usize);
+            assert_eq!(v.len(), n);
         } else {
             assert_eq!(f.char_to_vect().unwrap_err(), CuddError::Unexpected);
         }
         let d = f.constrain_decomp().unwrap();
-        assert_eq!(d.len(), n as usize);
+        assert_eq!(d.len(), n);
         if !f.is_zero() {
             let mut conj = mgr.bdd_one();
             for p in &d {
@@ -324,7 +324,7 @@ fn array_and_out_parameter_results_balanced() {
         let (p, len) = f.shortest_path(None, None).unwrap();
         if !f.is_zero() {
             assert!(p <= f);
-            assert!(len >= 0);
+            assert!(len.is_some());
         }
         let (lc, _) = f.largest_cube().unwrap();
         if !f.is_zero() {
@@ -636,38 +636,33 @@ fn out_param_members_under_autodyn() {
 
 /// `BDD::SolveEqn(Y, G, yIndex, n)` with `n` larger than the number of
 /// variables of the cube `Y`: C leaves `g[i]` (i >= |Y|) unset (C++ then
-/// wraps uninitialised pointers: UB). Rust on trans-v2-audit6: the unset
-/// entries stay `DdNode::NULL`, the recursion composes with them and
-/// overflows the stack: the process ABORTS (not a catchable panic). Fixed on
-/// the unmerged trans-v2-panic branch (`n == support_size(y)` check).
-/// Ignored because it kills the test binary.
+/// wraps uninitialised pointers: UB). In the port the unset entries stay
+/// `DdNode::NULL`, and composing with them overflowed the stack, which aborts
+/// the process. The object layer now rejects every `n` other than the size of
+/// the cube.
 #[test]
-#[ignore = "aborts the process (stack overflow); argument check is on trans-v2-panic"]
 fn solve_eqn_n_larger_than_cube() {
     let mgr = Cudd::new();
     let v: Vec<Bdd> = (0..4).map(|i| mgr.bdd_var(i).unwrap()).collect();
     let f = &v[0] ^ &v[2];
     let y = &v[2] & &v[3];
-    let r = catch_unwind(AssertUnwindSafe(|| {
-        let (c, sols, yidx) = f.solve_eqn(&y, 3).unwrap();
-        eprintln!("c = {:?}, sols = {:?}, yidx = {:?}", c, sols, yidx);
-        drop((c, sols));
-    }));
-    eprintln!("solve_eqn(n = 3, |Y| = 2): panicked = {}", r.is_err());
+    for n in [0, 1, 3, 100] {
+        assert_eq!(f.solve_eqn(&y, n).map(|_| ()), Err(CuddError::InvalidArg), "n = {n}");
+        mgr.debug_check().unwrap();
+        mgr.check_keys().unwrap();
+    }
+    assert!(f.solve_eqn(&y, 2).is_ok());
     drop((f, y, v));
-    let (z, d, k, m) = checks(&mgr);
-    eprintln!("after: zero_ref {}, debug {}, keys {} {}", z, d, k, m);
+    assert_clean(&mgr, "solve_eqn with a wrong n");
 }
 
 /// Destructor (`ABDD::~ABDD`) after a clone queued during a `manager()`
-/// borrow: on trans-v2-audit6 `deref_node` releases the node at once, before
-/// the queued `Cudd_Ref` of the clone runs, so the node dies and is then
-/// revived without fixing the dead counts. (Fixed on the unmerged
-/// trans-v2-panic branch, commit e0db32f "obj: run queued refs before a direct
-/// deref".) Observed on audit6: the GC in `checks` panics with
-/// "cuddGarbageCollect: dead count != deleted".
+/// borrow (P-15): the queued `Cudd_Ref` must run before the direct
+/// `Cudd_RecursiveDeref`. In the other order the node dies and is revived
+/// without fixing the dead counts, and the GC in `checks` panics with
+/// "cuddGarbageCollect: dead count != deleted". Fixed by e0db32f ("obj: run
+/// queued refs before a direct deref").
 #[test]
-#[ignore = "fails on trans-v2-audit6 (GC: dead count != deleted); fixed by trans-v2-panic e0db32f"]
 fn drop_after_clone_queued_during_borrow() {
     let mgr = Cudd::new();
     let x = mgr.bdd_var(0).unwrap();
@@ -756,10 +751,10 @@ const NV: usize = 6;
 /// assignment whose bit `i` is variable `i`).
 fn tt(f: &Bdd) -> u64 {
     let mut t = 0u64;
-    let mut inputs = vec![0i32; f.manager().read_size() as usize];
+    let mut inputs = vec![false; f.manager().read_size()];
     for a in 0..64usize {
         for (i, x) in inputs.iter_mut().enumerate().take(NV) {
-            *x = ((a >> i) & 1) as i32;
+            *x = (a >> i) & 1 == 1;
         }
         if f.eval(&inputs).unwrap().is_one() {
             t |= 1 << a;
@@ -836,8 +831,8 @@ fn run_exact_sequence(seed: u64, steps: usize) {
     let a = Cudd::with_params(0, 0, 64, 256, 0);
     let b = Cudd::with_params(0, 0, 64, 256, 0);
     let mut rng = Rng::new(seed);
-    let va: Vec<Bdd> = (0..NV as i32).map(|i| a.bdd_var(i).unwrap()).collect();
-    let vb: Vec<Bdd> = (0..NV as i32).map(|i| b.bdd_var(i).unwrap()).collect();
+    let va: Vec<Bdd> = (0..NV).map(|i| a.bdd_var(i).unwrap()).collect();
+    let vb: Vec<Bdd> = (0..NV).map(|i| b.bdd_var(i).unwrap()).collect();
     let mut pool: Vec<(Bdd, u64)> = va.iter().enumerate().map(|(i, v)| (v.clone(), var_tt(i))).collect();
     pool.push((a.bdd_one(), u64::MAX));
     let mut adds: Vec<Add> = vec![a.add_one()];
@@ -905,7 +900,7 @@ fn run_exact_sequence(seed: u64, steps: usize) {
                 None
             }
             9 => {
-                let mut perm: Vec<i32> = (0..a.read_size()).collect();
+                let mut perm: Vec<usize> = (0..a.read_size()).collect();
                 for x in (1..perm.len()).rev() {
                     perm.swap(x, rng.below(x + 1));
                 }
@@ -940,7 +935,7 @@ fn run_exact_sequence(seed: u64, steps: usize) {
                     let c = tf & !m;
                     c | (c << (1 << v))
                 };
-                Some((f.compose(&g, v as i32).unwrap(), (tg & hi) | (!tg & lo)))
+                Some((f.compose(&g, v).unwrap(), (tg & hi) | (!tg & lo)))
             }
             13 => {
                 // Garbage: build and drop, then collect.

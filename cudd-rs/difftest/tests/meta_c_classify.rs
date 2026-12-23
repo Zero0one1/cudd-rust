@@ -205,8 +205,8 @@ fn linear_sifting_eval_matches_c() {
         // operations as the C side: extra references (such as `Bdd` clones of
         // the projection functions) change linear sifting's decisions, in C as well.
         let raw = true;
-        let mgr = Cudd::with_params(n as u32, 0, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0);
-        let vars: Vec<Bdd> = if raw { Vec::new() } else { (0..n).map(|i| mgr.bdd_var(i as i32).unwrap()).collect() };
+        let mgr = Cudd::with_params(n, 0, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0);
+        let vars: Vec<Bdd> = if raw { Vec::new() } else { (0..n).map(|i| mgr.bdd_var(i).unwrap()).collect() };
         let rf: Vec<Bdd> = if raw {
             let nodes: Vec<cudd::DdNode> = { let mut dd = mgr.manager(); fs.iter().map(|t| build_raw(&mut dd, t)).collect() };
             nodes.into_iter().map(|nd| Bdd::from_referenced(&mgr, nd)).collect()
@@ -217,13 +217,13 @@ fn linear_sifting_eval_matches_c() {
             let dd = ffi::Cudd_Init(n as u32, 0, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0);
             let cf: Vec<CNode> = fs.iter().map(|t| build_c(dd, t)).collect();
             for (r, &c) in rf.iter().zip(&cf) {
-                assert_eq!(r.node_count(), ffi::Cudd_DagSize(c), "seed {seed}: size before reordering");
+                assert_eq!(r.node_count() as c_int, ffi::Cudd_DagSize(c), "seed {seed}: size before reordering");
             }
             assert_eq!(Cudd_ReduceHeap(dd, method_code(m), 1), 1);
             mgr.reduce_heap(m, 1).unwrap();
             runs += 1;
             for (k, (r, &c)) in rf.iter().zip(&cf).enumerate() {
-                if r.node_count() != ffi::Cudd_DagSize(c) {
+                if r.node_count() as c_int != ffi::Cudd_DagSize(c) {
                     size_diff += 1;
                     eprintln!("seed {seed} n {n} f{k}: size after {m:?}: Rust {} C {}", r.node_count(), ffi::Cudd_DagSize(c));
                 }
@@ -232,7 +232,7 @@ fn linear_sifting_eval_matches_c() {
                     let mut ins: Vec<c_int> = pt.iter().map(|&b| b as c_int).collect();
                     let want = eval(&fs[k], &pt);
                     let cv = ffi::Cudd_Eval(dd, c, ins.as_mut_ptr()) == ffi::Cudd_ReadOne(dd);
-                    let rv = r.eval(&ins).unwrap().is_one();
+                    let rv = r.eval(&pt).unwrap().is_one();
                     points += 1;
                     bad_c += (cv != want) as u64;
                     bad_r += (rv != want) as u64;
@@ -270,7 +270,7 @@ fn countminterm_bdd_pollutes_constants() {
         let n = 20 + rng.below(30);
         let l = 8 + rng.below(16);
         let toks = gen(&mut rng, n, l);
-        let mgr = Cudd::with_params(n as u32, 0, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0);
+        let mgr = Cudd::with_params(n, 0, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0);
         let rf = {
             let mut dd = mgr.manager();
             build_raw(&mut dd, &toks)
@@ -280,7 +280,7 @@ fn countminterm_bdd_pollutes_constants() {
             let dd = ffi::Cudd_Init(n as u32, 0, ffi::CUDD_UNIQUE_SLOTS, ffi::CUDD_CACHE_SLOTS, 0);
             let cf = build_c(dd, &toks);
             let cc = ffi::Cudd_CountMinterm(dd, cf, n as c_int);
-            let rc = rf.count_minterm(n as i32).unwrap();
+            let rc = rf.count_minterm(n).unwrap();
             assert_eq!(cc, rc, "seed {seed}: counts");
             let c0 = Cudd_addConst(dd, 0.0);
             let c_polluted = c0 != ffi::Cudd_ReadZero(dd);

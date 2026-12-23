@@ -109,8 +109,8 @@ struct ObjOutcome {
 }
 
 /// A deterministic job on its own `Cudd`: `n` variables, method `m`.
-fn obj_job(&(n, m, k): &(i32, M, u64)) -> ObjOutcome {
-    let mgr = Cudd::with_params(0, n as u32, 256, 1 << 14, 0);
+fn obj_job(&(n, m, k): &(usize, M, u64)) -> ObjOutcome {
+    let mgr = Cudd::with_params(0, n, 256, 1 << 14, 0);
     mgr.autodyn_enable(m);
     let x: Vec<Bdd> = (0..n).map(|_| mgr.bdd_new_var().unwrap()).collect();
     let mut lines = Vec::new();
@@ -121,17 +121,17 @@ fn obj_job(&(n, m, k): &(i32, M, u64)) -> ObjOutcome {
     for _ in 0..(3 * n) {
         let mut cube = mgr.bdd_one();
         for _ in 0..3 {
-            let v = &x[rng.below(n as usize)];
+            let v = &x[rng.below(n)];
             cube = if rng.below(2) == 0 { &cube & v } else { &cube & &!v };
         }
         f |= cube;
     }
-    let g = x[0].ite(&x[1], &x[2]).unwrap() ^ &x[n as usize - 1];
+    let g = x[0].ite(&x[1], &x[2]).unwrap() ^ &x[n - 1];
     let h = (&f & &g) | (&!&f & &x[3]);
     let cube = &x[1] & &x[4];
     let e = h.exist_abstract(&cube).unwrap();
     let c = e.compose(&g, 2).unwrap();
-    let perm: Vec<i32> = (0..n).rev().collect();
+    let perm: Vec<usize> = (0..n).rev().collect();
     let p = c.permute(&perm).unwrap();
     for (name, b) in [("f", &f), ("h", &h), ("e", &e), ("c", &c), ("p", &p)] {
         lines.push(format!("{} nodes {} minterms {}", name, b.node_count(), b.count_minterm(n).unwrap()));
@@ -191,8 +191,8 @@ fn obj_job(&(n, m, k): &(i32, M, u64)) -> ObjOutcome {
 #[test]
 fn obj_layer_jobs_in_threads() {
     let methods = [M::Sift, M::Window3, M::SymmSift, M::GroupSift, M::Annealing, M::Linear, M::Random, M::LazySift];
-    let jobs: Vec<(i32, M, u64)> = (0..(16 * scale()) as u64)
-        .map(|i| (10 + (i % 6) as i32 + 2 * (scale() as i32 - 1), methods[i as usize % methods.len()], seed(61 + i)))
+    let jobs: Vec<(usize, M, u64)> = (0..(16 * scale()) as u64)
+        .map(|i| (10 + (i % 6) as usize + 2 * (scale() as usize - 1), methods[i as usize % methods.len()], seed(61 + i)))
         .collect();
     // Keep the expected callback panics off stderr; others still print.
     let default = std::panic::take_hook();

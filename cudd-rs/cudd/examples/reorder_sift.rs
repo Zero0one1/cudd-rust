@@ -19,7 +19,7 @@ use cudd::obj::{Bdd, Cudd};
 use cudd::CUDD_REORDER_SIFT;
 
 fn order(mgr: &Cudd, names: &[String]) -> String {
-    (0..mgr.read_size()).map(|level| names[mgr.read_inv_perm(level) as usize].as_str()).collect::<Vec<_>>().join(" ")
+    (0..mgr.read_size()).filter_map(|level| Some(names[mgr.read_inv_perm(level)?].as_str())).collect::<Vec<_>>().join(" ")
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let names: Vec<String> = (0..n).map(|i| format!("x{}", i)).chain((0..n).map(|i| format!("y{}", i))).collect();
 
     let f = x.iter().zip(&y).fold(mgr.bdd_zero(), |acc, (xi, yi)| acc | (xi & yi));
-    let minterms = f.count_minterm(2 * n as i32)?;
+    let minterms = f.count_minterm(2 * n)?;
     let before = f.node_count();
     println!("order before: {}", order(&mgr, &names));
     println!("f has {} nodes ({} live nodes in the manager)", before, mgr.read_node_count());
@@ -44,19 +44,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // With complement edges there is a single constant node.
     assert_eq!(before, (1 << (n + 1)) - 1, "x-before-y order: 2^(n+1) - 2 internal nodes + 1 constant");
-    assert_eq!(after, 2 * n as i32 + 1, "pairs adjacent: 2n internal nodes + 1 constant");
+    assert_eq!(after, 2 * n + 1, "pairs adjacent: 2n internal nodes + 1 constant");
     // Same function as before (and same handle as a fresh build in the new order).
-    assert_eq!(f.count_minterm(2 * n as i32)?, minterms);
+    assert_eq!(f.count_minterm(2 * n)?, minterms);
     let g = x.iter().zip(&y).rev().fold(mgr.bdd_zero(), |acc, (xi, yi)| acc | (xi & yi));
     assert!(f == g);
     // Every x_i ends up next to its y_i.
     for i in 0..n {
-        let (lx, ly) = (mgr.read_perm(i as i32), mgr.read_perm((n + i) as i32));
-        assert_eq!((lx - ly).abs(), 1, "x{} and y{} should be adjacent", i, i);
+        let level = |v: usize| mgr.read_perm(v).expect("a variable of the manager");
+        assert_eq!(level(i).abs_diff(level(n + i)), 1, "x{} and y{} should be adjacent", i, i);
     }
 
     // shuffle_heap takes the variable index for every level: back to x.., y...
-    let identity: Vec<i32> = (0..2 * n as i32).collect();
+    let identity: Vec<usize> = (0..2 * n).collect();
     mgr.shuffle_heap(&identity)?;
     println!("order after shuffle_heap: {}", order(&mgr, &names));
     println!("f has {} nodes again", f.node_count());
