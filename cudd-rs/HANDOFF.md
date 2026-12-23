@@ -151,15 +151,11 @@ machine). Not re-checked there: the capi scripts, the sanitizer build, Kani and 
 
 ### 4b. Procedure (as used on the original machine)
 
-- **Layout:** the repository checkout is a directory `cudd/` inside a parent project directory, and scratch goes
-  in the sibling `.temp/` (`../.temp` from the repository root). Kept there on purpose:
-  - `cinstall/`, `cinstall-san/`: the reference C 3.0.0 libraries (plain and ASan). `difftest/build.rs` reads
-    `$CUDD_C_PREFIX` and defaults to `.temp/cinstall`;
-  - `cbuild/`, `cbuild-san/`: C build trees whose test binaries some reproducers run;
-  - `tools/`: the Verus toolchain;
-  - `review_queue/`: the deletion review queue (§5).
-
-  If the C builds are missing, rebuild them from `src_c/` as described in `README.md` "Building and testing".
+- **Layout:** the repository checkout was a directory `cudd/` inside a parent project directory, with scratch in
+  the sibling `.temp/` (`../.temp` from the repository root). The code defaults to that machine's paths, so set
+  `CUDD_C_PREFIX`/`CUDD_C_BUILD` (§4a). On 2026-12-23 the scratch area was emptied, including the C reference
+  builds and the Verus toolchain; rebuild them as in §4a. The deletion review queue (§5) lives in
+  `.temp/review_queue/`, with a README that is a copy of `process/REVIEW_QUEUE.md`.
 - **Upstream 4.0.0 testing:** clone cuddorg/cudd (read-only), check out `4.0.0` at d1857bf, then run
   `upstream_reports/tools/build_cudd4.sh SRC OUT` and `ctest --test-dir OUT/b4 -j4`. For dddmp, clone
   cuddorg/dddmp and use `build_dddmp.sh`, then `dddmp_suite.sh` (with `NORMVER=1` until DDDMP-BUILD item 3 is
@@ -189,8 +185,10 @@ machine). Not re-checked there: the capi scripts, the sanitizer build, Kani and 
   - check for hung processes regularly.
 
   Subagent IDs don't survive a session, so start fresh agents and point them at their journal.
-- **Push:** `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -q origin main`. The
-  default credential helper doesn't work here, and fetch needs the same flags.
+- **Push:** on the original machine the system git config named an editor-container credential helper that
+  no longer existed, so pushes used `git -c credential.helper= -c 'credential.helper=!gh auth git-credential'
+  push -q origin main` (fetch needs the same flags). On a normal machine use plain `git push` with your own
+  credentials.
 - **Usage meter (optional):** `process/usage.sh` reads `/usage` from a helper CLI session. Restart that session
   if it is gone.
 
@@ -225,3 +223,43 @@ machine). Not re-checked there: the capi scripts, the sanitizer build, Kani and 
 7. A single integrator caps throughput late in a session. Use stacked gates, or add a second integrator.
 8. Hang checks must also cover orphaned `tail -f` watchers (ppid 1) and harness hook processes. Write
    timestamps from the real clock, not ahead of it.
+
+## 7. Working notes from the previous agent's memory
+
+These notes were kept in the previous agent's private memory. They are copied here, without personal data, so
+another agent can continue.
+
+- **How the owner likes to work:**
+  - The owner has little time to watch. Act as a manager: delegate multi-step work to subagents and stay
+    responsive.
+  - Answer every question the owner asks; skipping one was called out once.
+  - Raise problems right away, and give a recommendation, not just a list of options.
+- **Writing style for the owner and for upstream:** easy to understand for an undergraduate without a background
+  in the area. Explain the context, as `upstream_reports/PRIMER.md` and the "In plain words" sections do.
+  Everything is written as md files first and reviewed by the owner before anything is sent.
+- **"Verify":** in these documents the agents use "verify" for testing, audits and proofs together. The landing
+  README says so where the word first appears and links the methods × components table in `VERIFICATION.md`.
+  Keep that note if you reword it.
+- **Budget:** when the owner sets a token budget, aim to use 85–95% of it before it resets. Pause agents if the
+  projection overruns, and avoid useless work. The previous agent had no direct meter and read `/usage` from a
+  helper CLI session (`process/usage.sh`); that setup was machine-specific.
+- **Manager loop:**
+  - Keep a timer (cron tick) as well as agent notifications, and check that the timer is still alive.
+  - On each tick: look at the review queue; look for hung or dead agents and their leftover processes (a scan
+    of `/proc` for processes whose cwd is in the project); and log events in `MANAGER.md` with times taken
+    from the real clock.
+  - Agents once left self-matching `pgrep` wait loops running for hours. Final reports that existed only in a
+    transcript were lost, which is why every agent keeps `journal/<name>.md`.
+- **Shell safety:** an unquoted heredoc containing a backticked `kill` once executed it (harmless, no
+  arguments); quote heredoc delimiters. Subagents must not kill even their own child processes; use `timeout`
+  instead.
+- **The 2025 attempt** (branch `attempt-2025`, reviewed in `review.md`) is kept as an object of study, not to be
+  finished.
+  - Ground truth found with a truth-table oracle:
+    - broken canonicity: two terminals plus complement bits, so false is either `0` or `!1`, and
+      `bdd_is_unsat` is wrong;
+    - wrong results from cofactor (it computes x∧f), exist, compose, count_minterm and others;
+    - `bdd_get_one_assignment` loops forever on about 40% of inputs.
+  - An early claim that constrain, restrict, and_abstract and xor_exist_abstract hang was wrong. The probe
+    blamed `get_one_assignment`'s infinite loop on the last labelled call.
+  - The analysis of why the attempt failed is in `FAILURE_ANALYSIS.md`.
