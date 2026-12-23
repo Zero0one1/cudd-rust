@@ -126,7 +126,8 @@ fn nodes<D: DdHandle>(v: &[D]) -> Vec<DdNode> {
 }
 
 fn scratch_dir() -> PathBuf {
-    let d = PathBuf::from("/utils/trans_proj/.temp/scratch-cov/obj_cov_files");
+    // Cargo gives integration tests a scratch dir inside the target dir.
+    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("obj_cov_files");
     std::fs::create_dir_all(&d).unwrap();
     d
 }
