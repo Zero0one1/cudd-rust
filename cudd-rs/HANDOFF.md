@@ -36,7 +36,7 @@ users and states the progress and limits honestly; keep it that way.
   found and fixed. This is extensive testing, not a proof of canonicity.
 - **Performance:** Rust/C wall time 0.92 (geomean over 52 workloads) and 40–45% less peak memory. The numbers
   were measured on a heavily loaded machine (`bench/RESULTS.md`).
-- **C defects:** 160 catalogued in `C_DEFECTS.md` + `C_DEFECTS_R2.md`, 154 verified with standalone
+- **C defects:** 161 catalogued in `C_DEFECTS.md` + `C_DEFECTS_R2.md`, 155 verified with standalone
   reproducers in `c_defects/`.
 - **Upstream reports:** `upstream_reports/` holds 144 drafts (124 for cuddorg/cudd, 20 for cuddorg/dddmp; 15 high,
   46 medium, 83 low), all retargeted to the current upstream:

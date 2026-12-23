@@ -196,7 +196,8 @@ The new defects these audits found are listed in the [addendum](#addendum) at th
 ## Counts
 
 Round 1 covered CD-001 to CD-121; round 2 covered the addendum (CD-122 to CD-151); round 3 (2026-12-14, CATFIX) added
-CD-152 to CD-163 from the issues the upstream reports' authors saw but did not report. Duplicates are not counted:
+CD-152 to CD-163 from the issues the upstream reports' authors saw but did not report; CD-164 (2026-12-23) came from
+the object-layer fuzz test. Duplicates are not counted:
 CD-131 (of CD-130), CD-161 (of CD-119) and CD-163 (of CD-132).
 - **CD-044** counts as VERIFIED: four of its sites now have a reproducer (two in round 2, two in its upstream report).
 - **CD-140** counts as VERIFIED: its use after free was refuted, and its memset part was reproduced by `malloc`
@@ -206,13 +207,13 @@ CD-131 (of CD-130), CD-161 (of CD-119) and CD-163 (of CD-132).
 
 The totals depend on C_DEFECTS_R2.md and its reproducers.
 
-- **Total:** 160 defects:
-  - 154 VERIFIED (round 1: 117; round 2: 27; round 3: 10);
+- **Total:** 161 defects:
+  - 155 VERIFIED (round 1: 117; round 2: 27; round 3: 10; later: CD-164);
   - 2 SOURCE-ONLY (CD-092, CD-120);
   - 4 NOT REPRODUCED (CD-042, CD-111; CD-148, CD-150).
-- **By severity:** 16 high, 47 medium, 97 low. Round 2 alone: 0 high, 5 medium, 24 low. Round 3 alone: 0 high,
-  1 medium (CD-156), 9 low.
-- **By category:** 44 wrong result, 29 crash, 32 memory safety, 15 doc mismatch, 11 UB, 9 accounting, 11 ref leak,
+- **By severity:** 16 high, 48 medium, 97 low. Round 2 alone: 0 high, 5 medium, 24 low. Round 3 alone: 0 high,
+  1 medium (CD-156), 9 low. Later: 1 medium (CD-164).
+- **By category:** 45 wrong result, 29 crash, 32 memory safety, 15 doc mismatch, 11 UB, 9 accounting, 11 ref leak,
   4 nondeterminism, 5 other.
 - **Round 1 only (CD-001 to CD-121, for comparison with earlier reports):** 121 defects, 117 VERIFIED (112 before the
   2026-12-14 upstream corrections), 2 SOURCE-ONLY, 2 NOT REPRODUCED; 16 high, 41 medium, 64 low.
@@ -2262,9 +2263,10 @@ Round-2 verdicts:
 | CD-161 | (duplicate of CD-119) `nanotrav -f` without a file name passes argv[argc] (NULL) to fopen and to printf %s | `src_c/nanotrav/main.c:625-626` | UB / low | DUPLICATE of CD-119 (missed site; reproduced) | defined behaviour (same message) |
 | CD-162 | cuddExact's checkSymmInfo compares an absolute level with a relative one: symmetry pruning is lost when the range does not start at level 0 | `src_c/cudd/cuddExact.c:934` | other / low | VERIFIED (performance only) | kept faithful |
 | CD-163 | (duplicate of CD-132) ANNEALING never returns on one variable with a group of size 2 | `src_c/cudd/cuddAnneal.c:172-175` | crash / medium | DUPLICATE of CD-132 (reproduced) | kept faithful |
+| CD-164 | The subset, superset and gen-decomposition functions return wrong results after linear sifting; Cudd_SubsetCompress crashes | `src_c/cudd/cuddSubsetSP.c:1500-1505` | wrong result / medium | VERIFIED | C-style layer: kept faithful (panics instead of the crash); object layer: `Err(InvalidArg)` |
 
 CD-152 to CD-163 (round 3, 2026-12-14, CATFIX) come from the upstream reports' "Seen while writing, not reported"
-list; their full entries are in C_DEFECTS_R2.md ("Round 3").
+list; CD-164 (2026-12-23) was found by the object-layer fuzz test. Their full entries are in C_DEFECTS_R2.md ("Round 3").
 
 The round-2 additions to earlier entries are also in C_DEFECTS_R2.md ("Additions to round-1 entries"):
 - CD-044: two sites now have a fault-injection reproducer (`cd044b`), and its double-deref site is `BuildConjuncts`;

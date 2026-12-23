@@ -23,7 +23,7 @@ and the same printed output. A separate C-ABI library lets existing `cudd.h` pro
 - **Memory safety.** The library crate has `#![forbid(unsafe_code)]` and no dependencies, so it has no undefined
   behaviour: an out-of-range index panics instead of corrupting the heap. (Reference counting in the C-style layer is
   still your job, as in C; the object layer does it for you.) The verification work also catalogued
-  [160 defects in CUDD 3.0.0 itself](#c-defects-found-along-the-way), heap overflows and use-after-free among them.
+  [161 defects in CUDD 3.0.0 itself](#c-defects-found-along-the-way), heap overflows and use-after-free among them.
 - **Same algorithms, same numbers.** The computed-table usage, the terminal cases, the `reordered` retry loops, the
   `Cudd_Random` sequence and the `util_qsort` tie order are all kept. Lockstep differential tests run random operation
   sequences in C and in Rust side by side, and compare results, `Cudd_DagSize`, variable orders and the hard manager
@@ -199,7 +199,7 @@ The follow-up list is in [cudd-rs/HANDOFF.md §3](cudd-rs/HANDOFF.md#3-next-step
 ## C defects found along the way
 
 A faithful port has to explain every mismatch with C, and the spec, sanitizers, fuzzers and audits looked at C too. The
-result is a catalogue of **160 defects in CUDD 3.0.0**, 154 of them verified with a standalone C reproducer: wrong
+result is a catalogue of **161 defects in CUDD 3.0.0**, 155 of them verified with a standalone C reproducer: wrong
 results from computed-table keys that miss an argument, heap overflows, reference-count corruption, non-optimal "exact"
 reordering, and more ([cudd-rs/C_DEFECTS.md](cudd-rs/C_DEFECTS.md), with `C_DEFECTS_R2.md`; reproducers in
 `cudd-rs/c_defects/`). If you use CUDD from C, some of these may affect you today. Reports for the maintainers are being
