@@ -95,3 +95,4 @@ parallel by different agents, each in its own git worktree.
 
 - No `kill` even of your OWN child processes (e.g. a `tail -f` in a wait script). Bound commands with `timeout N` instead. Quote heredoc delimiters (<<'EOF') so backticks in text are never executed.
 - No `tail -f` watchers (they outlive you when you finish). Poll log files with bounded commands, e.g. `timeout 600 bash -c 'until grep -q DONE f; do sleep 20; done'`.
+- Sanitizer binaries: this environment sets `LD_PRELOAD=libstdbuf.so`, which stops ASan binaries from starting; run them with `env -u LD_PRELOAD ./prog`.

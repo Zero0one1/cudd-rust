@@ -1,132 +1,188 @@
 # HANDOFF: read this first to resume the cudd-rs work (branch `main`)
 
-Last updated: 2026-12-14 06:45 UTC by the manager session. This file is the compact "where are we, how
-do I continue" page. History is in `MANAGER.md` (events, lessons, usage), per-agent detail is in
-`journal/<agent>.md`, results are in `VERIFICATION.md` and `EXPERIMENT.md`, and module status is in
-`PROGRESS.md`.
+Last updated: 2026-12-23. This page tells a new agent session where things stand, what to do next, and the
+rules for doing it. History is in `MANAGER.md` (events, lessons, usage), per-agent detail in `journal/<agent>.md`,
+results in `VERIFICATION.md` and `EXPERIMENT.md`, module status in `PROGRESS.md`.
 
-## 1. Current state
+**Before anything else:** `git pull` (the owner sometimes edits on GitHub), then read §5, the standing rules.
 
-- **Branch `main`** (GitHub `Zero0one1/cudd-rust`, the default branch; it was called `trans-v2` until
-  2026-12-14) has everything from the 2026-12-13/14 session: 6 merge stacks, with no agent branch held back.
-  The last merge of the session is `1f637f2`. The 2025 attempt is on branch `attempt-2025` (the old `main`).
-- **Port**: all CUDD 3.0 packages are ported to safe Rust (`cudd-rs/cudd`, `#![forbid(unsafe_code)]`).
-  It has two APIs: a C-style layer (`DdManager`, `Cudd_*` names) and an RAII layer (`cudd::obj`).
-  The obj layer returns `Err` (`InvalidArg`, `DifferentManager`, ...) for every method that returns a
-  `Result`; operators and plain-value methods panic on misuse (listed in `cudd/src/obj/DESIGN_OBJ.md`).
-- **C ABI**: `cudd-rs/capi` is a drop-in `libcudd` (the only crate with `unsafe`), tested with
-  run_diff and valgrind (8/8). Programs that include `cuddInt.h` and touch internals (nanotrav,
-  testcudd) can't link unchanged.
-- **Verification** (details in `VERIFICATION.md`):
-  - lockstep difftests vs libcudd;
-  - an executable spec (432 names, 127,997 cases);
-  - goldens and an app-level difftest (13.7k runs);
-  - fuzzers, stress regimes and fault injection;
-  - mutation testing (rounds 1 and 2);
-  - two independent audit passes over the core and BDD ops, plus single audits of everything else;
-  - a metamorphic-law harness (146 laws);
-  - Kani bounded proofs and Verus proofs (287 VCs, over token-identical copies checked by
-    `verif-deduct/check_sync.py`).
-- **Numbers**: 31 port bugs found by verification, all merged. 150 C defects are catalogued
-  (`C_DEFECTS.md` + `C_DEFECTS_R2.md`), 138 of them verified with reproducers. Speed is Rust/C 0.92 over
-  52 workloads with 40–45% less memory (`bench/RESULTS.md`).
-- **Known non-port divergences** (all explained): C's computed table hashes real addresses, so
-  anything keyed on cache hits/misses (termination/time-limit polls, the ADD+autodyn reorder count) is
-  nondeterministic in C itself. Linear sifting changes what node indices mean (`Cudd_Eval` on the
-  original assignment differs, in C too; see the README caveat).
+## 1. What this is (short)
 
-## 2. User decisions of 2026-12-14 (~08:50 UTC) and what was done
+CUDD is the standard C library for binary decision diagrams (BDDs), which are compact, canonical graphs for
+Boolean functions; it also has ADDs (numeric leaves), ZDDs (sparse sets) and automatic variable reordering. It is
+used by model checkers and logic-synthesis tools. `upstream_reports/PRIMER.md` explains it for readers without a
+background in the area.
 
-1. crates.io name: approved. Package `cudd-rs`, lib name `cudd` (merge 2ede209). Not published.
-2. Upstream reports: write each as an md file first, the user reviews. Done: 146 drafts in
-   `upstream_reports/` (index and decisions in `upstream_reports/README.md`). **Nothing sent; the user
-   decides where and whether.** The catalogue corrections found while writing are in
-   `journal/upstream-{a,b,c}.md` and are NOT yet applied to `C_DEFECTS*.md`.
-3. Stale remote branches: approved. The 23 merged 2025 `claude/*` branches were deleted;
-   `claude/update-translation-plan-01AnEJ7MqgPxFQ2cQBbYqb1R` was kept (not merged into the 2025 `main`, now
-   `attempt-2025`: v0.6.0 perf doc).
-4. Copyright line "the cudd-rust authors": approved as is.
-5. FAILURE_ANALYSIS.md: the user asked whether harness, task design, workflow, task validation and
-   other aspects were causes. Revised (merge 2720c14): new §4 "Causes by dimension". Still DRAFT for
-   review. Two questions only the user can answer: whether the user chose the options in the 2025
-   "Approve" commits, and whether the 2025 cloud sessions had a C compiler.
+This repository (GitHub `Zero0one1/cudd-rust`, public) holds a safe-Rust port of CUDD 3.0.0. The C source
+`src_c/` is cuddorg/cudd commit 774ee84, which is the 3.0.0 release. The landing page `../README.md` is written for C CUDD
+users and states the progress and limits honestly; keep it that way.
 
-Also: VERIFICATION.md / EXPERIMENT.md / README "pending" markers resolved (merge 76f04a5).
+## 2. Current state (2026-12-23)
 
-Later on 2026-12-14: reports made readable (PRIMER.md, "In plain words"), checked against and retargeted to
-cuddorg/cudd 4.0.0 d1857bf and cuddorg/dddmp main (see `upstream_reports/README.md` "Decisions for the reviewer").
-A landing README for C CUDD users is merged (691720c). Then the user approved, and the manager did: the 2025
-files were removed from the root (they remain on `attempt-2025`) and `review.md` moved to `cudd-rs/review.md`;
-`main` was renamed to `attempt-2025` and `trans-v2` to `main` (the default branch); the README sentence on upstream
-counts was dropped until the reports are sent. The GitHub description and topics were updated. The user accepted all report decisions
-(recorded in `upstream_reports/README.md`); CD-013/018/121 are in `upstream_reports/archive/`. **Open:** how to
-send the 144 reports (one issue each, grouped, or PRs); nothing has been sent.
+- **Branches:** `main` is the port and the GitHub default (it was called `trans-v2` until 2026-12-14).
+  `attempt-2025` is the failed 2025 attempt (the old `main`); its README links `cudd-rs/review.md` and
+  `cudd-rs/FAILURE_ANALYSIS.md` on `main`. One more remote branch is kept on purpose:
+  `claude/update-translation-plan-01AnEJ7MqgPxFQ2cQBbYqb1R` (an unmerged 2025 perf doc). Agent branches were
+  local only (`trans-v2-<name>`) and are all merged into `main`.
+- **Port:** every CUDD 3.0 package (cudd, mtr, st, epd, util, dddmp, cplusplus→`cudd::obj`, nanotrav) is ported
+  to `cudd-rs/cudd` with `#![forbid(unsafe_code)]`. It has two APIs:
+  - a C-style layer (`DdManager`, `Cudd_*` names);
+  - an RAII layer (`cudd::obj`); dropping a value replaces `Cudd_RecursiveDeref`.
+  `cudd-rs/capi` is a drop-in C-ABI `libcudd`, the only crate with `unsafe`. The package name is `cudd-rs` and
+  the lib name is `cudd`. It is not published on crates.io.
+- **Verification** (`VERIFICATION.md`, with a methods × components table): lockstep difftests against libcudd,
+  an executable spec, goldens, an app-level difftest, fuzzing, stress and fault injection, mutation testing,
+  metamorphic laws, two audit passes over the core, Kani and Verus proofs, and sanitizers. 31 port bugs were
+  found and fixed. This is extensive testing, not a proof of canonicity.
+- **Performance:** Rust/C wall time 0.92 (geomean over 52 workloads) and 40–45% less peak memory. The numbers
+  were measured on a heavily loaded machine (`bench/RESULTS.md`).
+- **C defects:** 160 catalogued in `C_DEFECTS.md` + `C_DEFECTS_R2.md`, 154 verified with standalone
+  reproducers in `c_defects/`.
+- **Upstream reports:** `upstream_reports/` holds 144 drafts (124 for cuddorg/cudd, 20 for cuddorg/dddmp; 15 high,
+  46 medium, 83 low), all retargeted to the current upstream:
+  - cuddorg/cudd branch `4.0.0` at d1857bf;
+  - cuddorg/dddmp `main` at 4c9e9e1 (dddmp is a separate repository since 4.0).
 
-## 3. Follow-ups (not started)
+  Each report has "In plain words", reproduction steps and a diff against 4.0.0. All diffs applied together pass
+  upstream's Catch2 suite (`ctest` 1955/1955), and the dddmp diffs pass dddmp's 7 test scripts. The index and the
+  owner's decisions are in `upstream_reports/README.md`; archived reports (fixed upstream, or not applicable) are
+  in `upstream_reports/archive/`.
+  **Nothing has been sent upstream.**
+- **GitHub settings:** description and topics are set. There is no release and no tag.
 
-- Run the 172 unrun round-2 mutants: `verif/data/round2/new_mutants.json` with
-  `verif/harness/mutrun2.py`. Test every entry point with a reorder-retry loop for "retry after
-  forced reordering" (MUT2 found this gap twice).
-- Formal: the uniqueness half of BDD canonicity, and tying DEDUCT round 3 item 3 (then-edge
-  regularity) to code via manager-method stubs. Refactoring the st table would make it provable.
-- obj API ideas from `USABILITY.md`, not yet done: usize/bool argument types, counting helpers, ADD
-  construction helpers, and clearing the error code between calls.
-- A quiet-machine re-run of `bench` (the PERF3 numbers were taken under load 40–67).
+## 3. Next steps
+
+The owner wants to **advertise the port internally first, then to cuddorg**. Items marked (owner) need the
+owner's decision or action. Everything else an agent can do, but nothing goes outside without the owner's OK
+(see §5).
+
+### 3a. Before advertising internally
+1. **Human review (owner arranges it).** No human has reviewed the code yet, and this is the biggest credibility gap.
+   Suggested scope for a reviewer who knows BDDs: the unique table and node allocation, ITE (`bddIte`), garbage
+   collection and reference counting, sifting, plus the claims in `../README.md`. An agent can prepare a reading
+   guide: files, line ranges, the C counterparts, and which tests cover each part.
+2. **Re-run the benchmarks on a quiet machine.** Run `bench/` and update `bench/RESULTS.md` and the README numbers.
+   Record the machine load.
+3. **First real users (owner finds them).** One or two people with a real CUDD workload try either the C-ABI
+   library (`capi/`; programs that use `cuddInt.h` internals can't link it unchanged) or the Rust API.
+   Collect what breaks.
+4. **Obj-layer usability items** from `USABILITY.md`: `usize`/`bool` argument types, counting helpers, ADD
+   construction helpers, and clearing the error code between calls. Do these before anyone depends on the API.
+5. **A short pitch** (one page or a few slides): what CUDD is, what the port gives (no manual reference counts,
+   memory safety, the same results as C, speed and memory), the evidence, the limits, and the C defects found.
+   Take the content from `../README.md`; don't overstate.
+6. Optional, after items 1–3: publish `cudd-rs` 0.1 on crates.io (owner).
+7. Decide and state the target: the port follows **3.0.0** semantics, while upstream is moving to 4.0.0.
+   Either port the 3.0→4.0 changes (start from the upstream check in `journal/upcheck.md`) or say clearly that
+   the port targets 3.0.0.
+
+### 3b. Toward cuddorg
+Lead with the bug reports and fixes, not with the port: maintainers are more likely to value fixed bugs than an
+AI-written Rust port. Mention the port as the tool that found the bugs, and disclose the AI involvement.
+1. **(owner) Choices open in `upstream_reports/DDDMP-BUILD.md`.** Suggested answers:
+   - item 2: option A (it also needs a cuddorg/cudd change);
+   - the cudd pin: d1857bf, and suggest that upstream adds a tag;
+   - item 3: (b), restore the version string.
+2. **(owner) Whether to write reports** for CD-152..163 and for the three issues found while testing dddmp (listed
+   at the end of the "Decisions" section in `upstream_reports/README.md`):
+   - cudd 4.0.0 no longer links libm for static users (since 99ed7ee);
+   - the `"DUMMY%d"` 10-byte overflow (`dddmpStoreBdd.c:428-431`, same in `dddmpStoreAdd.c`);
+   - the `.orderedvarnames` header-reader overflow (`dddmpLoad.c:446`).
+
+   If yes, follow `process/UPSTREAM_REPORT_BRIEF.md` and `process/PLAIN_WORDS_BRIEF.md`, and test on 4.0.0 with
+   `upstream_reports/tools/`.
+3. **(owner) Review the reports.** Suggested first batch: about 5 high-severity reports with short reproducers
+   and tested patches, chosen from the 15 high ones listed in `upstream_reports/README.md`.
+4. **(owner) Send the first batch** as one issue or a few. CD-107 goes as a comment on cuddorg/dddmp issue #1
+   (the draft comment is at the top of `CD-107.md`). See how the maintainers respond and what format they want.
+5. If they engage, send the rest as grouped issues plus one PR per area. Respect the patch pairs and hand merges
+   listed in "Applying several patches" in `upstream_reports/README.md`.
+6. Later: offer the lockstep difftest harness as a regression tool, and ask for a link to the port.
+
+Before any batch is sent, re-check it against the then-current upstream (new commits may fix or move code).
+Re-apply the diffs (`git apply --check`) and re-run `ctest`.
+
+### 3c. Technical follow-ups (not started)
+- Run the 172 unrun round-2 mutants (`verif/data/round2/new_mutants.json` with `verif/harness/mutrun2.py`).
+  Mutation testing doesn't cover dddmp or the approximation code yet. Test every entry point with a
+  reorder-retry loop ("retry after forced reordering").
+- Formal: prove the uniqueness half of BDD canonicity, and tie DEDUCT round 3 item 3 (then-edge regularity) to
+  the code via manager-method stubs. Refactoring the st table would make it provable.
 - The dddmp CNF ids ≥ 2^30 truncation (CD-124(c), port-only, low).
-- Apply the upstream agents' catalogue corrections to `C_DEFECTS*.md` (journals upstream-a/b/c), and
-  catalogue the new C issues listed at the end of `upstream_reports/README.md`.
+- `FAILURE_ANALYSIS.md` is still a DRAFT. Two questions only the owner can answer: whether the owner chose the
+  options in the 2025 "Approve" commits, and whether the 2025 cloud sessions had a C compiler.
 
-## 4. How the work was run (and how to resume it)
+## 4. How to work (environment and procedure)
 
-- **Roles**: a manager session orchestrates and stays responsive. Worker subagents each get a git
-  worktree `/utils/trans_proj/.temp/wt/<name>` on branch `trans-v2-<name>`. One integrator agent
-  merges finished branches into `main` (then `trans-v2`) after re-running the gates with fresh salts, in stacked
-  trials: one merge commit per branch and one gate per stack.
-- **Shared agent brief**: `process/AGENT_BRIEF_COMMON.md` (a copy of `.temp/briefs/COMMON.md`). Every
-  brief references it: gates, journals, the DISK rule, conflict avoidance, and the no-rm/kill rule.
-- **Integrator procedure and gate list**: `process/INTEGRATOR_NOTES.md`.
-- **Pending-fixes list** (avoids duplicate fixes): `process/PENDING_FIXES_2026-12-14.md` is the final
-  snapshot. Everything in it is merged now.
-- **Gate set** per stack:
+- **Layout:** the repository checkout is a directory `cudd/` inside a parent project directory, and scratch goes
+  in the sibling `.temp/` (`../.temp` from the repository root). Kept there on purpose:
+  - `cinstall/`, `cinstall-san/`: the reference C 3.0.0 libraries (plain and ASan). `difftest/build.rs` reads
+    `$CUDD_C_PREFIX` and defaults to `.temp/cinstall`;
+  - `cbuild/`, `cbuild-san/`: C build trees whose test binaries some reproducers run;
+  - `tools/`: the Verus toolchain;
+  - `review_queue/`: the deletion review queue (§5).
+
+  If the C builds are missing, rebuild them from `src_c/` as described in `README.md` "Building and testing".
+- **Upstream 4.0.0 testing:** clone cuddorg/cudd (read-only), check out `4.0.0` at d1857bf, then run
+  `upstream_reports/tools/build_cudd4.sh SRC OUT` and `ctest --test-dir OUT/b4 -j4`. For dddmp, clone
+  cuddorg/dddmp and use `build_dddmp.sh`, then `dddmp_suite.sh` (with `NORMVER=1` until DDDMP-BUILD item 3 is
+  fixed). The procedure used for the retarget is in `process/RETARGET_BRIEF.md`.
+- **Gotcha:** this environment sets `LD_PRELOAD=libstdbuf.so`, which stops ASan binaries from starting. Run them
+  with `env -u LD_PRELOAD`.
+- **Gates** before merging anything into `main`:
   - `cargo build --workspace --all-targets` and `cargo doc --workspace --no-deps`, both with 0 warnings;
-  - difftest verify at a fresh decimal `CUDD_DIFFTEST_SALT`, with an identical bench fingerprint;
-  - `cargo test --workspace` at a fresh salt, including doctests and the 4 fuzzers;
+  - difftest verify at a fresh decimal `CUDD_DIFFTEST_SALT`;
+  - `cargo test --workspace` at a fresh salt;
   - capi `run_diff.sh` and `run_valgrind.sh`;
-  - nanotrav golden 13/13 and stage1 486/486;
+  - nanotrav golden 13/13;
   - `verif-deduct/check_sync.py --selftest` and `check_arity.py`.
-- **Env vars**: `CUDD_DIFFTEST_SALT` (decimal only; malformed values panic), `CUDD_DIFFTEST_SCALE`,
-  `SPEC_SEED`, `CUDD_STRESS_SCALE`, `META_SEED`/`META_SCALE` (keep ≤ 2), and `CUDD_FUZZ_REPORT=1`.
-- **Usage meter**: `process/usage.sh` reads `/usage` from a helper `claude` CLI in tmux session
-  `cudd-usage2`, started from /home/ubuntu. Restart it if the session is gone.
-- **Push**: `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin main`.
-  The default helper is broken, and fetch needs the same flags.
-- **Subagent IDs are session-local.** A new session can't resume old agents; start fresh ones and
-  point them at their `journal/<name>.md` and branch.
 
-## 5. User rules (standing)
+  The full procedure is in `process/INTEGRATOR_NOTES.md`.
+- **Env vars:** `CUDD_DIFFTEST_SALT` (decimal only), `CUDD_DIFFTEST_SCALE`, `SPEC_SEED`, `CUDD_STRESS_SCALE`,
+  `META_SEED`/`META_SCALE` (keep ≤ 2), `CUDD_FUZZ_REPORT=1`.
+- **Multi-agent setup**, if one is used again:
+  - a manager session delegates and stays responsive;
+  - each worker gets a git worktree `.temp/wt/<name>` on branch `trans-v2-<name>` (or `main-<name>`) and writes
+    `journal/<name>.md`;
+  - one integrator re-runs the gates before merging;
+  - shared brief: `process/AGENT_BRIEF_COMMON.md`;
+  - avoid duplicate fixes with a pending-fixes list (`process/PENDING_FIXES_2026-12-14.md`);
+  - check for hung processes regularly.
 
-- Never run shell commands with `rm` or `kill`. If deletion or termination is needed, write a careful
-  Python script (explicit paths/PIDs, `--dry-run`, run with `python3 -I`). Subagents never delete or
-  kill, not even their own child processes. They queue scripts in `.temp/review_queue/` (see
-  `process/REVIEW_QUEUE.md`), and the manager reviews, dry-runs, runs, and moves them to `done/` or
-  `rejected/`. `cargo clean` is allowed.
-- Scratch goes only under `/utils/trans_proj/.temp/`, never `/tmp`. Disk is tight: one target dir per
-  worktree, and `cargo clean` when done.
-- Commit occasionally and push `main`; no huge commits. No PRs unless asked. Don't touch other
-  tmux sessions. Keep extra RAM use moderate.
-- Use a budget target when one is set (last week: 85–95% of the weekly budget; it ended at 64%, limited
-  by integrator throughput).
-- Discuss important problems with the user immediately.
+  Subagent IDs don't survive a session, so start fresh agents and point them at their journal.
+- **Push:** `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -q origin main`. The
+  default credential helper doesn't work here, and fetch needs the same flags.
+- **Usage meter (optional):** `process/usage.sh` reads `/usage` from a helper CLI session. Restart that session
+  if it is gone.
 
-## 6. Process lessons (top 8; full lists in MANAGER.md)
+## 5. Standing rules from the owner
 
-1. Never accept a package on its own report. A separate agent re-runs gates with fresh seeds.
+- **No `rm` or `kill` shell commands.** To delete files or stop processes, write a careful Python script with
+  explicit paths or PIDs and a `--dry-run` mode, then run it with `python3 -I`. Subagents never delete or kill,
+  not even their own processes. They queue scripts in `.temp/review_queue/` (`process/REVIEW_QUEUE.md`); the
+  manager reviews them, dry-runs, runs, and moves them to `done/`. `cargo clean` and stopping your own
+  background tasks are allowed.
+- **Scratch only in `.temp/`, never `/tmp`.** Disk is limited: one target dir per worktree, and `cargo clean`
+  when done.
+- **Never contact external services, trackers or maintainers without the owner's explicit OK.** That includes
+  issues, PRs, comments, forks and stars. Read-only GETs and clones of cuddorg repositories are allowed for
+  checking.
+- **The repository is public.** Never commit personal data such as emails or local user names, and send none
+  externally.
+- Commit in moderate-size steps and push `main`. No PRs unless asked. Pull before starting new work.
+- Don't touch other tmux sessions or other sessions' processes. Keep RAM use moderate.
+- Quote heredoc delimiters (`<<'EOF'`). Use `timeout` on long commands.
+- Raise important problems with the owner immediately. Report results faithfully, including failures.
+
+## 6. Process lessons (top 8; full list in MANAGER.md)
+
+1. Never accept a package on its own report. A separate agent re-runs the gates with fresh seeds.
 2. Differential testing against C is the backbone. Most port bugs were caught outside the package's own gates.
-3. Output-identical diffs miss memory corruption in FFI glue, so valgrind/ASan is a gate.
-4. Keep a pending-fixes list naming exact functions. Duplicate fixes otherwise get re-done and can
+3. Output-identical diffs miss memory corruption in FFI glue, so valgrind and ASan are gates.
+4. Keep a pending-fixes list naming exact functions. Otherwise duplicate fixes get made again and can
    auto-merge side by side (E0428).
-5. Decide API contracts (panic vs Err) up front. Agents otherwise pin opposite contracts in tests.
-6. Run an adversarial claims review before publishing (it found a third of claims overstated).
-7. One integrator caps late-session throughput. Use stacked gates, and add a second integrator if needed.
-8. Hang checks must cover orphaned `tail -f` watchers (ppid 1) and harness hook processes. Quote
-   heredocs (`<<'EOF'`) in shell logging.
+5. Decide API contracts (panic vs `Err`) up front. Otherwise agents pin opposite contracts in tests.
+6. Run an adversarial claims review before publishing (it found a third of the claims overstated).
+7. A single integrator caps throughput late in a session. Use stacked gates, or add a second integrator.
+8. Hang checks must also cover orphaned `tail -f` watchers (ppid 1) and harness hook processes. Write
+   timestamps from the real clock, not ahead of it.
