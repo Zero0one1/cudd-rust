@@ -622,3 +622,53 @@ fn approximations_after_a_linear_reordering_are_right_or_an_error() {
     }
     assert!(ok > 0 && rejected > 0, "{ok} {rejected}");
 }
+
+// The `Gen` decompositions have the same problem as the approximations above (CD-164): they are
+// rejected after a linear reordering that matters. The other decompositions stay right.
+#[test]
+fn decompositions_after_a_linear_reordering_are_right_or_an_error() {
+    use cudd::CuddReorderingType;
+    let mut s = 88172645463325252u64;
+    let mut rnd = move || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        ((s >> 20) % 6) as usize
+    };
+    let (mut ok, mut rejected) = (0, 0);
+    for k in 0..200 {
+        let m = Cudd::with_vars(6, 0);
+        let x: Vec<Bdd> = (0..6).map(|i| m.bdd_var(i).unwrap()).collect();
+        let fs: Vec<Bdd> = (0..3)
+            .map(|_| (0..3).fold(m.bdd_zero(), |f, _| x[rnd()].ite(&(&x[rnd()] ^ &x[rnd()]), &f).unwrap()))
+            .collect();
+        let linear = k % 4 != 0;
+        let method = if linear { CuddReorderingType::LinearConverge } else { CuddReorderingType::SiftConverge };
+        m.reduce_heap(method, 0).unwrap();
+        for f in &fs {
+            for (gen, conj, r) in [
+                (true, true, f.gen_conj_decomp()),
+                (true, false, f.gen_disj_decomp()),
+                (false, true, f.approx_conj_decomp()),
+                (false, false, f.approx_disj_decomp()),
+                (false, true, f.iter_conj_decomp()),
+                (false, false, f.iter_disj_decomp()),
+                (false, true, f.var_conj_decomp()),
+                (false, false, f.var_disj_decomp()),
+            ] {
+                match r {
+                    Ok((g, h)) => {
+                        ok += 1;
+                        assert!(*f == if conj { &g & &h } else { &g | &h });
+                    }
+                    Err(e) => {
+                        rejected += 1;
+                        assert!(gen && linear && e == CuddError::InvalidArg);
+                    }
+                }
+            }
+        }
+        assert_eq!(m.debug_check(), Ok(()));
+    }
+    assert!(ok > 0 && rejected > 0, "{ok} {rejected}");
+}

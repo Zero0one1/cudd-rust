@@ -175,8 +175,9 @@ the arguments for which this is cheap, so that misuse gives an error instead:
   `zdd_vars_from_bdd_vars` with more ZDD variables than `size * multiplicity` and no
   BDD group tree; `subset_`/`superset_` `short_paths`, `heavy_branch` and `compress`
   after a linear reordering that changed the projection function of a variable in the
-  support (a C defect: C rebuilds nodes from `vars[i]`, returns functions that are not
-  subsets and crashes in `Cudd_SubsetCompress`); `eval` with fewer inputs than variables, `compose` with an index
+  support (a C defect, CD-164: C rebuilds nodes from `vars[i]`, returns functions that are not
+  subsets and crashes in `Cudd_SubsetCompress`), and `gen_conj_decomp` and `gen_disj_decomp`
+  in the same situation (their pieces do not give the function back); `eval` with fewer inputs than variables, `compose` with an index
   that is not a variable, `matrix_multiply`/`times_plus`/`triangle` with a constant
   or complemented `z`, `verify_sol` with a `y_index` entry that is not a variable,
   and `Zdd::count` when the count is above `i32::MAX` (V-usable); the matrix readers with

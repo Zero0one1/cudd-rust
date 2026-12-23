@@ -1062,7 +1062,8 @@ impl Bdd {
     /// the support by a function of several variables. `Cudd_SubsetHeavyBranch`
     /// and `Cudd_SubsetShortPaths` rebuild the nodes of `self` as
     /// `ITE(vars[i], T, E)`, so C then returns functions that are not subsets,
-    /// and `Cudd_SubsetCompress` reads out of bounds.
+    /// and `Cudd_SubsetCompress` reads out of bounds. The `Gen` decompositions
+    /// do the same, and their pieces do not give `self` back (CD-164).
     fn check_projections(&self) -> Result<()> {
         let ok = self.mgr.with(|dd| {
             let one = dd.read_one();
@@ -1142,14 +1143,22 @@ impl Bdd {
     }
 
     /// Port of `BDD::GenConjDecomp`.
+    ///
+    /// After a linear reordering that changed the projection functions, the
+    /// result is `Err(InvalidArg)` (C returns wrong functions).
     #[doc(alias = "BDD::GenConjDecomp")]
     pub fn gen_conj_decomp(&self) -> Result<(Bdd, Bdd)> {
+        self.check_projections()?;
         self.decomp(false, |dd, f| dd.bdd_gen_conj_decomp(f))
     }
 
     /// Port of `BDD::GenDisjDecomp`.
+    ///
+    /// After a linear reordering that changed the projection functions, the
+    /// result is `Err(InvalidArg)` (C returns wrong functions).
     #[doc(alias = "BDD::GenDisjDecomp")]
     pub fn gen_disj_decomp(&self) -> Result<(Bdd, Bdd)> {
+        self.check_projections()?;
         self.decomp(true, |dd, f| dd.bdd_gen_disj_decomp(f))
     }
 

@@ -191,6 +191,7 @@ The fuzz test found two missing checks from before this round; both cases are
 panicked with an index error when a substituted ADD was not a 0-1 ADD. The
 approximations `short_paths`, `heavy_branch` and `compress` returned wrong
 functions or panicked after a linear reordering that changed the projection
-functions, as in C.
+functions, as in C. A follow-up probe showed the same for `gen_conj_decomp` and
+`gen_disj_decomp`, which are rejected in the same case.
 
 Still open: `Bdd::minterms(&vars)` (improvement 1), and F21 and F22.
