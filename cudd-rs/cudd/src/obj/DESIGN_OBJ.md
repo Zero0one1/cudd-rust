@@ -29,7 +29,11 @@ diagrams are values that own a reference, and the compiler does the bookkeeping.
   for the duration of one C call. While the user holds `cudd.manager()` (the C-style
   API), cloning and dropping DDs still work: their `Cudd_Ref`/`Cudd_RecursiveDeref` are
   queued and run in order at the next access. A queued `Cudd_Ref` is safe because the
-  DD being cloned holds a reference until its own (queued, later) deref. Any other
+  DD being cloned holds a reference until its own (queued, later) deref. The reference
+  that a new DD takes on the result of a call (`Cudd::ref_node`) is the one access that
+  does not run the queue first: a deref queued during the call, by a termination callback
+  that drops the last handle to the same node, would otherwise kill the result (P-32 in
+  VERIFICATION.md). Any other
   method of this module panics during the borrow with a message that says so
   ("the manager is already in use"); `RefCell` cannot give out a second mutable
   borrow, and there is no `unsafe` to work around it.

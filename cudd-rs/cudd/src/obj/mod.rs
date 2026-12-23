@@ -427,14 +427,23 @@ impl Cudd {
         let _ = writeln!(dd.read_stdout(), "{} 0x{:x} ref = {}", what, n.ptr(), r);
     }
 
-    /// The constructor `DD(Capsule *, DdNode *)`: references `n` and wraps it.
+    /// The constructor `DD(Capsule *, DdNode *)`: references `n` for the
+    /// wrapper that will own it.
+    ///
+    /// Unlike [`Cudd::with`] this does not run the queued operations first. `n`
+    /// may be the unreferenced result of the call just made, and a deref queued
+    /// during that call (a termination callback dropping the last handle to the
+    /// same node) would kill it. Callers with several results must therefore
+    /// wrap all the unreferenced ones before any other access to the manager.
     pub(crate) fn ref_node(&self, n: DdNode, what: &str) {
-        self.with(|dd| {
-            dd.ref_(n);
-            if self.verbose() {
-                self.trace(dd, what, n);
-            }
-        });
+        self.resume_callback_panic(); // as `with`
+        let Ok(mut dd) = self.p.manager.try_borrow_mut() else {
+            panic!("{}", BUSY);
+        };
+        dd.ref_(n);
+        if self.verbose() {
+            self.trace(&mut dd, what, n);
+        }
     }
 
     /// The copy constructor: references `n`, which the DD being copied already

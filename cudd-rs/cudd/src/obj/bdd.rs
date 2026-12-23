@@ -840,13 +840,15 @@ impl Bdd {
         self.mgr.require(n == ny)?;
         let mut g = vec![DdNode::NULL; n.max(0) as usize];
         let (r, y_index) = self.mgr.with(|dd| dd.solve_eqn(self.node, y.node, &mut g, n));
-        let res = self.mgr.check(r)?;
+        // `res` first: it has no reference yet, and the derefs below run queued
+        // operations (see `Cudd::ref_node`). The solutions hold C's reference.
+        let res = Bdd::wrap(&self.mgr, self.mgr.check(r)?);
         let mut sols = Vec::with_capacity(g.len());
         for &gi in &g {
             sols.push(Bdd::wrap(&self.mgr, gi));
             self.mgr.with(|dd| dd.recursive_deref(gi));
         }
-        Ok((Bdd::wrap(&self.mgr, res), sols, y_index))
+        Ok((res, sols, y_index))
     }
 
     /// Port of `BDD::VerifySol`: substitutes the solutions `g` into `self`.

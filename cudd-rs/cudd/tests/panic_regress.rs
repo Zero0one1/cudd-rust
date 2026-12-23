@@ -6,6 +6,7 @@
 //! each test).
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use cudd::obj::{Bdd, Cudd, CuddError};
 use cudd::DdManager;
@@ -193,6 +194,129 @@ fn queued_ref_runs_before_a_later_drop() {
     let mut dd = m.manager();
     assert_eq!(dd.debug_check(), 0);
     assert_eq!(dd.check_zero_ref(), 0);
+}
+
+// P-32: the result of an operation is referenced in a second access to the
+// manager. A deref queued during the operation (a termination callback
+// dropping the only handle to the node being returned) must not run before
+// that reference is taken: it killed the node, and the reference revived it
+// without fixing the dead counts ("dead count != deleted" at the next GC).
+
+/// Runs `op` (one call of the object layer) twice on `operands`. During the
+/// second run the termination callback drops the result of the first, the
+/// only handle to the nodes about to be returned.
+fn drop_result_in_callback<A, R: 'static>(
+    name: &str,
+    operands: impl Fn(&Cudd) -> A,
+    op: impl Fn(&A) -> R,
+    dds: impl Fn(&R) -> Vec<Bdd>,
+) {
+    let m = Cudd::new();
+    let other = Cudd::new(); // keeps copies of the expected functions
+    let copies = |r: &R| -> Vec<Bdd> { dds(r).iter().map(|f| f.transfer(&other).unwrap()).collect() };
+    let args = operands(&m);
+    let first = op(&args);
+    let want = copies(&first);
+    // Empties the computed table; the next operation then reorders, which
+    // polls the callback.
+    m.reduce_heap(cudd::CUDD_REORDER_SIFT, 0).unwrap();
+    let held = Rc::new(RefCell::new(Some(first)));
+    let h = Rc::clone(&held);
+    m.register_termination_callback(Box::new(move || {
+        drop(h.borrow_mut().take());
+        false
+    }));
+    m.autodyn_enable(cudd::CUDD_REORDER_SIFT);
+    m.set_next_reordering(1);
+    let second = op(&args);
+    assert!(held.borrow().is_none(), "{name}: the callback was not polled");
+    m.unregister_termination_callback();
+    m.autodyn_disable();
+    m.debug_check().unwrap_or_else(|e| panic!("{name}: debug_check: {e}"));
+    m.check_keys().unwrap_or_else(|e| panic!("{name}: check_keys: {e}"));
+    m.reduce_heap(cudd::CUDD_REORDER_SIFT, 0).unwrap(); // collects the dead nodes first
+    assert!(copies(&second) == want, "{name}: wrong result");
+    drop((second, args));
+    let mut dd = m.manager();
+    assert_eq!((dd.debug_check(), dd.check_zero_ref()), (0, 0), "{name}");
+}
+
+fn vars16(m: &Cudd) -> Vec<Bdd> {
+    (0..16).map(|i| m.bdd_var(i).unwrap()).collect()
+}
+
+/// A BDD of 16 variables that sifting shrinks.
+fn bad_order(x: &[Bdd]) -> Bdd {
+    (0..8).fold(x[0].cudd().bdd_zero(), |a, i| a | &x[i] & &x[i + 8] & &x[(i + 1) % 8])
+}
+
+// One result (`Bdd::mk`).
+#[test]
+fn single_result_is_referenced_before_queued_derefs() {
+    drop_result_in_callback(
+        "permute",
+        |m| bad_order(&vars16(m)),
+        |f| f.permute(&(0..16).map(|i| (i * 7 + 5) % 16).collect::<Vec<_>>()).unwrap(),
+        |r| vec![r.clone()],
+    );
+}
+
+// Three results, wrapped one after the other.
+#[test]
+fn classify_support_results_are_referenced_before_queued_derefs() {
+    drop_result_in_callback(
+        "classify_support",
+        |m| {
+            let x = vars16(m);
+            let f = x[..12].iter().fold(m.bdd_zero(), |a, v| a ^ v);
+            let g = x[4..].iter().fold(m.bdd_one(), |a, v| a & v);
+            (f, g)
+        },
+        |(f, g)| f.classify_support(g).unwrap(),
+        |(c, f, g)| vec![c.clone(), f.clone(), g.clone()],
+    );
+}
+
+// The consistency condition and the solutions: the solutions' references are
+// adjusted by further accesses to the manager, which run the queue.
+#[test]
+fn solve_eqn_results_are_referenced_before_queued_derefs() {
+    drop_result_in_callback(
+        "solve_eqn",
+        |m| {
+            let x = vars16(m);
+            // Condition: (x1 ^ x10) & (x2 | x11) | (x3 ^ x12) & (x4 | x13),
+            // which is not a subgraph of f.
+            let f = x[0].ite(&(&x[1] ^ &x[10]), &(&x[2] | &x[11])).unwrap();
+            let g = x[9].ite(&(&x[3] ^ &x[12]), &(&x[4] | &x[13])).unwrap();
+            (f | g, &x[0] & &x[9])
+        },
+        |(f, y)| f.solve_eqn(y, 2).unwrap(),
+        // The solutions depend on the variable order; the condition does not.
+        |(c, _, _)| vec![c.clone()],
+    );
+}
+
+// The same for a node wrapped by the caller: handles dropped during a
+// `manager()` borrow are released only after `from_raw` has taken its
+// reference.
+#[test]
+fn from_raw_references_before_queued_derefs() {
+    let m = Cudd::new();
+    let (x, y) = (m.bdd_var(0).unwrap(), m.bdd_var(1).unwrap());
+    let f = &x & &y;
+    let r = {
+        let mut dd = m.manager();
+        let r = dd.bdd_and(x.node(), y.node());
+        drop(f); // queued: the only reference to the node of `r`
+        r
+    };
+    let g = Bdd::from_raw(&m, r).unwrap();
+    m.debug_check().unwrap();
+    assert!(g == &x & &y);
+    drop((g, x, y));
+    let mut dd = m.manager();
+    assert_eq!((dd.debug_check(), dd.check_zero_ref()), (0, 0));
 }
 
 // Arguments on which C recurses without end, reads out of bounds or crashes
