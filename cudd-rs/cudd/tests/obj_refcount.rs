@@ -79,10 +79,10 @@ fn var_tt(i: usize) -> u64 {
 
 fn tt(f: &Bdd) -> u64 {
     let mut t = 0u64;
-    let mut inputs = vec![0i32; f.manager().read_size() as usize];
+    let mut inputs = vec![false; f.manager().read_size()];
     for a in 0..64usize {
         for (i, x) in inputs.iter_mut().enumerate().take(NV) {
-            *x = ((a >> i) & 1) as i32;
+            *x = (a >> i) & 1 == 1;
         }
         if f.eval(&inputs).unwrap().is_one() {
             t |= 1 << a;
@@ -115,7 +115,7 @@ fn forall(t: u64, vars: &[usize]) -> u64 {
 fn run_bdd_sequence(seed: u64, steps: usize) {
     let mgr = Cudd::new();
     let mut rng = Rng::new(seed);
-    let vars: Vec<Bdd> = (0..NV as i32).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let vars: Vec<Bdd> = (0..NV).map(|i| mgr.bdd_var(i).unwrap()).collect();
     let mut pool: Vec<(Bdd, u64)> = vars.iter().enumerate().map(|(i, v)| (v.clone(), var_tt(i))).collect();
     pool.push((mgr.bdd_one(), u64::MAX));
     pool.push((mgr.bdd_zero(), 0));
@@ -143,7 +143,7 @@ fn run_bdd_sequence(seed: u64, steps: usize) {
             9 => (f.xor_exist_abstract(&g, &cube).unwrap(), exists(tf ^ tg, &qv)),
             10 => {
                 let v = rng.below(NV);
-                (f.compose(&g, v as i32).unwrap(), (tg & cof(tf, v, true)) | (!tg & cof(tf, v, false)))
+                (f.compose(&g, v).unwrap(), (tg & cof(tf, v, true)) | (!tg & cof(tf, v, false)))
             }
             11 => (f.xnor(&g).unwrap(), !(tf ^ tg)),
             12 => (f.nand(&g).unwrap(), !(tf & tg)),
@@ -172,7 +172,7 @@ fn run_bdd_sequence(seed: u64, steps: usize) {
             }
             17 => {
                 let v = rng.below(NV);
-                (f.boolean_diff(v as i32).unwrap(), cof(tf, v, true) ^ cof(tf, v, false))
+                (f.boolean_diff(v).unwrap(), cof(tf, v, true) ^ cof(tf, v, false))
             }
             18 => {
                 let x = [vars[0].clone(), vars[1].clone(), vars[2].clone()];
@@ -225,9 +225,9 @@ fn bdd_random_sequences_balance_refcounts() {
 
 /// Value of an ADD on assignment `a` (bit `i` = variable `i`).
 fn add_val(f: &Add, a: usize) -> f64 {
-    let mut inputs = vec![0i32; f.manager().read_size() as usize];
+    let mut inputs = vec![false; f.manager().read_size()];
     for (i, x) in inputs.iter_mut().enumerate().take(NV) {
-        *x = ((a >> i) & 1) as i32;
+        *x = (a >> i) & 1 == 1;
     }
     let leaf = f.eval(&inputs).unwrap();
     let v = leaf.manager().manager().v(leaf.node());
@@ -241,7 +241,7 @@ fn add_table(f: &Add) -> Vec<f64> {
 fn run_add_sequence(seed: u64, steps: usize) {
     let mgr = Cudd::new();
     let mut rng = Rng::new(seed ^ 0xADD);
-    let vars: Vec<Add> = (0..NV as i32).map(|i| mgr.add_var(i).unwrap()).collect();
+    let vars: Vec<Add> = (0..NV).map(|i| mgr.add_var(i).unwrap()).collect();
     let mut pool: Vec<(Add, Vec<f64>)> = Vec::new();
     for (i, v) in vars.iter().enumerate() {
         pool.push((v.clone(), (0..64).map(|a| ((a >> i) & 1) as f64).collect()));
@@ -562,7 +562,7 @@ fn callback_owning_the_manager_is_freed_by_unregister() {
     let mgr = Cudd::new();
     mgr.set_stdout(Box::new(Flag(freed.clone())));
     let keep = mgr.clone(); // an Rc cycle while the callback is registered
-    mgr.register_termination_callback(Box::new(move || keep.read_size() < 0));
+    mgr.register_termination_callback(Box::new(move || keep.read_size() == usize::MAX));
     mgr.unregister_termination_callback();
     drop(mgr);
     assert!(freed.get(), "the manager must be freed once the callback is gone");
@@ -584,14 +584,14 @@ fn fam_subset(t: u64, v: usize, one: bool) -> u64 {
 fn run_zdd_sequence(seed: u64, steps: usize) {
     // All six ZDD variables exist before zddIthVar is called, so that the
     // projection functions are over all of them.
-    let mgr = Cudd::with_params(0, NV as u32, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0);
+    let mgr = Cudd::with_params(0, NV, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0);
     let mut rng = Rng::new(seed ^ 0x2DD);
     // BDD variables 0..5 too, for PortToBdd.
-    let _bvars: Vec<Bdd> = (0..NV as i32).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let _bvars: Vec<Bdd> = (0..NV).map(|i| mgr.bdd_var(i).unwrap()).collect();
     // A ZDD is a family of subsets of {0..5}; bit `a` of its table is set if
     // the subset `a` belongs to it. zddIthVar(i) is the family of the sets
     // that contain i, zddOne(0) the family of all sets.
-    let mut pool: Vec<(Zdd, u64)> = (0..NV).map(|i| (mgr.zdd_var(i as i32).unwrap(), var_tt(i))).collect();
+    let mut pool: Vec<(Zdd, u64)> = (0..NV).map(|i| (mgr.zdd_var(i).unwrap(), var_tt(i))).collect();
     pool.push((mgr.zdd_one(0).unwrap(), u64::MAX));
     pool.push((mgr.zdd_zero(), 0));
     let mut by_table: std::collections::HashMap<u64, Zdd> = std::collections::HashMap::new();
@@ -611,9 +611,9 @@ fn run_zdd_sequence(seed: u64, steps: usize) {
             3 => (&f * &g, tf & tg),
             4 => (&f - &g, tf & !tg),
             5 => (f.ite(&g, &h).unwrap(), (tf & tg) | (!tf & th)),
-            6 => (f.change(v as i32).unwrap(), fam_change(tf, v)),
-            7 => (f.subset1(v as i32).unwrap(), fam_subset(tf, v, true)),
-            8 => (f.subset0(v as i32).unwrap(), fam_subset(tf, v, false)),
+            6 => (f.change(v).unwrap(), fam_change(tf, v)),
+            7 => (f.subset1(v).unwrap(), fam_subset(tf, v, true)),
+            8 => (f.subset0(v).unwrap(), fam_subset(tf, v, false)),
             9 => {
                 let mut x = f.clone();
                 x |= &g;
@@ -702,12 +702,12 @@ fn approx_decomp_subset_contracts() {
         let mgr = Cudd::new();
         mgr.set_stderr(Box::new(std::io::sink()));
         let mut rng = Rng::new(seed + salt + 0x65);
-        let vars: Vec<Bdd> = (0..NV as i32).map(|i| mgr.bdd_var(i).unwrap()).collect();
-        let n = NV as i32;
+        let vars: Vec<Bdd> = (0..NV).map(|i| mgr.bdd_var(i).unwrap()).collect();
+        let n = NV;
         for _ in 0..40 * scale {
             let f = random_bdd(&mgr, &vars, &mut rng);
             let g = random_bdd(&mgr, &vars, &mut rng);
-            let th = rng.below(8) as i32;
+            let th = rng.below(8);
             assert!(f.under_approx(n, th, rng.below(2) == 0, 1.0).unwrap() <= f);
             assert!(f.over_approx(n, th, rng.below(2) == 0, 1.0).unwrap() >= f);
             assert!(f.remap_under_approx(n, th, 1.0).unwrap() <= f);
@@ -720,23 +720,23 @@ fn approx_decomp_subset_contracts() {
             // when the threshold is below the shortest path length.
             match f.subset_short_paths(n, th, rng.below(2) == 0) {
                 Ok(s) => assert!(s <= f),
-                Err(CuddError::InternalError) => mgr.clear_error_code(),
+                Err(CuddError::InternalError) => {}
                 Err(e) => panic!("{}", e),
             }
             match f.superset_short_paths(n, th, rng.below(2) == 0) {
                 Ok(s) => assert!(s >= f),
-                Err(CuddError::InternalError) => mgr.clear_error_code(),
+                Err(CuddError::InternalError) => {}
                 Err(e) => panic!("{}", e),
             }
             // SubsetCompress/SupersetCompress use SubsetShortPaths.
             match f.subset_compress(n, th) {
                 Ok(s) => assert!(s <= f),
-                Err(CuddError::InternalError) => mgr.clear_error_code(),
+                Err(CuddError::InternalError) => {}
                 Err(e) => panic!("{}", e),
             }
             match f.superset_compress(n, th) {
                 Ok(s) => assert!(s >= f),
-                Err(CuddError::InternalError) => mgr.clear_error_code(),
+                Err(CuddError::InternalError) => {}
                 Err(e) => panic!("{}", e),
             }
             for (g1, h1) in [
@@ -788,7 +788,7 @@ fn zdd_isop_cover_matches_bdd() {
         assert!(b == f);
         // Every set of the cover is a cube of f: 2i is x_i, 2i+1 is !x_i.
         let cubes = z.count().unwrap();
-        assert!(cubes >= 0);
+        assert_eq!(cubes == 0, f.is_zero());
         assert_eq!(b, f.isop(&f).unwrap());
     }
     drop(vars);
@@ -805,8 +805,8 @@ fn split_set_contract() {
     let scale = env_u64("CUDD_DIFFTEST_SCALE", 1) as usize;
     let mgr = Cudd::new();
     let mut rng = Rng::new(salt + 0x5B1);
-    let vars: Vec<Bdd> = (0..NV as i32).map(|i| mgr.bdd_var(i).unwrap()).collect();
-    let n = NV as i32;
+    let vars: Vec<Bdd> = (0..NV).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let n = NV;
     for _ in 0..200 * scale {
         let f = random_bdd(&mgr, &vars, &mut rng);
         let mf = f.count_minterm(n).unwrap();
@@ -827,7 +827,7 @@ fn split_set_contract() {
 fn add_restrict_agrees_on_care_set() {
     let mgr = Cudd::new();
     let mut rng = Rng::new(0x5E57_1C7);
-    let vars: Vec<Add> = (0..NV as i32).map(|i| mgr.add_var(i).unwrap()).collect();
+    let vars: Vec<Add> = (0..NV).map(|i| mgr.add_var(i).unwrap()).collect();
     let mut proper = 0;
     for _ in 0..300 {
         // f: a random sum of weighted variables and products of two variables.
@@ -871,38 +871,38 @@ fn add_restrict_agrees_on_care_set() {
 /// profile prints; references stay balanced.
 #[test]
 fn zdd_shuffle_group_and_symm_profile() {
-    const N: i32 = 6;
-    let mgr = Cudd::with_params(0, N as u32, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0);
+    const N: usize = 6;
+    let mgr = Cudd::with_params(0, N, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0);
     let mut rng = Rng::new(0x6_4B0);
     let vars: Vec<Zdd> = (0..N).map(|i| mgr.zdd_var(i).unwrap()).collect();
     let mut pool = Vec::new();
     for _ in 0..8 {
-        let mut f = vars[rng.below(N as usize)].clone();
+        let mut f = vars[rng.below(N)].clone();
         for _ in 0..3 {
-            let g = &vars[rng.below(N as usize)];
-            f = if rng.below(2) == 0 { f.union(g).unwrap() } else { f.change(rng.below(N as usize) as i32).unwrap() };
+            let g = &vars[rng.below(N)];
+            f = if rng.below(2) == 0 { f.union(g).unwrap() } else { f.change(rng.below(N)).unwrap() };
         }
         pool.push(f);
     }
     let counts = |p: &[Zdd]| p.iter().map(|f| f.count_double().unwrap()).collect::<Vec<_>>();
     let before = counts(&pool);
     for _ in 0..5 {
-        let mut perm: Vec<i32> = (0..N).collect();
+        let mut perm: Vec<usize> = (0..N).collect();
         for i in (1..perm.len()).rev() {
             perm.swap(i, rng.below(i + 1));
         }
         mgr.zdd_shuffle_heap(&perm).unwrap();
         for (level, &index) in perm.iter().enumerate() {
-            assert_eq!(mgr.read_perm_zdd(index), level as i32);
+            assert_eq!(mgr.read_perm_zdd(index), Some(level));
         }
         assert_eq!(counts(&pool), before);
     }
     // A group of the two variables at levels 2 and 3.
-    let low = (0..N).find(|&i| mgr.read_perm_zdd(i) == 2).unwrap() as u32;
+    let low = (0..N).find(|&i| mgr.read_perm_zdd(i) == Some(2)).unwrap();
     assert!(mgr.make_zdd_tree_node(low, 2, cudd::mtr::MTR_DEFAULT).is_some());
-    let (a, b) = ((0..N).find(|&i| mgr.read_perm_zdd(i) == 2).unwrap(), (0..N).find(|&i| mgr.read_perm_zdd(i) == 3).unwrap());
+    let (a, b) = ((0..N).find(|&i| mgr.read_perm_zdd(i) == Some(2)).unwrap(), (0..N).find(|&i| mgr.read_perm_zdd(i) == Some(3)).unwrap());
     mgr.zdd_reduce_heap(cudd::CuddReorderingType::GroupSift, 0).unwrap();
-    assert_eq!((mgr.read_perm_zdd(a) - mgr.read_perm_zdd(b)).abs(), 1, "group kept together");
+    assert_eq!(mgr.read_perm_zdd(a).unwrap().abs_diff(mgr.read_perm_zdd(b).unwrap()), 1, "group kept together");
     assert_eq!(counts(&pool), before);
     let out = Shared::default();
     let old = mgr.set_stdout(Box::new(out.clone()));

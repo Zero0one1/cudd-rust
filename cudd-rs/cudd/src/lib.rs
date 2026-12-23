@@ -137,6 +137,8 @@
 //!   (`and`, `or`, `plus`, ...) to handle the error. The C++ error handlers
 //!   (`set_handler`, ...) are called before the `Err` is returned, except for
 //!   a node limit exceeded by a DD method (`and_limit`, ...), as in C++.
+//!   Each operation starts with a clear error code, so there is nothing to
+//!   clear by hand ([`obj::Cudd::read_error_code`]).
 //!   The object layer checks the arguments that C would read out of bounds
 //!   (slices shorter than the number of variables, variable indices out of
 //!   range) and returns `Err(CuddError::InvalidArg)` without calling C.

@@ -104,13 +104,13 @@ fn invalid_arguments_are_errors() {
     // Substitution arrays: short, or an entry that is not a variable.
     assert_eq!(f.permute(&[1, 0]).map(|_| ()), inv);
     assert_eq!(f.permute(&[1, 0, 2, 4]).map(|_| ()), inv);
-    assert_eq!(f.permute(&[1, 0, 2, -1]).map(|_| ()), inv);
+    assert_eq!(f.permute(&[1, 0, 2, usize::MAX]).map(|_| ()), inv);
     assert_eq!(f.vector_compose(&v[..2]).map(|_| ()), inv);
     assert_eq!(f.swap_variables(&v[..2], &v[2..3]).map(|_| ()), inv);
     // Variable indices.
     assert_eq!(f.decreasing(4).map(|_| ()), inv);
-    assert_eq!(f.decreasing(-1).map(|_| ()), inv);
-    assert_eq!(mgr.bdd_new_var_at_level(-1).map(|_| ()), inv);
+    assert_eq!(f.decreasing(usize::MAX).map(|_| ()), inv);
+    assert_eq!(mgr.bdd_new_var_at_level(usize::MAX).map(|_| ()), inv);
     // Permutations of the wrong length or with duplicates.
     assert_eq!(mgr.shuffle_heap(&[0, 1, 2]), inv);
     assert_eq!(mgr.shuffle_heap(&[0, 1, 1, 3]), inv);
@@ -120,21 +120,21 @@ fn invalid_arguments_are_errors() {
     assert_eq!(mgr.xeqy(&v[..2], &v[2..3]).map(|_| ()), inv);
     // `inequality(i32::MIN, ..)` is the constant one, as in C (see
     // `extreme_constants_in_priority_functions_like_c`).
-    assert_eq!(mgr.bdd_compute_cube(&v, Some(&[1, 0])).map(|_| ()), inv);
+    assert_eq!(mgr.bdd_compute_cube(&v, Some(&[true, false])).map(|_| ()), inv);
     // Counts.
-    assert_eq!(f.count_minterm(i32::MIN).map(|_| ()), inv);
-    assert_eq!(f.apa_count_minterm(-1), None);
+    assert_eq!(f.count_minterm(usize::MAX).map(|_| ()), inv);
+    assert_eq!(f.apa_count_minterm(usize::MAX), None);
     assert_eq!(mgr.add_residue(3, 0, 0, 0).map(|_| ()), inv);
-    assert_eq!(mgr.add_residue(3, 2, 0, -1).map(|_| ()), inv);
+    assert_eq!(mgr.add_residue(3, 2, 0, usize::MAX).map(|_| ()), inv);
     let z = mgr.zdd_var(0).unwrap();
-    assert_eq!(z.subset1(-1).map(|_| ()), inv);
-    assert_eq!(z.change(i32::MAX).map(|_| ()), inv);
+    assert_eq!(z.subset1(usize::MAX).map(|_| ()), inv);
+    assert_eq!(z.change(i32::MAX as usize).map(|_| ()), inv);
     assert!(logged().iter().all(|m| m == "Invalid argument."));
     // Valid arguments still work.
     let p = f.permute(&[1, 0, 2, 3]).unwrap();
     assert_eq!(p, &v[1] & !&v[0]);
     mgr.shuffle_heap(&[3, 2, 1, 0]).unwrap();
-    assert_eq!(mgr.read_perm(0), 3);
+    assert_eq!(mgr.read_perm(0), Some(3));
     assert_eq!(f.count_minterm(4).unwrap(), 4.0);
     // C's sanity check of addResidue (n < 1 && m < 2) is kept: C returns
     // NULL without an error code, which C++ reports as unexpected.
@@ -347,8 +347,9 @@ fn more_invalid_arguments_are_errors() {
     assert!(a[0].ite(&a[1], &a[2]).is_ok());
     assert_eq!(mgr.add_xeqy(&[two.clone()], &a[1..2]).map(|_| ()), inv);
     assert_eq!(mgr.walsh(&a[..1], &[two.clone()]).map(|_| ()), inv);
-    // Cudd_addResidue with n < 0 returns an uninitialized entry (C crashes).
-    assert_eq!(mgr.add_residue(-1, 2, 0, 0).map(|_| ()), inv);
+    // Cudd_addResidue with n < 0 returns an uninitialized entry (C crashes):
+    // an n that does not fit C's int.
+    assert_eq!(mgr.add_residue(usize::MAX, 2, 0, 0).map(|_| ()), inv);
     assert!(mgr.add_residue(0, 3, 0, 0).is_ok());
     // Cudd_bddAndAbstract does not check the cube: a complemented cube.
     assert_eq!(f.and_abstract(&v[2], &mgr.bdd_zero()).map(|_| ()), inv);
@@ -366,10 +367,10 @@ fn more_invalid_arguments_are_errors() {
     mgr.zdd_shuffle_heap(&[1, 0, 2, 3]).unwrap();
     assert_eq!(z[0].product(&z[1]).map(|_| ()), inv);
     assert_eq!(z[0].weak_div(&z[1]).map(|_| ()), inv);
-    // Count bounds: C computes nvars + DBL_MIN_EXP (or LDBL_MIN_EXP).
-    assert_eq!(f.count_minterm(i32::MIN + 5).map(|_| ()), inv);
-    assert_eq!(f.ldbl_count_minterm(i32::MIN + 2000).map(|_| ()), inv);
-    assert!(f.count_minterm(i32::MIN + 1021).is_ok());
+    // Counts over more variables than C's int holds (as i32 they were the
+    // negative counts for which C's nvars + DBL_MIN_EXP overflows).
+    assert_eq!(f.count_minterm(i32::MAX as usize + 6).map(|_| ()), inv);
+    assert_eq!(f.ldbl_count_minterm(i32::MAX as usize + 2001).map(|_| ()), inv);
 }
 
 // Methods that cannot return a Result panic with "Invalid argument: ...".
@@ -383,12 +384,12 @@ fn non_result_methods_panic_with_a_message() {
     };
     use std::panic::{catch_unwind, AssertUnwindSafe};
     // `eval` returns a Result since V-usable: a short input is Err(InvalidArg).
-    assert_eq!(v[0].eval(&[1]).err(), Some(cudd::obj::CuddError::InvalidArg));
+    assert_eq!(v[0].eval(&[true]).err(), Some(cudd::obj::CuddError::InvalidArg));
     let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].var_is_dependent(&mgr.bdd_one()); })));
     assert!(m.starts_with("Invalid argument:"), "{m}");
-    let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].var_are_symmetric(-1, 0); })));
+    let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].var_are_symmetric(usize::MAX, 0); })));
     assert!(m.starts_with("Invalid argument:"), "{m}");
-    let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].min_hamming_dist(&[0], 2); })));
+    let m = msg(catch_unwind(AssertUnwindSafe(|| { let _ = v[0].min_hamming_dist(&[false], 2); })));
     assert!(m.starts_with("Invalid argument:"), "{m}");
 }
 
@@ -419,7 +420,8 @@ fn extreme_constants_in_priority_functions_like_c() {
     assert!(mgr.disequality(5, &x, &y).is_ok());
 }
 
-// Clipping with depth INT_MIN (C decrements it) and division by the empty
+// Clipping with a depth that does not fit C's int (INT_MIN after a wrap, which
+// C decrements) and division by the empty
 // ZDD (C takes the constant's index as a variable) are InvalidArg.
 #[test]
 fn clipping_depth_and_empty_divisor_are_errors() {
@@ -427,9 +429,9 @@ fn clipping_depth_and_empty_divisor_are_errors() {
     let inv = Err(CuddError::InvalidArg);
     let v: Vec<Bdd> = (0..3).map(|i| mgr.bdd_var(i).unwrap()).collect();
     let f = v[0].or(&v[1]).unwrap();
-    assert_eq!(f.clipping_and(&v[2], i32::MIN, 0).map(|_| ()), inv);
-    assert_eq!(f.clipping_and_abstract(&v[2], &v[1], i32::MIN, 1).map(|_| ()), inv);
-    assert_eq!(f.clipping_and(&v[2], i32::MAX, 0).unwrap(), f.and(&v[2]).unwrap());
+    assert_eq!(f.clipping_and(&v[2], i32::MAX as usize + 1, false).map(|_| ()), inv);
+    assert_eq!(f.clipping_and_abstract(&v[2], &v[1], i32::MAX as usize + 1, true).map(|_| ()), inv);
+    assert_eq!(f.clipping_and(&v[2], i32::MAX as usize, false).unwrap(), f.and(&v[2]).unwrap());
     // Four ZDD variables: the cover functions need an even number.
     let z: Vec<_> = (0..4).map(|i| mgr.zdd_var(i).unwrap()).collect();
     let p = z[0].union(&z[1]).unwrap();

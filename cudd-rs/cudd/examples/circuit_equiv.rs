@@ -70,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Equivalence: same function <=> same node.
     let equivalent = reference.iter().zip(&good).all(|(r, g)| r == g);
-    let size: i32 = reference.iter().map(|f| f.node_count()).sum();
+    let size: usize = reference.iter().map(|f| f.node_count()).sum();
     println!("ripple-carry vs carry-lookahead: equivalent = {} ({} nodes in the outputs)", equivalent, size);
     assert!(equivalent);
 
@@ -83,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Extract one counterexample and replay it on both circuits with `eval`.
     let inputs: Vec<Bdd> = a.iter().chain(&b).chain(std::iter::once(&cin)).cloned().collect();
     let cex = miter.pick_one_minterm(&inputs)?;
-    let assignment: Vec<i32> = (0..nvars).map(|i| (cex <= mgr.bdd_var(i).unwrap()) as i32).collect();
+    let assignment: Vec<bool> = (0..nvars).map(|i| cex <= mgr.bdd_var(i).unwrap()).collect();
     let word = |v: &[Bdd]| -> u32 {
         v.iter().enumerate().map(|(i, f)| (f.eval(&assignment).expect("one input per variable").is_one() as u32) << i).sum()
     };

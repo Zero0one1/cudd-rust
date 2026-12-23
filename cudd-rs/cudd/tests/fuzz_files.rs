@@ -348,7 +348,7 @@ fn run(rng: &mut Rng, kind: Kind, src: &[u8], bytes: &[u8], target: usize, label
                 _ => {
                     // obj layer: Err or Ok, never a panic.
                     let mgr = Cudd::new();
-                    for i in 0..nvars as i32 {
+                    for i in 0..nvars as usize {
                         let _ = mgr.bdd_var(i);
                     }
                     let opts = LoadOptions {
@@ -357,7 +357,7 @@ fn run(rng: &mut Rng, kind: Kind, src: &[u8], bytes: &[u8], target: usize, label
                             1 => VarMatch::PermIds,
                             2 => VarMatch::AuxIds(ids.clone()),
                             3 => VarMatch::Names(names.iter().map(|n| n.clone().unwrap_or_default()).collect()),
-                            _ => VarMatch::ComposeIds(ids.clone()),
+                            _ => VarMatch::ComposeIds(ids.iter().map(|&i| i as usize).collect()), // negative: too large
                         },
                     };
                     let mut rd = bytes;

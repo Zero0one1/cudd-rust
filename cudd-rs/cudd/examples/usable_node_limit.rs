@@ -7,8 +7,8 @@
 //!   manager's free list of nodes runs out, so it is not exact; and a result
 //!   found in the computed table costs no new node, so it never fails.
 //! * The error handler (`set_handler`) is not called for this error.
-//! * The manager's error code (`read_error_code`) stays set after a failure,
-//!   until `clear_error_code`.
+//! * The manager's error code (`read_error_code`) is that of the last
+//!   operation: each one clears it before it runs.
 //! * DDs of two managers cannot be combined: the named methods (`and`, ...)
 //!   return `Err(CuddError::DifferentManager)`, the operators (`&`, `|`,
 //!   ...) panic, `==` is `false` and `<=` is `false` both ways.
@@ -56,8 +56,7 @@ fn main() -> Result<(), CuddError> {
     let (h, budget) = and_with_budget(&f, &parity, 10)?;
     println!("f & parity: {} nodes, within a budget of {budget} new nodes", h.node_count());
     assert!(budget > 10);
-    assert_eq!(mgr.read_error_code(), CuddErrorType::TooManyNodes); // still set
-    mgr.clear_error_code();
+    assert_eq!(mgr.read_error_code(), CuddErrorType::NoError); // of the call that succeeded
 
     // The result is now in the computed table: the same call needs no new
     // node and succeeds with any limit.

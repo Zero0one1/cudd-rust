@@ -224,8 +224,8 @@ struct Ctx {
 
 impl Ctx {
     fn new(seed: u64, n: usize, cfg: Config, scale: usize) -> Ctx {
-        let mgr = Cudd::with_vars(n as u32, 0);
-        let vars: Vec<Bdd> = (0..n).map(|i| mgr.bdd_var(i as i32).unwrap()).collect();
+        let mgr = Cudd::with_vars(n, 0);
+        let vars: Vec<Bdd> = (0..n).map(|i| mgr.bdd_var(i).unwrap()).collect();
         if let Some(m) = cfg.auto {
             mgr.autodyn_enable(m);
             mgr.set_next_reordering(200);
@@ -254,7 +254,7 @@ impl Ctx {
         if self.rng.chance(self.cfg.mid) {
             self.st.mid_reorders += 1;
             if self.rng.chance(500) {
-                let mut perm: Vec<i32> = (0..self.n as i32).collect();
+                let mut perm: Vec<usize> = (0..self.n).collect();
                 self.rng.shuffle(&mut perm);
                 self.mgr.shuffle_heap(&perm).unwrap();
             } else {
@@ -375,16 +375,16 @@ impl Ctx {
                 for _ in 0..self.rng.range(1, 3) {
                     let pool = self.pool();
                     let g = gen_formula(&mut self.rng, &pool, 4).build(&self.mgr, &self.vars);
-                    let v = self.rng.below(self.n) as i32;
+                    let v = self.rng.below(self.n);
                     f = f.compose(&g, v).unwrap();
-                    if f.node_count() > 3000 * self.scale as i32 {
+                    if f.node_count() > 3000 * self.scale {
                         break;
                     }
                 }
                 f
             }
         };
-        if r.node_count() > 6000 * self.scale as i32 {
+        if r.node_count() > 6000 * self.scale {
             return self.formula().1;
         }
         r
@@ -508,7 +508,7 @@ fn laws_quant(c: &mut Ctx) {
     c.perturb();
     let b = &f.cofactor(&xv).unwrap() | &f.cofactor(&!&xv).unwrap();
     c.eq("quant.exist.shannon", &e, &b);
-    let alt = &f.compose(&c.mgr.bdd_one(), x as i32).unwrap() | &f.compose(&c.mgr.bdd_zero(), x as i32).unwrap();
+    let alt = &f.compose(&c.mgr.bdd_one(), x).unwrap() | &f.compose(&c.mgr.bdd_zero(), x).unwrap();
     c.eq("quant.exist.compose", &e, &alt);
 
     let k = c.rng.range(1, 8);
@@ -553,7 +553,7 @@ fn laws_quant(c: &mut Ctx) {
     let b = f.exist_abstract(&xv).unwrap().univ_abstract(&yv).unwrap();
     c.record("quant.exist_forall.leq", a.leq(&b), || "exists forall <= forall exists".into());
 
-    let d = f.boolean_diff(x as i32).unwrap();
+    let d = f.boolean_diff(x).unwrap();
     c.perturb();
     let b = &f.cofactor(&xv).unwrap() ^ &f.cofactor(&!&xv).unwrap();
     c.eq("quant.boolean_diff", &d, &b);
@@ -567,12 +567,12 @@ fn laws_subst(c: &mut Ctx) {
     let g = c.bdd();
     let x = c.var();
     let xv = c.vars[x].clone();
-    let a = f.compose(&g, x as i32).unwrap();
+    let a = f.compose(&g, x).unwrap();
     c.perturb();
     let b = g.ite(&f.cofactor(&xv).unwrap(), &f.cofactor(&!&xv).unwrap()).unwrap();
     c.eq("subst.compose.shannon", &a, &b);
-    let mut allowed: Vec<u32> = f.support_indices();
-    allowed.retain(|&v| v != x as u32);
+    let mut allowed: Vec<usize> = f.support_indices();
+    allowed.retain(|&v| v != x);
     allowed.extend(g.support_indices());
     let sa = a.support_indices();
     c.record("count.support.compose", sa.iter().all(|v| allowed.contains(v)), || "support of compose not in union".into());
@@ -581,9 +581,9 @@ fn laws_subst(c: &mut Ctx) {
     let sg = g.support_indices();
     c.record("count.support.and", fg.support_indices().iter().all(|v| sf.contains(v) || sg.contains(v)), || "support of and".into());
     let su = f.support().unwrap();
-    let sb = c.mgr.indices_to_cube(&sf.iter().map(|&v| v as i32).collect::<Vec<_>>()).unwrap();
+    let sb = c.mgr.indices_to_cube(&sf).unwrap();
     c.eq("count.support.cube", &su, &sb);
-    c.record("count.support.size", f.support_size().unwrap() as usize == sf.len(), || "support_size".into());
+    c.record("count.support.size", f.support_size().unwrap() == sf.len(), || "support_size".into());
 
     // Independent substitution: vector compose = sequential compose.
     let k = c.rng.range(1, 6);
@@ -599,26 +599,26 @@ fn laws_subst(c: &mut Ctx) {
     c.perturb();
     let mut b = f.clone();
     for &v in &s {
-        b = b.compose(&vector[v], v as i32).unwrap();
+        b = b.compose(&vector[v], v).unwrap();
     }
     c.eq("subst.vector_compose.seq", &a, &b);
 
     // Permute and inverse.
-    let mut perm: Vec<i32> = (0..c.n as i32).collect();
+    let mut perm: Vec<usize> = (0..c.n).collect();
     c.rng.shuffle(&mut perm);
-    let mut inv = vec![0i32; c.n];
+    let mut inv = vec![0; c.n];
     for (i, &p) in perm.iter().enumerate() {
-        inv[p as usize] = i as i32;
+        inv[p] = i;
     }
     let p = f.permute(&perm).unwrap();
     c.perturb();
     let back = p.permute(&inv).unwrap();
     c.eq("subst.permute.inverse", &back, &f);
-    let pv: Vec<Bdd> = perm.iter().map(|&j| c.vars[j as usize].clone()).collect();
+    let pv: Vec<Bdd> = perm.iter().map(|&j| c.vars[j].clone()).collect();
     let pc = f.vector_compose(&pv).unwrap();
     c.eq("subst.permute.vector_compose", &p, &pc);
-    let cnt = f.count_minterm(c.n as i32).unwrap();
-    let pcnt = p.count_minterm(c.n as i32).unwrap();
+    let cnt = f.count_minterm(c.n).unwrap();
+    let pcnt = p.count_minterm(c.n).unwrap();
     c.record("subst.permute.count", cnt == pcnt, || format!("{cnt} vs {pcnt}"));
 
     // SwapVariables twice.
@@ -632,7 +632,7 @@ fn laws_subst(c: &mut Ctx) {
     c.eq("subst.swap.twice", &back, &f);
     let back2 = sw.swap_variables(&ys, &xs).unwrap();
     c.eq("subst.swap.reverse", &back2, &f);
-    let mut sp: Vec<i32> = (0..c.n as i32).collect();
+    let mut sp: Vec<usize> = (0..c.n).collect();
     for i in 0..k {
         sp.swap(vs[i], vs[k + i]);
     }
@@ -711,7 +711,7 @@ fn apa_eq_sum(c: &mut Ctx, law: &'static str, a: &[&Bdd], b: &[&Bdd]) {
     let sum = |c: &mut Ctx, xs: &[&Bdd]| {
         let mut acc = c.mgr.new_apa_number(digits);
         for x in xs {
-            let (v, d) = x.apa_count_minterm(n).unwrap();
+            let (v, d) = x.apa_count_minterm(c.n).unwrap();
             assert_eq!(d, digits);
             let mut t = c.mgr.new_apa_number(digits);
             c.mgr.apa_add(digits, &acc, &v, &mut t);
@@ -734,24 +734,24 @@ fn laws_count(c: &mut Ctx) {
     let fa = &f & &g;
     c.perturb();
     if c.n <= 50 {
-        let a = f.count_minterm(n).unwrap() + nf.count_minterm(n).unwrap();
+        let a = f.count_minterm(c.n).unwrap() + nf.count_minterm(c.n).unwrap();
         c.record("count.minterm.complement", a == (2f64).powi(n), || format!("{a} != 2^{n}"));
-        let l = fo.count_minterm(n).unwrap() + fa.count_minterm(n).unwrap();
-        let r = f.count_minterm(n).unwrap() + g.count_minterm(n).unwrap();
+        let l = fo.count_minterm(c.n).unwrap() + fa.count_minterm(c.n).unwrap();
+        let r = f.count_minterm(c.n).unwrap() + g.count_minterm(c.n).unwrap();
         c.record("count.minterm.incl_excl", l == r, || format!("{l} != {r}"));
     }
     // Exact counts for any n.
     let digits = c.mgr.apa_number_of_digits(n + 1);
     let mut p2 = c.mgr.new_apa_number(digits);
     c.mgr.apa_power_of_two(digits, &mut p2, n);
-    let (cf, _) = f.apa_count_minterm(n).unwrap();
-    let (cn, _) = nf.apa_count_minterm(n).unwrap();
+    let (cf, _) = f.apa_count_minterm(c.n).unwrap();
+    let (cn, _) = nf.apa_count_minterm(c.n).unwrap();
     let mut s = c.mgr.new_apa_number(digits);
     c.mgr.apa_add(digits, &cf, &cn, &mut s);
     c.record("count.apa.complement", s == p2, || "apa f + !f != 2^n".into());
     apa_eq_sum(c, "count.apa.incl_excl", &[&fo, &fa], &[&f, &g]);
     // Double count agrees with the exact one (rounded) and with Epd and long double.
-    let d = f.count_minterm(n).unwrap();
+    let d = f.count_minterm(c.n).unwrap();
     let dec = c.mgr.apa_string_decimal(digits, &cf);
     let apa_f: f64 = dec.parse().unwrap();
     c.record("count.double_vs_apa", d == apa_f || ((d - apa_f).abs() / apa_f.max(1.0)) < 1e-12, || format!("{d} vs {dec}"));
@@ -777,9 +777,9 @@ fn laws_approx(c: &mut Ctx) {
         return;
     }
     let f = c.bdd();
-    let n = c.n as i32;
+    let n = c.n;
     let sz = f.node_count();
-    let th = c.rng.range(1, sz.max(2) as usize) as i32;
+    let th = c.rng.range(1, sz.max(2));
     c.perturb();
     let q = 0.5 + c.rng.below(100) as f64 / 100.0;
     let under = f.under_approx(n, th, c.rng.chance(500), q).unwrap();
@@ -800,7 +800,6 @@ fn laws_approx(c: &mut Ctx) {
         Ok(sp) => sp,
         Err(_) => {
             c.known("approx.short_paths.internal_error", "CD-091", false);
-            c.mgr.clear_error_code();
             f.clone()
         }
     };
@@ -932,15 +931,15 @@ fn dag_diag(mgr: &Cudd, f: &Bdd) -> String {
     format!("{} nodes seen, {} problems: {:?}; perm {:?}", seen.len(), out.len(), &out[..out.len().min(6)], perm)
 }
 
-fn rebuild_size(n: usize, inv_perm: &[i32], f: &F, orig: &Bdd) -> (i32, String) {
-    let m = Cudd::with_vars(n as u32, 0);
-    let vars: Vec<Bdd> = (0..n).map(|i| m.bdd_var(i as i32).unwrap()).collect();
+fn rebuild_size(n: usize, inv_perm: &[usize], f: &F, orig: &Bdd) -> (usize, String) {
+    let m = Cudd::with_vars(n, 0);
+    let vars: Vec<Bdd> = (0..n).map(|i| m.bdd_var(i).unwrap()).collect();
     m.shuffle_heap(inv_perm).unwrap();
     let b = f.build(&m, &vars);
     if b.node_count() == orig.node_count() {
         return (b.node_count(), String::new());
     }
-    let inv2: Vec<i32> = (0..n as i32).map(|l| m.read_inv_perm(l)).collect();
+    let inv2: Vec<usize> = (0..n).map(|l| m.read_inv_perm(l).unwrap()).collect();
     let tr = orig.transfer(&m).unwrap();
     let info = format!(
         "fresh order ok {}, transfer == rebuild {}, transfer size {}; fresh: {}",
@@ -967,16 +966,15 @@ fn laws_reorder(c: &mut Ctx) {
         c.linear_used = true;
     }
     let lin = c.linear;
-    let inv: Vec<i32> = (0..c.n as i32).map(|l| c.mgr.read_inv_perm(l)).collect();
+    let inv: Vec<usize> = (0..c.n).map(|l| c.mgr.read_inv_perm(l).unwrap()).collect();
     let mut sorted = inv.clone();
     sorted.sort();
-    c.record("reorder.perm.valid", sorted == (0..c.n as i32).collect::<Vec<_>>(), || "inv_perm not a permutation".into());
+    c.record("reorder.perm.valid", sorted == (0..c.n).collect::<Vec<_>>(), || "inv_perm not a permutation".into());
     for (fa, fb) in &fs {
         let mut ok = true;
         for _ in 0..16 {
             let pt: Vec<bool> = (0..c.n).map(|_| c.rng.chance(500)).collect();
-            let ins: Vec<i32> = pt.iter().map(|&b| b as i32).collect();
-            if fb.eval(&ins).unwrap().is_one() != fa.eval(&pt) {
+            if fb.eval(&pt).unwrap().is_one() != fa.eval(&pt) {
                 ok = false;
             }
         }
@@ -994,7 +992,7 @@ fn laws_reorder(c: &mut Ctx) {
         if !lin {
             // Rebuilding the previous formula in this manager can trigger an
             // automatic reordering: read the order again for each function.
-            let inv: Vec<i32> = (0..c.n as i32).map(|l| c.mgr.read_inv_perm(l)).collect();
+            let inv: Vec<usize> = (0..c.n).map(|l| c.mgr.read_inv_perm(l).unwrap()).collect();
             let (r, info) = rebuild_size(c.n, &inv, fa, fb);
             let s = fb.node_count();
             let diag = if r != s { format!("{info}; {}", dag_diag(&c.mgr, fb)) } else { String::new() };
@@ -1028,7 +1026,7 @@ fn add_eq(c: &mut Ctx, law: &'static str, a: &Add, b: &Add) {
     }
     let mut detail = format!("sizes {} vs {}, leaves {} vs {}", a.node_count(), b.node_count(), a.count_leaves(), b.count_leaves());
     for _ in 0..2000 {
-        let pt: Vec<i32> = (0..c.n).map(|_| c.rng.chance(500) as i32).collect();
+        let pt: Vec<bool> = (0..c.n).map(|_| c.rng.chance(500)).collect();
         let (va, vb) = (a.eval(&pt).unwrap().value(), b.eval(&pt).unwrap().value());
         if va != vb {
             detail = format!("{detail}; at {pt:?}: {va:?} vs {vb:?}");
@@ -1097,8 +1095,8 @@ fn laws_add(c: &mut Ctx) {
 
     // ExistAbstract on ADDs is a sum over the cofactors.
     let v = c.var();
-    let xa = c.mgr.add_var(v as i32).unwrap();
-    let xn = c.mgr.add_compute_cube(&[xa.clone()], Some(&[0])).unwrap();
+    let xa = c.mgr.add_var(v).unwrap();
+    let xn = c.mgr.add_compute_cube(&[xa.clone()], Some(&[false])).unwrap();
     let a = x.exist_abstract(&xa).unwrap();
     c.perturb();
     let b = x.cofactor(&xa).unwrap().plus(&x.cofactor(&xn).unwrap()).unwrap();
@@ -1109,7 +1107,7 @@ fn laws_add(c: &mut Ctx) {
     // Two variables: the cube abstracts sequentially.
     let w = c.var();
     if w != v {
-        let wa = c.mgr.add_var(w as i32).unwrap();
+        let wa = c.mgr.add_var(w).unwrap();
         let cube = xa.times(&wa).unwrap();
         let a = x.exist_abstract(&cube).unwrap();
         let b = x.exist_abstract(&xa).unwrap().exist_abstract(&wa).unwrap();
@@ -1117,8 +1115,8 @@ fn laws_add(c: &mut Ctx) {
     }
     // ADD compose agrees with BDD compose on 0/1 ADDs.
     let gv = c.var();
-    let a = af.compose(&ag, gv as i32).unwrap();
-    let b = f.compose(&g, gv as i32).unwrap().to_add().unwrap();
+    let a = af.compose(&ag, gv).unwrap();
+    let b = f.compose(&g, gv).unwrap().to_add().unwrap();
     c.eq("add.compose.bdd", &a, &b);
 }
 
@@ -1131,10 +1129,10 @@ struct ZCtx {
 }
 
 fn zdd_set(z: &ZCtx, rng: &mut Rng) -> Zdd {
-    let mut s = z.mgr.zdd_one(z.n as i32).unwrap();
+    let mut s = z.mgr.zdd_one(z.n).unwrap();
     let k = rng.range(0, 8);
     for v in rng.distinct(z.n, k) {
-        s = s.change(v as i32).unwrap();
+        s = s.change(v).unwrap();
     }
     s
 }
@@ -1151,7 +1149,7 @@ fn zdd_family(c: &mut Ctx, z: &ZCtx) -> Zdd {
             f.port_to_zdd().unwrap()
         }
         1 => {
-            let u = z.mgr.zdd_one(c.rng.range(z.n.saturating_sub(10), z.n) as i32).unwrap();
+            let u = z.mgr.zdd_one(c.rng.range(z.n.saturating_sub(10), z.n)).unwrap();
             let mut s = u;
             for _ in 0..c.rng.below(4) {
                 s = s.diff(&zdd_set(z, &mut c.rng)).unwrap();
@@ -1214,7 +1212,7 @@ fn laws_zdd(c: &mut Ctx, z: &ZCtx) {
         c.record("zdd.count.incl_excl", l == rr, || format!("{l} != {rr}"));
     }
 
-    let v = c.rng.below(z.n) as i32;
+    let v = c.rng.below(z.n);
     c.eq("zdd.change.twice", &p.change(v).unwrap().change(v).unwrap(), &p);
     let s0 = p.subset0(v).unwrap();
     let s1 = p.subset1(v).unwrap();
@@ -1225,7 +1223,7 @@ fn laws_zdd(c: &mut Ctx, z: &ZCtx) {
     let c0 = cnt(&s0) + cnt(&s1);
     let cp = cnt(&p);
     c.record("zdd.subset.count", c0 == cp, || format!("{c0} != {cp}"));
-    let vset = z.mgr.zdd_one(z.n as i32).unwrap().change(v).unwrap();
+    let vset = z.mgr.zdd_one(z.n).unwrap().change(v).unwrap();
     c.eq("zdd.subset1.product", &s1c, &p.intersect(&s1.unate_product(&vset).unwrap()).unwrap());
 
     // Ports.
@@ -1244,7 +1242,7 @@ fn laws_zdd(c: &mut Ctx, z: &ZCtx) {
     c.eq("zdd.port.intersect_is_and", &p.intersect(&q).unwrap().port_to_bdd().unwrap(), &(&pb & &qb));
     c.eq("zdd.port.diff_is_and_not", &p.diff(&q).unwrap().port_to_bdd().unwrap(), &(&pb & &!&qb));
     if z.n <= 50 {
-        let a = pb.count_minterm(z.n as i32).unwrap();
+        let a = pb.count_minterm(z.n).unwrap();
         c.record("zdd.port.count", a == cnt(&p), || format!("{a} != {}", cnt(&p)));
     }
 }
@@ -1310,8 +1308,8 @@ fn run_seed(seed: u64, scale: usize, t: &mut Totals) {
         let mut c = Ctx::new(seed, n, cfg, scale);
         // A second manager for ISOP (2n ZDD variables) shares the BDD context.
         c.mgr.zdd_vars_from_bdd_vars(2).unwrap();
-        let zm = Cudd::with_vars(n as u32, n as u32);
-        let z = ZCtx { vars: (0..n).map(|i| zm.bdd_var(i as i32).unwrap()).collect(), mgr: zm, n };
+        let zm = Cudd::with_vars(n, n);
+        let z = ZCtx { vars: (0..n).map(|i| zm.bdd_var(i).unwrap()).collect(), mgr: zm, n };
         // CD-004: Cudd_CountMinterm leaves tiny constants (made with epsilon 0) in the
         // constant table, which later lookups of 0.0 match within epsilon, so
         // ADD canonicity breaks after any CountMinterm in the same manager (C

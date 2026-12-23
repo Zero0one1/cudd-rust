@@ -2,11 +2,11 @@
 
 use std::io::Write;
 
-use super::{Abdd, Bdd, Cudd, DdHandle, Result};
+use super::{c_bools, c_int, size, Abdd, Bdd, Cudd, DdHandle, Result};
 use crate::cudd::add_apply::{DdAop, DdMaop};
 use crate::cudd::apa::DdApaNumber;
 use crate::cudd::cudd_h::{CuddValueType, CUDD_OUT_OF_MEM};
-use crate::cudd::cudd_int::{DdManager, DdNode, DD_NON_CONSTANT};
+use crate::cudd::cudd_int::{DdManager, DdNode, CUDD_CONST_INDEX, DD_NON_CONSTANT};
 use crate::cudd::util_g1::LongDouble;
 
 /// Port of class `ADD`: an algebraic decision diagram that owns one reference to
@@ -42,8 +42,8 @@ impl Abdd for Add {
     fn wrap_node(mgr: &Cudd, node: DdNode) -> Add {
         Add::wrap(mgr, node)
     }
-    fn compute_cube_raw(dd: &mut DdManager, vars: &[DdNode], phase: Option<&[i32]>) -> Option<DdNode> {
-        dd.add_compute_cube(vars, phase, vars.len() as i32)
+    fn compute_cube_raw(dd: &mut DdManager, vars: &[DdNode], n: i32) -> Option<DdNode> {
+        dd.add_compute_cube(vars, None, n)
     }
 }
 
@@ -53,18 +53,18 @@ fn nodes(v: &[Add]) -> Vec<DdNode> {
 
 impl Add {
     fn op1(&self, f: impl FnOnce(&mut DdManager, DdNode) -> Option<DdNode>) -> Result<Add> {
-        let r = self.mgr.with(|dd| f(dd, self.node));
+        let r = self.mgr.op(|dd| f(dd, self.node));
         self.mk(r)
     }
 
     fn op2(&self, g: &Add, f: impl FnOnce(&mut DdManager, DdNode, DdNode) -> Option<DdNode>) -> Result<Add> {
         self.mgr.check_same(&g.mgr)?;
-        let r = self.mgr.with(|dd| f(dd, self.node, g.node));
+        let r = self.mgr.op(|dd| f(dd, self.node, g.node));
         self.mk(r)
     }
 
     fn to_bdd(&self, f: impl FnOnce(&mut DdManager, DdNode) -> Option<DdNode>) -> Result<Bdd> {
-        let r = self.mgr.with(|dd| f(dd, self.node));
+        let r = self.mgr.op(|dd| f(dd, self.node));
         let n = self.mgr.check(r)?;
         Ok(Bdd::wrap(&self.mgr, n))
     }
@@ -128,8 +128,8 @@ impl Add {
     /// let mgr = Cudd::new();
     /// let x = mgr.add_var(0)?; // 0/1-valued
     /// let f = x.plus(&mgr.constant(2.0)?)?; // the operator form is &x + &two
-    /// assert_eq!(f.eval(&[0])?.value(), Some(2.0));
-    /// assert_eq!(f.eval(&[1])?.value(), Some(3.0));
+    /// assert_eq!(f.eval(&[false])?.value(), Some(2.0));
+    /// assert_eq!(f.eval(&[true])?.value(), Some(3.0));
     /// # Ok::<(), cudd::obj::CuddError>(())
     /// ```
     #[doc(alias = "ADD::Plus")]
@@ -299,7 +299,8 @@ impl Add {
     /// The 0-1 ADD that is 1 where bit `bit` of the integer part of the leaf
     /// value is 1. C: `Cudd_addIthBit` (C++ `ADD::IthBit`).
     #[doc(alias = "ADD::IthBit")]
-    pub fn ith_bit(&self, bit: i32) -> Result<Add> {
+    pub fn ith_bit(&self, bit: usize) -> Result<Add> {
+        let bit = self.mgr.int(bit)?;
         self.op1(|dd, f| dd.add_ith_bit(f, bit))
     }
 
@@ -318,7 +319,7 @@ impl Add {
         self.mgr.check_same(&h.mgr)?;
         let ok = self.mgr.with(|dd| super::is_01_add(dd, self.node));
         self.mgr.require(ok)?;
-        let r = self.mgr.with(|dd| dd.add_ite(self.node, g.node, h.node));
+        let r = self.mgr.op(|dd| dd.add_ite(self.node, g.node, h.node));
         self.mk(r)
     }
 
@@ -374,7 +375,8 @@ impl Add {
         self.op1(|dd, f| dd.add_negate(f))
     }
 
-    /// Port of `ADD::RoundOff`: rounds the leaves to `n` decimal places.
+    /// Port of `ADD::RoundOff`: rounds the leaves to `n` decimal places
+    /// (negative: to tens, hundreds, ...).
     #[doc(alias = "ADD::RoundOff")]
     pub fn round_off(&self, n: i32) -> Result<Add> {
         self.op1(|dd, f| dd.add_round_off(f, n))
@@ -401,7 +403,8 @@ impl Add {
     /// The BDD that is 1 where bit `bit` of the integer part of the leaf
     /// value is 1. C: `Cudd_addBddIthBit` (C++ `ADD::BddIthBit`).
     #[doc(alias = "ADD::BddIthBit")]
-    pub fn bdd_ith_bit(&self, bit: i32) -> Result<Bdd> {
+    pub fn bdd_ith_bit(&self, bit: usize) -> Result<Bdd> {
+        let bit = self.mgr.int(bit)?;
         self.to_bdd(|dd, f| dd.add_bdd_ith_bit(f, bit))
     }
 
@@ -423,21 +426,20 @@ impl Add {
     ///
     /// `Err(CuddError::InvalidArg)` if `v` is not a variable index.
     #[doc(alias = "ADD::Compose")]
-    pub fn compose(&self, g: &Add, v: i32) -> Result<Add> {
+    pub fn compose(&self, g: &Add, v: usize) -> Result<Add> {
         self.mgr.check_same(&g.mgr)?;
-        let size = self.mgr.with(|dd| dd.read_size());
-        self.mgr.require(v >= 0 && v < size)?;
+        let v = self.mgr.var_index(v)?;
         self.op2(g, |dd, f, g| dd.add_compose(f, g, v))
     }
 
-    /// Port of `ADD::Permute`.
+    /// Port of `ADD::Permute`: renames variable `i` to `permut[i]`.
     ///
     /// `permut` needs an entry for each variable, each a variable index;
     /// otherwise `Err(InvalidArg)` (C reads out of bounds).
     #[doc(alias = "ADD::Permute")]
-    pub fn permute(&self, permut: &[i32]) -> Result<Add> {
-        self.mgr.check_substitution(permut)?;
-        self.op1(|dd, f| dd.add_permute(f, permut))
+    pub fn permute(&self, permut: &[usize]) -> Result<Add> {
+        let permut = self.mgr.substitution(permut)?;
+        self.op1(|dd, f| dd.add_permute(f, &permut))
     }
 
     /// Port of `ADD::SwapVariables`.
@@ -450,8 +452,8 @@ impl Add {
         self.check_index_vec(x)?;
         self.check_index_vec(y)?;
         self.mgr.require(y.len() >= x.len())?;
-        let (xs, ys) = (nodes(x), nodes(y));
-        self.op1(|dd, f| dd.add_swap_variables(f, &xs, &ys, xs.len() as i32))
+        let (xs, ys, n) = (nodes(x), nodes(y), self.mgr.int(x.len())?);
+        self.op1(|dd, f| dd.add_swap_variables(f, &xs, &ys, n))
     }
 
     /// Port of `ADD::VectorCompose` (one entry of `vector` per variable).
@@ -460,12 +462,10 @@ impl Add {
     #[doc(alias = "ADD::VectorCompose")]
     pub fn vector_compose(&self, vector: &[Add]) -> Result<Add> {
         self.check_vec(vector)?;
-        self.mgr.require(vector.len() >= self.mgr.read_size().max(0) as usize)?;
-        let vs = nodes(vector);
-        self.op1(|dd, f| {
-            let n = dd.read_size() as usize;
-            dd.add_vector_compose(f, &vs[..n])
-        })
+        let n = self.mgr.read_size();
+        self.mgr.require(vector.len() >= n)?;
+        let vs = nodes(&vector[..n]);
+        self.op1(|dd, f| dd.add_vector_compose(f, &vs))
     }
 
     /// Port of `ADD::NonSimCompose` (one entry of `vector` per variable).
@@ -474,12 +474,10 @@ impl Add {
     #[doc(alias = "ADD::NonSimCompose")]
     pub fn non_sim_compose(&self, vector: &[Add]) -> Result<Add> {
         self.check_vec(vector)?;
-        self.mgr.require(vector.len() >= self.mgr.read_size().max(0) as usize)?;
-        let vs = nodes(vector);
-        self.op1(|dd, f| {
-            let n = dd.read_size() as usize;
-            dd.add_non_sim_compose(f, &vs[..n])
-        })
+        let n = self.mgr.read_size();
+        self.mgr.require(vector.len() >= n)?;
+        let vs = nodes(&vector[..n]);
+        self.op1(|dd, f| dd.add_non_sim_compose(f, &vs))
     }
 
     /// Port of `ADD::Constrain` (`Cudd_addConstrain`).
@@ -498,13 +496,14 @@ impl Add {
     ///
     /// `self` is a matrix `A(x, z)` (rows on variables `x`, columns on `z`) and
     /// `b` is `B(z, y)`; the result is `C(x, y) = Σ_z A(x, z) · B(z, y)`.
-    /// `cargo run --example add_matrix` shows how to build the matrices.
+    /// [`Cudd::add_from_matrix`] builds the matrices, and `cargo run --example
+    /// add_matrix` shows a product.
     #[doc(alias = "ADD::MatrixMultiply")]
     pub fn matrix_multiply(&self, b: &Add, z: &[Add]) -> Result<Add> {
         self.check_vec(z)?;
-        let zs = nodes(z);
+        let (zs, n) = (nodes(z), self.mgr.int(z.len())?);
         self.check_index_vec(z)?;
-        self.op2(b, |dd, a, b| dd.add_matrix_multiply(a, b, &zs, zs.len() as i32))
+        self.op2(b, |dd, a, b| dd.add_matrix_multiply(a, b, &zs, n))
     }
 
     /// Matrix product `self × b` by the CMU algorithm (Clarke et al.): `self`
@@ -514,9 +513,9 @@ impl Add {
     #[doc(alias = "ADD::TimesPlus")]
     pub fn times_plus(&self, b: &Add, z: &[Add]) -> Result<Add> {
         self.check_vec(z)?;
-        let zs = nodes(z);
+        let (zs, n) = (nodes(z), self.mgr.int(z.len())?);
         self.check_index_vec(z)?;
-        self.op2(b, |dd, a, b| dd.add_times_plus(a, b, &zs, zs.len() as i32))
+        self.op2(b, |dd, a, b| dd.add_times_plus(a, b, &zs, n))
     }
 
     /// Min-plus (shortest path) product: the triangulation step of
@@ -527,9 +526,9 @@ impl Add {
     #[doc(alias = "ADD::Triangle")]
     pub fn triangle(&self, g: &Add, z: &[Add]) -> Result<Add> {
         self.check_vec(z)?;
-        let zs = nodes(z);
+        let (zs, n) = (nodes(z), self.mgr.int(z.len())?);
         self.check_index_vec(z)?;
-        self.op2(g, |dd, f, g| dd.add_triangle(f, g, &zs, zs.len() as i32))
+        self.op2(g, |dd, f, g| dd.add_triangle(f, g, &zs, n))
     }
 
     /// Port of `ADD::Eval`: the leaf reached by the assignment `inputs`
@@ -540,9 +539,10 @@ impl Add {
     /// `Err(CuddError::InvalidArg)` if `inputs` has fewer than `read_size()`
     /// entries.
     #[doc(alias = "ADD::Eval")]
-    pub fn eval(&self, inputs: &[i32]) -> Result<Add> {
-        self.mgr.require(inputs.len() >= self.mgr.read_size().max(0) as usize)?;
-        let r = self.mgr.with(|dd| dd.eval(self.node, inputs));
+    pub fn eval(&self, inputs: &[bool]) -> Result<Add> {
+        self.mgr.require(inputs.len() >= self.mgr.read_size())?;
+        let inputs = c_bools(inputs);
+        let r = self.mgr.with(|dd| dd.eval(self.node, &inputs));
         Ok(Add::wrap(&self.mgr, r))
     }
 
@@ -556,9 +556,11 @@ impl Add {
     }
 
     /// Port of `ADD::EqualSupNorm`: whether `|self - g| < tolerance` everywhere.
+    /// With `pr`, the first pair of leaves that differ is printed on the
+    /// manager's stdout.
     #[doc(alias = "ADD::EqualSupNorm")]
-    pub fn equal_sup_norm(&self, g: &Add, tolerance: CuddValueType, pr: i32) -> bool {
+    pub fn equal_sup_norm(&self, g: &Add, tolerance: CuddValueType, pr: bool) -> bool {
         self.mgr.assert_same(&g.mgr);
-        self.mgr.with(|dd| dd.equal_sup_norm(self.node, g.node, tolerance, pr)) != 0
+        self.mgr.with(|dd| dd.equal_sup_norm(self.node, g.node, tolerance, pr as i32)) != 0
     }
 }

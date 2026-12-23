@@ -4,7 +4,7 @@
 //! Each seed builds two managers and runs random steps on them. Arguments
 //! include DDs of the other manager, out-of-range indices and levels,
 //! permutations of the wrong length or with duplicates, short vectors,
-//! negative and extreme counts, termination callbacks that panic or call the
+//! extreme counts and sizes (also ones that do not fit C's `int`), termination callbacks that panic or call the
 //! manager, and calls during a `Cudd::manager()` borrow.
 //!
 //! The contract checked (see `cudd/src/obj/DESIGN_OBJ.md`, "Errors"):
@@ -89,7 +89,9 @@ fn documented(msg: &str) -> bool {
     msg == DIFFERENT || msg.contains(BUSY) || msg.starts_with(INVALID) || msg == CALLBACK
 }
 
-const NV: i32 = 6;
+const NV: usize = 6;
+/// The largest C `int`; a larger index, count or size is InvalidArg.
+const INT_MAX: usize = i32::MAX as usize;
 
 struct Side {
     mgr: Cudd,
@@ -124,7 +126,7 @@ struct Ctx {
 }
 
 impl Ctx {
-    fn size(&self) -> i32 {
+    fn size(&self) -> usize {
         self.a.mgr.read_size()
     }
     fn own_bdd(&self, rng: &mut Rng) -> Bdd {
@@ -167,9 +169,9 @@ impl Ctx {
             .map(|_| {
                 if rng.below(100) < 4 {
                     *foreign = true;
-                    self.b.bdds[rng.below(NV as usize)].clone()
+                    self.b.bdds[rng.below(NV)].clone()
                 } else {
-                    self.a.mgr.bdd_var(rng.below(self.size() as usize) as i32).unwrap()
+                    self.a.mgr.bdd_var(rng.below(self.size())).unwrap()
                 }
             })
             .collect()
@@ -180,31 +182,31 @@ impl Ctx {
             .map(|_| {
                 if rng.below(100) < 4 {
                     *foreign = true;
-                    self.b.adds[rng.below(NV as usize)].clone()
+                    self.b.adds[rng.below(NV)].clone()
                 } else if rng.below(100) < 5 {
                     *any = true;
                     self.a.adds[rng.below(self.a.adds.len())].clone()
                 } else {
-                    self.a.mgr.add_var(rng.below(self.size() as usize) as i32).unwrap()
+                    self.a.mgr.add_var(rng.below(self.size())).unwrap()
                 }
             })
             .collect()
     }
     /// An index: valid, or out of range or extreme.
-    fn index(&self, rng: &mut Rng) -> i32 {
+    fn index(&self, rng: &mut Rng) -> usize {
         let n = self.size();
         if rng.below(100) < 60 {
-            return rng.below(n as usize) as i32;
+            return rng.below(n);
         }
-        [-1, -7, i32::MIN, n, n + 1, i32::MAX, i32::MAX - 1, n + 3][rng.below(8)]
+        [usize::MAX, 1 << 32, INT_MAX + 1, n, n + 1, INT_MAX, INT_MAX - 1, n + 3][rng.below(8)]
     }
-    fn count(&self, rng: &mut Rng) -> i32 {
-        [0, 1, 2, NV, -1, i32::MIN, i32::MAX, 1000][rng.below(8)]
+    fn count(&self, rng: &mut Rng) -> usize {
+        [0, 1, 2, NV, usize::MAX, INT_MAX + 1, INT_MAX, 1000][rng.below(8)]
     }
     /// A permutation of `0..n`, possibly broken. Returns it and whether it
     /// is valid (extra trailing entries are allowed).
-    fn perm(&self, rng: &mut Rng, n: i32) -> (Vec<i32>, bool) {
-        let mut p: Vec<i32> = (0..n).collect();
+    fn perm(&self, rng: &mut Rng, n: usize) -> (Vec<usize>, bool) {
+        let mut p: Vec<usize> = (0..n).collect();
         for i in (1..p.len()).rev() {
             p.swap(i, rng.below(i + 1));
         }
@@ -222,13 +224,13 @@ impl Ctx {
             2 if p.len() >= 2 => p[0] = p[1],
             3 if !p.is_empty() => {
                 let k = rng.below(p.len());
-                p[k] = [-1, n, i32::MAX, i32::MIN][rng.below(4)];
+                p[k] = [usize::MAX, n, INT_MAX, 1 << 32][rng.below(4)];
             }
             _ => p.clear(),
         }
-        let ok = p.len() >= n as usize && {
-            let mut seen = vec![false; n as usize];
-            p[..n as usize].iter().all(|&v| 0 <= v && v < n && !std::mem::replace(&mut seen[v as usize], true))
+        let ok = p.len() >= n && {
+            let mut seen = vec![false; n];
+            p[..n].iter().all(|&v| v < n && !std::mem::replace(&mut seen[v], true))
         };
         (p, ok)
     }
@@ -240,7 +242,7 @@ impl Ctx {
             if self.a.bdds.len() < 24 {
                 self.a.bdds.push(f);
             } else {
-                let k = (f.node_count() as usize) % self.a.bdds.len();
+                let k = f.node_count() % self.a.bdds.len();
                 self.a.bdds[k] = f;
             }
         }
@@ -340,10 +342,10 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
             let r = match which {
                 5 => {
                     // C decrements the depth before recurring.
-                    let d = [0, 1, -1, i32::MAX, i32::MIN][rng.below(5)];
-                    let r = f.clipping_and(&g, d, rng.below(2) as i32);
+                    let d = [0, 1, usize::MAX, INT_MAX, INT_MAX + 1][rng.below(5)];
+                    let r = f.clipping_and(&g, d, rng.below(2) == 1);
                     if !fo {
-                        c.expect(&r, false, d == i32::MIN);
+                        c.expect(&r, false, d > INT_MAX);
                     }
                     r
                 }
@@ -362,7 +364,7 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
                     // C checks v (NULL, no error code: C++ "Unexpected error.").
                     let v = c.index(rng);
                     let r = f.compose(&g, v);
-                    if !fo && (v < 0 || v >= c.size()) && r.is_ok() {
+                    if !fo && v >= c.size() && r.is_ok() {
                         c.wrong = Some(format!("compose with v = {v} returned Ok"));
                     }
                     r
@@ -384,8 +386,8 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
                 }
                 (p, ok)
             };
-            let n = c.size() as usize;
-            let subst = p.len() >= n && p[..n].iter().all(|&v| 0 <= v && (v as usize) < n);
+            let n = c.size();
+            let subst = p.len() >= n && p[..n].iter().all(|&v| v < n);
             let _ = ok;
             if rng.below(2) == 0 {
                 let f = c.own_bdd(rng);
@@ -401,8 +403,8 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
         }
         5 => {
             c.op = "swap_variables/vector_compose";
-            let lx = rng.below(NV as usize + 2);
-            let ly = rng.below(NV as usize + 2);
+            let lx = rng.below(NV + 2);
+            let ly = rng.below(NV + 2);
             let swap = rng.below(2) == 0;
             let x = c.bdd_vec(rng, lx, &mut fo);
             let y = if swap { c.bdd_vec(rng, ly, &mut fo) } else { vec![] };
@@ -413,7 +415,7 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
                 c.keep_bdd(r);
             } else {
                 let r = f.vector_compose(&x);
-                c.expect(&r, fo, lx < c.size() as usize);
+                c.expect(&r, fo, lx < c.size());
                 c.keep_bdd(r);
             }
         }
@@ -427,28 +429,34 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
         7 => {
             c.op = "bdd_var/add_var/zdd_var/new_var_at_level";
             let i = c.index(rng);
-            if i > 1000 && i < i32::MAX - 1 {
+            if i > 1000 && i < INT_MAX - 1 {
                 return; // creates i variables
             }
             match rng.below(4) {
                 0 => {
                     let r = c.a.mgr.bdd_var(i);
-                    if i < 0 && r.is_ok() {
-                        c.wrong = Some(format!("bdd_var({i}) returned Ok"));
+                    if i > INT_MAX {
+                        c.expect(&r, false, true);
                     }
                     c.keep_bdd(r);
                 }
                 1 => {
                     let r = c.a.mgr.add_var(i);
+                    if i > INT_MAX {
+                        c.expect(&r, false, true);
+                    }
                     c.keep_add(r);
                 }
                 2 => {
                     let r = c.a.mgr.zdd_var(i);
+                    if i > INT_MAX {
+                        c.expect(&r, false, true);
+                    }
                     c.keep_zdd(r);
                 }
                 _ => {
                     let r = c.a.mgr.bdd_new_var_at_level(i);
-                    if i < 0 {
+                    if i > INT_MAX {
                         c.expect(&r, false, true);
                     }
                     c.keep_bdd(r);
@@ -459,7 +467,7 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
             c.op = "decreasing/increasing/estimate_cofactor/boolean_diff";
             let f = c.own_bdd(rng);
             let i = c.index(rng);
-            let bad = i < 0 || i >= c.size();
+            let bad = i >= c.size();
             match rng.below(4) {
                 0 => {
                     let r = f.decreasing(i);
@@ -472,12 +480,12 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
                     c.keep_bdd(r);
                 }
                 2 => {
-                    let r = f.estimate_cofactor(i, rng.below(2) as i32);
+                    let r = f.estimate_cofactor(i, rng.below(2) == 1);
                     c.expect(&r, false, bad);
                 }
                 _ => {
                     let r = f.boolean_diff(i);
-                    if i < 0 {
+                    if i > INT_MAX {
                         c.expect(&r, false, true);
                     }
                     c.keep_bdd(r);
@@ -491,24 +499,24 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
             let which = rng.below(5);
             c.detail = format!("which={which} n={n}");
             match which {
-                0 => c.expect(&f.count_minterm(n), false, n == i32::MIN),
-                1 => c.expect(&f.density(n), false, n == i32::MIN),
-                2 => c.expect(&f.ldbl_count_minterm(n), false, n == i32::MIN),
+                0 => c.expect(&f.count_minterm(n), false, n > INT_MAX),
+                1 => c.expect(&f.density(n), false, n > INT_MAX),
+                2 => c.expect(&f.ldbl_count_minterm(n), false, n > INT_MAX),
                 3 => {
                     let r = f.apa_count_minterm(n);
-                    if (n < 0 || n == i32::MAX) && r.is_some() {
+                    if n >= INT_MAX && r.is_some() {
                         c.wrong = Some(format!("apa_count_minterm({n}) returned Some"));
                     }
                 }
-                _ => c.expect(&f.apa_print_minterm_to(n, &mut std::io::sink()), false, !(0..i32::MAX).contains(&n)),
+                _ => c.expect(&f.apa_print_minterm_to(n, &mut std::io::sink()), false, n >= INT_MAX),
             }
         }
         10 => {
             c.op = "compute_cube";
-            let l = rng.below(NV as usize + 2);
+            let l = rng.below(NV + 2);
             let vars = c.bdd_vec(rng, l, &mut fo);
             let pl = rng.below(l + 2);
-            let phase: Vec<i32> = (0..pl).map(|_| rng.below(2) as i32).collect();
+            let phase: Vec<bool> = (0..pl).map(|_| rng.below(2) == 1).collect();
             let with_phase = rng.below(2) == 0;
             let r = c.a.mgr.bdd_compute_cube(&vars, if with_phase { Some(&phase) } else { None });
             c.expect(&r, fo, with_phase && pl < l);
@@ -570,14 +578,14 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
         }
         13 => {
             c.op = "add_residue";
-            let n = [0, 1, 3, -1][rng.below(4)];
+            let n = [0, 1, 3, usize::MAX][rng.below(4)];
             let m = [0, 1, 2, 5, -1, i32::MIN][rng.below(6)];
-            let top = [0, 2, -1, i32::MAX][rng.below(4)];
+            let top = [0, 2, usize::MAX, INT_MAX][rng.below(4)];
             let opt = rng.below(4) as i32;
             c.detail = format!("n={n} m={m} opt={opt} top={top} size={}", c.size());
             let r = c.a.mgr.add_residue(n, m, opt, top);
             if !(n < 1 && m < 2) {
-                let bad = n < 0 || m < 1 || top < 0 || top as i64 + n as i64 >= i32::MAX as i64 - 1;
+                let bad = m < 1 || top.saturating_add(n) >= INT_MAX - 1;
                 c.expect(&r, false, bad);
             }
             c.keep_add(r);
@@ -587,7 +595,7 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
             let p = c.own_zdd(rng);
             let q = if rng.below(8) == 0 { c.a.mgr.zdd_zero() } else { c.zdd(rng, &mut fo) };
             let v = c.index(rng);
-            let bad = !(0..i32::MAX - 64).contains(&v);
+            let bad = v >= INT_MAX - 64;
             let which = rng.below(6);
             c.detail = format!("which={which} v={v} zdd_size={}", c.a.mgr.read_zdd_size());
             match which {
@@ -644,7 +652,7 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
         15 => {
             c.op = "split_set";
             let f = c.own_bdd(rng);
-            let l = rng.below(NV as usize + 1);
+            let l = rng.below(NV + 1);
             let x = if rng.below(2) == 0 { (0..c.size()).map(|i| c.a.mgr.bdd_var(i).unwrap()).collect() } else { c.bdd_vec(rng, l, &mut fo) };
             let m = [0.0, 1.0, 2.0, 3.0, 7.0, -1.0, 2.5, f64::NAN, 1e300][rng.below(9)];
             let r = f.split_set(&x, m);
@@ -662,8 +670,9 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
             // longer single nodes: Cudd_CheckZeroRef counts them (C too,
             // probe c/lin.c).
             c.leaky |= matches!(m, CuddReorderingType::Linear | CuddReorderingType::LinearConverge);
-            let r = c.a.mgr.reduce_heap(m, [0, 1, -1, i32::MAX][rng.below(4)]);
-            c.expect(&r, false, false);
+            let minsize = [0, 1, usize::MAX, INT_MAX][rng.below(4)];
+            let r = c.a.mgr.reduce_heap(m, minsize);
+            c.expect(&r, false, minsize > INT_MAX);
         }
         17 => {
             c.op = "transfer";
@@ -732,14 +741,14 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
         21 => {
             c.op = "eval/min_hamming_dist/correlation_weights/is_var_essential/var_are_symmetric";
             let f = c.own_bdd(rng);
-            let n = c.size() as usize;
+            let n = c.size();
             let l = rng.below(n + 2);
             match rng.below(5) {
                 0 => {
-                    let _ = f.eval(&vec![1; l]);
+                    let _ = f.eval(&vec![true; l]);
                 }
                 1 => {
-                    let _ = f.min_hamming_dist(&vec![0; l], 3);
+                    let _ = f.min_hamming_dist(&vec![false; l], 3);
                 }
                 2 => {
                     let g = c.bdd(rng, &mut fo);
@@ -747,10 +756,10 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
                 }
                 3 => {
                     let i = c.index(rng);
-                    if i > 1000 && i < i32::MAX - 1 {
+                    if i > 1000 && i < INT_MAX - 1 {
                         return;
                     }
-                    let _ = f.is_var_essential(i, rng.below(2) as i32);
+                    let _ = f.is_var_essential(i, rng.below(2) == 1);
                 }
                 _ => {
                     let _ = f.var_are_symmetric(c.index(rng), c.index(rng));
@@ -762,8 +771,8 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
             let f = c.own_bdd(rng);
             let n = c.count(rng);
             let which = rng.below(4);
-            let support = c.a.mgr.support_indices(std::slice::from_ref(&f)).len() as i32;
-            let bad = !(0..i32::MAX).contains(&n) || (n != 0 && n < support);
+            let support = c.a.mgr.support_indices(std::slice::from_ref(&f)).len();
+            let bad = n >= INT_MAX || (n != 0 && n < support);
             c.detail = format!("which={which} n={n} support={support} size={} f={}", c.size(), f.factored_form_string(None).unwrap_or_default());
             let r = match which {
                 0 => f.subset_short_paths(n, 10, rng.below(2) == 0),
@@ -783,7 +792,7 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
                 return;
             }
             let y = ys.iter().fold(c.a.mgr.bdd_one(), |acc, v| &acc & v);
-            let support = c.a.mgr.support_indices(std::slice::from_ref(&y)).len() as i32;
+            let support = c.a.mgr.support_indices(std::slice::from_ref(&y)).len();
             let n = if rng.below(2) == 0 { support } else { c.count(rng) };
             c.detail = format!("f={} y={} n={n} support={support}", f.factored_form_string(None).unwrap_or_default(), y.factored_form_string(None).unwrap_or_default());
             let r = f.solve_eqn(&y, n);
@@ -807,7 +816,7 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
                 let r = c.a.mgr.zdd_shuffle_heap(&p);
                 c.expect(&r, false, !ok);
             } else {
-                let _ = c.a.mgr.zdd_vars_from_bdd_vars([1, 2, 0, -1][rng.below(4)]);
+                let _ = c.a.mgr.zdd_vars_from_bdd_vars([1, 2, 0, usize::MAX][rng.below(4)]);
             }
         }
         25 => {
@@ -834,8 +843,8 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
         26 => {
             c.op = "add swap/vector_compose";
             let mut any = false;
-            let lx = rng.below(NV as usize + 2);
-            let ly = rng.below(NV as usize + 2);
+            let lx = rng.below(NV + 2);
+            let ly = rng.below(NV + 2);
             let swap = rng.below(2) == 0;
             let x = c.add_vec(rng, lx, &mut fo, &mut any);
             let y = if swap { c.add_vec(rng, ly, &mut fo, &mut any) } else { vec![] };
@@ -848,7 +857,7 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
                 c.keep_add(r);
             } else {
                 let r = f.vector_compose(&x);
-                if fo || lx < c.size() as usize {
+                if fo || lx < c.size() {
                     c.expect(&r, fo, true);
                 }
                 c.keep_add(r);
@@ -857,7 +866,7 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
         27 => {
             c.op = "shortest_path/print";
             let f = c.own_bdd(rng);
-            let n = c.size() as usize;
+            let n = c.size();
             let l = rng.below(n + 2);
             let w = vec![1; l];
             match rng.below(3) {
@@ -870,18 +879,18 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
                     let _ = r;
                 }
                 _ => {
-                    let r = f.summary(c.count(rng), 0);
+                    let r = f.summary(c.count(rng), false);
                     let _ = r;
                 }
             }
         }
         28 => {
             c.op = "drop";
-            if c.a.bdds.len() > NV as usize {
+            if c.a.bdds.len() > NV {
                 let k = rng.below(c.a.bdds.len());
                 c.a.bdds.swap_remove(k);
             }
-            if c.a.adds.len() > NV as usize {
+            if c.a.adds.len() > NV {
                 let k = rng.below(c.a.adds.len());
                 c.a.adds.swap_remove(k);
             }
@@ -944,9 +953,6 @@ fn fuzz_obj_api() {
         for t in 0..steps {
             c.wrong = None;
             c.op = "";
-            // Error codes are sticky (C): a stale one would be reported by
-            // the next failing call.
-            c.a.mgr.clear_error_code();
             c.detail.clear();
             let r = guarded(|| step(&mut c, &mut rng, &skip));
             if trace {

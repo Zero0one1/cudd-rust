@@ -28,7 +28,7 @@ pub const OBJ_SUITE: &[&str] = &[
 /// N-queens, as [`crate::workloads::queens`].
 fn queens(c: &Cudd, n: usize) -> String {
     let x: Vec<Vec<Bdd>> =
-        (0..n).map(|i| (0..n).map(|j| c.bdd_var((i * n + j) as i32).expect("var")).collect()).collect();
+        (0..n).map(|i| (0..n).map(|j| c.bdd_var(i * n + j).expect("var")).collect()).collect();
     let mut queen = c.bdd_one();
     /* At least one queen per row. */
     for row in x.iter() {
@@ -68,7 +68,7 @@ fn queens(c: &Cudd, n: usize) -> String {
             queen &= !&x[i][j] | a;
         }
     }
-    let sols = queen.count_minterm((n * n) as i32).expect("minterm");
+    let sols = queen.count_minterm(n * n).expect("minterm");
     let size = queen.node_count();
     format!("solutions={} dag={}", sols, size)
 }
@@ -76,8 +76,8 @@ fn queens(c: &Cudd, n: usize) -> String {
 /// An n-bit adder in the bad order, as [`crate::workloads::adder`] with
 /// `good == false`.
 fn adder_bad(c: &Cudd, n: usize) -> String {
-    let a: Vec<Bdd> = (0..n).map(|i| c.bdd_var(i as i32).expect("var")).collect();
-    let b: Vec<Bdd> = (0..n).map(|i| c.bdd_var((n + i) as i32).expect("var")).collect();
+    let a: Vec<Bdd> = (0..n).map(|i| c.bdd_var(i).expect("var")).collect();
+    let b: Vec<Bdd> = (0..n).map(|i| c.bdd_var(n + i).expect("var")).collect();
     let mut carry = c.bdd_zero();
     let mut s = Vec::with_capacity(n + 1);
     for i in 0..n {
@@ -96,8 +96,8 @@ fn adder_bad(c: &Cudd, n: usize) -> String {
 
 /// Reachability fixpoint, as [`crate::workloads::image`].
 fn image(c: &Cudd, n: usize, max_iter: usize) -> String {
-    let x: Vec<Bdd> = (0..n).map(|i| c.bdd_var(2 * i as i32).expect("var")).collect();
-    let y: Vec<Bdd> = (0..n).map(|i| c.bdd_var(2 * i as i32 + 1).expect("var")).collect();
+    let x: Vec<Bdd> = (0..n).map(|i| c.bdd_var(2 * i).expect("var")).collect();
+    let y: Vec<Bdd> = (0..n).map(|i| c.bdd_var(2 * i + 1).expect("var")).collect();
     /* Rule 110: (c ^ r) | (c & r & !l). */
     let rule = |l: &Bdd, c: &Bdd, r: &Bdd| -> Bdd { (c ^ r) | (c & r) & !l };
     let eq: Vec<Bdd> = (0..n).map(|i| !(&y[i] ^ &x[i])).collect();
@@ -115,7 +115,7 @@ fn image(c: &Cudd, n: usize, max_iter: usize) -> String {
     }
     drop(eq);
     let tsize = t.node_count();
-    let xidx: Vec<i32> = (0..n).map(|i| 2 * i as i32).collect();
+    let xidx: Vec<usize> = (0..n).map(|i| 2 * i).collect();
     let xcube = c.indices_to_cube(&xidx).expect("cube");
     /* Initial states: cells 0 and n/2 set, all others clear. */
     let mut init = c.bdd_one();
@@ -142,7 +142,7 @@ fn image(c: &Cudd, n: usize, max_iter: usize) -> String {
         sizes.push(reached.node_count());
     }
     drop(frontier);
-    let states = reached.count_minterm(n as i32).expect("minterm");
+    let states = reached.count_minterm(n).expect("minterm");
     let rsize = reached.node_count();
     let maxr = sizes.iter().copied().max().unwrap_or(0);
     format!("T={} iters={} states={} reached={} maxreached={}", tsize, iters, states, rsize, maxr)
@@ -158,12 +158,12 @@ fn zsetops(c: &Cudd, seed: u64, nvars: usize, steps: usize, pool_max: usize) -> 
     const CAP: i32 = 5000;
     let mut rng = Rng::new(seed);
     c.zdd_vars_from_bdd_vars(1).expect("zdd vars");
-    let mut pool: Vec<Zdd> = (0..nvars).map(|i| c.zdd_var(i as i32).expect("zdd var")).collect();
+    let mut pool: Vec<Zdd> = (0..nvars).map(|i| c.zdd_var(i).expect("zdd var")).collect();
     let base = pool.len();
     for _ in 0..nvars {
-        let i = rng.below(nvars as u64) as i32;
-        let j = rng.below(nvars as u64) as i32;
-        let e = c.zdd_one(nvars as i32).expect("zdd one");
+        let i = rng.below(nvars as u64) as usize;
+        let j = rng.below(nvars as u64) as usize;
+        let e = c.zdd_one(nvars).expect("zdd one");
         let s = e.change(i).expect("change").change(j).expect("change");
         pool.push(s);
     }
@@ -177,7 +177,7 @@ fn zsetops(c: &Cudd, seed: u64, nvars: usize, steps: usize, pool_max: usize) -> 
             3..=4 => f.intersect(g),
             5..=6 => f.diff(g),
             7..=8 => {
-                let v = rng.below(nvars as u64) as i32;
+                let v = rng.below(nvars as u64) as usize;
                 f.change(v)
             }
             _ => {
@@ -216,10 +216,10 @@ pub fn dispatch(name: &str) -> (String, Stats, f64) {
     let kind = parts[0];
     let p: usize = parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
     let cfg = if parts.get(2) == Some(&"gc") { GC_HEAVY } else { DEFAULT };
-    let nvars: u32 = match kind {
-        "queens" => (p * p) as u32,
-        "adder-bad" | "image" => (2 * p) as u32,
-        "zsetops" => p as u32,
+    let nvars = match kind {
+        "queens" => p * p,
+        "adder-bad" | "image" => 2 * p,
+        "zsetops" => p,
         _ => panic!("no obj version of {}", kind),
     };
     let c = Cudd::with_params(nvars, 0, cfg.slots, cfg.cache, cfg.maxmem);

@@ -40,10 +40,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Evaluate at a = 5, b = 6. The inputs are indexed by variable index:
     // a uses indices 0..3, b uses 3..6, bit 0 first.
-    let mut inputs = vec![0; 2 * BITS];
+    let mut inputs = vec![false; 2 * BITS];
     for i in 0..BITS {
-        inputs[i] = (5 >> i) & 1;
-        inputs[BITS + i] = (6 >> i) & 1;
+        inputs[i] = (5 >> i) & 1 == 1;
+        inputs[BITS + i] = (6 >> i) & 1 == 1;
     }
     println!(
         "at a = 5, b = 6: a + b = {}, a * b = {}, max = {}",
@@ -54,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // From arithmetic to logic: the set of pairs with a * b >= 20 is a BDD.
     let big = product.bdd_threshold(20.0)?;
-    println!("pairs with a * b >= 20: {}", big.count_minterm(2 * BITS as i32)?);
+    println!("pairs with a * b >= 20: {}", big.count_minterm(2 * BITS)?);
 
     // Summing out b: exists b over an ADD adds up the values of both
     // cofactors, so this is sum over b of (a + b) = 8a + 28.

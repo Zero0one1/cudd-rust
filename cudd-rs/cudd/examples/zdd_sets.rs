@@ -15,17 +15,17 @@
 
 use cudd::obj::{Cudd, Zdd};
 
-const N: i32 = 6; // universe {0, .., 5}
+const N: usize = 6; // universe {0, .., 5}
 
 /// The members of a family, each as a sorted list of elements (C-style
 /// `Cudd_zddFirstPath`/`Cudd_zddNextPath`).
-fn members(z: &Zdd) -> Vec<Vec<i32>> {
+fn members(z: &Zdd) -> Vec<Vec<usize>> {
     let dd = z.cudd().manager();
     let mut out = Vec::new();
     let mut gen = dd.zdd_first_path(z.node()).expect("non-NULL ZDD");
     while gen.is_gen_empty() == 0 {
         // 1 = element present; 0 or 2 (no node on the path) = absent.
-        out.push((0..N).filter(|&i| gen.cube()[i as usize] == 1).collect());
+        out.push((0..N).filter(|&i| gen.cube()[i] == 1).collect());
         dd.zdd_next_path(&mut gen);
     }
     out.sort();
@@ -38,7 +38,7 @@ fn count(z: &Zdd) -> u64 {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A manager with N ZDD variables (and no BDD variables).
-    let mgr = Cudd::with_vars(0, N as u32);
+    let mgr = Cudd::with_vars(0, N);
     let empty_family = mgr.zdd_zero(); // {}
     let base = mgr.zdd_empty_set_family(); // {{}}: the family holding only the empty set
 
@@ -50,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut pairs = empty_family.clone();
     for i in 0..N {
         for j in i + 1..N {
-            pairs |= singletons[i as usize].change(j)?;
+            pairs |= singletons[i].change(j)?;
         }
     }
     println!("pairs: {} sets, ZDD of {} nodes", count(&pairs), pairs.node_count());

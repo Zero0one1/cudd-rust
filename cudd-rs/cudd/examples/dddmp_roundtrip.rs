@@ -85,11 +85,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let names: Vec<String> = (0..BITS).flat_map(|i| [format!("a{}", i), format!("b{}", i)]).collect();
     let mut buf = Vec::new();
     less.store_to(&mut buf, &StoreOptions { var_names: Some(names), ..Default::default() })?;
-    let dst = Cudd::with_vars(nvars as u32, 0);
+    let dst = Cudd::with_vars(nvars, 0);
     let dst_names: Vec<String> = (0..BITS).map(|i| format!("a{}", i)).chain((0..BITS).map(|i| format!("b{}", i))).collect();
     let renamed = dst.bdd_load_from(&mut &buf[..], &LoadOptions { var_match: VarMatch::Names(dst_names) })?;
     // In dst, a_i is variable i and b_i is variable BITS + i.
-    let permutation: Vec<i32> = (0..BITS as i32).flat_map(|i| [i, BITS as i32 + i]).collect();
+    let permutation: Vec<usize> = (0..BITS).flat_map(|i| [i, BITS + i]).collect();
     assert!(renamed.transfer(&src)? == less.permute(&permutation)?);
     println!("name matching ok: {} nodes", renamed.node_count());
     Ok(())

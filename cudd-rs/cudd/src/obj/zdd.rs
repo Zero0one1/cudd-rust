@@ -1,8 +1,8 @@
 //! Port of class `ZDD`.
 
-use super::{Bdd, Cudd, CuddError, DdHandle, Result};
+use super::{size, Bdd, Cudd, CuddError, DdHandle, Result};
 use crate::cudd::cudd_h::CUDD_OUT_OF_MEM;
-use crate::cudd::cudd_int::{DdManager, DdNode, DD_NON_CONSTANT};
+use crate::cudd::cudd_int::{DdManager, DdNode, CUDD_CONST_INDEX, DD_NON_CONSTANT};
 
 /// Port of class `ZDD`: a zero-suppressed decision diagram that owns one
 /// reference to its node (`Cudd_RecursiveDerefZdd` on drop).
@@ -38,14 +38,16 @@ impl_dd!(
 impl Zdd {
     fn op2(&self, g: &Zdd, f: impl FnOnce(&mut DdManager, DdNode, DdNode) -> Option<DdNode>) -> Result<Zdd> {
         self.mgr.check_same(&g.mgr)?;
-        let r = self.mgr.with(|dd| f(dd, self.node, g.node));
+        let r = self.mgr.op(|dd| f(dd, self.node, g.node));
         self.mk(r)
     }
 
-    /// `Err(InvalidArg)` for a variable C would index with (a negative `var`
-    /// indexes `permZ[var]`; a huge one overflows the table resize).
-    fn check_zdd_var(&self, var: i32) -> Result<()> {
-        self.mgr.require((0..i32::MAX - 64).contains(&var))
+    /// `var` as a C `int`; `Err(InvalidArg)` for a huge one, which overflows
+    /// C's table resize.
+    fn zdd_index(&self, var: usize) -> Result<i32> {
+        let var = self.mgr.int(var)?;
+        self.mgr.require(var < i32::MAX - 64)?;
+        Ok(var)
     }
 
     /// `Err(InvalidArg)` unless the ZDD variable order is the identity.
@@ -70,7 +72,7 @@ impl Zdd {
     }
 
     fn op_var(&self, f: impl FnOnce(&mut DdManager, DdNode) -> Option<DdNode>) -> Result<Zdd> {
-        let r = self.mgr.with(|dd| f(dd, self.node));
+        let r = self.mgr.op(|dd| f(dd, self.node));
         self.mk(r)
     }
 
@@ -116,8 +118,9 @@ impl Zdd {
     /// `"print failed"`; so does this method, which then returns
     /// `Err(CuddError::PrintFailed)`.
     #[doc(alias = "ZDD::print")]
-    pub fn print(&self, nvars: i32, verbosity: i32) -> Result<()> {
-        let r = self.mgr.with(|dd| {
+    pub fn print(&self, nvars: usize, verbosity: i32) -> Result<()> {
+        let nvars = self.mgr.int(nvars)?;
+        let r = self.mgr.op(|dd| {
             let _ = dd.read_stdout().flush();
             let r = dd.zdd_print_debug(self.node, nvars, verbosity);
             let _ = dd.read_stdout().flush();
@@ -134,8 +137,8 @@ impl Zdd {
     ///
     /// # Errors
     ///
-    /// `Err(CuddError::InvalidArg)` if the count does not fit in an `i32`
-    /// (C's `int` count overflows: a family of `2^40` sets gave 0). This is a
+    /// `Err(CuddError::InvalidArg)` if the count does not fit in C's `int`
+    /// (which overflows: a family of `2^40` sets gave 0). This is a
     /// deviation from C++, chosen because no other variant fits better: the
     /// argument is too large for this function. [`Zdd::count_u64`] and
     /// [`Zdd::count_double`] handle large families.
@@ -149,15 +152,15 @@ impl Zdd {
     /// # Ok::<(), CuddError>(())
     /// ```
     #[doc(alias = "ZDD::Count")]
-    pub fn count(&self) -> Result<i32> {
+    pub fn count(&self) -> Result<usize> {
         // The double count is exact well beyond i32::MAX, so it tells whether
         // the int count overflows.
-        let d = self.mgr.with(|dd| dd.zdd_count_double(self.node));
+        let d = self.mgr.op(|dd| dd.zdd_count_double(self.node));
         self.mgr.check_int(d != CUDD_OUT_OF_MEM as f64)?;
         self.mgr.require(d <= i32::MAX as f64)?;
-        let r = self.mgr.with(|dd| dd.zdd_count(self.node));
+        let r = self.mgr.op(|dd| dd.zdd_count(self.node));
         self.mgr.check_int(r != CUDD_OUT_OF_MEM)?;
-        Ok(r)
+        Ok(size(r))
     }
 
     /// The number of sets in the family, as an `f64` (exact up to 2^53).
@@ -165,7 +168,7 @@ impl Zdd {
     /// without the `int` overflow. Fails only when memory runs out.
     #[doc(alias = "ZDD::CountDouble")]
     pub fn count_double(&self) -> Result<f64> {
-        let r = self.mgr.with(|dd| dd.zdd_count_double(self.node));
+        let r = self.mgr.op(|dd| dd.zdd_count_double(self.node));
         self.mgr.check_int(r != CUDD_OUT_OF_MEM as f64)?;
         Ok(r)
     }
@@ -173,9 +176,9 @@ impl Zdd {
     /// Port of `ZDD::CountMinterm`: the number of minterms over `path`
     /// variables.
     #[doc(alias = "ZDD::CountMinterm")]
-    pub fn count_minterm(&self, path: i32) -> Result<f64> {
-        self.mgr.require(path != i32::MIN)?;
-        let r = self.mgr.with(|dd| dd.zdd_count_minterm(self.node, path));
+    pub fn count_minterm(&self, path: usize) -> Result<f64> {
+        let path = self.mgr.int(path)?;
+        let r = self.mgr.op(|dd| dd.zdd_count_minterm(self.node, path));
         self.mgr.check_int(r != CUDD_OUT_OF_MEM as f64)?;
         Ok(r)
     }
@@ -231,7 +234,7 @@ impl Zdd {
     /// the sets of this ZDD.
     #[doc(alias = "ZDD::PortToBdd")]
     pub fn port_to_bdd(&self) -> Result<Bdd> {
-        let r = self.mgr.with(|dd| dd.zdd_port_to_bdd(self.node));
+        let r = self.mgr.op(|dd| dd.zdd_port_to_bdd(self.node));
         let n = self.mgr.check(r)?;
         Ok(Bdd::wrap(&self.mgr, n))
     }
@@ -241,7 +244,7 @@ impl Zdd {
     pub fn ite(&self, g: &Zdd, h: &Zdd) -> Result<Zdd> {
         self.mgr.check_same(&g.mgr)?;
         self.mgr.check_same(&h.mgr)?;
-        let r = self.mgr.with(|dd| dd.zdd_ite(self.node, g.node, h.node));
+        let r = self.mgr.op(|dd| dd.zdd_ite(self.node, g.node, h.node));
         self.mk(r)
     }
 
@@ -325,16 +328,16 @@ impl Zdd {
     /// The sets that contain `var`, with `var` removed (the positive cofactor
     /// of the family). C: `Cudd_zddSubset1` (C++ `ZDD::Subset1`).
     #[doc(alias = "ZDD::Subset1")]
-    pub fn subset1(&self, var: i32) -> Result<Zdd> {
-        self.check_zdd_var(var)?;
+    pub fn subset1(&self, var: usize) -> Result<Zdd> {
+        let var = self.zdd_index(var)?;
         self.op_var(|dd, p| dd.zdd_subset1(p, var))
     }
 
     /// The sets that do not contain `var` (the negative cofactor of the
     /// family). C: `Cudd_zddSubset0` (C++ `ZDD::Subset0`).
     #[doc(alias = "ZDD::Subset0")]
-    pub fn subset0(&self, var: i32) -> Result<Zdd> {
-        self.check_zdd_var(var)?;
+    pub fn subset0(&self, var: usize) -> Result<Zdd> {
+        let var = self.zdd_index(var)?;
         self.op_var(|dd, p| dd.zdd_subset0(p, var))
     }
 
@@ -342,8 +345,8 @@ impl Zdd {
     /// present. C: `Cudd_zddChange` (C++ `ZDD::Change`). Applied to
     /// [`Cudd::zdd_empty_set_family`] it builds the singleton `{{var}}`.
     #[doc(alias = "ZDD::Change")]
-    pub fn change(&self, var: i32) -> Result<Zdd> {
-        self.check_zdd_var(var)?;
+    pub fn change(&self, var: usize) -> Result<Zdd> {
+        let var = self.zdd_index(var)?;
         self.op_var(|dd, p| dd.zdd_change(p, var))
     }
 
@@ -351,7 +354,7 @@ impl Zdd {
     /// stdout.
     #[doc(alias = "ZDD::PrintMinterm")]
     pub fn print_minterm(&self) -> Result<()> {
-        let r = self.mgr.with(|dd| {
+        let r = self.mgr.op(|dd| {
             let _ = dd.read_stdout().flush();
             dd.zdd_print_minterm(self.node)
         });
@@ -362,7 +365,7 @@ impl Zdd {
     /// stdout.
     #[doc(alias = "ZDD::PrintCover")]
     pub fn print_cover(&self) -> Result<()> {
-        let r = self.mgr.with(|dd| {
+        let r = self.mgr.op(|dd| {
             let _ = dd.read_stdout().flush();
             dd.zdd_print_cover(self.node)
         });
@@ -372,7 +375,7 @@ impl Zdd {
     /// Port of `ZDD::Support`: the support of the ZDD as a BDD cube.
     #[doc(alias = "ZDD::Support")]
     pub fn support(&self) -> Result<Bdd> {
-        let r = self.mgr.with(|dd| dd.zdd_support(self.node));
+        let r = self.mgr.op(|dd| dd.zdd_support(self.node));
         let n = self.mgr.check(r)?;
         Ok(Bdd::wrap(&self.mgr, n))
     }

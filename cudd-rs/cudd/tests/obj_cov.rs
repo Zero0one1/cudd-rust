@@ -63,6 +63,16 @@ fn captured<R>(mgr: &Cudd, f: impl FnOnce() -> R) -> (R, String) {
     (r, buf.text())
 }
 
+/// An index, count or size of the C-style layer as the object layer gives it.
+fn u(n: i32) -> usize {
+    usize::try_from(n).expect("not negative")
+}
+
+/// 0/1 inputs and phases of the C-style layer.
+fn ints(v: &[bool]) -> Vec<i32> {
+    v.iter().map(|&b| b as i32).collect()
+}
+
 /// The wrapper result is the node returned by the C-style call.
 fn same<D: DdHandle>(w: &D, r: Option<DdNode>) {
     assert_eq!(Some(w.node()), r);
@@ -117,7 +127,7 @@ fn assert_clean(mgr: &Cudd) {
     assert!(err.text().is_empty(), "invariant checks printed: {}", err.text());
 }
 
-fn bdd_vars(mgr: &Cudd, n: i32) -> Vec<Bdd> {
+fn bdd_vars(mgr: &Cudd, n: usize) -> Vec<Bdd> {
     (0..n).map(|i| mgr.bdd_var(i).unwrap()).collect()
 }
 
@@ -143,10 +153,11 @@ macro_rules! abdd_checks {
         let g = $g;
         let d = $d;
         let n = mgr.read_size();
+        let cn = n as i32; // for the C-style calls
 
         // DD::getRegularNode, DD::NodeReadIndex, Debug, Hash.
         assert_eq!(f.regular_node(), f.node().regular());
-        assert_eq!(f.node_read_index(), c(mgr, |dd| dd.node_read_index(f.node())));
+        assert_eq!(f.node_read_index(), Some(c(mgr, |dd| dd.node_read_index(f.node())) as usize));
         assert_eq!(format!("{:?}", f), format!("{}({:?})", $name, f.node()));
         let set: HashSet<_> = [f.clone(), f.clone(), g.clone()].into_iter().collect();
         assert_eq!(set.len(), if f == g { 1 } else { 2 });
@@ -156,12 +167,12 @@ macro_rules! abdd_checks {
         let mut w = Vec::new();
         f.apa_print_minterm_to(n, &mut w).unwrap();
         let mut r = Vec::new();
-        assert_eq!(c(mgr, |dd| dd.apa_print_minterm(&mut r, f.node(), n)), 1);
+        assert_eq!(c(mgr, |dd| dd.apa_print_minterm(&mut r, f.node(), cn)), 1);
         assert_eq!(w, r);
         let (res, out) = captured(mgr, || f.apa_print_minterm_exp(n, 6));
         res.unwrap();
         let mut r = Vec::new();
-        assert_eq!(c(mgr, |dd| dd.apa_print_minterm_exp(&mut r, f.node(), n, 6)), 1);
+        assert_eq!(c(mgr, |dd| dd.apa_print_minterm_exp(&mut r, f.node(), cn, 6)), 1);
         assert_eq!(out.as_bytes(), &r[..]);
         let mut w = Vec::new();
         f.apa_print_minterm_exp_to(n, 6, &mut w).unwrap();
@@ -173,14 +184,14 @@ macro_rules! abdd_checks {
         if $epd {
             let mut w = Vec::new();
             f.epd_print_minterm_to(n, &mut w).unwrap();
-            let (rr, out) = captured(mgr, || c(mgr, |dd| dd.epd_print_minterm(f.node(), n)));
+            let (rr, out) = captured(mgr, || c(mgr, |dd| dd.epd_print_minterm(f.node(), cn)));
             assert_eq!(rr, 1);
             assert_eq!(String::from_utf8(w).unwrap(), out);
         }
 
         // ABDD::LdblCountMinterm.
         let l = f.ldbl_count_minterm(n).unwrap();
-        assert_eq!(l, c(mgr, |dd| dd.ldbl_count_minterm(f.node(), n)));
+        assert_eq!(l, c(mgr, |dd| dd.ldbl_count_minterm(f.node(), cn)));
         assert_eq!(l.to_f64(), f.count_minterm(n).unwrap());
 
         // ABDD::FindEssential.
@@ -198,19 +209,21 @@ macro_rules! abdd_checks {
         assert_eq!(w, r);
 
         // ABDD::ShortestPath (all out-parameters), LargestCube, ShortestLength.
-        let weight: Vec<i32> = (0..n).map(|i| 1 + i % 3).collect();
-        let mut ws = vec![0i32; n as usize];
+        let weight: Vec<i32> = (0..cn).map(|i| 1 + i % 3).collect();
+        let mut ws = vec![false; n];
         let (p, len) = f.shortest_path(Some(&weight), Some(&mut ws)).unwrap();
-        let mut rs = vec![0i32; n as usize];
+        let mut rs = vec![0i32; n];
         let (rp, rlen) = c(mgr, |dd| dd.shortest_path(f.node(), Some(&weight), Some(&mut rs)));
-        assert_eq!((Some(p.node()), len), (rp, rlen));
-        assert_eq!(ws, rs);
+        assert_eq!((Some(p.node()), len), (rp, Some(rlen)));
+        assert_eq!(ints(&ws), rs);
         let (p0, len0) = f.shortest_path(None, None).unwrap();
-        assert_eq!((Some(p0.node()), len0), c(mgr, |dd| dd.shortest_path(f.node(), None, None)));
+        let (r0, rlen0) = c(mgr, |dd| dd.shortest_path(f.node(), None, None));
+        assert_eq!((Some(p0.node()), len0), (r0, Some(rlen0)));
         let (lc, llen) = f.largest_cube().unwrap();
-        assert_eq!((Some(lc.node()), llen), c(mgr, |dd| dd.largest_cube(f.node())));
-        assert_eq!(f.shortest_length(Some(&weight)).unwrap(), c(mgr, |dd| dd.shortest_length(f.node(), Some(&weight))));
-        assert_eq!(f.shortest_length(None).unwrap(), c(mgr, |dd| dd.shortest_length(f.node(), None)));
+        let (rlc, rllen) = c(mgr, |dd| dd.largest_cube(f.node()));
+        assert_eq!((Some(lc.node()), llen), (rlc, Some(u(rllen))));
+        assert_eq!(f.shortest_length(Some(&weight)).unwrap(), Some(c(mgr, |dd| dd.shortest_length(f.node(), Some(&weight)))));
+        assert_eq!(f.shortest_length(None).unwrap(), Some(c(mgr, |dd| dd.shortest_length(f.node(), None))));
 
         // ABDD::EquivDC.
         assert_eq!(f.equiv_dc(&g, &d), c(mgr, |dd| dd.equiv_dc(f.node(), g.node(), d.node())) != 0);
@@ -234,8 +247,8 @@ macro_rules! abdd_checks {
         let (cm, of, og) = f.classify_support(&g).unwrap();
         let (rc, rf, rg) = c(mgr, |dd| dd.classify_support(f.node(), g.node())).unwrap();
         assert_eq!((cm.node(), of.node(), og.node()), (rc, rf, rg));
-        assert_eq!(f.count_leaves(), c(mgr, |dd| dd.count_leaves(f.node())));
-        assert_eq!(f.density(n).unwrap(), c(mgr, |dd| dd.density(f.node(), n)));
+        assert_eq!(f.count_leaves(), u(c(mgr, |dd| dd.count_leaves(f.node()))));
+        assert_eq!(f.density(n).unwrap(), c(mgr, |dd| dd.density(f.node(), cn)));
     }};
 }
 
@@ -248,8 +261,9 @@ fn abdd_members_match_the_c_style_calls() {
     let d = &v[0] & !&v[4];
     abdd_checks!(&mgr, f.clone(), g.clone(), d.clone(), "Bdd", true);
     abdd_checks!(&mgr, !&f, d.clone(), g.clone(), "Bdd", true);
-    // The constants: NodeReadIndex is CUDD_CONST_INDEX.
-    assert_eq!(mgr.bdd_one().node_read_index(), CUDD_CONST_INDEX);
+    // The constants: NodeReadIndex is CUDD_CONST_INDEX, None here.
+    assert_eq!(c(&mgr, |dd| dd.node_read_index(dd.read_one())), CUDD_CONST_INDEX);
+    assert_eq!(mgr.bdd_one().node_read_index(), None);
 
     let (fa, ga, da) = (f.to_add().unwrap(), g.to_add().unwrap(), d.to_add().unwrap());
     abdd_checks!(&mgr, fa.clone(), ga.clone(), da.clone(), "Add", false);
@@ -366,7 +380,7 @@ fn add_members_match_the_c_style_calls() {
     assert_eq!(ic, two);
     assert!(b0.ite_constant(&f, &g).is_none());
     assert_eq!(c(&mgr, |dd| dd.add_ite_constant(b0n, fn_, gn)), DD_NON_CONSTANT);
-    let minterm = mgr.add_compute_cube(&x, Some(&[1, 0, 1, 1])).unwrap();
+    let minterm = mgr.add_compute_cube(&x, Some(&[true, false, true, true])).unwrap();
     same(&minterm, c(&mgr, |dd| dd.add_compute_cube(&nodes(&x), Some(&[1, 0, 1, 1]), 4)));
     // Cudd_addEvalConst(f, g): the value of g where the 0-1 ADD f is 1.
     let ec = minterm.eval_const(&f).unwrap();
@@ -386,7 +400,7 @@ fn add_members_match_the_c_style_calls() {
     same(&f.cofactor(&cube).unwrap(), c(&mgr, |dd| dd.cofactor(fn_, cn)));
     same(&f.compose(&b1, 0).unwrap(), c(&mgr, |dd| dd.add_compose(fn_, b1n, 0)));
     let perm = [1, 0, 3, 2];
-    same(&f.permute(&perm).unwrap(), c(&mgr, |dd| dd.add_permute(fn_, &perm)));
+    same(&f.permute(&perm).unwrap(), c(&mgr, |dd| dd.add_permute(fn_, &[1, 0, 3, 2])));
     let (xs, ys) = (vec![x[0].clone(), x[1].clone()], vec![x[2].clone(), x[3].clone()]);
     same(&f.swap_variables(&xs, &ys).unwrap(), c(&mgr, |dd| dd.add_swap_variables(fn_, &nodes(&xs), &nodes(&ys), 2)));
     let vector = vec![x[1].clone(), x[0].clone(), b1.clone(), x[3].clone()];
@@ -402,8 +416,9 @@ fn add_members_match_the_c_style_calls() {
 
     // Eval on every assignment.
     for a in 0..16 {
-        let inputs: Vec<i32> = (0..4).map(|i| (a >> i) & 1).collect();
-        let w = f.eval(&inputs).unwrap();
+        let values: Vec<bool> = (0..4).map(|i| (a >> i) & 1 == 1).collect();
+        let inputs = ints(&values);
+        let w = f.eval(&values).unwrap();
         assert_eq!(w.node(), c(&mgr, |dd| dd.eval(fn_, &inputs)));
         let expect = 3 * inputs[0] + 5 * inputs[1] + 2 * inputs[2] * inputs[3] + 1;
         assert_eq!(w.value(), Some(expect as f64));
@@ -411,9 +426,9 @@ fn add_members_match_the_c_style_calls() {
 
     // EqualSupNorm.
     let close = &f + &k(0.1);
-    assert!(f.equal_sup_norm(&close, 0.5, 0));
+    assert!(f.equal_sup_norm(&close, 0.5, false));
     assert_eq!(c(&mgr, |dd| dd.equal_sup_norm(fn_, close.node(), 0.5, 0)), 1);
-    assert!(!f.equal_sup_norm(&g, 0.5, 0));
+    assert!(!f.equal_sup_norm(&g, 0.5, false));
     assert_eq!(c(&mgr, |dd| dd.equal_sup_norm(fn_, gn, 0.5, 0)), 0);
 
     drop((x, f, g, b0, b1, cube, eps, third, two, ic, minterm, ec, xs, ys, vector, z, close));
@@ -489,10 +504,11 @@ fn bdd_members_match_the_c_style_calls() {
     // The cube must be positive: `cube` (x1 & !x3) is a complemented node,
     // which the object layer rejects (V-panic: C reads a tagged pointer).
     let pos_cube = &v[1] & &v[3];
-    for (depth, dir) in [(1, 0), (2, 1), (10, 0)] {
-        same(&f.clipping_and(&g, depth, dir).unwrap(), c(&mgr, |dd| dd.bdd_clipping_and(fn_, gn, depth, dir)));
+    for (depth, dir) in [(1, false), (2, true), (10, false)] {
+        let (cdepth, cdir) = (depth as i32, dir as i32);
+        same(&f.clipping_and(&g, depth, dir).unwrap(), c(&mgr, |dd| dd.bdd_clipping_and(fn_, gn, cdepth, cdir)));
         let w = f.clipping_and_abstract(&g, &pos_cube, depth, dir).unwrap();
-        same(&w, c(&mgr, |dd| dd.bdd_clipping_and_abstract(fn_, gn, pos_cube.node(), depth, dir)));
+        same(&w, c(&mgr, |dd| dd.bdd_clipping_and_abstract(fn_, gn, pos_cube.node(), cdepth, cdir)));
         assert_eq!(f.clipping_and_abstract(&g, &cube, depth, dir).err(), Some(CuddError::InvalidArg));
     }
     drop(pos_cube);
@@ -508,7 +524,7 @@ fn bdd_members_match_the_c_style_calls() {
 
     // BDD::VarAreSymmetric, Compose, AdjPermuteX, VectorCompose, IsVarEssential.
     for (i, j) in [(0, 1), (4, 5), (2, 3)] {
-        let r = c(&mgr, |dd| dd.vars_are_symmetric(fn_, i, j)) != 0;
+        let r = c(&mgr, |dd| dd.vars_are_symmetric(fn_, i as i32, j as i32)) != 0;
         assert_eq!(f.var_are_symmetric(i, j), r);
     }
     same(&f.compose(&g, 2).unwrap(), c(&mgr, |dd| dd.bdd_compose(fn_, gn, 2)));
@@ -518,12 +534,12 @@ fn bdd_members_match_the_c_style_calls() {
     same(&f.vector_compose(&vector).unwrap(), c(&mgr, |dd| dd.bdd_vector_compose(fn_, &nodes(&vector))));
     let ess = &v[0] & &f;
     for id in 0..6 {
-        for phase in [0, 1] {
-            let r = c(&mgr, |dd| dd.bdd_is_var_essential(ess.node(), id, phase)) != 0;
+        for phase in [false, true] {
+            let r = c(&mgr, |dd| dd.bdd_is_var_essential(ess.node(), id as i32, phase as i32)) != 0;
             assert_eq!(ess.is_var_essential(id, phase), r);
         }
     }
-    assert!(ess.is_var_essential(0, 1));
+    assert!(ess.is_var_essential(0, true));
 
     // Generalized cofactors and friends.
     same(&f.constrain(&g).unwrap(), c(&mgr, |dd| dd.bdd_constrain(fn_, gn)));
@@ -548,19 +564,19 @@ fn bdd_members_match_the_c_style_calls() {
     assert!(prod == f);
 
     // BDD::MinHammingDist, Eval.
-    let minterm = [1, 0, 1, 1, 0, 0];
+    let minterm = [true, false, true, true, false, false];
     for ub in [0, 1, 6] {
-        assert_eq!(f.min_hamming_dist(&minterm, ub), c(&mgr, |dd| dd.min_hamming_dist(fn_, &minterm, ub)));
+        assert_eq!(f.min_hamming_dist(&minterm, ub), Some(u(c(&mgr, |dd| dd.min_hamming_dist(fn_, &ints(&minterm), ub as i32)))));
     }
     for a in 0..64 {
-        let inputs: Vec<i32> = (0..6).map(|i| (a >> i) & 1).collect();
-        assert_eq!(f.eval(&inputs).unwrap().node(), c(&mgr, |dd| dd.eval(fn_, &inputs)));
+        let inputs: Vec<bool> = (0..6).map(|i| (a >> i) & 1 == 1).collect();
+        assert_eq!(f.eval(&inputs).unwrap().node(), c(&mgr, |dd| dd.eval(fn_, &ints(&inputs))));
     }
 
     // BDD::Decreasing, Increasing, LeqUnless.
     for i in 0..6 {
-        same(&f.decreasing(i).unwrap(), c(&mgr, |dd| dd.decreasing(fn_, i)));
-        same(&f.increasing(i).unwrap(), c(&mgr, |dd| dd.increasing(fn_, i)));
+        same(&f.decreasing(i).unwrap(), c(&mgr, |dd| dd.decreasing(fn_, i as i32)));
+        same(&f.increasing(i).unwrap(), c(&mgr, |dd| dd.increasing(fn_, i as i32)));
     }
     for d in [&h, &zero, &one, &cube] {
         let r = c(&mgr, |dd| dd.bdd_leq_unless(fn_, gn, d.node())) != 0;
@@ -580,10 +596,10 @@ fn bdd_members_match_the_c_style_calls() {
 
     // BDD::EstimateCofactor, EstimateCofactorSimple.
     for i in 0..6 {
-        for phase in [0, 1] {
-            assert_eq!(f.estimate_cofactor(i, phase).unwrap(), c(&mgr, |dd| dd.estimate_cofactor(fn_, i, phase)));
+        for phase in [false, true] {
+            assert_eq!(f.estimate_cofactor(i, phase).unwrap(), u(c(&mgr, |dd| dd.estimate_cofactor(fn_, i as i32, phase as i32))));
         }
-        assert_eq!(f.estimate_cofactor_simple(i), c(&mgr, |dd| dd.estimate_cofactor_simple(fn_, i)));
+        assert_eq!(f.estimate_cofactor_simple(i), u(c(&mgr, |dd| dd.estimate_cofactor_simple(fn_, i as i32))));
     }
 
     // BDD::PickOneCube: same random sequence, same cube; zero is an error.
@@ -596,7 +612,8 @@ fn bdd_members_match_the_c_style_calls() {
             dd.bdd_pick_one_cube(fn_, &mut s)
         });
         assert_eq!(r, 1);
-        assert_eq!(w, s);
+        // C's 0, 1, 2 are Some(false), Some(true), None.
+        assert_eq!(w.iter().map(|l| l.map_or(2, |b| b as i8)).collect::<Vec<_>>(), s);
     }
     take_log();
     assert_eq!(zero.pick_one_cube(), Err(CuddError::InvalidArg));
@@ -684,10 +701,10 @@ fn bdd_relations_and_equations_match_the_c_style_calls() {
     let (r, ryidx) = c(&mgr, |dd| dd.solve_eqn(eq.node(), ycube.node(), &mut g, 2));
     assert_eq!(Some(cons.node()), r);
     assert_eq!(nodes(&sols), g);
-    assert_eq!(yidx, ryidx);
+    assert_eq!(yidx, ryidx.iter().map(|&i| u(i)).collect::<Vec<_>>());
     c(&mgr, |dd| g.iter().for_each(|&n| dd.recursive_deref(n))); // C returns the solutions referenced
     let check = eq.verify_sol(&sols, &yidx).unwrap();
-    same(&check, c(&mgr, |dd| dd.verify_sol(eq.node(), &nodes(&sols), yidx.clone(), 2)));
+    same(&check, c(&mgr, |dd| dd.verify_sol(eq.node(), &nodes(&sols), ryidx.clone(), 2)));
     // Substituting the solutions leaves exactly the consistency condition.
     assert!(check == cons);
 
@@ -785,7 +802,7 @@ fn zdd_members_match_the_c_style_calls() {
     let (fz, gz, hz) = (cf.node(), cg.node(), ch.node());
 
     for path in [8, 10] {
-        assert_eq!(cf.count_minterm(path).unwrap(), c(&mgr, |dd| dd.zdd_count_minterm(fz, path)));
+        assert_eq!(cf.count_minterm(path).unwrap(), c(&mgr, |dd| dd.zdd_count_minterm(fz, path as i32)));
     }
     same(&cf.product(&cg).unwrap(), c(&mgr, |dd| dd.zdd_product(fz, gz)));
     same(&cf.unate_product(&cg).unwrap(), c(&mgr, |dd| dd.zdd_unate_product(fz, gz)));
@@ -831,7 +848,7 @@ fn manager_handlers_names_and_verbosity() {
     let raw = DdManager::init(0, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
     assert_eq!(
         (mgr.read_size(), mgr.read_zdd_size(), mgr.read_slots(), mgr.read_cache_slots(), mgr.read_max_cache_hard()),
-        (raw.read_size(), raw.read_zdd_size(), raw.read_slots(), raw.read_cache_slots(), raw.read_max_cache_hard())
+        (u(raw.read_size()), u(raw.read_zdd_size()), raw.read_slots(), raw.read_cache_slots(), raw.read_max_cache_hard())
     );
     drop(raw);
 
@@ -934,14 +951,14 @@ fn manager_variables_and_constants() {
     let al = mgr.add_new_var_at_level(0).unwrap();
     assert_eq!(mgr.read_size(), 4);
     same(&al, c(&mgr, |dd| dd.add_ith_var(3)));
-    assert_eq!((mgr.read_perm(3), c(&mgr, |dd| dd.read_perm(3))), (0, 0));
+    assert_eq!((mgr.read_perm(3), c(&mgr, |dd| dd.read_perm(3))), (Some(0), 0));
     let bl = mgr.bdd_new_var_at_level(1).unwrap();
     same(&bl, c(&mgr, |dd| dd.bdd_ith_var(4)));
-    assert_eq!((mgr.read_perm(4), c(&mgr, |dd| dd.read_perm(4))), (1, 1));
+    assert_eq!((mgr.read_perm(4), c(&mgr, |dd| dd.read_perm(4))), (Some(1), 1));
     // Cudd::ReadVars.
     for i in 0..5 {
         let w = mgr.read_vars(i).unwrap();
-        same(&w, c(&mgr, |dd| dd.read_vars(i)));
+        same(&w, c(&mgr, |dd| dd.read_vars(i as i32)));
         assert!(w == mgr.bdd_var(i).unwrap());
     }
     // Background.
@@ -1109,11 +1126,11 @@ fn manager_reordering_parameters() {
     macro_rules! param {
         ($set:ident, $read:ident, $val:expr) => {{
             let old = mgr.$read();
-            assert_eq!(old, c(&mgr, |dd| dd.$read()));
+            assert_eq!(old, c(&mgr, |dd| dd.$read()) as _);
             mgr.$set($val);
             assert_eq!(mgr.$read(), $val);
             assert_eq!(c(&mgr, |dd| dd.$read()), $val);
-            c(&mgr, |dd| dd.$set(old));
+            c(&mgr, |dd| dd.$set(old as _));
             assert_eq!(mgr.$read(), old);
         }};
     }
@@ -1152,16 +1169,16 @@ fn manager_reordering_parameters() {
     // Permutations: BDD and ZDD.
     mgr.shuffle_heap(&[5, 4, 3, 2, 1, 0]).unwrap();
     for i in 0..6 {
-        assert_eq!(mgr.read_perm(i), c(&mgr, |dd| dd.read_perm(i)));
-        assert_eq!(mgr.read_perm(i), 5 - i);
+        assert_eq!(mgr.read_perm(i), Some(u(c(&mgr, |dd| dd.read_perm(i as i32)))));
+        assert_eq!(mgr.read_perm(i), Some(5 - i));
     }
     for i in 0..4 {
-        assert_eq!(mgr.read_perm_zdd(i), c(&mgr, |dd| dd.read_perm_zdd(i)));
-        assert_eq!(mgr.read_inv_perm_zdd(i), c(&mgr, |dd| dd.read_inv_perm_zdd(i)));
+        assert_eq!(mgr.read_perm_zdd(i), Some(u(c(&mgr, |dd| dd.read_perm_zdd(i as i32)))));
+        assert_eq!(mgr.read_inv_perm_zdd(i), Some(u(c(&mgr, |dd| dd.read_inv_perm_zdd(i as i32)))));
     }
     mgr.zdd_shuffle_heap(&[3, 1, 2, 0]).unwrap();
-    assert_eq!((0..4).map(|i| mgr.read_inv_perm_zdd(i)).collect::<Vec<_>>(), vec![3, 1, 2, 0]);
-    assert_eq!((0..4).map(|i| mgr.read_perm_zdd(i)).collect::<Vec<_>>(), vec![3, 1, 2, 0]);
+    assert_eq!((0..4).filter_map(|i| mgr.read_inv_perm_zdd(i)).collect::<Vec<_>>(), vec![3, 1, 2, 0]);
+    assert_eq!((0..4).filter_map(|i| mgr.read_perm_zdd(i)).collect::<Vec<_>>(), vec![3, 1, 2, 0]);
 
     // Cudd::SymmProfile.
     let ((), w) = captured(&mgr, || mgr.symm_profile(0, 5));
@@ -1219,7 +1236,7 @@ fn manager_trees_and_linear_transform() {
     assert_eq!(w.lines().count(), 6);
     for x in 0..6 {
         for y in 0..6 {
-            assert_eq!(mgr.read_linear(x, y), c(&mgr, |dd| dd.read_linear(x, y)));
+            assert_eq!(mgr.read_linear(x, y) as i32, c(&mgr, |dd| dd.read_linear(x as i32, y as i32)));
         }
     }
     drop((v, f));
@@ -1250,7 +1267,7 @@ fn manager_trees_and_linear_transform() {
     assert_eq!(dd.reduce_heap(CuddReorderingType::Linear, 0), 1);
     for x in 0..6 {
         for y in 0..6 {
-            assert_eq!(mgr.read_linear(x, y), dd.read_linear(x, y));
+            assert_eq!(mgr.read_linear(x, y) as i32, dd.read_linear(x as i32, y as i32));
         }
     }
     dd.recursive_deref(rf);
@@ -1276,7 +1293,7 @@ fn manager_statistics_and_memory() {
 
     macro_rules! read {
         ($($m:ident),*) => {$(
-            assert_eq!(mgr.$m(), c(&mgr, |dd| dd.$m()), stringify!($m));
+            assert_eq!(mgr.$m(), c(&mgr, |dd| dd.$m()) as _, stringify!($m));
         )*};
     }
     read!(
@@ -1342,12 +1359,13 @@ fn manager_statistics_and_memory() {
         mgr.turn_on_count_dead();
     }
 
-    // Cudd::Reserve: a negative amount fails (C++: "Unexpected error.").
+    // Cudd::Reserve: a negative amount fails in C (C++: "Unexpected error.");
+    // an amount that does not fit C's int is an invalid argument.
     take_log();
     mgr.set_handler(log_error);
     mgr.reserve(10).unwrap();
-    assert_eq!(mgr.reserve(-1), Err(CuddError::Unexpected));
-    assert_eq!(take_log(), vec!["error:Unexpected error."]);
+    assert_eq!(mgr.reserve(usize::MAX), Err(CuddError::InvalidArg));
+    assert_eq!(take_log(), vec!["error:Invalid argument."]);
     assert_eq!(c(&mgr, |dd| dd.reserve(-1)), 0);
 
     // A garbage collection shows in the statistics of both layers.
@@ -1355,7 +1373,7 @@ fn manager_statistics_and_memory() {
     c(&mgr, |dd| dd.garbage_collect());
     assert_eq!(mgr.read_garbage_collections(), gcs + 1);
     assert_eq!(mgr.read_dead(), 0);
-    assert_eq!(mgr.read_node_count(), c(&mgr, |dd| dd.read_node_count()));
+    assert_eq!(mgr.read_node_count() as i64, c(&mgr, |dd| dd.read_node_count()));
 
     drop((v, f, zf));
     assert_clean(&mgr);
@@ -1422,13 +1440,13 @@ fn manager_binding_random_and_misc() {
 
     // bddBindVar, bddUnbindVar, bddVarIsBound.
     assert!(!mgr.bdd_var_is_bound(1));
-    assert_eq!(mgr.bdd_bind_var(1), 1);
+    assert!(mgr.bdd_bind_var(1));
     assert!(mgr.bdd_var_is_bound(1));
     assert_eq!(c(&mgr, |dd| dd.bdd_var_is_bound(1)), 1);
-    assert_eq!(mgr.bdd_unbind_var(1), 1);
+    assert!(mgr.bdd_unbind_var(1));
     assert!(!mgr.bdd_var_is_bound(1));
     assert_eq!(c(&mgr, |dd| dd.bdd_var_is_bound(1)), 0);
-    assert_eq!((mgr.bdd_bind_var(9), mgr.bdd_unbind_var(-1)), (0, 0));
+    assert_eq!((mgr.bdd_bind_var(9), mgr.bdd_unbind_var(usize::MAX)), (false, false));
 
     // Prime, PrintVersion, AverageDistance, Random/Srandom.
     for p in [0, 1, 10, 100, 1000] {
@@ -1584,7 +1602,7 @@ fn manager_vector_functions_match_the_c_style_calls() {
     let ham = mgr.hamming(&hx, &hy).unwrap();
     same(&ham, c(&mgr, |dd| dd.add_hamming(&xn, &yn, 2)));
     for a in 0..16 {
-        let inputs: Vec<i32> = (0..6).map(|i| if i < 4 { (a >> i) & 1 } else { 0 }).collect();
+        let inputs: Vec<bool> = (0..6).map(|i| i < 4 && (a >> i) & 1 == 1).collect();
         let dist = (inputs[0] != inputs[2]) as i32 + (inputs[1] != inputs[3]) as i32;
         assert_eq!(ham.eval(&inputs).unwrap().value(), Some(dist as f64));
     }
@@ -1596,10 +1614,10 @@ fn manager_vector_functions_match_the_c_style_calls() {
     let g = &v[1] ^ &v[5];
     let roots = vec![f.clone(), g.clone()];
     let rn = nodes(&roots);
-    assert_eq!(mgr.sharing_size(&roots).unwrap(), c(&mgr, |dd| dd.sharing_size(&rn)));
-    assert_eq!(mgr.sharing_size(&[aeq.clone(), ax[0].clone()]).unwrap(), c(&mgr, |dd| dd.sharing_size(&[aeq.node(), axn[0]])));
+    assert_eq!(mgr.sharing_size(&roots).unwrap(), u(c(&mgr, |dd| dd.sharing_size(&rn))));
+    assert_eq!(mgr.sharing_size(&[aeq.clone(), ax[0].clone()]).unwrap(), u(c(&mgr, |dd| dd.sharing_size(&[aeq.node(), axn[0]]))));
     assert_eq!(mgr.sharing_size::<Bdd>(&[]).unwrap(), 0);
-    assert_eq!(mgr.node_count(&roots).unwrap(), c(&mgr, |dd| dd.sharing_size(&rn)));
+    assert_eq!(mgr.node_count(&roots).unwrap(), u(c(&mgr, |dd| dd.sharing_size(&rn))));
     take_log();
     assert_eq!(mgr.node_count(&[]), Err(CuddError::Unexpected));
     assert_eq!(take_log(), vec!["error:Unexpected error."]);
@@ -1607,17 +1625,17 @@ fn manager_vector_functions_match_the_c_style_calls() {
     // Supports of vectors (BDDs and ADDs).
     same(&mgr.vector_support(&roots).unwrap(), c(&mgr, |dd| dd.vector_support(&rn)));
     same(&mgr.vector_support(&ax).unwrap(), c(&mgr, |dd| dd.vector_support(&axn)));
-    let si: Vec<u32> = c(&mgr, |dd| dd.vector_support_indices(&rn)).into_iter().map(|i| i as u32).collect();
+    let si: Vec<usize> = c(&mgr, |dd| dd.vector_support_indices(&rn)).into_iter().map(u).collect();
     assert_eq!(mgr.support_indices(&roots), si);
     assert_eq!(si, vec![0, 1, 4, 5]);
-    assert_eq!(mgr.vector_support_size(&roots).unwrap(), c(&mgr, |dd| dd.vector_support_size(&rn)));
-    assert_eq!(mgr.vector_support_size(&ay).unwrap(), c(&mgr, |dd| dd.vector_support_size(&ayn)));
+    assert_eq!(mgr.vector_support_size(&roots).unwrap(), u(c(&mgr, |dd| dd.vector_support_size(&rn))));
+    assert_eq!(mgr.vector_support_size(&ay).unwrap(), u(c(&mgr, |dd| dd.vector_support_size(&ayn))));
 
     // Cubes.
-    let phase = [1, 0];
-    same(&mgr.bdd_compute_cube(&x, Some(&phase)).unwrap(), c(&mgr, |dd| dd.bdd_compute_cube(&xn, Some(&phase), 2)));
+    let (phase, cphase) = ([true, false], [1, 0]);
+    same(&mgr.bdd_compute_cube(&x, Some(&phase)).unwrap(), c(&mgr, |dd| dd.bdd_compute_cube(&xn, Some(&cphase), 2)));
     same(&mgr.bdd_compute_cube(&x, None).unwrap(), c(&mgr, |dd| dd.bdd_compute_cube(&xn, None, 2)));
-    same(&mgr.add_compute_cube(&ax, Some(&phase)).unwrap(), c(&mgr, |dd| dd.add_compute_cube(&axn, Some(&phase), 2)));
+    same(&mgr.add_compute_cube(&ax, Some(&phase)).unwrap(), c(&mgr, |dd| dd.add_compute_cube(&axn, Some(&cphase), 2)));
     let cube = mgr.compute_cube(&ax).unwrap();
     same(&cube, c(&mgr, |dd| dd.add_compute_cube(&axn, None, 2)));
     let ic = mgr.indices_to_cube(&[0, 2, 5]).unwrap();
@@ -1645,7 +1663,7 @@ fn hamming_with_add_variables_panics() {
     let ax: Vec<Add> = (0..2).map(|i| mgr.add_var(i).unwrap()).collect();
     let ay: Vec<Add> = (2..4).map(|i| mgr.add_var(i).unwrap()).collect();
     let ham = mgr.hamming(&ax, &ay).unwrap(); // panics
-    assert_eq!(ham.eval(&[1, 0, 0, 0]).unwrap().value(), Some(1.0));
+    assert_eq!(ham.eval(&[true, false, false, false]).unwrap().value(), Some(1.0));
 }
 
 // ----------------------------------------------------------------------
@@ -1682,10 +1700,10 @@ fn manager_matrix_readers_match_the_c_style_calls() {
         dd.add_read(&mut fp, &mut re, &mut rx, &mut ry, &mut rxn, &mut ryn, &mut nx, &mut ny, &mut rm, &mut rn, 0, 2, 1, 2)
     });
     assert_eq!(ok, 1);
-    assert_eq!((re, nx, ny, rm, rn), (e.node(), 3, 3, m, n));
+    assert_eq!((re, nx, ny, rm, rn), (e.node(), 3, 3, m as i32, n as i32));
     assert_eq!((rx, ry, rxn, ryn), (nodes(&x), nodes(&y), nodes(&xn), nodes(&yn)));
     c(&mgr, |dd| dd.recursive_deref(re));
-    assert_eq!(e.eval(&[0, 0, 0, 0, 0, 0]).unwrap().value(), Some(1.5));
+    assert_eq!(e.eval(&[false; 6]).unwrap().value(), Some(1.5));
     drop((e, x, y, xn, yn));
     // No leaked references since AUDIT6's core-fix a771db5: assert_clean
     // expects Cudd_CheckZeroRef == 0.
@@ -1715,7 +1733,7 @@ F                          1             0
         dd.add_harwell(&mut fp, &mut re, &mut rx, &mut ry, &mut rxn, &mut ryn, &mut nx, &mut ny, &mut rm, &mut rn, 0, 2, 1, 2, 0)
     });
     assert_eq!(ok, 1);
-    assert_eq!((re, nx, ny, rm, rn), (e.node(), 2, 3, m, n));
+    assert_eq!((re, nx, ny, rm, rn), (e.node(), 2, 3, m as i32, n as i32));
     c(&mgr, |dd| dd.recursive_deref(re));
     drop((e, x, y, xn, yn));
     // No leaked references since AUDIT6's core-fix a771db5: assert_clean
@@ -1740,7 +1758,7 @@ F                          1             0
         dd.bdd_read(&mut fp, &mut re, &mut rx, &mut ry, &mut nx, &mut ny, &mut rm, &mut rn, 0, 2, 1, 2)
     });
     assert_eq!(ok, 1);
-    assert_eq!((re, nx, ny, rm, rn), (e.node(), 3, 3, m, n));
+    assert_eq!((re, nx, ny, rm, rn), (e.node(), 3, 3, m as i32, n as i32));
     c(&mgr, |dd| dd.recursive_deref(re));
     drop((e, x, y, x0));
     // No leaked references since AUDIT6's core-fix a771db5: assert_clean
@@ -1899,8 +1917,8 @@ fn dddmp_add_files_and_errors() {
     assert!(std::error::Error::source(&e).is_none());
 
     // A file whose header is fine but whose nodes are cut off: the loader
-    // fails. With no manager error this is `Failed`; with an error code set,
-    // the manager's error is reported (`Cudd`).
+    // fails. With no manager error this is `Failed`, also when an earlier
+    // operation left an error code (a manager error during a load: obj_ergo2.rs).
     let text = String::from_utf8(buf.clone()).unwrap();
     let cut = text.find(".nodes").unwrap() + ".nodes\n".len();
     let truncated = text[..cut].to_string() + ".end\n";
@@ -1909,9 +1927,9 @@ fn dddmp_add_files_and_errors() {
     assert_eq!(e.to_string(), "dddmp: Dddmp_cuddAddArrayLoad failed");
     let v0 = mgr.bdd_var(0).unwrap();
     let _ = v0.cofactor(&(&v0 | &mgr.bdd_var(1).unwrap())); // leaves CUDD_INVALID_ARG
+    assert_eq!(mgr.read_error_code(), CuddErrorType::InvalidArg);
     let e = mgr.add_load_from(&mut truncated.as_bytes(), &LoadOptions::default()).unwrap_err();
-    assert!(matches!(e, DddmpError::Cudd(CuddError::InvalidArg)), "{:?}", e);
-    mgr.clear_error_code();
+    assert!(matches!(e, DddmpError::Failed(ref s) if s == "Dddmp_cuddAddArrayLoad"), "{:?}", e);
 
     drop((x, f, g, roots, l1, l2, v0));
     assert_clean(&mgr);
@@ -1927,9 +1945,9 @@ fn zdd_handles_in_generic_manager_methods() {
     let b = mgr.zdd_one(1).unwrap();
     let zs = vec![a.clone(), b.clone()];
     let zn = nodes(&zs);
-    assert_eq!(mgr.sharing_size(&zs).unwrap(), c(&mgr, |dd| dd.sharing_size(&zn)));
+    assert_eq!(mgr.sharing_size(&zs).unwrap(), u(c(&mgr, |dd| dd.sharing_size(&zn))));
     for path in [2, 4] {
-        assert_eq!(a.count_minterm(path).unwrap(), c(&mgr, |dd| dd.zdd_count_minterm(a.node(), path)));
+        assert_eq!(a.count_minterm(path).unwrap(), c(&mgr, |dd| dd.zdd_count_minterm(a.node(), path as i32)));
     }
     let set: HashSet<Zdd> = zs.iter().cloned().chain(std::iter::once(a.clone())).collect();
     assert_eq!(set.len(), 2);

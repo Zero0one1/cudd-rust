@@ -40,8 +40,8 @@ fn bdd_short_slices_are_invalid_arg() {
 
     assert_eq!(f.permute(&[1]).map(|_| ()), BAD);
     assert_eq!(f.permute(&[0, 1, 2, 3, 4, 6]).map(|_| ()), BAD); // 6 is not a variable
-    assert_eq!(f.permute(&[0, 1, 2, 3, 4, -1]).map(|_| ()), BAD);
-    assert_eq!(f.eval(&[1, 1]).map(|_| ()), BAD);
+    assert_eq!(f.permute(&[0, 1, 2, 3, 4, usize::MAX]).map(|_| ()), BAD);
+    assert_eq!(f.eval(&[true, true]).map(|_| ()), BAD);
     assert_eq!(f.vector_compose(&x[..2]).map(|_| ()), BAD);
     assert_eq!(f.swap_variables(&x[0..2], &x[2..3]).map(|_| ()), BAD);
     assert!(f.swap_variables(&x[0..1], &x[2..4]).is_ok()); // V-panic: y may be longer than x
@@ -50,14 +50,14 @@ fn bdd_short_slices_are_invalid_arg() {
     assert_eq!(f.pick_one_minterm(&[x[0].clone(), zero.clone()]).map(|_| ()), BAD);
     assert_eq!(f.split_set(&[mgr.bdd_one()], 1.0).map(|_| ()), BAD);
     assert_eq!(f.compose(&x[1], 99).map(|_| ()), BAD);
-    assert_eq!(f.compose(&x[1], -1).map(|_| ()), BAD);
+    assert_eq!(f.compose(&x[1], usize::MAX).map(|_| ()), BAD);
     assert_eq!(f.verify_sol(&x[..2], &[0]).map(|_| ()), BAD);
     assert_eq!(f.verify_sol(&x[..1], &[42]).map(|_| ()), BAD);
     assert_eq!(f.shortest_path(Some(&[1, 1]), None).map(|_| ()), BAD);
-    let mut support = vec![0; 2];
+    let mut support = vec![false; 2];
     assert_eq!(f.shortest_path(None, Some(&mut support)).map(|_| ()), BAD);
     assert_eq!(f.shortest_length(Some(&[1])).map(|_| ()), BAD);
-    assert_eq!(mgr.bdd_compute_cube(&x[..3], Some(&[1, 0])).map(|_| ()), BAD);
+    assert_eq!(mgr.bdd_compute_cube(&x[..3], Some(&[true, false])).map(|_| ()), BAD);
     assert_eq!(mgr.shuffle_heap(&[0, 1]), BAD);
     assert_eq!(mgr.shuffle_heap(&[0, 1, 2, 3, 4, 4]), BAD); // not a permutation
     assert_eq!(mgr.shuffle_heap(&[0, 1, 2, 3, 4, 7]), BAD);
@@ -73,11 +73,11 @@ fn bdd_short_slices_are_invalid_arg() {
 
     // The valid forms still work.
     assert!(f.permute(&[0, 1, 2, 3, 4, 5]).unwrap() == f);
-    assert!(f.eval(&[1, 0, 0, 0, 0, 1]).unwrap().is_one());
+    assert!(f.eval(&[true, false, false, false, false, true]).unwrap().is_one());
     assert!(f.vector_compose(&x).unwrap() == f);
     assert!(f.swap_variables(&x[0..1], &x[1..2]).is_ok());
     assert!(f.compose(&x[1], 5).is_ok());
-    assert!(mgr.bdd_compute_cube(&x[..3], Some(&[1, 0, 1])).is_ok());
+    assert!(mgr.bdd_compute_cube(&x[..3], Some(&[true, false, true])).is_ok());
     mgr.shuffle_heap(&[5, 4, 3, 2, 1, 0]).unwrap();
     assert!(f.shortest_path(Some(&[1; 6]), None).is_ok());
     healthy(&mgr);
@@ -89,7 +89,7 @@ fn add_short_slices_are_invalid_arg() {
     let x: Vec<Add> = (0..4).map(|_| mgr.add_new_var().unwrap()).collect();
     let f = &x[0] + &x[3];
     assert_eq!(f.permute(&[0]).map(|_| ()), BAD);
-    assert_eq!(f.eval(&[0, 0]).map(|_| ()), BAD);
+    assert_eq!(f.eval(&[false, false]).map(|_| ()), BAD);
     assert_eq!(f.vector_compose(&x[..1]).map(|_| ()), BAD);
     assert_eq!(f.non_sim_compose(&x[..1]).map(|_| ()), BAD);
     assert_eq!(f.swap_variables(&x[..2], &x[2..3]).map(|_| ()), BAD);
@@ -97,11 +97,11 @@ fn add_short_slices_are_invalid_arg() {
     assert_eq!(f.matrix_multiply(&f, &[mgr.add_one()]).map(|_| ()), BAD);
     assert_eq!(f.triangle(&f, &[mgr.add_zero()]).map(|_| ()), BAD);
     assert_eq!(f.times_plus(&f, &[mgr.add_zero()]).map(|_| ()), BAD);
-    assert_eq!(mgr.add_compute_cube(&x[..2], Some(&[1])).map(|_| ()), BAD);
+    assert_eq!(mgr.add_compute_cube(&x[..2], Some(&[true])).map(|_| ()), BAD);
     assert_eq!(mgr.add_xeqy(&x[..2], &x[2..3]).map(|_| ()), BAD);
     assert_eq!(mgr.walsh(&x[..2], &x[2..3]).map(|_| ()), BAD);
     healthy(&mgr);
-    assert_eq!(f.eval(&[1, 0, 0, 1]).unwrap().value(), Some(2.0));
+    assert_eq!(f.eval(&[true, false, false, true]).unwrap().value(), Some(2.0));
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn zdd_count_overflow_is_an_error() {
     // 2^31 - 1 sets: the largest count that fits (all non-empty subsets of 31 elements).
     let all31 = mgr.zdd_one(9).unwrap();
     let nonempty = all31.diff(&mgr.zdd_empty_set_family()).unwrap();
-    assert_eq!(nonempty.count(), Ok(i32::MAX));
+    assert_eq!(nonempty.count(), Ok(i32::MAX as usize));
     // 2^32 - 1 sets wrapped to -1 in C, which the C++ wrapper took for an
     // out-of-memory failure.
     let nonempty32 = mgr.zdd_one(8).unwrap().diff(&mgr.zdd_empty_set_family()).unwrap();
@@ -194,7 +194,7 @@ fn cube_bdd(mgr: &Cudd, cube: &[Option<bool>]) -> Bdd {
     let mut c = mgr.bdd_one();
     for (i, l) in cube.iter().enumerate() {
         if let Some(pos) = l {
-            let v = mgr.bdd_var(i as i32).unwrap();
+            let v = mgr.bdd_var(i).unwrap();
             c &= if *pos { v } else { !v };
         }
     }
@@ -243,7 +243,7 @@ fn sets_enumerate_the_family() {
         }
     }
     fam |= base.change(0).unwrap().change(2).unwrap().change(4).unwrap();
-    let mut sets: Vec<Vec<u32>> = fam.sets().collect();
+    let mut sets: Vec<Vec<usize>> = fam.sets().collect();
     assert_eq!(sets.len() as u64, fam.count_u64().unwrap());
     sets.sort();
     sets.dedup();
@@ -254,13 +254,13 @@ fn sets_enumerate_the_family() {
     for s in &sets {
         let mut z = base.clone();
         for &e in s {
-            z = z.change(e as i32).unwrap();
+            z = z.change(e).unwrap();
         }
         rebuilt |= z;
     }
     assert!(rebuilt == fam);
     assert_eq!(mgr.zdd_zero().sets().count(), 0);
-    assert_eq!(base.sets().collect::<Vec<_>>(), vec![Vec::<u32>::new()]);
+    assert_eq!(base.sets().collect::<Vec<_>>(), vec![Vec::<usize>::new()]);
     mgr.debug_check().unwrap();
     mgr.check_keys().unwrap();
 }
@@ -328,11 +328,11 @@ fn add_cubes_display_and_reexports() {
     // Oracle: every assignment's value is the value of the cube covering it.
     let cubes: Vec<(Vec<Option<bool>>, f64)> = f.cubes().collect();
     for a in 0..8u32 {
-        let inputs: Vec<i32> = (0..3).map(|i| ((a >> i) & 1) as i32).collect();
+        let inputs: Vec<bool> = (0..3).map(|i| (a >> i) & 1 == 1).collect();
         let v = f.eval(&inputs).unwrap().value().unwrap();
         let covering: Vec<f64> = cubes
             .iter()
-            .filter(|(c, _)| c.iter().zip(&inputs).all(|(l, &b)| l.is_none_or(|p| p == (b == 1))))
+            .filter(|(c, _)| c.iter().zip(&inputs).all(|(l, &b)| l.is_none_or(|p| p == b)))
             .map(|&(_, w)| w)
             .collect();
         if v == 0.0 {

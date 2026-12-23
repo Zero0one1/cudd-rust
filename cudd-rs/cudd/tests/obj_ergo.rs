@@ -101,10 +101,10 @@ const NV: usize = 6;
 
 /// Truth table over the first NV variables.
 fn tt(f: &Bdd) -> u64 {
-    let n = f.cudd().read_size() as usize;
+    let n = f.cudd().read_size();
     let mut t = 0u64;
     for a in 0..64usize {
-        let inputs: Vec<i32> = (0..n).map(|i| if i < NV { ((a >> i) & 1) as i32 } else { 0 }).collect();
+        let inputs: Vec<bool> = (0..n).map(|i| i < NV && (a >> i) & 1 == 1).collect();
         if f.eval(&inputs).unwrap().is_one() {
             t |= 1 << a;
         }
@@ -113,17 +113,17 @@ fn tt(f: &Bdd) -> u64 {
 }
 
 fn add_table(f: &Add) -> Vec<f64> {
-    let n = f.cudd().read_size() as usize;
+    let n = f.cudd().read_size();
     (0..64usize)
         .map(|a| {
-            let inputs: Vec<i32> = (0..n).map(|i| if i < NV { ((a >> i) & 1) as i32 } else { 0 }).collect();
+            let inputs: Vec<bool> = (0..n).map(|i| i < NV && (a >> i) & 1 == 1).collect();
             f.eval(&inputs).unwrap().value().unwrap()
         })
         .collect()
 }
 
 fn random_bdd(mgr: &Cudd, rng: &mut Rng, steps: usize) -> Bdd {
-    let vars: Vec<Bdd> = (0..NV as i32).map(|i| mgr.bdd_var(i).unwrap()).collect();
+    let vars: Vec<Bdd> = (0..NV).map(|i| mgr.bdd_var(i).unwrap()).collect();
     let mut f = vars[rng.below(NV)].clone();
     for _ in 0..steps {
         let v = &vars[rng.below(NV)];
@@ -144,7 +144,7 @@ fn random_add(mgr: &Cudd, rng: &mut Rng) -> Add {
     // Small integers: text files hold values with 6 significant digits (`%g`).
     let mut f = mgr.constant((rng.below(7) as f64) - 3.0).unwrap();
     for _ in 0..4 {
-        let v = mgr.add_var(rng.below(NV) as i32).unwrap();
+        let v = mgr.add_var(rng.below(NV)).unwrap();
         let c = mgr.constant(rng.below(20) as f64).unwrap();
         f = match rng.below(3) {
             0 => &f + &(&v * &c),
@@ -162,7 +162,7 @@ fn raw(v: &[Bdd]) -> Vec<DdNode> {
 /// C-style store of BDD roots in a scratch manager (where the C bugs may
 /// leave the manager inconsistent).
 fn c_style_bdd_store(roots: &[Bdd], mode: i32, varnames: Option<Vec<String>>, auxids: Option<&[i32]>) -> Vec<u8> {
-    let scratch = Cudd::with_vars(roots[0].cudd().read_size() as u32, 0);
+    let scratch = Cudd::with_vars(roots[0].cudd().read_size(), 0);
     let copies: Vec<Bdd> = roots.iter().map(|f| f.transfer(&scratch).unwrap()).collect();
     let mut names: Option<Vec<Option<String>>> = varnames.map(|v| v.into_iter().map(Some).collect());
     let mut buf = Vec::new();
@@ -388,7 +388,7 @@ fn add_values_have_six_significant_digits_in_text_files() {
     let mut buf = Vec::new();
     f.store_to(&mut buf, &StoreOptions::default()).unwrap();
     let g = mgr.add_load_from(&mut &buf[..], &LoadOptions::default()).unwrap();
-    assert_eq!(g.eval(&[1]).unwrap().value(), Some(0.333333));
+    assert_eq!(g.eval(&[true]).unwrap().value(), Some(0.333333));
     drop((x, f, g));
     assert_clean(&mgr);
 }
@@ -460,7 +460,7 @@ fn var_match_modes_agree_with_the_c_style_loader() {
         assert_eq!(buf, c_style_bdd_store(&[f.clone()], DDDMP_MODE_TEXT, Some(names.clone()), Some(&aux)));
 
         // A permutation of the variables.
-        let mut perm: Vec<i32> = (0..NV as i32).collect();
+        let mut perm: Vec<usize> = (0..NV).collect();
         for i in (1..NV).rev() {
             perm.swap(i, rng.below(i + 1));
         }
@@ -468,11 +468,11 @@ fn var_match_modes_agree_with_the_c_style_loader() {
         let mut dest_names = vec![String::new(); NV];
         let mut dest_aux = vec![0; NV];
         for i in 0..NV {
-            dest_names[perm[i] as usize] = names[i].clone();
-            dest_aux[perm[i] as usize] = aux[i];
+            dest_names[perm[i]] = names[i].clone();
+            dest_aux[perm[i]] = aux[i];
         }
         let expected = tt(&f.permute(&perm).unwrap());
-        let full_support = f.support_size().unwrap() == NV as i32;
+        let full_support = f.support_size().unwrap() == NV;
         let cases: Vec<(VarMatch, cudd::dddmp::DddmpVarMatchType)> = vec![
             (VarMatch::Ids, DDDMP_VAR_MATCHIDS),
             (VarMatch::Names(dest_names.clone()), DDDMP_VAR_MATCHNAMES),
@@ -480,10 +480,10 @@ fn var_match_modes_agree_with_the_c_style_loader() {
             (VarMatch::ComposeIds(perm.clone()), DDDMP_VAR_COMPOSEIDS),
         ];
         for (vm, cvm) in cases {
-            let dst = Cudd::with_vars(NV as u32, 0);
+            let dst = Cudd::with_vars(NV, 0);
             let g = dst.bdd_load_from(&mut &buf[..], &LoadOptions { var_match: vm.clone() }).unwrap();
             // Oracle 1: the C-style loader in an identical manager.
-            let c = Cudd::with_vars(NV as u32, 0);
+            let c = Cudd::with_vars(NV, 0);
             let cnames: Vec<Option<String>> = dest_names.iter().cloned().map(Some).collect();
             let (n, roots) = cudd_bdd_array_load(
                 &mut c.manager(),
@@ -492,7 +492,7 @@ fn var_match_modes_agree_with_the_c_style_loader() {
                 cvm,
                 Some(&cnames),
                 Some(&dest_aux),
-                Some(&perm),
+                Some(&perm.iter().map(|&p| p as i32).collect::<Vec<_>>()),
                 DDDMP_MODE_DEFAULT,
                 None,
                 Some(&mut DddmpFile::from_bytes(buf.clone())),
@@ -511,12 +511,12 @@ fn var_match_modes_agree_with_the_c_style_loader() {
         }
 
         // PermIds: by level. Load into a manager whose order is perm.
-        let dst = Cudd::with_vars(NV as u32, 0);
-        let order: Vec<i32> = perm.clone();
+        let dst = Cudd::with_vars(NV, 0);
+        let order: Vec<usize> = perm.clone();
         dst.shuffle_heap(&order).unwrap();
         let g = dst.bdd_load_from(&mut &buf[..], &LoadOptions { var_match: VarMatch::PermIds }).unwrap();
         // File level i (= source variable i) becomes the dest variable at level i.
-        let p: Vec<i32> = (0..NV as i32).map(|i| dst.read_inv_perm(i)).collect();
+        let p: Vec<usize> = (0..NV).map(|i| dst.read_inv_perm(i).unwrap()).collect();
         assert_eq!(tt(&g), tt(&f.permute(&p).unwrap()), "seed {} PermIds", seed);
         drop(g);
         assert_clean(&dst);
@@ -550,7 +550,7 @@ fn invalid_options_are_errors() {
     assert!(matches!(e, DddmpError::InvalidOptions(_)), "{}", e);
     let e = mgr.bdd_load_from(&mut &buf[..], &lo(VarMatch::ComposeIds(vec![0]))).unwrap_err();
     assert!(matches!(e, DddmpError::InvalidOptions(_)), "{}", e);
-    let e = mgr.bdd_load_from(&mut &buf[..], &lo(VarMatch::ComposeIds(vec![0, -1]))).unwrap_err();
+    let e = mgr.bdd_load_from(&mut &buf[..], &lo(VarMatch::ComposeIds(vec![0, usize::MAX]))).unwrap_err();
     assert!(matches!(e, DddmpError::InvalidOptions(_)), "{}", e);
     let e = mgr.bdd_load_from(&mut &buf[..], &lo(VarMatch::AuxIds(vec![0]))).unwrap_err();
     assert!(matches!(e, DddmpError::InvalidOptions(_)), "{}", e);
@@ -573,7 +573,7 @@ fn invalid_options_are_errors() {
 fn from_referenced_takes_over_the_reference() {
     for seed in 0..(20 * scale()) as u64 {
         let mut rng = Rng::new(300 + seed);
-        let mgr = Cudd::with_vars(NV as u32, NV as u32);
+        let mgr = Cudd::with_vars(NV, NV);
         let f = random_bdd(&mgr, &mut rng, 8);
         let g = random_bdd(&mgr, &mut rng, 8);
         // BDD: the C-style result, referenced by hand, adopted.
@@ -598,7 +598,7 @@ fn from_referenced_takes_over_the_reference() {
         let s = Add::from_referenced(&mgr, n);
         assert!(s == &fa + &ga);
         // ZDD.
-        let (zf, zg) = (mgr.zdd_var(rng.below(NV) as i32).unwrap(), mgr.zdd_var(rng.below(NV) as i32).unwrap());
+        let (zf, zg) = (mgr.zdd_var(rng.below(NV)).unwrap(), mgr.zdd_var(rng.below(NV)).unwrap());
         let n = {
             let mut dd = mgr.manager();
             let n = dd.zdd_union(zf.node(), zg.node()).unwrap();
@@ -637,9 +637,9 @@ fn default_constructors_match_cudd_init() {
     check(&DdManager::default(), &reference);
     let mut rng = Rng::new(400);
     for _ in 0..5 {
-        let (n, z) = (rng.below(20) as u32, rng.below(20) as u32);
-        let reference = DdManager::init(n, z, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
-        check(&DdManager::with_vars(n, z), &reference);
+        let (n, z) = (rng.below(20), rng.below(20));
+        let reference = DdManager::init(n as u32, z as u32, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0).unwrap();
+        check(&DdManager::with_vars(n as u32, z as u32), &reference);
         let a = Cudd::with_vars(n, z);
         let b = Cudd::with_params(n, z, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0);
         check(&a.manager(), &b.manager());
@@ -695,7 +695,7 @@ fn random_family(mgr: &Cudd, rng: &mut Rng) -> (Zdd, Vec<bool>) {
         let mut s = mgr.zdd_empty_set_family();
         for v in 0..NV {
             if (m >> v) & 1 == 1 {
-                s = s.change(v as i32).unwrap();
+                s = s.change(v).unwrap();
             }
         }
         z = z.union(&s).unwrap();
@@ -708,13 +708,13 @@ fn random_family(mgr: &Cudd, rng: &mut Rng) -> (Zdd, Vec<bool>) {
 fn zdd_count_u64_matches_count_and_count_double() {
     for seed in 0..(30 * scale()) as u64 {
         let mut rng = Rng::new(600 + seed);
-        let mgr = Cudd::with_vars(0, NV as u32);
+        let mgr = Cudd::with_vars(0, NV);
         let (z, members) = random_family(&mgr, &mut rng);
         let n = members.iter().filter(|&&b| b).count() as u64;
         assert_eq!(z.count_u64(), Some(n));
         assert_eq!(z.count().unwrap() as u64, n);
         assert_eq!(z.count_double().unwrap(), n as f64);
-        for i in 0..=NV as i32 {
+        for i in 0..=NV {
             let u = mgr.zdd_one(i).unwrap();
             assert_eq!(u.count_u64().map(|c| c as f64), Some(u.count_double().unwrap()));
         }
@@ -722,7 +722,7 @@ fn zdd_count_u64_matches_count_and_count_double() {
         assert_clean(&mgr);
     }
     // Beyond i32 and f64 precision, and overflow.
-    for (nz, expect) in [(31u32, Some(1u64 << 31)), (40, Some(1 << 40)), (63, Some(1 << 63)), (64, None), (70, None)] {
+    for (nz, expect) in [(31, Some(1u64 << 31)), (40, Some(1 << 40)), (63, Some(1 << 63)), (64, None), (70, None)] {
         let mgr = Cudd::with_vars(0, nz);
         let all = mgr.zdd_one(0).unwrap();
         assert_eq!(all.count_u64(), expect, "{} variables", nz);
@@ -738,7 +738,7 @@ fn zdd_count_u64_matches_count_and_count_double() {
 fn zdd_leq_and_empty_set_family() {
     for seed in 0..(30 * scale()) as u64 {
         let mut rng = Rng::new(700 + seed);
-        let mgr = Cudd::with_vars(0, NV as u32);
+        let mgr = Cudd::with_vars(0, NV);
         let (a, ma) = random_family(&mgr, &mut rng);
         let (b, mb) = random_family(&mgr, &mut rng);
         let subset = ma.iter().zip(&mb).all(|(&x, &y)| !x || y);
@@ -774,7 +774,7 @@ fn zdd_leq_and_empty_set_family() {
 fn zdd_leq_after_diff_survives_garbage_collection() {
     for seed in 0..(30 * scale()) as u64 {
         let mut rng = Rng::new(800 + seed);
-        let mgr = Cudd::with_vars(0, NV as u32);
+        let mgr = Cudd::with_vars(0, NV);
         let (a, _) = random_family(&mgr, &mut rng);
         let (b, _) = random_family(&mgr, &mut rng);
         let d = a.diff(&b).unwrap();
