@@ -116,6 +116,10 @@ fn deviation_autodyn_small_threshold() {
 const CHILD_ENV: &str = "SPEC_VS_C_ORDER_CRASH_CHILD";
 /// Address-space limit of the child process (KiB) for the checks that allocate without bound.
 const CHILD_MEM_KB: u64 = 3_000_000;
+/// Time limit of the child process (seconds): for some seeds C neither fails nor allocates, it
+/// loops forever (CD-085). The port returns 0 there, which is a failure of the check as well.
+/// Without the hang the child takes well under a second.
+const CHILD_SECS: u64 = 20;
 
 /// Runs `ops_order::crashing_checks` for the implementation named by the environment
 /// variable (`c` or `rust`); only does something inside the child process started by
@@ -130,13 +134,13 @@ fn order_crash_child() {
     assert_conforms(&st, &[]);
 }
 
-/// Runs the crashing checks for `which` in a child process with an address-space limit;
+/// Runs the crashing checks for `which` in a child process with address-space and time limits;
 /// returns whether the child succeeded, with its stderr tail.
 fn crashing_checks_in_child(which: &str) -> (bool, String) {
     let exe = std::env::current_exe().expect("current test binary");
     let out = std::process::Command::new("sh")
         .arg("-c")
-        .arg(format!("ulimit -v {CHILD_MEM_KB}; exec \"$0\" \"$@\""))
+        .arg(format!("ulimit -v {CHILD_MEM_KB}; exec timeout {CHILD_SECS} \"$0\" \"$@\""))
         .arg(exe)
         .args(["--ignored", "--exact", "order_crash_child", "--nocapture", "--test-threads=1"])
         .env(CHILD_ENV, which)
