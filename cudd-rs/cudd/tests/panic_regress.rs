@@ -530,3 +530,44 @@ fn cover_ops_with_an_odd_number_of_zdd_variables_are_errors() {
     let _w = mgr.zdd_var(3).unwrap();
     assert!(z[2].product(&z[0]).is_ok());
 }
+
+// `Cudd_addCompose`, `Cudd_addVectorCompose` and `Cudd_addNonSimCompose` take
+// 0-1 ADDs. With another ADD, `cuddAddIteRecur` reached a constant that is
+// neither 1 nor 0 and read its value as child nodes: an index panic in the
+// port (which left the manager with referenced nodes), a wild pointer in C.
+// Found by tests/fuzz_obj.rs at salts 771204 and 20261223.
+#[test]
+fn composing_with_an_add_that_is_not_0_1_is_an_error() {
+    let m = Cudd::new();
+    let inv = Err(CuddError::InvalidArg);
+    {
+        let x: Vec<_> = (0..3).map(|i| m.add_var(i).unwrap()).collect();
+        let two = m.constant(2.0).unwrap();
+        let f = &(&x[0] * &m.constant(3.0).unwrap()) + &m.constant(5.0).unwrap();
+        for g in [two.clone(), &x[1] * &two, &x[1] + &x[2]] {
+            assert_eq!(f.compose(&g, 0).map(drop), inv);
+            for i in 0..3 {
+                let mut v = x.clone();
+                v[i] = g.clone();
+                assert_eq!(f.vector_compose(&v).map(drop), inv);
+                assert_eq!(f.non_sim_compose(&v).map(drop), inv);
+            }
+        }
+        // 0-1 ADDs, constants included, are still composed.
+        let (one, zero) = (m.add_one(), m.add_zero());
+        let and = &x[1] * &x[2];
+        for g in [&one, &zero, &and] {
+            let v = [g.clone(), x[1].clone(), x[2].clone()];
+            let want = &(g * &m.constant(3.0).unwrap()) + &m.constant(5.0).unwrap();
+            assert!(f.compose(g, 0).unwrap() == want);
+            assert!(f.vector_compose(&v).unwrap() == want);
+            assert!(f.non_sim_compose(&v).unwrap() == want);
+        }
+        // Entries after the last variable are ignored, whatever they are.
+        let mut v = x.clone();
+        v.push(two);
+        assert!(f.vector_compose(&v).unwrap() == f);
+    }
+    assert_eq!(m.manager().check_zero_ref(), 0);
+    assert_eq!(m.debug_check(), Ok(()));
+}

@@ -77,6 +77,14 @@ impl Add {
         self.mgr.require(ok)
     }
 
+    /// `Err(InvalidArg)` unless every entry is a 0-1 ADD. The compositions use
+    /// the entries as conditions of `cuddAddIteRecur`, which otherwise reads the
+    /// value of a constant other than 0 and 1 as two child pointers.
+    fn check_01(&self, v: &[Add]) -> Result<()> {
+        let ok = self.mgr.with(|dd| v.iter().all(|x| super::is_01_add(dd, x.node)));
+        self.mgr.require(ok)
+    }
+
     fn check_vec(&self, v: &[Add]) -> Result<()> {
         for b in v {
             self.mgr.check_same(&b.mgr)?;
@@ -424,11 +432,13 @@ impl Add {
     ///
     /// # Errors
     ///
-    /// `Err(CuddError::InvalidArg)` if `v` is not a variable index.
+    /// `Err(CuddError::InvalidArg)` if `v` is not a variable index or `g` is not
+    /// a 0-1 ADD (C reads the constant's value as pointers).
     #[doc(alias = "ADD::Compose")]
     pub fn compose(&self, g: &Add, v: usize) -> Result<Add> {
         self.mgr.check_same(&g.mgr)?;
         let v = self.mgr.var_index(v)?;
+        self.check_01(std::slice::from_ref(g))?;
         self.op2(g, |dd, f, g| dd.add_compose(f, g, v))
     }
 
@@ -458,24 +468,28 @@ impl Add {
 
     /// Port of `ADD::VectorCompose` (one entry of `vector` per variable).
     ///
-    /// `vector` needs an entry for each variable; otherwise `Err(InvalidArg)`.
+    /// `vector` needs an entry for each variable, each a 0-1 ADD; otherwise
+    /// `Err(InvalidArg)` (C reads a constant's value as pointers).
     #[doc(alias = "ADD::VectorCompose")]
     pub fn vector_compose(&self, vector: &[Add]) -> Result<Add> {
         self.check_vec(vector)?;
         let n = self.mgr.read_size();
         self.mgr.require(vector.len() >= n)?;
+        self.check_01(&vector[..n])?;
         let vs = nodes(&vector[..n]);
         self.op1(|dd, f| dd.add_vector_compose(f, &vs))
     }
 
     /// Port of `ADD::NonSimCompose` (one entry of `vector` per variable).
     ///
-    /// `vector` needs an entry for each variable; otherwise `Err(InvalidArg)`.
+    /// `vector` needs an entry for each variable, each a 0-1 ADD; otherwise
+    /// `Err(InvalidArg)` (C reads a constant's value as pointers).
     #[doc(alias = "ADD::NonSimCompose")]
     pub fn non_sim_compose(&self, vector: &[Add]) -> Result<Add> {
         self.check_vec(vector)?;
         let n = self.mgr.read_size();
         self.mgr.require(vector.len() >= n)?;
+        self.check_01(&vector[..n])?;
         let vs = nodes(&vector[..n]);
         self.op1(|dd, f| dd.add_non_sim_compose(f, &vs))
     }
