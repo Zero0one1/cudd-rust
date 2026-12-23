@@ -108,7 +108,6 @@ Re-apply the diffs (`git apply --check`) and re-run `ctest`.
   reorder-retry loop ("retry after forced reordering").
 - Formal: prove the uniqueness half of BDD canonicity, and tie DEDUCT round 3 item 3 (then-edge regularity) to
   the code via manager-method stubs. Refactoring the st table would make it provable.
-- The dddmp CNF ids ≥ 2^30 truncation (CD-124(c), port-only, low).
 - `FAILURE_ANALYSIS.md` is still a DRAFT. Two questions only the owner can answer: whether the owner chose the
   options in the 2025 "Approve" commits, and whether the 2025 cloud sessions had a C compiler.
 

@@ -120,4 +120,83 @@ mod tests {
         assert_eq!(dd.cudd_times_in_death_row(f), 0);
         assert_eq!(dd.check_zero_ref(), 0);
     }
+
+    /// `cuddFindParent` runs only for a projection function whose reference
+    /// count is exactly `DD_MAXREF`; the test sets that count directly.
+    /// `x0 XNOR x1` is a node with children `x1` and `!x1`, so
+    /// `cuddDestroySubtables` must refuse to remove `x1` (mutation study
+    /// round 2, N027).
+    #[test]
+    fn saturated_projection_function_with_a_parent_is_not_destroyed() {
+        let mut dd = DdManager::init(2, 0, 256, 1024, 0).unwrap();
+        let (a, b) = (dd.bdd_ith_var(0).unwrap(), dd.bdd_ith_var(1).unwrap());
+        let f = dd.bdd_xnor(a, b).unwrap();
+        dd.ref_(f);
+        let old = dd.nodes[b.idx()].ref_;
+        dd.nodes[b.idx()].ref_ = DD_MAXREF;
+        assert_eq!(dd.cudd_destroy_subtables(1), 0);
+        assert_eq!(dd.read_size(), 2);
+        dd.nodes[b.idx()].ref_ = old;
+        dd.recursive_deref(f);
+        assert_eq!(dd.debug_check(), 0);
+        assert_eq!(dd.check_zero_ref(), 0);
+        // Without a parent the variable goes away, saturated or not.
+        dd.cudd_garbage_collect(1);
+        dd.nodes[b.idx()].ref_ = DD_MAXREF;
+        assert_eq!(dd.cudd_destroy_subtables(1), 1);
+        assert_eq!(dd.read_size(), 1);
+        assert_eq!(dd.debug_check(), 0);
+    }
+
+    /// `cuddZddComplement` has no callers (in C as well; `Cudd_zddComplement`
+    /// has its own copy of the code). Pins its result, its reference counts
+    /// and its clean-up at every allocation failure (mutation study round 2,
+    /// N208 and N209).
+    #[test]
+    fn internal_zdd_complement() {
+        let setup = || {
+            let mut dd = DdManager::init(3, 0, 256, 1024, 0).unwrap();
+            assert_eq!(dd.zdd_vars_from_bdd_vars(2), 1);
+            let v: Vec<DdNode> = (0..3).map(|i| dd.bdd_ith_var(i).unwrap()).collect();
+            let x = dd.bdd_xor(v[0], v[1]).unwrap();
+            dd.ref_(x);
+            let f = dd.bdd_or(x, v[2]).unwrap();
+            dd.ref_(f);
+            let (b, z) = dd.zdd_isop(f, f).unwrap();
+            dd.ref_(b);
+            dd.ref_(z);
+            for n in [b, f, x] {
+                dd.recursive_deref(n);
+            }
+            (dd, z)
+        };
+        let (mut dd, z) = setup();
+        let c = dd.cudd_zdd_complement(z).unwrap();
+        dd.ref_(c);
+        assert_eq!(dd.debug_check(), 0);
+        dd.cudd_cache_flush();
+        assert_eq!(dd.zdd_complement(z), Some(c));
+        dd.recursive_deref_zdd(c);
+        dd.recursive_deref_zdd(z);
+        assert_eq!(dd.check_zero_ref(), 0);
+
+        let mut failures = 0;
+        for keep in 0.. {
+            let (mut dd, z) = setup();
+            dd.cudd_cache_flush();
+            dd.cudd_garbage_collect(1);
+            dd.fault_truncate_free_list(keep);
+            let max = dd.read_max_live();
+            dd.set_max_live(0);
+            let r = dd.cudd_zdd_complement(z);
+            dd.set_max_live(max);
+            dd.recursive_deref_zdd(z);
+            if r.is_some() {
+                break;
+            }
+            failures += 1;
+            assert_eq!(dd.check_zero_ref(), 0, "references leaked, {} nodes free", keep);
+        }
+        assert!(failures > 5, "only {} failure points", failures);
+    }
 }

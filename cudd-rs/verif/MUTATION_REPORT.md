@@ -737,7 +737,67 @@ mut -j 3 --test-workspace true`.
 
 ### R2.6 Limitations
 
-* Only 78 of the 250 new mutants were run, and stage 3 ran for only 3 of the 12 survivors.
+* Only 78 of the 250 new mutants were run here, and stage 3 ran for only 3 of the 12 survivors.
+  The other 172 were run on 2026-12-23 (R2.7).
 * Of the original set, 6 of the 18 survivors and 12 of the 237 round-1 kills were re-run.
-* The audit and coverage tests are not included. Running `mutrun2.py run` over the rest of
-  `round2/new_mutants.json` after they merge is the follow-up.
+* The audit and coverage tests are not included (R2.7 includes them).
+
+### R2.7 The other 172 mutants (2026-12-23)
+
+**What ran.** The 172 mutants of the new set that R2.3 left out, against all three stages: 107 test
+targets, now with the audit and coverage tests. Code and tests: main at 47042bb. 12 copies ran in
+parallel and needed about 40 minutes. Data: `round2/new_results_part2.jsonl`.
+
+**Result.** 165 of the 172 could be placed; 7 could not, because the code around them was rewritten
+after 2026-12-14 (N062, N082, N111, N112, N132, N151, N176). **145 of 165 were killed (88%)**.
+Of the 20 survivors, 13 are test gaps and 7 make no testable difference. New tests kill all 13.
+
+**The whole new set** (R2.3 and R2.7 together):
+
+| | mutants |
+|---|---|
+| in the set | 250 |
+| placed and run | 243 |
+| killed by the tests of the time | 211 (87%) |
+| killed with the tests added since | 229 (94%) |
+| no testable difference | 14 |
+
+So every mutant that ran and makes a testable difference is killed. No survivor pointed to a new bug
+in the port.
+
+**Gaps (13), all killed now:**
+
+| id | place | what went unnoticed | killing test |
+|---|---|---|---|
+| N034, N044 | `Cudd_zddIthVar` | no retry after reordering (two loops) | `oracle_mut2::zdd_ith_var_retries_after_forced_reordering` |
+| N128 | `Cudd_addCompose` | no retry after reordering | `oracle_mut2::add_compose_retries_after_forced_reordering` |
+| N210 | `Cudd_zddWeakDivF` | no retry after reordering | `oracle_mut2::zdd_cover_ops_retry_after_forced_reordering` |
+| N020 | `cuddInsertSubtables` | wrong restore when a new projection function can't be allocated | `fault_injection`, new operation `NewVarAtLevel` (compared with C) |
+| N144 | `ddBddMaximallyExpand` | a reference leaks when an allocation fails | `fault_injection`, new operation `MaximallyExpand` (compared with C) |
+| N208, N209 | `cuddZddComplement` | leak when an allocation fails; a missing reference | `fault::tests::internal_zdd_complement` |
+| N024 | `cuddUniqueConst` | full constant table: collect garbage or enlarge | `mut2_lockstep::constant_table_growth_matches_c` (compared with C) |
+| N052 | `ddSiftingUp` | lower bound too small: extra swaps, same final order | `audit_reorder::sift_swap_budget_sweep_matches_c` (compared with C) |
+| N168 | `zddReorderPostprocess` | wrong hash when a ZDD subtable shrinks | `oracle_mut2::zdd_nodes_are_found_after_a_subtable_shrinks` |
+| N027 | `cuddFindParent` | parent not found (runs only for a reference count of exactly 2^32 - 1) | `fault::tests::saturated_projection_function_with_a_parent_is_not_destroyed` |
+| N041 | `Cudd_StdPostReordHook` | milliseconds converted wrongly to seconds | `oracle_mut2::std_post_reord_hook_prints_seconds` |
+
+* Nothing calls `cuddZddComplement`, in C or in the port: `Cudd_zddComplement` has its own copy of
+  the code. A unit test calls it directly.
+* The N052 test kills its mutant at 7 of the 8 salts tried, including the default salt.
+
+**No testable difference (7):**
+
+| id | place | mutation | why |
+|---|---|---|---|
+| N025 | `Cudd_Reserve` | `<=` → `<` | at equality the arrays are reallocated with the same size |
+| N037 | `Cudd_bddNewVar` | `>=` → `>` | differs only with about 2^31 variables; not testable |
+| N065 | `cuddBddAlignToZdd` | wrong count of isolated variables | the shuffle only tests the size for 0, which can't happen, and the next reordering counts again |
+| N099 | `ddGroupSifting` | `<` → `>` in "move x to bottom of group" | `ddGroupSiftingAux` finds the bottom itself |
+| N106 | `max_tree_index` (port only) | starts at 1, not -1 | at most one extra entry that nobody reads |
+| N159 | `Cudd_bddMakePrime` | no retry after reordering | it reorders only inside `Cudd_bddExistAbstract`, which retries itself |
+| N229 | `cuddCacheLookupZdd` | `.regular()` → `.not()` | only the node index of the handle is used |
+
+An AI agent judged these seven, like the earlier equivalents.
+
+**Validation.** `validate2.py` first runs the new tests on the unmutated copy (they pass), then on each
+of the 13 mutants (`round2/validate_part2.jsonl`).

@@ -29,7 +29,7 @@ and the same printed output. A separate C-ABI library lets existing `cudd.h` pro
   sequences in C and in Rust side by side, and compare results, `Cudd_DagSize`, variable orders and the hard manager
   counters (keys, dead nodes, GCs, peak nodes) after each step. Wherever C's behaviour is defined, the port is meant to
   give C's results; the few exceptions (UB in C, answers that depend on C's cache addresses) are documented.
-- **Your C names still work.** Every function carries `#[doc(alias = "Cudd_bddAnd")]`, so you can type the C name into
+- **Your C names still work.** Functions carry their C name, as in `#[doc(alias = "Cudd_bddAnd")]`, so you can type it into
   the rustdoc search box. The rule is mechanical: drop `Cudd_` and use snake_case (`Cudd_bddAnd` is `bdd_and`).
 - **Two API layers.**
   - `cudd::DdManager` / `DdNode` is the C API, with explicit `ref_` / `recursive_deref` as in C. `None` means C's `NULL`.
@@ -38,10 +38,10 @@ and the same printed output. A separate C-ABI library lets existing `cudd.h` pro
 - **A drop-in `libcudd` for C programs.** The `cudd-capi` crate exports all 468 functions of `cudd.h`. CUDD's own
   `testextra`, `testmulti` and `testobj` (C++), plus 7 project-written C programs, give the same output linked against it
   as against C. [Exact limits below](#what-drop-in-means).
-- **Speed and memory.** On the project's 52 benchmark workloads the geometric mean of Rust/C wall time is **0.92**, and
-  peak memory is **40–45% lower** on every workload. These numbers were taken on a heavily loaded shared
-  machine (load average 38–67), so treat the geomean as about ±5% and single workloads as ±15%
-  ([bench/RESULTS.md](cudd-rs/bench/RESULTS.md)). The object layer costs nothing measurable (obj/C-style 1.00).
+- **Speed and memory.** On the project's 52 benchmark workloads the geometric mean of Rust/C wall time is **0.95** (from 0.74 to
+  1.11; 7 workloads are more than 5% slower than C), and peak memory is **11–45% lower**, 38% on average. Treat single
+  workloads as about ±5–10% ([bench/RESULTS.md](cudd-rs/bench/RESULTS.md)). The object layer costs nothing measurable
+  (obj/C-style 0.99).
 - **dddmp and nanotrav come along.** dddmp files written by the port are byte-identical to C's (testdddmp: 7/7 scripts, 22
   files). nanotrav matches C's golden output on all 13 configurations.
 
@@ -108,8 +108,8 @@ Compile against CUDD's own `cudd.h` (here from `src_c/cudd/`) and link `libcudd_
   hooks per manager abort with a message. `Cudd_LdblCountMinterm` is x86-64 only.
 - This crate is the one place with `unsafe` (FFI). It is tested, not proven: output diffs plus valgrind on 8 programs
   (8/8 clean). Valgrind once found a heap overflow here that identical outputs had hidden; it is fixed.
-- Speed: C programs relinked against it run at about C speed (the largest, nanotrav on `rcn25`, at 0.90× C's time
-  with 61% of its peak memory; [bench/RESULTS.md](cudd-rs/bench/RESULTS.md)).
+- Speed: C programs relinked against it run at about C speed (the largest, nanotrav on `rcn25`, at 0.86–0.99× C's
+  time with 61% of its peak memory; [bench/RESULTS.md](cudd-rs/bench/RESULTS.md)).
 
 ## Status, honestly
 
@@ -159,20 +159,21 @@ with comments and blank lines it is 114,583.
   602/602, testdddmp 7/7, nanotrav 13/13; an application-level difftest of 13,753 random nanotrav and testcudd runs.
 - *Fuzzing and stress*: 4 seeded fuzzers (C-style API, obj layer, mutated input files, BLIF), 6 stress regimes (memory
   pressure, reordering inside operations, timeouts, up to 5.4M peak nodes, hooks, threads), fault injection at every
-  allocation point of 60 operations (2,319 + 177 cases, C == Rust).
-- *Mutation testing*: round 1 killed 237 of 255 placeable mutants (the 18 survivors are equivalent); round 2 ran 78 of 250
-  new mutants and the new tests kill every non-equivalent one.
+  allocation point of 63 operations (2,385 + 186 cases, C == Rust).
+- *Mutation testing*: round 1 killed 237 of 255 placeable mutants (the 18 survivors are equivalent); round 2 ran 243 of 250
+  new mutants (7 can no longer be placed): 229 are killed, and the other 14 make no testable difference.
 - *Metamorphic laws*: 146 algebraic laws, about 467k checks under forced GC and reordering; no port bug.
 - *Code audits*: line-by-line C-vs-Rust reading; two independent passes over the core and the BDD operations, one over
   everything else.
 - *Formal*: Kani proves 12 Rust-only harnesses for all inputs and 10 C ≡ Rust harnesses within bounds. Verus proves 287
   verification conditions on token-identical copies of pure kernels (unique-table insertion, cache keys, `util_qsort`,
   ITE/And/Xor terminal cases).
-- *Result*: these methods found 31 port bugs, and all are fixed
+- *Result*: these methods found 33 port bugs, and all are fixed
   ([list](cudd-rs/VERIFICATION.md#c-port-bugs-found-by-verification)).
 
 **Limits and open work.**
-- **Written and verified by AI agents, no human code review yet.** One Claude manager session ran about 55 subagents
+- **Written and verified by AI agents, no human code review yet.** ([REVIEW_GUIDE.md](cudd-rs/REVIEW_GUIDE.md) tells a
+  reviewer where to start.) One Claude manager session ran about 55 subagents
   (porters, an independent integrator, verifiers and auditors) for about 14 hours, 2026-12-13 16:20 to 2026-12-14 06:33
   UTC, with a later session for documentation and the defect reports ([EXPERIMENT.md](cudd-rs/EXPERIMENT.md),
   [MANAGER.md](cudd-rs/MANAGER.md)). All agents are of one model family. Independence comes from different methods, fresh
@@ -181,18 +182,17 @@ with comments and blank lines it is 114,583.
   proven. The uniqueness half of BDD canonicity is not proved.
 - **Equal to C is not correct.** Where C is well defined but wrong, the C-style layer keeps C's behaviour and documents
   it; only the spec and the audits look for bugs that C and the port share.
-- **172 round-2 mutants were not run.** Mutation testing does not yet cover dddmp or approximation code.
+- **Mutation testing does not yet cover dddmp or approximation code.**
 - **Known divergences come from C itself.** C's computed table hashes real addresses, so anything keyed on cache hits
   (cache statistics, termination and time-limit polls, the reorder count of ADD compose under automatic reordering) varies
   between C runs under ASLR. These are compared by live state, not counter by counter
   ([VERIFICATION.md §b.1](cudd-rs/VERIFICATION.md#1-lockstep-differential-testing-against-libcudda)).
 - **Linear sifting** changes what variable indices mean, in C too. See the
   [caveat](cudd-rs/README.md#caveat-linear-sifting-changes-what-the-variables-mean).
-- **The benchmarks were taken under load.** A quiet-machine re-run is pending.
 - **Not on crates.io; the API may still change (0.x).** The obj-layer changes planned in
   [USABILITY.md](cudd-rs/USABILITY.md) are done: `usize`/`bool` types, counting and ADD construction helpers, and an error
   code that belongs to the last operation. Open there: `Bdd::minterms(&vars)`, clearer constructor arguments.
-- **Smaller items**: dddmp CNF ids ≥ 2^30 are truncated (port only, low); a `Cudd` and its DDs are not `Send` (one
+- **Smaller items**: a `Cudd` and its DDs are not `Send` (one
   manager per thread, as in C); at most 2^28 nodes per manager.
 
 The follow-up list is in [cudd-rs/HANDOFF.md §3](cudd-rs/HANDOFF.md#3-next-steps).

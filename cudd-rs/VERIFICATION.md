@@ -83,10 +83,10 @@ Notes by column:
   only a few of the component's functions are in the API fuzzer, or (nanotrav) only the BLIF reader.
 - **Stress**: six regimes compared with C (§9). ◐ means only the component's lockstep runner under automatic
   reordering (ADD, approximation) or the ZDD regimes of round 2.
-- **Fault**: allocation failure at every point of 60 operations, C and Rust in lockstep (2,319 + 177 cases); for
+- **Fault**: allocation failure at every point of 63 operations, C and Rust in lockstep (2,385 + 186 cases); for
   reordering only "out of memory" for 15 methods, Rust only (§8).
 - **Mutation**: round 1 placed 256 viable mutants in the core (85), BDD operations (85), reordering (50) and ADD apply
-  (40); round 2 ran 78 of 250 new mutants, including some in ZDD files and `mtr/group.rs` (§7, §18). No mutants in the
+  (40); round 2 ran 243 of 250 new mutants, including some in ZDD files and `mtr/group.rs` (§7, §18). No mutants in the
   approximation, dddmp, obj, C-ABI or application code.
 - **Meta**: the number is the law names of that family in `cudd/tests/meta_laws.rs` (for BDD: Boolean,
   quantification, cofactor and substitution laws); about 467k checks in all (§18). Every law runs through the object
@@ -361,8 +361,8 @@ hard counters match on all 13 circuits.
 
 ### 4. The C-ABI drop-in (`cudd-capi`)
 
-**What.** A cdylib and staticlib export all 468 `cudd.h` functions over the port: 376 generated,
-92 hand-written, 0 stubs. Among the library crates, `unsafe` is confined to this one (the
+**What.** A cdylib and staticlib export all 468 `cudd.h` functions over the port: 375 generated,
+93 hand-written, 0 stubs. Among the library crates, `unsafe` is confined to this one (the
 C-linking test, bench and Kani crates also use `unsafe` for FFI). Identical output does not show
 that the FFI code is memory-safe. The same C source is linked once
 against libcudd and once against the shim, and the outputs are diffed (`capi/ctests/run_diff.sh`).
@@ -475,9 +475,9 @@ Two findings matter for method design:
 
 ### 8. Fault injection
 
-**What.** `difftest/tests/fault_injection.rs` (V-gaps) makes allocation fail at every point of 60
-operations, with C and Rust in lockstep:
-- 2,319 out-of-nodes cases and 177 max-memory cases, with C == Rust on outcome, error code,
+**What.** `difftest/tests/fault_injection.rs` (V-gaps) makes allocation fail at every point of 63
+operations (60 until 2026-12-23), with C and Rust in lockstep:
+- 2,385 out-of-nodes cases and 186 max-memory cases, with C == Rust on outcome, error code,
   counters, CheckZeroRef, DebugCheck and CheckKeys (PROGRESS V-gaps row and Log);
 - reordering out of memory for 15 methods (Rust only, because C fails only when `malloc` does).
 
@@ -785,6 +785,10 @@ Each performance change was gated by a bit-identical fingerprint of all counters
 included, over 28 and then 52 workloads (bench/RESULTS.md). Bench-scale workloads found the
 WINDOW_CONV bug, which reorder_g2's small sweeps did not show (P-12).
 
+**Quiet-machine run of 2026-12-23** (bench/RESULTS.md, top section; replaces the PERF3 numbers below): Rust/C geomean
+0.95 over 52 workloads, peak memory 11-45% lower, results equal to C on every workload; the drop-in output is
+identical to C in all 22 cases.
+
 **PERF3** (trans-v2-perf3 7e88e39, merged in cf5f111; bench/RESULTS.md, top section; measured
 under load 38-67, so single ratios are ±15% and geomeans about ±5%):
 - **Suite:** Rust/C geomean 0.92 over 52 workloads (best of 2 passes); perf2's table gave 0.94 on
@@ -826,7 +830,12 @@ merged now: meta and sweep in stack 3, mut2 and usable (inside objfix) in stack 
     5, so 71/78 (91%), every non-equivalent one (R2.3).
   - It reports test gaps only; no `core-fix` and no library change was merged with it (merge
     message of 9dafa9d). 172 new mutants were not run, and the audit and coverage tests were not in
-    the measured base (R2.6; HANDOFF §3 follow-up).
+    the measured base (R2.6).
+  - **Rest of the new set (2026-12-23, R2.7):** 165 of the 172 could be placed; 145 killed (88%). Of the 20
+    survivors, 7 make no testable difference and 13 were test gaps, now killed by new tests: four missing
+    retries after reordering, four clean-up or reference-count errors (two of them in a function nobody
+    calls), and five others. No port bug. Whole new set: 229 of 243 (94%), every mutant that makes a
+    testable difference.
 - **SWEEP** (trans-v2-sweep, head ed74744 with 39c1d4e, merged in a938d5b; `verif-sweep/REPORT.md`):
   the whole C-comparison suite (31 binaries) at 75 fresh salts, 2,542 runs in rounds 1-2 and 398 in
   round 3, 2,940 in all (MANAGER 05:04), with no timeouts.
@@ -907,10 +916,11 @@ bug separately.
 | P-30 | A failed large allocation (interaction matrix, CNF clause table, table resize) aborted the port where C calls the OOM handler (`MMoutOfMemory`); a huge dddmp `.nvars` made renumbering run for minutes (C-identical cost; now sorted, same result) | panic fuzzers at the integrator's fresh salts (82007, 82012, 90002) | — | panic b0e6cb5, fc1972e, merged with obj-contract in objfix (8fcd772) |
 | P-31 | `Cudd_DumpDot`/`Cudd_DumpDDcal` with a NULL name (nanotrav `Bnet_bddArrayDump` for non-inputs) printed `(null)`; C prints the index | application-level differential campaign (nanotrav cases 287, 598, 663) | — | appdiff core-fix 4106efc (c83596b) |
 | P-32 | obj layer: the result of an operation was referenced in a second access to the manager, which ran the queued derefs first. A termination callback that dropped the last handle to the node being returned killed it, and the new reference revived it without fixing the dead counts (`Cudd_DebugCheck` fails, the next GC panics with "dead count != deleted"). `Bdd::solve_eqn` also ran the queue between the call and the wrap of its first result | reading, while the review guide was written; then reproduced | — | "obj: reference results before running queued derefs" (main-objapi); tests `*_before_queued_derefs` in `panic_regress.rs` |
+| P-33 | obj layer: two missing argument checks. ADD `compose`, `vector_compose` and `non_sim_compose` with an ADD that is not 0-1 panicked with an index error and left nodes referenced (C follows a wild pointer). `subset_short_paths`, `subset_heavy_branch`, `subset_compress` and their `superset` forms, after a linear reordering had rewritten a projection function, returned functions on the wrong side of `f` or panicked (C does the same or crashes, CD-164). Both are `Err(InvalidArg)` now | `fuzz_obj` at fresh salts (771204, 20261223, 550917) | — | fed50bc, 935c913 (main-objapi); tests in `panic_regress.rs` |
 
 Summary (P-19 to P-31 were added at 04:15-05:00; the last column gives the fix and its trans-v2
 merge commit):
-- All 32 are fixed. P-32 was found and fixed after the trans-v2 work, on main (2026-12-23). The other
+- All 33 are fixed. P-32 and P-33 were found and fixed after the trans-v2 work, on main (2026-12-23). The other
   31 are fixed on trans-v2 (HANDOFF §1). At 05:30, 26 were: P-01 to P-14 and P-18 to P-29, plus
   the SwapVariables part of P-17. The other 5 rows merged later: P-31 with appdiff in stack 4
   (c83596b), and P-15, P-16, the rest of P-17 and P-30 with panic, inside objfix in stack 6
@@ -920,7 +930,7 @@ merge commit):
   AUDITB2 (its one open item, addVectorCompose under autodyn, is C's address-dependent reordering
   count; MANAGER 05:57), STRESS2 (two salt-specific failures: a cache collision in C and a dump
   filter in the harness; MANAGER 05:37, 05:50) and objfix (a fuzzer tagging gap; MANAGER 06:22).
-  So the table ended at P-31 until P-32. P-29 groups 8 small divergences in the application and
+  So the table ended at P-31 until 2026-12-23. P-29 groups 8 small divergences in the application and
   test-program I/O parsing. P-19 to P-29 are mostly at the edges: I/O parsing, the C-ABI and obj
   layers, and the support libraries. Three touch core code in corner cases: caching of an
   interrupted result (P-19), and reordering with a tree group at `MTR_MAXHIGH` (P-20) or on a
@@ -976,7 +986,8 @@ Numbers from the "Counts" section:
   - the 26 newly verified defects are 0 high, 5 medium and 21 low;
   - the last run of `run_all.sh` passed 32, failed 0 and skipped 2;
   - CD-044 moved to VERIFIED, with two sites reproduced by fault injection.
-- **Total after both rounds:** 150 defects: 138 VERIFIED, 7 SOURCE-ONLY, 5 NOT REPRODUCED. By
+- **Total after both rounds** (before CD-152 to CD-163 were added; `C_DEFECTS.md` now counts 160 defects, 154
+  verified): 150 defects: 138 VERIFIED, 7 SOURCE-ONLY, 5 NOT REPRODUCED. By
   severity: 15 high, 44 medium, 91 low.
 - **What the port does** (from the summary table; a few rows carry free-text notes, so the counts
   are approximate): about 70 kept faithful, about 23 fixed in the port, about 22 given defined
@@ -1040,12 +1051,12 @@ What no method covers, or covers only thinly:
 5. **Generator reach.** Random sweeps are small (≤ 20 variables in most lockstep runs).
    - WINDOW_CONV showed that table-growth effects can appear only at bench scale.
    - Mutation round 1 did not cover ZDD, dddmp or approximation code. Round 2 sampled ZDD files
-     (78 of its 250 mutants run), but still no dddmp or approximation code (MUTATION_REPORT R2.3).
+     (243 of its 250 mutants run), but still no dddmp or approximation code (MUTATION_REPORT R2.7).
    - The COV branch (merged 14154cb) measured 74.5% function coverage and 86% line coverage of
      `cudd/src` before its gap tests, and 97.25% functions and 90.38% lines after round 1 (cov
      journal). A coverage figure after round 2 is not recorded.
 6. **Allocation failure.** Rust aborts on real OOM. C's `malloc == NULL` paths are reachable only
-   through the arena cap and test-only fault hooks; fault injection covered 60 operations.
+   through the arena cap and test-only fault hooks; fault injection covers 63 operations.
 7. **Concurrency.** Managers are single-threaded, as in C. The thread tests run independent managers
    (testmulti and the stress `threads` regime, merged in 07b1b00).
 8. **Address-dependent output.** DumpDot line order, node names and cache statistics differ from

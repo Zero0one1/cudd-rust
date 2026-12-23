@@ -1,6 +1,168 @@
 # cudd-bench: Rust port vs C CUDD
 
-# Re-measurement (2026-12-14, PERF3)
+# Quiet-machine measurement (2026-12-23)
+
+**These are the current numbers.** They replace the ones taken on 2026-12-14 under heavy load (next section).
+
+1. **Speed: Rust/C geomean 0.95 over 52 workloads.** The port is about 5% faster overall, but not everywhere: it is
+   faster on 34 workloads, equal or slower on 18, and more than 5% slower on 7 (the worst are `reord-anneal:8` at 1.11
+   and `reord-exact:6` at 1.10). The best are `adder-bad:18` (0.74) and `dddmp-bin:13` (0.79). The earlier figure of 0.92
+   was a little too good.
+2. **Memory: peak RSS is 11% to 45% lower than C, 38% on average** (geomean). The saving is largest when nodes dominate
+   (40% or more on `queens:11`, `adder-bad:18` and `dddmp-*`) and smallest in the small `:gc` and `autodyn` runs. The
+   earlier text said "40-45% lower on every workload". That was wrong: its own table had `image:40:gc` at 20%.
+3. **Results match C on every workload.** The hard counters match too, except on `image:40:gc`, where C itself varies
+   between runs.
+4. **Drop-in library:** nanotrav and testextra give output identical to C in all 22 cases, and match the golden files
+   where there is one. The capi/C geomean is 0.98 with reordering (12 short cases) and 0.95 without (8 cases). The short
+   cases that take 0.1 s or more are between 0.89 and 1.15; for the long one, `rcn25`, see below.
+5. **The object layer costs nothing measurable:** obj/C-style geomean 0.99.
+
+**Set-up.** Two Intel Xeon Gold 6230 (2.1 GHz, 20 cores each), 251 GiB RAM, load average 3.5 to 4.1 on 80 hardware
+threads, including the benchmark itself. rustc 1.97.1, profile `perf`; the C library is built by gcc 13.3 with `-O2 -g`. The
+CPU governor is the machine's default, `powersave`. Each run is a fresh process pinned to one core, and C and Rust
+alternate. Two lanes ran at the same time, one per socket, so they share no cache or memory controller. Every workload
+ran 5 times per side on each socket.
+
+**How precise is it?** The two sockets give geomeans of 0.951 and 0.949. Single workloads differ by up to 0.12 between
+sockets (`queens:11`: 0.82 and 0.70), so read a single ratio as about ±5%, and the largest workloads as about ±10%. Below
+10 ms the ratio is mostly rounding.
+
+## Suite
+
+"Rust/C" uses the minimum of all 10 runs per side. "median/min" (C / Rust; one pair per socket) shows the spread. RSS is
+in MiB.
+
+| workload | C (s) | Rust (s) | Rust/C (min of all) | per socket | median/min C, Rust | C RSS | Rust RSS | match |
+|---|---:|---:|---:|---|---|---:|---:|:---:|
+| queens:8 | 0.011 | 0.011 | 1.00 | 1.00 / 0.99 | 1.05 / 1.05; 1.04 / 1.01 | 20.6 | 12.1 | yes |
+| queens:9 | 0.066 | 0.063 | 0.95 | 0.95 / 0.94 | 1.03 / 1.01; 1.01 / 1.02 | 25.1 | 15.8 | yes |
+| queens:10 | 0.393 | 0.326 | 0.83 | 0.82 / 0.87 | 1.05 / 1.07; 1.01 / 1.00 | 42.0 | 26.6 | yes |
+| queens:11 | 3.405 | 2.775 | 0.81 | 0.82 / 0.70 | 1.03 / 1.01; 1.01 / 1.04 | 166.7 | 99.8 | yes |
+| adder-good:128 | 0.005 | 0.005 | 1.00 | 1.00 / 1.00 | 1.07 / 1.04; 1.04 / 1.02 | 21.0 | 12.2 | yes |
+| adder-bad:16 | 0.098 | 0.085 | 0.87 | 0.87 / 0.86 | 1.01 / 1.01; 1.01 / 1.01 | 48.3 | 28.6 | yes |
+| adder-bad:18 | 0.742 | 0.552 | 0.74 | 0.74 / 0.76 | 1.02 / 1.03; 1.04 / 1.03 | 160.7 | 94.4 | yes |
+| mult-good:10 | 0.005 | 0.005 | 1.00 | 1.03 / 0.98 | 1.05 / 1.02; 1.05 / 1.06 | 20.5 | 11.9 | yes |
+| mult-good:11 | 0.017 | 0.017 | 1.00 | 0.97 / 0.92 | 1.01 / 1.01; 1.02 / 1.03 | 23.7 | 13.2 | yes |
+| mult-good:12 | 0.053 | 0.050 | 0.94 | 0.94 / 0.93 | 1.08 / 1.02; 1.01 / 1.01 | 30.6 | 18.4 | yes |
+| mult-good:13 | 0.205 | 0.171 | 0.83 | 0.83 / 0.81 | 1.07 / 1.03; 1.01 / 1.00 | 83.5 | 46.8 | yes |
+| mult-bad:10 | 0.007 | 0.007 | 1.00 | 0.98 / 0.95 | 1.01 / 1.02; 1.03 / 1.04 | 20.6 | 11.4 | yes |
+| mult-bad:11 | 0.022 | 0.021 | 0.95 | 0.95 / 0.92 | 1.03 / 1.04; 1.02 / 1.01 | 23.1 | 13.2 | yes |
+| mult-bad:12 | 0.065 | 0.060 | 0.92 | 0.90 / 0.93 | 1.08 / 1.01; 1.01 / 1.00 | 30.0 | 18.3 | yes |
+| random:20 | 0.613 | 0.584 | 0.95 | 0.96 / 0.88 | 1.14 / 1.07; 1.05 / 1.02 | 84.0 | 47.8 | yes |
+| random:32 | 0.078 | 0.079 | 1.01 | 1.02 / 1.01 | 1.05 / 1.03; 1.01 / 1.01 | 27.4 | 15.8 | yes |
+| image:40 | 0.022 | 0.024 | 1.09 | 1.06 / 1.02 | 1.02 / 1.01; 1.01 / 1.01 | 21.4 | 12.0 | yes |
+| image:60 | 0.085 | 0.088 | 1.04 | 1.03 / 1.00 | 1.02 / 1.02; 1.00 / 1.00 | 23.9 | 13.4 | yes |
+| addmm:7 | 0.027 | 0.026 | 0.96 | 0.95 / 0.94 | 1.08 / 1.08; 1.03 / 1.02 | 23.1 | 13.1 | yes |
+| addmm:9 | 0.094 | 0.090 | 0.96 | 0.95 / 0.94 | 1.14 / 1.06; 1.00 / 1.01 | 31.9 | 20.8 | yes |
+| sift:11 | 0.052 | 0.055 | 1.06 | 1.05 / 1.01 | 1.16 / 1.13; 1.00 / 1.02 | 23.2 | 13.1 | yes |
+| sift:13 | 0.570 | 0.487 | 0.85 | 0.85 / 0.93 | 1.03 / 1.10; 1.00 / 1.01 | 85.7 | 47.5 | yes |
+| queens:10:gc | 0.369 | 0.339 | 0.92 | 0.92 / 0.93 | 1.00 / 1.06; 1.01 / 1.00 | 13.3 | 11.8 | yes |
+| adder-bad:16:gc | 0.114 | 0.106 | 0.93 | 0.91 / 0.96 | 1.07 / 1.04; 1.02 / 1.01 | 20.1 | 13.3 | yes |
+| mult-good:12:gc | 0.061 | 0.059 | 0.97 | 0.96 / 0.97 | 1.00 / 1.01; 1.02 / 1.01 | 7.6 | 5.7 | yes |
+| random:32:gc | 0.073 | 0.073 | 1.00 | 1.00 / 1.00 | 1.01 / 1.00; 1.01 / 1.00 | 5.8 | 4.5 | yes |
+| image:40:gc | 0.023 | 0.024 | 1.04 | 1.02 / 1.02 | 1.03 / 1.03; 1.01 / 1.02 | 5.7 | 5.1 | results (counters differ) |
+| addmm:9:gc | 0.125 | 0.118 | 0.94 | 0.95 / 0.95 | 1.02 / 1.02; 1.01 / 1.00 | 10.1 | 8.5 | yes |
+| reord-sift-conv:12 | 0.254 | 0.233 | 0.92 | 0.91 / 1.02 | 1.04 / 1.05; 1.02 / 1.01 | 29.3 | 17.7 | yes |
+| reord-symm:12 | 0.159 | 0.154 | 0.97 | 0.97 / 0.99 | 1.02 / 1.05; 1.01 / 1.02 | 29.3 | 19.1 | yes |
+| reordadd-symm:16 | 0.276 | 0.251 | 0.91 | 0.91 / 0.93 | 1.06 / 1.06; 1.04 / 1.02 | 48.8 | 29.9 | yes |
+| reord-group:12 | 0.170 | 0.165 | 0.97 | 0.97 / 1.00 | 1.04 / 1.03; 1.02 / 1.01 | 30.0 | 17.7 | yes |
+| reordadd-group:16 | 0.208 | 0.189 | 0.91 | 0.91 / 0.93 | 1.09 / 1.04; 1.00 / 1.01 | 48.2 | 29.2 | yes |
+| reord-win3:12 | 0.089 | 0.085 | 0.96 | 0.96 / 0.97 | 1.04 / 1.05; 1.02 / 1.03 | 29.3 | 17.1 | yes |
+| reord-win4-conv:11 | 0.105 | 0.114 | 1.09 | 1.09 / 1.06 | 1.04 / 1.02; 1.04 / 1.02 | 23.7 | 13.8 | yes |
+| reord-linear:12 | 0.286 | 0.265 | 0.93 | 0.93 / 1.01 | 1.04 / 1.07; 1.01 / 1.02 | 29.4 | 19.6 | yes |
+| reord-exact:6 | 0.120 | 0.132 | 1.10 | 1.10 / 1.09 | 1.03 / 1.03; 1.02 / 1.01 | 18.7 | 10.6 | yes |
+| reord-anneal:8 | 0.456 | 0.506 | 1.11 | 1.11 / 1.12 | 1.04 / 1.03; 1.01 / 1.00 | 18.7 | 10.7 | yes |
+| reord-genetic:8 | 0.325 | 0.355 | 1.09 | 1.09 / 1.08 | 1.06 / 1.05; 1.01 / 1.01 | 18.7 | 11.3 | yes |
+| autodyn-sift:12 | 0.483 | 0.482 | 1.00 | 1.00 / 0.99 | 1.04 / 1.01; 1.01 / 1.01 | 18.7 | 13.2 | yes |
+| autodyn-symm:12 | 0.483 | 0.480 | 0.99 | 0.99 / 1.00 | 1.03 / 1.02; 1.00 / 1.01 | 18.7 | 12.6 | yes |
+| autodyn-group:12 | 0.713 | 0.723 | 1.01 | 1.01 / 1.02 | 1.05 / 1.07; 1.01 / 1.01 | 18.7 | 13.2 | yes |
+| autodyn-linear:12 | 1.378 | 1.440 | 1.04 | 1.05 / 1.02 | 1.01 / 1.02; 1.02 / 1.01 | 18.7 | 13.2 | yes |
+| autodyn-win3:12 | 0.162 | 0.157 | 0.97 | 0.97 / 0.98 | 1.03 / 1.08; 1.06 / 1.01 | 18.7 | 16.4 | yes |
+| zisop:9 | 0.243 | 0.211 | 0.87 | 0.87 / 0.89 | 1.03 / 1.11; 1.01 / 1.01 | 46.6 | 27.5 | yes |
+| zcover:5 | 1.764 | 1.900 | 1.08 | 1.08 / 1.02 | 1.05 / 1.04; 1.00 / 1.01 | 23.1 | 13.2 | yes |
+| zsetops:30 | 0.245 | 0.197 | 0.80 | 0.80 / 0.80 | 1.03 / 1.03; 1.01 / 1.00 | 20.6 | 12.1 | yes |
+| zreord-sift:9 | 0.484 | 0.468 | 0.97 | 0.97 / 0.95 | 1.01 / 1.03; 1.00 / 1.00 | 46.6 | 26.9 | yes |
+| zreord-symm:9 | 0.485 | 0.453 | 0.93 | 0.93 / 0.95 | 1.06 / 1.04; 1.01 / 1.00 | 46.6 | 26.1 | yes |
+| zreord-linear:9 | 0.487 | 0.469 | 0.96 | 0.96 / 0.94 | 1.09 / 1.03; 1.01 / 1.00 | 46.6 | 28.0 | yes |
+| dddmp-text:13 | 0.312 | 0.264 | 0.85 | 0.85 / 0.86 | 1.08 / 1.08; 1.01 / 1.01 | 99.6 | 55.4 | yes |
+| dddmp-bin:13 | 0.250 | 0.198 | 0.79 | 0.79 / 0.79 | 1.06 / 1.12; 1.01 / 1.02 | 99.1 | 54.9 | yes |
+
+Geomean: 0.954 over 52 (pass-1 workloads 0.946, pass-2 workloads 0.963).
+
+## Drop-in: C programs linked against `libcudd_capi.a` and `libcudd.a`
+
+`capi/C` uses the minimum of 15 runs per side, process start-up included. ".on" is the upstream test configuration, ".off"
+the same without its reordering options. Cases below 10 ms measure mostly start-up.
+
+| case | C (s) | Rust capi (s) | capi/C | median/min C / capi | C peak RSS (MiB) | capi peak RSS (MiB) | output |
+|---|---:|---:|---:|---:|---:|---:|:---:|
+| C17.on | 0.0039 | 0.0033 | 0.84 | 1.21 / 1.17 | 5.7 | 5.1 | identical, golden ok |
+| C880.on | 0.1033 | 0.1155 | 1.12 | 1.01 / 1.01 | 5.9 | 6.3 | identical, golden ok |
+| s27.on | 0.0040 | 0.0037 | 0.93 | 1.31 / 1.22 | 5.7 | 5.1 | identical, golden ok |
+| s27b.on | 0.0029 | 0.0025 | 0.86 | 1.51 / 1.42 | 5.7 | 5.1 | identical, golden ok |
+| s27c.on | 0.0036 | 0.0033 | 0.93 | 1.30 / 1.22 | 5.1 | 5.1 | identical, golden ok |
+| mult32a.on | 0.1055 | 0.1122 | 1.06 | 1.02 / 1.02 | 5.9 | 7.0 | identical, golden ok |
+| s382.on | 0.2365 | 0.2730 | 1.15 | 1.05 / 1.01 | 13.1 | 10.7 | identical, golden ok |
+| s641.on | 0.0968 | 0.1041 | 1.08 | 1.02 / 1.03 | 6.6 | 7.1 | identical, golden ok |
+| closest.on | 0.0046 | 0.0042 | 0.91 | 1.18 / 1.21 | 5.7 | 5.1 | identical, golden ok |
+| adj49.on | 0.0151 | 0.0157 | 1.04 | 1.04 / 1.03 | 6.3 | 5.8 | identical, golden ok |
+| ham01.on | 0.0020 | 0.0021 | 1.09 | 2.07 / 1.71 | 5.8 | 5.1 | identical, golden ok |
+| miniFirst.on | 0.0040 | 0.0031 | 0.79 | 1.16 / 1.21 | 5.8 | 5.1 | identical, golden ok |
+| C880.off | 0.0064 | 0.0058 | 0.91 | 1.14 / 1.03 | 8.2 | 6.3 | identical |
+| s27.off | 0.0020 | 0.0016 | 0.82 | 2.15 / 2.15 | 5.8 | 4.6 | identical |
+| s27b.off | 0.0037 | 0.0031 | 0.83 | 1.21 / 1.22 | 5.8 | 4.6 | identical |
+| s382.off | 0.2601 | 0.2836 | 1.09 | 1.02 / 1.02 | 23.0 | 14.5 | identical |
+| s641.off | 0.0541 | 0.0531 | 0.98 | 1.05 / 1.06 | 15.6 | 10.8 | identical |
+| closest.off | 0.0045 | 0.0044 | 0.98 | 1.22 / 1.07 | 5.8 | 5.1 | identical |
+| adj49.off | 0.0078 | 0.0078 | 1.01 | 1.13 / 1.14 | 7.1 | 6.3 | identical |
+| ham01.off | 0.0019 | 0.0020 | 1.04 | 2.12 / 1.62 | 5.7 | 4.5 | identical |
+| testextra | 0.1775 | 0.1589 | 0.89 | 1.04 / 1.05 | 46.0 | 26.6 | identical, golden ok |
+
+`rcn25`, the longest case, ran twice per side on each socket:
+
+| case | socket | C (s) | Rust capi (s) | capi/C | C peak RSS (MiB) | capi peak RSS (MiB) | output |
+|---|---|---:|---:|---:|---:|---:|:---:|
+| rcn25.on | 0 | 15.62 | 15.41 | 0.99 | 243.0 | 149.4 | identical, golden ok |
+| rcn25.on | 1 | 20.84 | 17.97 | 0.86 | 242.3 | 148.1 | identical, golden ok |
+
+The sockets disagree here, so all that can be said is that the drop-in library is not slower on this case. Memory is 61%
+of C's.
+
+nanotrav includes `cuddInt.h` and uses node and manager fields, so it can't be linked against the drop-in library as it
+is. `bench/dropin/patch_nt.py` rewrites those 55 lines to `cudd.h` calls; both binaries are built from the patched
+sources.
+
+## Object layer: `cudd::obj` vs the C-style API vs C
+
+Minimum of 10 runs per side.
+
+| workload | C (s) | Rust C-style (s) | Rust obj (s) | C-style/C | obj/C | obj/C-style | obj spread | C RSS | C-style RSS | obj RSS (MiB) | results match |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|
+| queens:9 | 0.0652 | 0.0621 | 0.0618 | 0.95 | 0.95 | 0.99 | +15% | 25.7 | 16.4 | 16.4 | yes |
+| queens:10 | 0.3706 | 0.3246 | 0.3256 | 0.88 | 0.88 | 1.00 | +20% | 42.1 | 25.8 | 26.6 | yes |
+| adder-bad:16 | 0.0974 | 0.0838 | 0.0835 | 0.86 | 0.86 | 1.00 | +38% | 48.2 | 28.7 | 29.2 | yes |
+| image:60 | 0.0830 | 0.0860 | 0.0824 | 1.04 | 0.99 | 0.96 | +17% | 23.9 | 13.9 | 13.3 | yes |
+| zsetops:30 | 0.2429 | 0.1965 | 0.1972 | 0.81 | 0.81 | 1.00 | +8% | 20.6 | 11.9 | 11.9 | yes |
+| queens:10:gc | 0.3686 | 0.3382 | 0.3412 | 0.92 | 0.93 | 1.01 | +13% | 13.2 | 9.4 | 9.6 | yes |
+| image:40:gc | 0.0236 | 0.0237 | 0.0234 | 1.01 | 0.99 | 0.99 | +11% | 6.4 | 5.1 | 4.5 | yes |
+
+Geomean: C-style/C 0.92, obj/C 0.91, obj/C-style 0.99.
+
+## Reproducing
+
+```sh
+cd cudd-rs     # with CUDD_C_PREFIX and CUDD_C_BUILD set, see README.md
+cargo build -p cudd-bench -p cudd-capi --profile perf
+taskset -c 10 target/perf/cudd-bench suite 5 pass1      # and pass2; repeat on a core of the other socket
+taskset -c 10 target/perf/cudd-bench objsuite 10
+OUT=<scratch> sh bench/dropin/build.sh
+python3 -I bench/dropin/run_nt.py --bin <scratch> --src ../src_c --cpu 10
+```
+
+---
+
+# Re-measurement (2026-12-14, PERF3): superseded, taken under heavy load
 
 **Read this first: the machine was saturated.** All numbers in this section
 come from the shared 20-core machine while about ten other agents ran

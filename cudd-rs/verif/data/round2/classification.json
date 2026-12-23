@@ -56,5 +56,111 @@
   "note": "Cudd_zddSupport without the reordered retry loop (cuddBddAndRecur builds the cube); not in the round-1 forced-reordering test",
   "new_test": "KILLED",
   "test": "oracle_mut2::zdd_support_retries_after_forced_reordering"
+ },
+ "N025": {
+  "class": "i-equivalent (perf only)",
+  "note": "Cudd_Reserve, `amount <= maxSize - size` -> `<`: at equality ddResizeTable reallocates the arrays to the size they already have; memused grows by 0"
+ },
+ "N037": {
+  "class": "i-equivalent (not testable)",
+  "note": "Cudd_bddNewVar limit `>=` -> `>`: differs only with CUDD_MAXINDEX - 1 (about 2^31) variables"
+ },
+ "N065": {
+  "class": "i-equivalent",
+  "note": "cuddBddAlignToZdd counts the isolated variables wrongly: the shuffle that follows uses the size only to test for 0 (never reached: every variable not counted labels a live node), and the next reordering counts again"
+ },
+ "N099": {
+  "class": "i-equivalent",
+  "note": "ddGroupSifting, \"move x to bottom of group\" `<` -> `>`: ddGroupSiftingAux finds the bottom of the group of x itself"
+ },
+ "N106": {
+  "class": "i-equivalent",
+  "note": "max_tree_index (port helper) starts at 1 instead of -1: every node has an index >= 0, and one surplus entry of the identity permutation is never read"
+ },
+ "N159": {
+  "class": "i-equivalent",
+  "note": "Cudd_bddMakePrime without the retry: cuddBddMakePrime reorders only inside Cudd_bddExistAbstract, which retries itself, so `reordered` is never 1 on return"
+ },
+ "N229": {
+  "class": "i-equivalent",
+  "note": "cuddCacheLookupZdd `.regular()` -> `.not()`: the handle is only used through its node index, which ignores the complement bit"
+ },
+ "N020": {
+  "class": "ii-gap",
+  "note": "cuddInsertSubtables restore path when a new projection function cannot be allocated",
+  "new_test": "KILLED",
+  "test": "difftest fault_injection (NewVarAtLevel)"
+ },
+ "N024": {
+  "class": "ii-gap",
+  "note": "cuddUniqueConst: collect garbage or enlarge a full constant table (`||` -> `&&`)",
+  "new_test": "KILLED",
+  "test": "difftest mut2_lockstep::constant_table_growth_matches_c"
+ },
+ "N027": {
+  "class": "ii-gap",
+  "note": "cuddFindParent (reference count exactly DD_MAXREF)",
+  "new_test": "KILLED",
+  "test": "cudd lib fault::tests::saturated_projection_function_with_a_parent_is_not_destroyed"
+ },
+ "N034": {
+  "class": "ii-gap",
+  "note": "Cudd_zddIthVar: no retry after reordering (nodes above the variable)",
+  "new_test": "KILLED",
+  "test": "oracle_mut2::zdd_ith_var_retries_after_forced_reordering"
+ },
+ "N041": {
+  "class": "ii-gap",
+  "note": "Cudd_StdPostReordHook: milliseconds to seconds",
+  "new_test": "KILLED",
+  "test": "oracle_mut2::std_post_reord_hook_prints_seconds"
+ },
+ "N044": {
+  "class": "ii-gap",
+  "note": "Cudd_zddIthVar: no retry after reordering (node of the variable)",
+  "new_test": "KILLED",
+  "test": "oracle_mut2::zdd_ith_var_retries_after_forced_reordering"
+ },
+ "N052": {
+  "class": "ii-gap",
+  "note": "ddSiftingUp lower bound too small: extra swaps, same result; visible through Cudd_SetSiftMaxSwap",
+  "new_test": "KILLED",
+  "test": "difftest audit_reorder::sift_swap_budget_sweep_matches_c"
+ },
+ "N128": {
+  "class": "ii-gap",
+  "note": "Cudd_addCompose: no retry after reordering",
+  "new_test": "KILLED",
+  "test": "oracle_mut2::add_compose_retries_after_forced_reordering"
+ },
+ "N144": {
+  "class": "ii-gap",
+  "note": "ddBddMaximallyExpand: reference leaked when an allocation fails",
+  "new_test": "KILLED",
+  "test": "difftest fault_injection (MaximallyExpand)"
+ },
+ "N168": {
+  "class": "ii-gap",
+  "note": "zddReorderPostprocess: wrong hash when a ZDD subtable shrinks",
+  "new_test": "KILLED",
+  "test": "oracle_mut2::zdd_nodes_are_found_after_a_subtable_shrinks"
+ },
+ "N208": {
+  "class": "ii-gap",
+  "note": "cuddZddComplement (no callers in C or the port): reference leaked when an allocation fails",
+  "new_test": "KILLED",
+  "test": "cudd lib fault::tests::internal_zdd_complement"
+ },
+ "N209": {
+  "class": "ii-gap",
+  "note": "cuddZddComplement (no callers in C or the port): one reference missing",
+  "new_test": "KILLED",
+  "test": "cudd lib fault::tests::internal_zdd_complement"
+ },
+ "N210": {
+  "class": "ii-gap",
+  "note": "Cudd_zddWeakDivF: no retry after reordering",
+  "new_test": "KILLED",
+  "test": "oracle_mut2::zdd_cover_ops_retry_after_forced_reordering"
  }
 }
