@@ -114,6 +114,43 @@ Re-apply the diffs (`git apply --check`) and re-run `ctest`.
 
 ## 4. How to work (environment and procedure)
 
+### 4a. Setting up on a new machine
+Checked on 2026-12-23 with a fresh clone from GitHub (results at the end of this subsection).
+1. **Prerequisites:**
+   - Rust ≥ 1.85, a C compiler and make;
+   - python3;
+   - valgrind (capi gate);
+   - cmake (upstream 4.0.0 testing);
+   - `gh` (pushing).
+2. **Clone:** `git clone https://github.com/Zero0one1/cudd-rust.git`. The repository root has `cudd-rs/` and
+   `src_c/`.
+3. **Build the reference C library and its test programs.** Use the commands in `cudd-rs/README.md`
+   "Building and testing", including the `ACLOCAL=true ...` variables: without them `make` fails on a fresh
+   clone. Then `export CUDD_C_PREFIX=<root>/cinstall CUDD_C_BUILD=<root>/src_c`.
+4. **Rust:** `cd cudd-rs && cargo build --workspace --all-targets && cargo test --workspace`.
+5. **Scratch dir:** make your own, for example `<root>/../.temp/`, and add it to the agents' briefs. Many
+   helper scripts default to paths on the original machine (`/utils/trans_proj/...`):
+   - `capi/ctests/`, `c_defects/`, `verif/`, `verif-cov/`, `verif-san/`, `verif-deduct/`, `appdiff/`, `api/`;
+   - most of them take `CUDD_C_PREFIX`, `CUDD_C_BUILD`, `OUT` or `VERUS_TOOLS`;
+   - check the top of each script before running it, and override or edit the paths.
+
+   The C reproducers in `c_defects/repro/` that run `nanotrav`, `testcudd` or `testdddmp` hard-code those
+   paths too.
+6. **Optional, for the formal work:**
+   - Kani 0.68: `cargo install --locked kani-verifier --version 0.68.0 && cargo kani setup`.
+   - Verus 0.2026.12.06.d8ac11a, the prebuilt x86-linux release. It needs rustc 1.100.1, installed into a
+     separate `RUSTUP_HOME` (pass `--no-self-update`).
+     - `verif-deduct/run_verus.sh` expects `$VERUS_TOOLS/rustup` and `$VERUS_TOOLS/verus-dl/verus-x86-linux/verus`.
+     - The setup is described in `verif-deduct/REPORT.md`.
+   - The sanitizer build of the C library: `verif-san/build-c-san.sh` (edit its paths).
+
+**Result of the check:** in a fresh clone the C build needed the `ACLOCAL=true ...` variables, and `make check`
+passed 30/30. `cargo build --workspace --all-targets` passed, and `cargo test --workspace` with the two exports
+passed 623 tests in 135 binaries, with 0 failed and 66 ignored (the same as the last full run on the original
+machine). Not re-checked there: the capi scripts, the sanitizer build, Kani and Verus.
+
+### 4b. Procedure (as used on the original machine)
+
 - **Layout:** the repository checkout is a directory `cudd/` inside a parent project directory, and scratch goes
   in the sibling `.temp/` (`../.temp` from the repository root). Kept there on purpose:
   - `cinstall/`, `cinstall-san/`: the reference C 3.0.0 libraries (plain and ASan). `difftest/build.rs` reads

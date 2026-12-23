@@ -228,13 +228,22 @@ The crates `difftest`, `support-difftest`, `spec-vs-c` and `bench` link the
 C library. They look for `lib/libcudd.a` and `include/cudd.h` under
 `$CUDD_C_PREFIX`. The golden test of `ctests` also runs the C test binaries
 from the C build tree (`$CUDD_C_BUILD`), and the scripts in `capi/ctests/`
-build their C programs against `$CUDD_C_PREFIX`. To build the C library from
-`../src_c`:
+build their C programs against `$CUDD_C_PREFIX`. To build the C library and
+its test programs from `src_c/`, starting at the repository root:
 
 ```sh
-cd src_c && ./configure --prefix=$PWD/../cinstall --enable-obj --enable-dddmp CFLAGS='-O2 -g' && make && make install
-export CUDD_C_PREFIX=$PWD/../cinstall
+# A git checkout gives the autotools files new timestamps, so make would try to
+# regenerate them (and fail without automake 1.15); the four variables stop that.
+AT='ACLOCAL=true AUTOCONF=true AUTOMAKE=true AUTOHEADER=true'
+cd src_c && ./configure --prefix=$PWD/../cinstall --enable-obj --enable-dddmp CFLAGS='-O2 -g'
+make -j4 $AT && make $AT install
+make -j4 $AT check            # 30/30; also builds testcudd, testextra, nanotrav, testdddmp
+cd ..
+export CUDD_C_PREFIX=$PWD/cinstall CUDD_C_BUILD=$PWD/src_c
 ```
+
+The defaults of both variables are paths on the machine where the port was
+developed, so set them on any other machine.
 
 The differential tests use fixed seeds by default. Set
 `CUDD_DIFFTEST_SALT=<n>` for new random sequences and
