@@ -126,7 +126,9 @@ Re-apply the diffs (`git apply --check`) and re-run `ctest`.
 - **Upstream 4.0.0 testing:** clone cuddorg/cudd (read-only), check out `4.0.0` at d1857bf, then run
   `upstream_reports/tools/build_cudd4.sh SRC OUT` and `ctest --test-dir OUT/b4 -j4`. For dddmp, clone
   cuddorg/dddmp and use `build_dddmp.sh`, then `dddmp_suite.sh` (with `NORMVER=1` until DDDMP-BUILD item 3 is
-  fixed). The procedure used for the retarget is in `process/RETARGET_BRIEF.md`.
+  fixed). The procedure used for the retarget is in `process/RETARGET_BRIEF.md`. After editing reports,
+  `python3 upstream_reports/tools/index_table.py upstream_reports` regenerates the index table and counts for
+  `upstream_reports/README.md`.
 - **Gotcha:** this environment sets `LD_PRELOAD=libstdbuf.so`, which stops ASan binaries from starting. Run them
   with `env -u LD_PRELOAD`.
 - **Gates** before merging anything into `main`:
