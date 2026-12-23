@@ -1,5 +1,5 @@
 //! V-mut2: lockstep tests (C library against the port) for gaps found by the
-//! second mutation study (`verif/MUTATION_REPORT.md`, "Round 2, 2026-12-14").
+//! second mutation study (`verif/MUTATION_REPORT.md`, "Round 2").
 //! Each test names the surviving mutant(s) it kills.
 
 use cudd::DdManager;
@@ -14,6 +14,7 @@ extern "C" {
     fn Cudd_ExpectedUsedSlots(dd: *mut CMgr) -> c_double;
     fn Cudd_ReadUsedSlots(dd: *mut CMgr) -> c_double;
     fn Cudd_ReadZddSize(dd: *mut CMgr) -> c_int;
+    fn Cudd_addConst(dd: *mut CMgr, c: c_double) -> *mut CNode;
 }
 
 /// Deterministic (a, b) pairs for the ZDD workload.
@@ -133,5 +134,57 @@ fn zdd_change_index_bound_matches_c() {
         let r = dd.zdd_change(one, var as i32);
         let rs = (r.is_none(), dd.read_zdd_size());
         assert_eq!(c, rs, "zddChange index {}: (NULL, zdd size) C {:?} Rust {:?}", var, c, rs);
+    }
+}
+
+/// N024 (`cuddUniqueConst`, `dead > minDead || 10 * constants.dead > 9 *
+/// constants.keys` -> `&&`): when the constant table is full, C collects
+/// garbage if either condition holds and enlarges the table otherwise. The
+/// first run has many dead constants in all, but fewer than 90% of the
+/// table; the second has only live constants. Slots, keys, dead nodes and
+/// the number of collections must match C after every step.
+#[test]
+fn constant_table_growth_matches_c() {
+    // `keep(k)`: does the caller keep constant number k alive?
+    let runs: [(&str, fn(usize) -> bool); 3] =
+        [("mostly dead", |k| k % 4 == 0), ("all live", |_| true), ("nearly all dead", |k| k % 64 == 0)];
+    const STEPS: usize = 6000;
+    for (what, keep) in runs {
+        // SAFETY: plain C calls on a manager created and freed here.
+        let c: Vec<_> = unsafe {
+            let dd = ffi::Cudd_Init(2, 0, 256, 1024, 0);
+            let mut out = Vec::new();
+            let mut live = Vec::new();
+            for k in 0..STEPS {
+                let n = Cudd_addConst(dd, 10.0 + k as f64);
+                ffi::Cudd_Ref(n);
+                if keep(k) {
+                    live.push(n);
+                } else {
+                    ffi::Cudd_RecursiveDeref(dd, n);
+                }
+                out.push((
+                    ffi::Cudd_ReadSlots(dd),
+                    ffi::Cudd_ReadKeys(dd),
+                    ffi::Cudd_ReadDead(dd),
+                    ffi::Cudd_ReadGarbageCollections(dd),
+                ));
+            }
+            for n in live {
+                ffi::Cudd_RecursiveDeref(dd, n);
+            }
+            ffi::Cudd_Quit(dd);
+            out
+        };
+        let mut dd = DdManager::init(2, 0, 256, 1024, 0).unwrap();
+        for (k, want) in c.iter().enumerate() {
+            let n = dd.add_const(10.0 + k as f64).unwrap();
+            dd.ref_(n);
+            if !keep(k) {
+                dd.recursive_deref(n);
+            }
+            let got = (dd.read_slots(), dd.read_keys(), dd.read_dead(), dd.read_garbage_collections());
+            assert_eq!(*want, got, "{}, constant {}: (slots, keys, dead, collections) C vs Rust", what, k);
+        }
     }
 }

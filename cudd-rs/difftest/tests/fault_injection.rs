@@ -71,6 +71,8 @@ extern "C" {
     fn Cudd_bddSqueeze(dd: *mut CMgr, l: *mut CNode, u: *mut CNode) -> *mut CNode;
     fn Cudd_bddInterpolate(dd: *mut CMgr, l: *mut CNode, u: *mut CNode) -> *mut CNode;
     fn Cudd_bddIsop(dd: *mut CMgr, l: *mut CNode, u: *mut CNode) -> *mut CNode;
+    fn Cudd_bddMaximallyExpand(dd: *mut CMgr, l: *mut CNode, u: *mut CNode, f: *mut CNode) -> *mut CNode;
+    fn Cudd_bddNewVarAtLevel(dd: *mut CMgr, level: c_int) -> *mut CNode;
     fn Cudd_bddCharToVect(dd: *mut CMgr, f: *mut CNode) -> *mut *mut CNode;
 
     fn Cudd_addApply(dd: *mut CMgr, op: CAop, f: *mut CNode, g: *mut CNode) -> *mut CNode;
@@ -112,6 +114,7 @@ extern "C" {
     fn Cudd_zddSubset0(dd: *mut CMgr, p: *mut CNode, v: c_int) -> *mut CNode;
     fn Cudd_zddSubset1(dd: *mut CMgr, p: *mut CNode, v: c_int) -> *mut CNode;
     fn Cudd_zddIsop(dd: *mut CMgr, l: *mut CNode, u: *mut CNode, zi: *mut *mut CNode) -> *mut CNode;
+    fn Cudd_zddComplement(dd: *mut CMgr, f: *mut CNode) -> *mut CNode;
     fn Cudd_zddPortToBdd(dd: *mut CMgr, f: *mut CNode) -> *mut CNode;
     fn Cudd_zddVarsFromBddVars(dd: *mut CMgr, m: c_int) -> c_int;
 }
@@ -200,13 +203,20 @@ enum Op {
     /// `Cudd_bddIthVar(N + 2)`: three new variables (`cuddResizeTableIndex`
     /// and its restore path when a projection function cannot be made).
     NewVars,
+    /// `Cudd_bddNewVarAtLevel(2)`: `cuddInsertSubtables` and its restore path
+    /// (mutation study round 2, N020).
+    NewVarAtLevel,
+    /// `Cudd_bddMaximallyExpand` of a minterm of `a | c` (round 2, N144).
+    MaximallyExpand,
+    /// `Cudd_zddComplement` of the cover `P` (round 2).
+    ZComplement,
 }
 
 fn kind(op: Op) -> Kind {
     use Op::*;
     match op {
         ZUnion | ZIntersect | ZDiff | ZProduct | ZUnateProduct | ZWeakDiv | ZDivide | ZIte | ZChange | ZSubset0
-        | ZSubset1 => Kind::Zdd,
+        | ZSubset1 | ZComplement => Kind::Zdd,
         ZIsop => Kind::BddZdd,
         CharToVect => Kind::Vec,
         _ => Kind::Bdd,
@@ -278,6 +288,9 @@ const ALL_OPS: &[Op] = &[
     Op::ZIsop,
     Op::ZPortToBdd,
     Op::NewVars,
+    Op::NewVarAtLevel,
+    Op::MaximallyExpand,
+    Op::ZComplement,
 ];
 
 /// Operand pool indices (same layout on both sides).
@@ -352,6 +365,16 @@ fn recipe(seed: u64) -> Recipe {
         perm.swap(i, rng.below(i + 1));
     }
     Recipe { tables, cube, fams, x, perm }
+}
+
+/// The minterm of `a | c` closest to "x0..x2 = 0, x3..x5 = 1", as phases for
+/// `Cudd_bddComputeCube`: negative literals above positive ones, so that the
+/// expansion joins a negative literal with a function that is not
+/// complemented.
+fn minterm_of_u(r: &Recipe) -> Vec<i32> {
+    let u = |m: usize| r.tables[0][m] || r.tables[2][m];
+    let m = (0..1usize << N).filter(|&m| u(m)).min_by_key(|m| (m ^ 0b111000).count_ones()).unwrap();
+    (0..N).map(|i| ((m >> i) & 1) as i32).collect()
 }
 
 /// Outcome of one operation, compared between the two sides.
@@ -554,6 +577,26 @@ impl CS {
             Squeeze => one(Cudd_bddSqueeze(dd, g(ix::L), g(ix::U))),
             Interpolate => one(Cudd_bddInterpolate(dd, g(ix::L), g(ix::U))),
             NewVars => one(ffi::Cudd_bddIthVar(dd, N as c_int + 2)),
+            ZComplement => one(Cudd_zddComplement(dd, g(ix::ZP))),
+            NewVarAtLevel => one(Cudd_bddNewVarAtLevel(dd, 2)),
+            MaximallyExpand => {
+                let mut ph = minterm_of_u(r);
+                let mut v: Vec<*mut CNode> = p[..N].to_vec();
+                let lb = Cudd_bddComputeCube(dd, v.as_mut_ptr(), ph.as_mut_ptr(), N as c_int);
+                if lb.is_null() {
+                    return None;
+                }
+                ffi::Cudd_Ref(lb);
+                let e = Cudd_bddMaximallyExpand(dd, lb, ffi::Cudd_ReadOne(dd), g(ix::U));
+                if !e.is_null() {
+                    ffi::Cudd_Ref(e);
+                }
+                ffi::Cudd_RecursiveDeref(dd, lb);
+                if !e.is_null() {
+                    Cudd_Deref(e);
+                }
+                one(e)
+            }
             Isop => one(Cudd_bddIsop(dd, g(ix::L), g(ix::U))),
             CharToVect => {
                 let v = Cudd_bddCharToVect(dd, g(ix::A));
@@ -874,6 +917,22 @@ impl RS {
             Squeeze => one(dd.bdd_squeeze(g(ix::L), g(ix::U))),
             Interpolate => one(dd.bdd_interpolate(g(ix::L), g(ix::U))),
             NewVars => one(dd.bdd_ith_var(N as i32 + 2)),
+            ZComplement => one(dd.zdd_complement(g(ix::ZP))),
+            NewVarAtLevel => one(dd.bdd_new_var_at_level(2)),
+            MaximallyExpand => {
+                let lb = dd.bdd_compute_cube(&p[..N], Some(&minterm_of_u(r)), N as i32)?;
+                dd.ref_(lb);
+                let one_ = dd.read_one();
+                let e = dd.bdd_maximally_expand(lb, one_, p[ix::U]);
+                if let Some(e) = e {
+                    dd.ref_(e);
+                }
+                dd.recursive_deref(lb);
+                if let Some(e) = e {
+                    dd.deref(e);
+                }
+                one(e)
+            }
             Isop => one(dd.bdd_isop(g(ix::L), g(ix::U))),
             CharToVect => dd.bdd_char_to_vect(g(ix::A)).map(|v| {
                 for &n in &v {

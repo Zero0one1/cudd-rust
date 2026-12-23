@@ -1,5 +1,5 @@
 //! V-mut2: tests for the gaps found by the second mutation study
-//! (`verif/MUTATION_REPORT.md`, "Round 2, 2026-12-14"). Each test names the
+//! (`verif/MUTATION_REPORT.md`, "Round 2"). Each test names the
 //! surviving mutant(s) it kills.
 
 mod common;
@@ -212,4 +212,289 @@ fn zdd_support_retries_after_forced_reordering() {
     assert!(reordered > 0, "Cudd_zddSupport never reordered inside the call");
     dd.autodyn_disable();
     assert_eq!(dd.check_zero_ref(), 0);
+}
+
+/// N128 (`Cudd_addCompose` without its `reordered` retry loop).
+#[test]
+fn add_compose_retries_after_forced_reordering() {
+    const N: usize = 7;
+    let mut dd = DdManager::init(0, 0, cudd::CUDD_UNIQUE_SLOTS, cudd::CUDD_CACHE_SLOTS, 0).unwrap();
+    let vars: Vec<DdNode> = (0..N).map(|_| dd.bdd_new_var().unwrap()).collect();
+    dd.autodyn_enable(cudd::CuddReorderingType::Sift);
+    let mut rng = Rng(0x7e57_c0de_0128);
+    let mut reordered = 0;
+    for _round in 0..12 {
+        let tf: Vec<bool> = (0..1usize << N).map(|_| rng.below(2) == 0).collect();
+        let tg: Vec<bool> = (0..1usize << N).map(|_| rng.below(2) == 0).collect();
+        let v = rng.below(N);
+        let mut adds = Vec::new();
+        for t in [&tf, &tg] {
+            let b = build(&mut dd, &vars, t);
+            dd.ref_(b);
+            let a = dd.bdd_to_add(b).unwrap();
+            dd.ref_(a);
+            dd.recursive_deref(b);
+            adds.push(a);
+        }
+        let before = dd.read_reorderings();
+        dd.set_next_reordering(0);
+        let r = dd.add_compose(adds[0], adds[1], v as i32).expect("Cudd_addCompose");
+        reordered += dd.read_reorderings() - before;
+        dd.ref_(r);
+        let rb = dd.add_bdd_pattern(r).unwrap();
+        dd.ref_(rb);
+        let want: Vec<bool> = (0..1usize << N).map(|m| tf[(m & !(1 << v)) | ((tg[m] as usize) << v)]).collect();
+        assert_eq!(truth_table(&dd, rb, N), want, "addCompose, variable {}", v);
+        for n in [r, rb, adds[0], adds[1]] {
+            dd.recursive_deref(n);
+        }
+        assert_invariants(&mut dd);
+    }
+    assert!(reordered > 0, "Cudd_addCompose never reordered inside the call");
+    dd.autodyn_disable();
+    assert_eq!(dd.check_zero_ref(), 0);
+}
+
+/// N044 and N034 (`Cudd_zddIthVar` without the retry after reordering, for
+/// the node of the variable itself and for the nodes above it). C builds an
+/// illegal ZDD when the reordering changes the order (CD-065), so a fixed
+/// group keeps the order here.
+#[test]
+fn zdd_ith_var_retries_after_forced_reordering() {
+    const N: i32 = 12; // at least 10 nodes, otherwise Cudd_zddReduceHeap does nothing
+    for keep_own_node in [false, true] {
+        let mut dd = DdManager::init(0, N as u32, 256, 1024, 0).unwrap();
+        let i = N - 1;
+        // With `keep_own_node` the node at the level of variable i exists
+        // already, so the first new node is one of those above it.
+        let own = if keep_own_node {
+            let one = dd.read_one();
+            let n = dd.zdd_change(one, i).unwrap();
+            dd.ref_(n);
+            Some(n)
+        } else {
+            None
+        };
+        dd.make_zdd_tree_node(0, N as u32, cudd::mtr::MTR_FIXED).unwrap();
+        dd.autodyn_enable_zdd(cudd::CuddReorderingType::Sift);
+        let before = dd.read_reorderings();
+        dd.set_next_reordering(0);
+        let v = dd.zdd_ith_var(i).expect("Cudd_zddIthVar");
+        dd.ref_(v);
+        assert_eq!(dd.read_reorderings() - before, 1, "exactly one reordering inside the call");
+        dd.autodyn_disable_zdd();
+        assert!((0..N).all(|k| dd.read_perm_zdd(k) == k), "the order changed");
+        // All sets that contain variable i.
+        assert_eq!(dd.zdd_count(v), 1 << (N - 1));
+        let without = dd.zdd_subset0(v, i).unwrap();
+        assert_eq!(without, dd.read_zero());
+        dd.recursive_deref_zdd(v);
+        if let Some(n) = own {
+            dd.recursive_deref_zdd(n);
+        }
+        assert_invariants(&mut dd);
+        assert_eq!(dd.check_zero_ref(), 0);
+    }
+}
+
+/// N168 (`zddReorderPostprocess`: a wrong hash when a sparse ZDD subtable is
+/// shrunk). After the shrink every node must still be found: building the
+/// same family again must return the same node.
+#[test]
+fn zdd_nodes_are_found_after_a_subtable_shrinks() {
+    const N: usize = 12;
+    // A small initial table, so that the subtables grow and can shrink.
+    let mut dd = DdManager::init(0, N as u32, 8, 1024, 0).unwrap();
+    let mut rng = Rng(0x0168_0168_0168);
+    let family = |dd: &mut DdManager, sets: &[usize]| {
+        let mut f = dd.read_zero();
+        dd.ref_(f);
+        for &m in sets {
+            let mut s = dd.read_one();
+            dd.ref_(s);
+            for v in (0..N).filter(|v| (m >> v) & 1 == 1) {
+                let t = dd.zdd_change(s, v as i32).unwrap();
+                dd.ref_(t);
+                dd.recursive_deref_zdd(s);
+                s = t;
+            }
+            let u = dd.zdd_union(f, s).unwrap();
+            dd.ref_(u);
+            dd.recursive_deref_zdd(f);
+            dd.recursive_deref_zdd(s);
+            f = u;
+        }
+        f
+    };
+    let small: Vec<usize> = (0..60).map(|_| rng.below(1 << N)).collect();
+    let big: Vec<usize> = (0..1500).map(|_| rng.below(1 << N)).collect();
+    let f = family(&mut dd, &small);
+    let g = family(&mut dd, &big);
+    dd.recursive_deref_zdd(g);
+    let before = dd.read_slots();
+    assert_eq!(dd.zdd_reduce_heap(cudd::CuddReorderingType::Same, 0), 1);
+    assert_eq!(dd.zdd_reduce_heap(cudd::CuddReorderingType::Sift, 0), 1);
+    assert!(dd.read_slots() < before, "no subtable shrank: {} slots", before);
+    assert_invariants(&mut dd);
+    let again = family(&mut dd, &small);
+    assert_eq!(again, f, "the family was built twice");
+    dd.recursive_deref_zdd(again);
+    dd.recursive_deref_zdd(f);
+    assert_eq!(dd.check_zero_ref(), 0);
+    assert_invariants(&mut dd);
+}
+
+/// `Cudd_zddComplement`: the reference counts must be right after the call,
+/// not only the result. (The internal twin `cuddZddComplement`, mutants N208
+/// and N209, has no callers; its test is in `cudd/src/cudd/fault.rs`.)
+#[test]
+fn zdd_complement_keeps_reference_counts() {
+    const N: usize = 5;
+    let mut dd = DdManager::init(0, 0, 256, 1024, 0).unwrap();
+    let vars: Vec<DdNode> = (0..N).map(|_| dd.bdd_new_var().unwrap()).collect();
+    assert_eq!(dd.zdd_vars_from_bdd_vars(2), 1);
+    let mut rng = Rng(0x0209_0209);
+    for _round in 0..20 {
+        let t: Vec<bool> = (0..1usize << N).map(|_| rng.below(2) == 0).collect();
+        let f = build(&mut dd, &vars, &t);
+        dd.ref_(f);
+        let (b, z) = dd.zdd_isop(f, f).unwrap();
+        dd.ref_(b);
+        dd.ref_(z);
+        dd.recursive_deref(b);
+        dd.recursive_deref(f);
+        let c = dd.zdd_complement(z).unwrap();
+        dd.ref_(c);
+        assert_invariants(&mut dd);
+        let cb = dd.make_bdd_from_zdd_cover(c).unwrap();
+        dd.ref_(cb);
+        assert_eq!(truth_table(&dd, cb, N), t.iter().map(|x| !x).collect::<Vec<_>>(), "zddComplement");
+        dd.recursive_deref(cb);
+        dd.recursive_deref_zdd(c);
+        dd.recursive_deref_zdd(z);
+        assert_eq!(dd.check_zero_ref(), 0);
+        assert_invariants(&mut dd);
+    }
+}
+
+/// N041 (`Cudd_StdPostReordHook`, milliseconds to seconds): with a start
+/// time 5000 s in the past, the hook must report about 5000 s.
+#[test]
+fn std_post_reord_hook_prints_seconds() {
+    #[derive(Clone, Default)]
+    struct Buf(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Buf {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut dd = DdManager::init(3, 0, 256, 1024, 0).unwrap();
+    let buf = Buf::default();
+    dd.set_stdout(Box::new(buf.clone()));
+    let start = cudd::util::util_cpu_time().wrapping_sub(5_000_000);
+    assert_eq!(cudd::cudd::api::std_post_reord_hook(&mut dd, "BDD", start as usize), 1);
+    let text = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    assert_eq!((words[1], words[2], words[4]), ("nodes", "in", "sec"), "{}", text);
+    let secs: f64 = words[3].parse().unwrap();
+    assert!((5000.0..5600.0).contains(&secs), "{}", text);
+}
+
+/// N210 (`Cudd_zddWeakDivF` without its `reordered` retry loop): all the
+/// cover operations with such a loop, with ZDD sifting forced inside the
+/// call. The operations need the two ZDD variables of each BDD variable next
+/// to each other, so a fixed group keeps the order. The reference results
+/// come from a second manager without reordering.
+#[test]
+fn zdd_cover_ops_retry_after_forced_reordering() {
+    use std::collections::BTreeSet;
+    type Fam = BTreeSet<u32>;
+    const NZ: usize = 12;
+    fn fam(dd: &DdManager, f: DdNode) -> Fam {
+        if f == dd.read_zero() {
+            return Fam::new();
+        }
+        if f == dd.read_one() {
+            return [0u32].into_iter().collect();
+        }
+        let v = 1u32 << dd.node_read_index(f);
+        let mut r = fam(dd, dd.e(f));
+        r.extend(fam(dd, dd.t(f)).iter().map(|s| s | v));
+        r
+    }
+    fn make(dd: &mut DdManager, sets: &[u32]) -> DdNode {
+        let mut acc = dd.read_zero();
+        dd.ref_(acc);
+        for &m in sets {
+            let mut s = dd.read_one();
+            dd.ref_(s);
+            for v in (0..NZ).filter(|v| (m >> v) & 1 == 1) {
+                let t = dd.zdd_change(s, v as i32).unwrap();
+                dd.ref_(t);
+                dd.recursive_deref_zdd(s);
+                s = t;
+            }
+            let u = dd.zdd_union(acc, s).unwrap();
+            dd.ref_(u);
+            dd.recursive_deref_zdd(acc);
+            dd.recursive_deref_zdd(s);
+            acc = u;
+        }
+        acc
+    }
+    type ZddOp = fn(&mut DdManager, DdNode, DdNode) -> Option<DdNode>;
+    let ops: [(&str, ZddOp); 6] = [
+        ("zddProduct", DdManager::zdd_product),
+        ("zddUnateProduct", DdManager::zdd_unate_product),
+        ("zddWeakDiv", DdManager::zdd_weak_div),
+        ("zddDivide", DdManager::zdd_divide),
+        ("zddWeakDivF", DdManager::zdd_weak_div_f),
+        ("zddDivideF", DdManager::zdd_divide_f),
+    ];
+    let mut rng = Rng(0x0210_0210_0210);
+    let mut reordered = [0u32; 6];
+    // A cube of a cover: each BDD variable absent, positive or negative.
+    let cube = |rng: &mut Rng, vars: std::ops::Range<usize>| -> u32 {
+        vars.map(|v| [0u32, 0, 1, 2][rng.below(4)] << (2 * v)).sum()
+    };
+    for _round in 0..12 {
+        // f = g * q plus a remainder, so that the quotients are not empty.
+        let g: Vec<u32> = (0..3).map(|_| cube(&mut rng, 0..2) | 1 << 4).collect();
+        let q: Vec<u32> = (0..6).map(|_| cube(&mut rng, 3..6)).collect();
+        let mut f: Vec<u32> = g.iter().flat_map(|a| q.iter().map(move |b| a | b)).collect();
+        f.extend((0..4).map(|_| cube(&mut rng, 0..6)));
+        for (k, (name, op)) in ops.iter().enumerate() {
+            let mut out = Vec::new();
+            for forced in [false, true] {
+                let mut dd = DdManager::init(0, NZ as u32, 256, 1024, 0).unwrap();
+                dd.make_zdd_tree_node(0, NZ as u32, cudd::mtr::MTR_FIXED).unwrap();
+                let (zf, zg) = (make(&mut dd, &f), make(&mut dd, &g));
+                // Collect the dead nodes, so that the call has to build its own.
+                assert_eq!(dd.zdd_reduce_heap(cudd::CuddReorderingType::Sift, 0), 1);
+                let before = dd.read_reorderings();
+                if forced {
+                    dd.autodyn_enable_zdd(cudd::CuddReorderingType::Sift);
+                    dd.set_next_reordering(0);
+                }
+                let r = op(&mut dd, zf, zg).unwrap_or_else(|| panic!("{}: no result", name));
+                dd.ref_(r);
+                if forced {
+                    reordered[k] += dd.read_reorderings() - before;
+                }
+                out.push(fam(&dd, r));
+                for n in [r, zf, zg] {
+                    dd.recursive_deref_zdd(n);
+                }
+                dd.autodyn_disable_zdd();
+                assert_eq!(dd.check_zero_ref(), 0, "{}", name);
+                assert_invariants(&mut dd);
+            }
+            assert_eq!(out[0], out[1], "{}: result with and without reordering", name);
+        }
+    }
+    assert!(reordered.iter().all(|&r| r > 0), "some op never reordered inside the call: {:?}", reordered);
 }

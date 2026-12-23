@@ -511,3 +511,41 @@ fn grouped_bound_extreme_all_methods() {
     }
     assert!(fails.is_empty(), "{} failures:\n{}", fails.len(), fails.join("\n"));
 }
+
+/// Mutation study round 2, N052 (`ddSiftingUp`, lower bound of the size that
+/// can still be reached): a bound that is too small costs extra swaps but
+/// never changes the final order, because the best position is found anyway.
+/// `Cudd_SetSiftMaxSwap` makes the number of swaps visible: sifting stops
+/// between two variables once the budget is used up. Sweeping the budget
+/// compares the swap counts of C and the port. A large growth limit leaves
+/// the lower bound as the only reason to stop early.
+#[test]
+fn sift_swap_budget_sweep_matches_c() {
+    extern "C" {
+        fn Cudd_SetSiftMaxSwap(dd: *mut ffi::DdManager, n: std::os::raw::c_int);
+        fn Cudd_SetMaxGrowth(dd: *mut ffi::DdManager, g: f64);
+    }
+    let mut distinct = std::collections::BTreeSet::new();
+    // Functions large enough that the bound stops some sifts.
+    let (nvars, nops) = (12, 80);
+    for (k, seed) in seeds(3, 52).enumerate() {
+        for budget in 0..260 {
+            let c = CB::new(seed, nvars, nops);
+            // SAFETY: c.dd is a live manager.
+            unsafe {
+                Cudd_SetMaxGrowth(c.dd, 1000.0);
+                Cudd_SetSiftMaxSwap(c.dd, budget);
+                assert_eq!(c2::Cudd_ReduceHeap(c.dd, R::Sift as i32, 0), 1);
+            }
+            let mut r = RB::new(seed, nvars, nops);
+            r.dd.set_max_growth(1000.0);
+            r.dd.set_sift_max_swap(budget);
+            assert_eq!(r.dd.reduce_heap(R::Sift, 0), 1);
+            let (cs, rs) = (c.state(), r.state());
+            assert_eq!(cs, rs, "seed {} swap budget {}: C vs Rust", seed, budget);
+            distinct.insert((k, cs));
+        }
+    }
+    // The budget matters: several different results per function set.
+    assert!(distinct.len() >= 9, "only {} distinct results", distinct.len());
+}
