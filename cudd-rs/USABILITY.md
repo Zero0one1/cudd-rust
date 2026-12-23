@@ -39,23 +39,23 @@ Class: **doc** = doc fix, **api** = API ergonomics suggestion (not made),
 |----|------|---------|-------|--------|
 | F1 | 7 | `and_limit(g, 0)` means *no limit*. The limit is checked only when the free list is empty, and a result in the computed table bypasses it: after `f.and(&g)`, `f.and_limit(&g, 1)` succeeds. The method doc only said "exceeding the limit gives `Err`". The behaviour is identical in C: limits 1, 10, 100, 1000 fail and 100000 succeeds (4019 nodes) in both, checked with a C program | doc | applied (`Bdd::and_limit`) |
 | F2 | 7 | The crate docs said that handlers are called before every `Err`. For `TooManyNodes` from DD methods they are not (as in C++, `checkReturnValue` breaks without calling the handler). The doc was wrong | doc | applied (lib.rs, `set_handler`) |
-| F3 | 7 | The error code stays set after an `Err`: `read_error_code()` is still `TooManyNodes` after later successful calls, until `clear_error_code()` | api | proposed (clear it at the start of each obj call, or document) |
+| F3 | 7 | The error code stays set after an `Err`: `read_error_code()` is still `TooManyNodes` after later successful calls, until `clear_error_code()` | api | done in round 4 (each operation starts with a clear code) |
 | F4 | 7 | Mixed managers: the named fallible methods (`and`, `leq`, `bdd_compute_cube`) panic instead of returning `Err`, and `<=` panics while `==` returns `false`. The README documents this, but the crate and `obj` docs did not | api + doc | doc applied (obj module "Several managers"); proposed: `Err(InvalidArg)`, `partial_cmp → None` |
 | F5 | 7 | Slice lengths are not checked. `permute`, `eval` and `vector_compose` with too few entries, `swap_variables` with `y` shorter than `x`, `bdd_compute_cube` with a short `phase`, and `shuffle_heap` with a short permutation all panic with an internal "index out of bounds" in `cudd/src/cudd/*.rs` (or `obj/bdd.rs:409`). C++ has UB here. The manager stays consistent (`debug_check` passes after the caught panics) | bug (minor) | "Panics" sections applied; proposed: validate in obj → `Err(InvalidArg)` |
 | F6 | 3 | `Zdd::count()` returns `Ok(0)` for the 2^40 subsets of 40 elements: it silently wraps `i32`, in debug builds too (C: signed overflow, UB). `count_u64` and `count_double` are correct | bug | doc applied; proposed: `Err`/`None` on overflow, or point users to `count_u64` |
 | F7 | 7 | `compose(g, 99)` (index out of range) returns `Err(Unexpected)`, because C returns NULL without setting an error code. `InvalidArg` would be expected | api | proposed |
-| F8 | 7 | `count_minterm(-3)` returns 0.0625. Negative `nvars` is accepted (`i32` from C) | api | proposed (`u32`) |
+| F8 | 7 | `count_minterm(-3)` returns 0.0625. Negative `nvars` is accepted (`i32` from C) | api | done in round 4 (`usize`) |
 | F9 | 7 | `indices_to_cube(&[0, 99])` silently creates variables 1..99. This is C semantics, but it was undocumented | doc | applied |
 | F10 | 3 | There is no obj-level iterator over ZDD members, BDD cubes or minterms. Users must drop to `mgr.manager().zdd_first_path(z.node())`, loop on `is_gen_empty() == 0` (a C `int` bool), and decode `0/1/2` `i32` literals. The `zdd_sets` example does the same | api | proposed |
 | F11 | 3 | `zdd_var(i)` is the family of *all subsets containing i*, not `{i}`, and its doc said only "Port of `Cudd::zddVar`". `zdd_one(i)` (a power set) is an unhelpful name | doc + api | doc applied (with a doctest) |
 | F12 | 3, 4 | `Bdd` has `Display` (the factored form), but `Zdd` and `Add` have none, and their `Debug` is `Zdd(#7)` | api | proposed |
-| F13 | 2 | Counting the states of a set over the current-state variables needs `count_minterm(read_size())` divided by 2^(other vars). `count_minterm`'s doc did not say what `nvars` means | doc + api | doc applied; proposed `count_minterm_over(&vars)` |
-| F14 | all | `i32` is used throughout for indices, counts and flags: `bdd_var(i32)`, `change(i32)`, `subset1(i32)`, `read_size() -> i32`, `node_count() -> i32`, `eval(&[i32])`, `phase: Option<&[i32]>`, `pick_one_cube -> Vec<i8>` with 2 meaning don't care. Programs need many `as i32` casts | api | proposed |
+| F13 | 2 | Counting the states of a set over the current-state variables needs `count_minterm(read_size())` divided by 2^(other vars). `count_minterm`'s doc did not say what `nvars` means | doc + api | doc applied; `count_minterm_over(&vars)` done in round 4 |
+| F14 | all | `i32` is used throughout for indices, counts and flags: `bdd_var(i32)`, `change(i32)`, `subset1(i32)`, `read_size() -> i32`, `node_count() -> i32`, `eval(&[i32])`, `phase: Option<&[i32]>`, `pick_one_cube -> Vec<i8>` with 2 meaning don't care. Programs need many `as i32` casts | api | done in round 4 |
 | F15 | 2, 5 | Reordering methods are on `cudd::obj::Cudd`, but their argument lives at the crate root (`cudd::CUDD_REORDER_SIFT` or `cudd::CuddReorderingType::Sift`), so programs import from two layers. The `CuddReorderingType` variants are undocumented | api + doc | proposed |
 | F16 | 4 | ADD matrix docs were thin. `triangle` and `times_plus` had no description, and the variable roles of `matrix_multiply` were not stated (the `add_matrix` example explains them) | doc | applied |
-| F17 | 4 | Building an ADD from a table or closure takes one `add_compute_cube` plus one `ite` per entry. No helper exists | api | proposed |
-| F18 | 1 | There is no `and_all`/`or_all` (or `Sum`/`Product`-style) over an iterator of BDDs. `fold(mgr.bdd_one(), ...)` works | api | proposed (minor) |
-| F19 | 1 | BDDs have no exact integer count: `count_minterm` is `f64`, and exact counts go through `apa_count_minterm` → `DdApaNumber`. ZDDs have `count_u64` | api | proposed |
+| F17 | 4 | Building an ADD from a table or closure takes one `add_compute_cube` plus one `ite` per entry. No helper exists | api | done in round 4 (`add_from_fn`, `add_from_matrix`) |
+| F18 | 1 | There is no `and_all`/`or_all` (or `Sum`/`Product`-style) over an iterator of BDDs. `fold(mgr.bdd_one(), ...)` works | api | done in round 4 (`bdd_and_all`, `bdd_or_all`) |
+| F19 | 1 | BDDs have no exact integer count: `count_minterm` is `f64`, and exact counts go through `apa_count_minterm` → `DdApaNumber`. ZDDs have `count_u64` | api | done in round 4 (`Bdd::count_u64`, `count_u128`) |
 | F20 | 6 | dddmp docs and options are good: task 6 worked at the first attempt. Minor: `StoreOptions::var_info` has type `DddmpVarInfoType`, which `cudd::obj` does not re-export | api | proposed (minor) |
 | F21 | 2 | `Cudd::with_vars(num_vars, num_vars_z)` and `with_params` (5 positional numbers) are unclear at the call site | api | proposed (minor) |
 | F22 | 7 | `Debug` for `Cudd` prints a raw pointer (`Cudd(0x5bde…)`) | api | proposed (minor) |
@@ -143,7 +143,7 @@ still held (removed in round 3, see below). `deref_node` itself was not edited.
 
 Not done (from the top 10): unsigned and `bool` argument types (6), counting
 helpers (7), ADD construction helpers (9), and error-code hygiene and
-`and_all` (10).
+`and_all` (10). Round 4 did all of these.
 
 ## Round 3: merged with V-panic's object layer
 
@@ -165,3 +165,32 @@ than `x` in `swap_variables`; round 2 required equal lengths. Its variant name
 With V-panic's `deref_node` fix (e0db32f), the iterators no longer need to
 apply the queued operations in their `Drop`. The workaround was removed, and
 `iterators_are_safe_under_drop_and_misuse` passes without it.
+
+## Round 4: types, error code and helpers (2026-12)
+
+The items that rounds 2 and 3 left open. The object layer only; the C-style
+layer is unchanged. The crate is unpublished, so signatures changed without
+aliases. The rules are in `cudd/src/obj/DESIGN_OBJ.md` ("Integer types", "The
+error code"), the tests in `cudd/tests/obj_ergo2.rs` (20 tests).
+
+| Finding | Change |
+|---------|--------|
+| F8, F14 | **Types.** Indices, levels, counts, sizes and thresholds are `usize` as arguments and results, so an index that was read is passed back without a cast. Phases, `eval` inputs and other 0/1 numbers are `bool`. `pick_one_cube` returns `Vec<Option<bool>>`, as `cubes()` does. Sentinels are `None`: `read_perm`, `read_inv_perm` (and the ZDD forms), `node_read_index` of a constant, `shortest_path`, `shortest_length` and `largest_cube` of the zero function, `min_hamming_dist`. A `usize` that does not fit C's `int` is `Err(InvalidArg)`, or the "Invalid argument:" panic where there is no `Result`; nothing is truncated. Knobs, APA digits, signed quantities and `u32` limits keep their types. |
+| F3 | **Error code.** Each operation starts with a clear code, so a stale `TooManyNodes` is neither left by later successful operations nor reported by a later failure for which C sets no code. Reads, comparisons, settings, clones, drops and rejected calls keep the code. A code set by C-style calls through `Cudd::manager()` stays visible until the next operation. |
+| F13 | **`Bdd::count_minterm_over(&vars)`** counts over exactly the given variables and checks that they contain the support. `usable_mutex_reach` no longer divides by a power of two. |
+| F19 | **`Bdd::count_u64(nvars)`, `count_u128(nvars)`**: exact, `None` on overflow or if `nvars` is smaller than the support. |
+| F17 | **`Cudd::add_from_fn(&vars, f)`** and **`Cudd::add_from_matrix(&rows, &cols, &m)`**. The `add_matrix` example lost its 18-line helper. |
+| F18 | **`Cudd::bdd_and_all`, `bdd_or_all`** over `Bdd` or `&Bdd` items. |
+
+Before, programs needed casts such as `f.count_minterm(2 * n as i32)?` and
+`names[mgr.read_inv_perm(level) as usize]`. The twelve object-layer examples now
+have no cast for an index or a count of the layer.
+
+The fuzz test found two missing checks from before this round; both cases are
+`Err(InvalidArg)` now. `Add::compose`, `vector_compose` and `non_sim_compose`
+panicked with an index error when a substituted ADD was not a 0-1 ADD. The
+approximations `short_paths`, `heavy_branch` and `compress` returned wrong
+functions or panicked after a linear reordering that changed the projection
+functions, as in C.
+
+Still open: `Bdd::minterms(&vars)` (improvement 1), and F21 and F22.

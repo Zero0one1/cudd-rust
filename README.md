@@ -189,8 +189,9 @@ with comments and blank lines it is 114,583.
 - **Linear sifting** changes what variable indices mean, in C too. See the
   [caveat](cudd-rs/README.md#caveat-linear-sifting-changes-what-the-variables-mean).
 - **The benchmarks were taken under load.** A quiet-machine re-run is pending.
-- **Not on crates.io; the API may still change (0.x).** Planned obj-layer changes (from [USABILITY.md](cudd-rs/USABILITY.md)):
-  `usize`/`bool` argument types, counting and ADD construction helpers, clearing the error code between calls.
+- **Not on crates.io; the API may still change (0.x).** The obj-layer changes planned in
+  [USABILITY.md](cudd-rs/USABILITY.md) are done: `usize`/`bool` types, counting and ADD construction helpers, and an error
+  code that belongs to the last operation. Open there: `Bdd::minterms(&vars)`, clearer constructor arguments.
 - **Smaller items**: dddmp CNF ids ≥ 2^30 are truncated (port only, low); a `Cudd` and its DDs are not `Send` (one
   manager per thread, as in C); at most 2^28 nodes per manager.
 
