@@ -636,38 +636,33 @@ fn out_param_members_under_autodyn() {
 
 /// `BDD::SolveEqn(Y, G, yIndex, n)` with `n` larger than the number of
 /// variables of the cube `Y`: C leaves `g[i]` (i >= |Y|) unset (C++ then
-/// wraps uninitialised pointers: UB). Rust on trans-v2-audit6: the unset
-/// entries stay `DdNode::NULL`, the recursion composes with them and
-/// overflows the stack: the process ABORTS (not a catchable panic). Fixed on
-/// the unmerged trans-v2-panic branch (`n == support_size(y)` check).
-/// Ignored because it kills the test binary.
+/// wraps uninitialised pointers: UB). In the port the unset entries stay
+/// `DdNode::NULL`, and composing with them overflowed the stack, which aborts
+/// the process. The object layer now rejects every `n` other than the size of
+/// the cube.
 #[test]
-#[ignore = "aborts the process (stack overflow); argument check is on trans-v2-panic"]
 fn solve_eqn_n_larger_than_cube() {
     let mgr = Cudd::new();
     let v: Vec<Bdd> = (0..4).map(|i| mgr.bdd_var(i).unwrap()).collect();
     let f = &v[0] ^ &v[2];
     let y = &v[2] & &v[3];
-    let r = catch_unwind(AssertUnwindSafe(|| {
-        let (c, sols, yidx) = f.solve_eqn(&y, 3).unwrap();
-        eprintln!("c = {:?}, sols = {:?}, yidx = {:?}", c, sols, yidx);
-        drop((c, sols));
-    }));
-    eprintln!("solve_eqn(n = 3, |Y| = 2): panicked = {}", r.is_err());
+    for n in [0, 1, 3, 100] {
+        assert_eq!(f.solve_eqn(&y, n).map(|_| ()), Err(CuddError::InvalidArg), "n = {n}");
+        mgr.debug_check().unwrap();
+        mgr.check_keys().unwrap();
+    }
+    assert!(f.solve_eqn(&y, 2).is_ok());
     drop((f, y, v));
-    let (z, d, k, m) = checks(&mgr);
-    eprintln!("after: zero_ref {}, debug {}, keys {} {}", z, d, k, m);
+    assert_clean(&mgr, "solve_eqn with a wrong n");
 }
 
 /// Destructor (`ABDD::~ABDD`) after a clone queued during a `manager()`
-/// borrow: on trans-v2-audit6 `deref_node` releases the node at once, before
-/// the queued `Cudd_Ref` of the clone runs, so the node dies and is then
-/// revived without fixing the dead counts. (Fixed on the unmerged
-/// trans-v2-panic branch, commit e0db32f "obj: run queued refs before a direct
-/// deref".) Observed on audit6: the GC in `checks` panics with
-/// "cuddGarbageCollect: dead count != deleted".
+/// borrow (P-15): the queued `Cudd_Ref` must run before the direct
+/// `Cudd_RecursiveDeref`. In the other order the node dies and is revived
+/// without fixing the dead counts, and the GC in `checks` panics with
+/// "cuddGarbageCollect: dead count != deleted". Fixed by e0db32f ("obj: run
+/// queued refs before a direct deref").
 #[test]
-#[ignore = "fails on trans-v2-audit6 (GC: dead count != deleted); fixed by trans-v2-panic e0db32f"]
 fn drop_after_clone_queued_during_borrow() {
     let mgr = Cudd::new();
     let x = mgr.bdd_var(0).unwrap();
