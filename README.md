@@ -159,9 +159,9 @@ with comments and blank lines it is 114,583.
   602/602, testdddmp 7/7, nanotrav 13/13; an application-level difftest of 13,753 random nanotrav and testcudd runs.
 - *Fuzzing and stress*: 4 seeded fuzzers (C-style API, obj layer, mutated input files, BLIF), 6 stress regimes (memory
   pressure, reordering inside operations, timeouts, up to 5.4M peak nodes, hooks, threads), fault injection at every
-  allocation point of 60 operations (2,319 + 177 cases, C == Rust).
-- *Mutation testing*: round 1 killed 237 of 255 placeable mutants (the 18 survivors are equivalent); round 2 ran 78 of 250
-  new mutants and the new tests kill every non-equivalent one.
+  allocation point of 63 operations (2,385 + 186 cases, C == Rust).
+- *Mutation testing*: round 1 killed 237 of 255 placeable mutants (the 18 survivors are equivalent); round 2 ran 243 of 250
+  new mutants (7 can no longer be placed): 229 are killed, and the other 14 make no testable difference.
 - *Metamorphic laws*: 146 algebraic laws, about 467k checks under forced GC and reordering; no port bug.
 - *Code audits*: line-by-line C-vs-Rust reading; two independent passes over the core and the BDD operations, one over
   everything else.
@@ -182,7 +182,7 @@ with comments and blank lines it is 114,583.
   proven. The uniqueness half of BDD canonicity is not proved.
 - **Equal to C is not correct.** Where C is well defined but wrong, the C-style layer keeps C's behaviour and documents
   it; only the spec and the audits look for bugs that C and the port share.
-- **172 round-2 mutants were not run.** Mutation testing does not yet cover dddmp or approximation code.
+- **Mutation testing does not yet cover dddmp or approximation code.**
 - **Known divergences come from C itself.** C's computed table hashes real addresses, so anything keyed on cache hits
   (cache statistics, termination and time-limit polls, the reorder count of ADD compose under automatic reordering) varies
   between C runs under ASLR. These are compared by live state, not counter by counter

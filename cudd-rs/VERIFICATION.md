@@ -83,10 +83,10 @@ Notes by column:
   only a few of the component's functions are in the API fuzzer, or (nanotrav) only the BLIF reader.
 - **Stress**: six regimes compared with C (§9). ◐ means only the component's lockstep runner under automatic
   reordering (ADD, approximation) or the ZDD regimes of round 2.
-- **Fault**: allocation failure at every point of 60 operations, C and Rust in lockstep (2,319 + 177 cases); for
+- **Fault**: allocation failure at every point of 63 operations, C and Rust in lockstep (2,385 + 186 cases); for
   reordering only "out of memory" for 15 methods, Rust only (§8).
 - **Mutation**: round 1 placed 256 viable mutants in the core (85), BDD operations (85), reordering (50) and ADD apply
-  (40); round 2 ran 78 of 250 new mutants, including some in ZDD files and `mtr/group.rs` (§7, §18). No mutants in the
+  (40); round 2 ran 243 of 250 new mutants, including some in ZDD files and `mtr/group.rs` (§7, §18). No mutants in the
   approximation, dddmp, obj, C-ABI or application code.
 - **Meta**: the number is the law names of that family in `cudd/tests/meta_laws.rs` (for BDD: Boolean,
   quantification, cofactor and substitution laws); about 467k checks in all (§18). Every law runs through the object
@@ -475,9 +475,9 @@ Two findings matter for method design:
 
 ### 8. Fault injection
 
-**What.** `difftest/tests/fault_injection.rs` (V-gaps) makes allocation fail at every point of 60
-operations, with C and Rust in lockstep:
-- 2,319 out-of-nodes cases and 177 max-memory cases, with C == Rust on outcome, error code,
+**What.** `difftest/tests/fault_injection.rs` (V-gaps) makes allocation fail at every point of 63
+operations (60 until 2026-12-23), with C and Rust in lockstep:
+- 2,385 out-of-nodes cases and 186 max-memory cases, with C == Rust on outcome, error code,
   counters, CheckZeroRef, DebugCheck and CheckKeys (PROGRESS V-gaps row and Log);
 - reordering out of memory for 15 methods (Rust only, because C fails only when `malloc` does).
 
@@ -830,7 +830,12 @@ merged now: meta and sweep in stack 3, mut2 and usable (inside objfix) in stack 
     5, so 71/78 (91%), every non-equivalent one (R2.3).
   - It reports test gaps only; no `core-fix` and no library change was merged with it (merge
     message of 9dafa9d). 172 new mutants were not run, and the audit and coverage tests were not in
-    the measured base (R2.6; HANDOFF §3 follow-up).
+    the measured base (R2.6).
+  - **Rest of the new set (2026-12-23, R2.7):** 165 of the 172 could be placed; 145 killed (88%). Of the 20
+    survivors, 7 make no testable difference and 13 were test gaps, now killed by new tests: four missing
+    retries after reordering, four clean-up or reference-count errors (two of them in a function nobody
+    calls), and five others. No port bug. Whole new set: 229 of 243 (94%), every mutant that makes a
+    testable difference.
 - **SWEEP** (trans-v2-sweep, head ed74744 with 39c1d4e, merged in a938d5b; `verif-sweep/REPORT.md`):
   the whole C-comparison suite (31 binaries) at 75 fresh salts, 2,542 runs in rounds 1-2 and 398 in
   round 3, 2,940 in all (MANAGER 05:04), with no timeouts.
@@ -1043,12 +1048,12 @@ What no method covers, or covers only thinly:
 5. **Generator reach.** Random sweeps are small (≤ 20 variables in most lockstep runs).
    - WINDOW_CONV showed that table-growth effects can appear only at bench scale.
    - Mutation round 1 did not cover ZDD, dddmp or approximation code. Round 2 sampled ZDD files
-     (78 of its 250 mutants run), but still no dddmp or approximation code (MUTATION_REPORT R2.3).
+     (243 of its 250 mutants run), but still no dddmp or approximation code (MUTATION_REPORT R2.7).
    - The COV branch (merged 14154cb) measured 74.5% function coverage and 86% line coverage of
      `cudd/src` before its gap tests, and 97.25% functions and 90.38% lines after round 1 (cov
      journal). A coverage figure after round 2 is not recorded.
 6. **Allocation failure.** Rust aborts on real OOM. C's `malloc == NULL` paths are reachable only
-   through the arena cap and test-only fault hooks; fault injection covered 60 operations.
+   through the arena cap and test-only fault hooks; fault injection covers 63 operations.
 7. **Concurrency.** Managers are single-threaded, as in C. The thread tests run independent managers
    (testmulti and the stress `threads` regime, merged in 07b1b00).
 8. **Address-dependent output.** DumpDot line order, node names and cache statistics differ from
