@@ -2,6 +2,7 @@
 
 use std::io::Write;
 
+use super::manager::without_autodyn;
 use super::{c_bools, c_int, size, Abdd, Add, Cudd, CuddError, DdHandle, Result, Zdd};
 use crate::cudd::apa::DdApaNumber;
 use crate::cudd::cudd_h::CUDD_OUT_OF_MEM;
@@ -841,7 +842,8 @@ impl Bdd {
             self.mgr.call_error_handler("Invalid argument.");
             return Err(CuddError::InvalidArg);
         }
-        self.op2(f, |dd, c, f| dd.bdd_make_prime(c, f))
+        // C fails or returns a cube that is not prime if a reordering starts inside (CD-166).
+        self.op2(f, |dd, c, f| without_autodyn(dd, |dd| dd.bdd_make_prime(c, f)))
     }
 
     /// Port of `BDD::MaximallyExpand`: the prime implicants of `f` that contain

@@ -65,6 +65,16 @@ impl std::fmt::Debug for Cudd {
     }
 }
 
+/// Runs `f` with automatic reordering off, for the few operations that C does not
+/// protect against a reordering that starts inside them.
+pub(crate) fn without_autodyn<R>(dd: &mut DdManager, f: impl FnOnce(&mut DdManager) -> R) -> R {
+    let saved = (dd.auto_dyn, dd.auto_dyn_z);
+    (dd.auto_dyn, dd.auto_dyn_z) = (0, 0);
+    let r = f(dd);
+    (dd.auto_dyn, dd.auto_dyn_z) = saved;
+    r
+}
+
 impl Cudd {
     pub(crate) fn clone_quiet(&self) -> Cudd {
         Cudd { p: Rc::clone(&self.p) }
@@ -330,7 +340,8 @@ impl Cudd {
     #[doc(alias = "Cudd::zddVar")]
     pub fn zdd_var(&self, index: usize) -> Result<Zdd> {
         let index = self.int(index)?;
-        let r = self.op(|dd| dd.zdd_ith_var(index));
+        // C builds an illegal ZDD if a reordering starts inside (CD-065).
+        let r = self.op(|dd| without_autodyn(dd, |dd| dd.zdd_ith_var(index)));
         self.mk_zdd(r)
     }
 

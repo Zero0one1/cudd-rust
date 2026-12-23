@@ -623,6 +623,53 @@ fn approximations_after_a_linear_reordering_are_right_or_an_error() {
     assert!(ok > 0 && rejected > 0, "{ok} {rejected}");
 }
 
+// CD-166 and CD-065: a reordering that starts inside `Cudd_bddMakePrime` makes it fail, and inside
+// `Cudd_zddIthVar` it gives an illegal ZDD. The object layer switches automatic reordering off there.
+#[test]
+fn make_prime_and_zdd_var_with_automatic_reordering() {
+    use cudd::CuddReorderingType;
+    for seed in 1..=20u64 {
+        let mut s = seed.wrapping_mul(0x9e3779b97f4a7c15);
+        let mut rnd = move |n: u64| {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s % n
+        };
+        let m = Cudd::with_vars(6, 0);
+        let x: Vec<Bdd> = (0..6).map(|i| m.bdd_var(i).unwrap()).collect();
+        let minterm = |k: usize| (0..6).fold(m.bdd_one(), |c, i| if (k >> i) & 1 == 1 { &c & &x[i] } else { &c & &!&x[i] });
+        let on: Vec<usize> = (0..64).filter(|_| rnd(3) > 0).collect();
+        let f = on.iter().fold(m.bdd_zero(), |f, &k| &f | &minterm(k));
+        let c = minterm(on[0]);
+        m.reduce_heap(CuddReorderingType::Sift, 0).unwrap();
+        m.autodyn_enable(CuddReorderingType::Sift);
+        m.set_next_reordering(0);
+        let p = c.make_prime(&f).unwrap();
+        m.autodyn_disable();
+        assert!(c.leq(&p) && p.leq(&f));
+        for v in &x {
+            let q = p.exist_abstract(v).unwrap();
+            assert!(q == p || !q.leq(&f), "not prime");
+        }
+
+        let z = Cudd::with_vars(0, 12);
+        let empty = z.zdd_empty_set_family();
+        let fam = (0..40).fold(empty.clone(), |f, _| {
+            let set = (0..12).fold(empty.clone(), |t, v| if rnd(2) == 0 { t.change(v).unwrap() } else { t });
+            f.union(&set).unwrap()
+        });
+        z.autodyn_enable_zdd(CuddReorderingType::Sift);
+        for v in 0..12 {
+            z.set_next_reordering(0);
+            assert_eq!(z.zdd_var(v).unwrap().count_u64(), Some(1 << 11));
+        }
+        z.autodyn_disable_zdd();
+        assert!(fam.count_u64().unwrap() <= 41);
+        assert_eq!((m.debug_check(), z.debug_check()), (Ok(()), Ok(())));
+    }
+}
+
 // The `Gen` decompositions have the same problem as the approximations above (CD-164): they are
 // rejected after a linear reordering that matters. The other decompositions stay right.
 #[test]
