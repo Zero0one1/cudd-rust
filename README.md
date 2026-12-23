@@ -194,7 +194,7 @@ with comments and blank lines it is 114,583.
 - **Smaller items**: dddmp CNF ids ≥ 2^30 are truncated (port only, low); a `Cudd` and its DDs are not `Send` (one
   manager per thread, as in C); at most 2^28 nodes per manager.
 
-The follow-up list is in [cudd-rs/HANDOFF.md §3](cudd-rs/HANDOFF.md#3-follow-ups-not-started).
+The follow-up list is in [cudd-rs/HANDOFF.md §3](cudd-rs/HANDOFF.md#3-next-steps).
 
 ## C defects found along the way
 

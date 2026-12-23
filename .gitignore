@@ -4,3 +4,42 @@ target/
 # Test output files
 *.bdd
 *.dddmp
+# Reference C build, made in place in src_c/ and installed to cinstall/
+# (cudd-rs/README.md, "Building and testing"). Tracked files are not affected.
+/cinstall/
+/src_c/Makefile
+/src_c/config.h
+/src_c/config.log
+/src_c/config.status
+/src_c/libtool
+/src_c/stamp-h1
+/src_c/**/.deps/
+/src_c/**/.libs/
+/src_c/**/.dirstamp
+/src_c/**/*.o
+/src_c/**/*.lo
+/src_c/**/*.la
+/src_c/**/*.a
+/src_c/**/*.tst
+/src_c/**/*.trs
+/src_c/**/test_*.log
+/src_c/**/test_*.test
+/src_c/test-suite.log
+/src_c/cplusplus/testmulti
+/src_c/cplusplus/testobj
+/src_c/cudd/testcudd
+/src_c/cudd/testextra
+/src_c/dddmp/testdddmp
+/src_c/dddmp/exp/test[1-7].sh
+/src_c/mtr/testmtr
+/src_c/nanotrav/nanotrav
+/src_c/st/testst
+/src_c/doc/cudd.aux
+/src_c/doc/cudd.idx
+/src_c/doc/cudd.ilg
+/src_c/doc/cudd.ind
+/src_c/doc/cudd.log
+/src_c/doc/cudd.out
+/src_c/doc/cudd.pdf
+/src_c/doc/cudd.tex
+/src_c/doc/cudd.toc
