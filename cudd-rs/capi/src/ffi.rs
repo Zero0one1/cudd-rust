@@ -87,9 +87,8 @@ pub const MAX_MANAGERS: usize = 4096;
 /// `DdNode` handle of manager slot `s` -> C `DdNode *`:
 /// `NODE_BASE | s << 32 | raw`.
 ///
-/// `raw()` is the public handle value; for every handle layout (`idx<<1|c`
-/// today, `idx<<4|c` after trans-v2-perf) it has the complement bit in
-/// bit 0 and fits 32 bits. So `Cudd_Not`, `Cudd_Regular`, `Cudd_Complement`,
+/// `raw()` is the public handle value; its layout is `idx<<4|c`, so it has the
+/// complement bit in bit 0 and fits 32 bits. So `Cudd_Not`, `Cudd_Regular`, `Cudd_Complement`,
 /// `Cudd_NotCond` and `Cudd_IsComplement` (bit-0 macros in cudd.h) commute
 /// with the encoding, and pointer order within a manager is handle order.
 /// The slot lets the functions of cudd.h that take a node but no manager

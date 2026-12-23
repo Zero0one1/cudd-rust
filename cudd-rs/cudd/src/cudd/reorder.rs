@@ -945,8 +945,9 @@ impl DdManager {
         self.keys.wrapping_sub(self.isolated) as i32
     }
 
-    /// The `cuddSwapOutOfMem` exit of `cuddSwapInPlace`. Unreachable in safe
-    /// Rust (allocation cannot fail); it puts the lists back and returns 0.
+    /// The `cuddSwapOutOfMem` exit of `cuddSwapInPlace`: puts the lists back and
+    /// returns 0. Reached when the node arena is full (or by fault injection). As
+    /// in C, the tables are left half swapped (CD-088).
     fn swap_out_of_mem(&mut self, xu: usize, yu: usize, xlist: Vec<DdNode>, ylist: Vec<DdNode>) -> i32 {
         use std::io::Write;
         let _ = writeln!(self.err, "Error: cuddSwapInPlace out of memory");

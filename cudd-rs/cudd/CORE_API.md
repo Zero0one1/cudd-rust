@@ -94,7 +94,7 @@ the conventions that every package built on the core must follow. All items live
   - `cudd_unique_inter_ivo(index, t, e)`.
   - `cudd_unique_inter_zdd(index, t, e)`.
   - `cudd_zdd_get_node(id, t, e)`.
-  - `cudd_zdd_get_node_ivo` has a signature only; G4 supplies the body.
+  - `cudd_zdd_get_node_ivo(index, g, h)`.
   - `cudd_unique_const(value: f64)`.
   - `cudd_alloc_node`.
 - Other internal table functions:
@@ -210,9 +210,8 @@ As in C, DFS helpers mark nodes by complementing `next`. Use `dd_clear_flag(f)` 
 
 ## Reordering
 
-`reduce_heap` and `zdd_reduce_heap` are faithful at the top level. The algorithms are
-stubs (TODO G2): `cudd_tree_sifting`, `cudd_zdd_tree_sifting` and `cudd_init_interact`
-in `reorder.rs` and `zdd_reord.rs`.
+`reduce_heap` and `zdd_reduce_heap` run all of C's methods. BDD reordering is in `reorder.rs`,
+`group.rs`, `symmetry.rs`, `window.rs` and the other method files; ZDD reordering is in the `zdd_*.rs` files.
 
 ## Differential tests (`difftest/`)
 

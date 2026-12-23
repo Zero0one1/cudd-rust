@@ -33,7 +33,7 @@ cudd-rs/
                                cuddBddIte.c -> bdd_ite.rs, cuddZddSetop.c -> zdd_setop.rs, ...
     src/dddmp/                 port of dddmp/
     tests/                     truth-table oracle tests, invariant tests, ported C tests
-  difftest/           crate that links the C libcudd via FFI (unsafe allowed ONLY here) and
+  difftest/           crate that links the C libcudd via FFI (unsafe FFI, as in the other C-linking test crates) and
                       runs random operation sequences against both implementations
   nanotrav/           (later) port of nanotrav; must reproduce ../src_c/nanotrav/*.out
 ```
@@ -52,8 +52,8 @@ that path. Scratch files go in `/utils/trans_proj/.temp/`, **never `/tmp`**.
   `Cudd_IsComplement` -> `.is_complement()`, `Cudd_NotCond` -> `.not_cond(bool)`.
   Ordering (`<`) on handles replaces C pointer comparison (the unique-table chains are sorted by
   `(T, E)` and several algorithms normalise argument order by pointer value).
-- **Arena**: `Vec<Node>` in the manager. A node has `index: u32`, `ref_: u32` (saturating at
-  `DD_MAXREF`), `next: u32` (unique-table chain, a NIL sentinel), and `T`/`E` edges **or**
+- **Arena**: `Vec<Node>` in the manager. A node has `index: u32`, `ref_: u32` (wraps at 2^32, as
+  in 64-bit C), `next: u32` (unique-table chain, a NIL sentinel), and `T`/`E` edges **or**
   a constant value `f64`. Encode the union safely, e.g. store the value's `to_bits()` across the
   two child words, or use an enum.
 - **Constants**: exactly as in C. There is one `one` node (value 1.0); BDD false is `one.not()`.
@@ -80,8 +80,9 @@ that path. Scratch files go in `/utils/trans_proj/.temp/`, **never `/tmp`**.
   layer can come later.
 - **Dynamic reordering** can happen inside `cuddUniqueInter` exactly as in C (auto-dyn sets
   `reordered = 1` and returns `NULL`, the outer loop retries). Do not simplify this away.
-- **Hooks, time limits, termination callbacks, out-of-memory handlers**: Rust closures
-  (`Box<dyn FnMut(..)>`) where C uses function pointers. Port behaviour, including the
+- **Hooks, time limits, termination callbacks, out-of-memory handlers**: termination and timeout
+  callbacks are Rust closures (`Box<dyn FnMut(..)>`); hooks and out-of-memory handlers are `fn`
+  pointers, as in C. Port behaviour, including the
   periodic checks in `cuddUniqueInter`.
 - **Recursion**: keep the C recursion structure. (Stack depth is bounded by the number of
   variables times a small constant, as in C.)
