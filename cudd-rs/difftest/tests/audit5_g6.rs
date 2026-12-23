@@ -1493,3 +1493,82 @@ fn bdd_store_of_01_add() {
         assert_eq!(c, r, "0-1 ADD via BDD store {}", k);
     }
 }
+
+/// CNF ids of 2^30 and more (C defect, CD-124 (c), kept): C stores `id << 1` in
+/// the pointer-sized `next` field, but DddmpSetVisitedCnf and
+/// DddmpClearVisitedCnf (dddmpNodeCnf.c:359, 489) cast it to `int`, so these ids
+/// are read back negative. The port keeps `id << 1` in 32 bits and shifts it as
+/// signed, which gives the same file.
+#[test]
+fn cnf_store_large_ids() {
+    let n = 4;
+    let max = i32::MAX;
+    for (k, (cnf_ids, id_initial)) in [
+        (vec![1, 2, 3, 4], 1 << 30),
+        (vec![(1 << 30) - 1, 1 << 30, (1 << 30) + 1, max - 20], 5),
+        (vec![max - 3, max - 2, max - 1, max], max - 40),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (mode, m) in
+            [DddmpDecompCnfStoreType::Node, DddmpDecompCnfStoreType::Maxterm, DddmpDecompCnfStoreType::Best].into_iter().enumerate()
+        {
+            let what = format!("large ids {} mode {}", k, mode);
+            let (cf, rf) = (scratch(&format!("cnfbig{}_{}.c", k, mode)), scratch(&format!("cnfbig{}_{}.r", k, mode)));
+            // SAFETY: valid manager and roots; the id array has one entry per variable.
+            let c = unsafe {
+                let dd = new_c(n as u32);
+                let mut roots = build_c(dd);
+                let mut ids = Some(cnf_ids.clone());
+                let (mut cl, mut nv) = (0, 0);
+                let r = Dddmp_cuddBddArrayStoreCnf(
+                    dd,
+                    roots.as_mut_ptr(),
+                    2,
+                    mode as c_int,
+                    0,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    opt_ptr(&mut ids),
+                    id_initial,
+                    -1,
+                    -1,
+                    cpath(&cf).as_ptr() as *mut c_char,
+                    std::ptr::null_mut(),
+                    &mut cl,
+                    &mut nv,
+                );
+                (r, cl, nv, ffi::Cudd_DebugCheck(dd), Cudd_CheckKeys(dd), c_counters(dd))
+            };
+            let r = {
+                let mut dd = new_r(n as u32);
+                let roots = build_r(&mut dd);
+                let (r, cl, nv) = cudd_bdd_array_store_cnf(
+                    &mut dd,
+                    &roots,
+                    2,
+                    m,
+                    0,
+                    None,
+                    None,
+                    None,
+                    Some(&cnf_ids),
+                    id_initial,
+                    -1,
+                    -1,
+                    Some(rf.to_str().unwrap()),
+                    None,
+                );
+                (r, cl, nv, dd.debug_check(), dd.check_keys(), r_counters(&mut dd))
+            };
+            assert_same_file(&cf, &rf, &what);
+            assert_eq!(c, r, "{}: (ret, clauses, newvars, DebugCheck, CheckKeys, counters)", what);
+            if k == 0 && mode == 0 {
+                let text = std::fs::read_to_string(&cf).unwrap();
+                assert!(text.contains("\n--1073741821 0"), "the C defect is gone; update CD-124 (c)");
+            }
+        }
+    }
+}

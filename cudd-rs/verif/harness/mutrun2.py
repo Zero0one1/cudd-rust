@@ -57,7 +57,7 @@ C_ONLY = {"spec-vs-c:add", "spec-vs-c:approx", "spec-vs-c:bdd", "spec-vs-c:bdd_u
           "spec-vs-c:extra", "spec-vs-c:io", "spec-vs-c:mgr", "spec-vs-c:order", "spec-vs-c:zdd",
           "spec-vs-c:spec_vs_c_lib"}
 SYSLIBS = ["-lm", "-lpthread", "-ldl", "-lgcc_s", "-lc"]
-CINSTALL = "/utils/trans_proj/.temp/cinstall"
+CINSTALL = os.environ.get("CUDD_C_PREFIX", "/utils/trans_proj/.temp/cinstall")
 
 
 def limits():

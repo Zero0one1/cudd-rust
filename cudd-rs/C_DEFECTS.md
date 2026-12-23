@@ -2213,7 +2213,7 @@ Round-2 verdicts:
 - CD-131 is a DUPLICATE of CD-130;
 - CD-140 is REFUTED as a use after free (`FREE` sets the pointer to NULL); only its memset-before-NULL-check part
   remains, as SOURCE-ONLY;
-- CD-124 (c) is a port-only CNF-id truncation, not a C defect;
+- CD-124 (c) was refuted as port-only in round 2; **corrected on 2026-12-23: it is a C defect** (C_DEFECTS_R2.md);
 - of STRESS's items, 2 are new and verified (CD-149, CD-151), 2 are not reproduced (CD-148, CD-150), and the other
   10 are duplicates (C_DEFECTS_R2.md "STRESS's C-side items"). SYNTH's reading of STRESS had one wrong row: the
   NonSimCompose reordering item is CD-148 (and the STRESS crash there is CD-046), not CD-145.
@@ -2222,7 +2222,7 @@ Round-2 verdicts:
 |---|---|---|---|---|---|
 | CD-122 | Dddmp load with DDDMP_VAR_MATCHPERMIDS into a manager with fewer levels writes invconvertids[-1] | `src_c/dddmp/dddmpLoad.c:733-736` | memory safety / medium | VERIFIED | defined behaviour for UB |
 | CD-123 | SubsetShortPaths / SupersetShortPaths write past pathLengthArray when numVars is below a path length | `src_c/cudd/cuddSubsetSP.c:315` | memory safety / low | VERIFIED | defined behaviour for UB |
-| CD-124 | dddmp loaders: unknown `.mode` byte dereferences a NULL root; CNF clause buffer overflow (the CNF-id item is port-only) | (a) `src_c/dddmp/dddmpLoad.c:1316` | memory safety / low | VERIFIED (a, b); REFUTED (c, port-only) | fixed in the port |
+| CD-124 | dddmp loaders: unknown `.mode` byte dereferences a NULL root; CNF clause buffer overflow; CNF ids of 2^30 and more are written negative | (a) `src_c/dddmp/dddmpLoad.c:1316` | memory safety / low | VERIFIED (a, b); REFUTED (c, port-only) | fixed in the port |
 | CD-125 | Cudd_Init never initialises dd->hooks: Cudd_ReadApplicationHook on a fresh manager returns heap garbage | `src_c/cudd/cuddTable.c:348` | memory safety / low | VERIFIED | fixed in the port |
 | CD-126 | Cudd_SolveEqn leaks the partial solutions G[j] when the recursion fails (retried after a reordering) | `src_c/cudd/cuddSolve.c:222-289` | ref leak / medium | VERIFIED | kept faithful |
 | CD-127 | Cudd_SubsetWithMaskVars: unchecked NULL from Cudd_Cofactor/Cudd_Support (SIGSEGV); weight[] overflow with more mask variables than manager variables | `src_c/cudd/cuddUtil.c:1701-1702` | crash / low | VERIFIED | fixed in the port |

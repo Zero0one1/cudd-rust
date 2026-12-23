@@ -191,7 +191,7 @@ with comments and blank lines it is 114,583.
   [caveat](cudd-rs/README.md#caveat-linear-sifting-changes-what-the-variables-mean).
 - **Not on crates.io; the API may still change (0.x).** Planned obj-layer changes (from [USABILITY.md](cudd-rs/USABILITY.md)):
   `usize`/`bool` argument types, counting and ADD construction helpers, clearing the error code between calls.
-- **Smaller items**: dddmp CNF ids ≥ 2^30 are truncated (port only, low); a `Cudd` and its DDs are not `Send` (one
+- **Smaller items**: a `Cudd` and its DDs are not `Send` (one
   manager per thread, as in C); at most 2^28 nodes per manager.
 
 The follow-up list is in [cudd-rs/HANDOFF.md §3](cudd-rs/HANDOFF.md#3-next-steps).

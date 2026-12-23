@@ -56,7 +56,7 @@ duplicates (CD-161 of CD-119, CD-163 of CD-132); its 12 reproducers pass (`run_a
   part is SOURCE-ONLY.
 - **0 not reached.**
 - **Sub-items:**
-  - CD-124 (c) is refuted as a C defect: it is a port-only CNF-id truncation.
+  - CD-124 (c) was refuted here as port-only. That was wrong: C does the same (see the entry, corrected 2026-12-23).
   - CD-124 (a) is re-scoped: an unknown `.mode` byte makes C call `cuddRef(NULL)`. Signedness was not the issue.
   - CD-142 (d) was not reproduced: the read stays inside the array.
 
@@ -88,7 +88,7 @@ duplicates (CD-161 of CD-119, CD-163 of CD-132); its 12 reproducers pass (`run_a
 |---|---|---|---|---|---|---|---|
 | [CD-122](#cd-122) | Dddmp load with DDDMP_VAR_MATCHPERMIDS into a manager with fewer levels writes invconvertids[-1] | `src_c/dddmp/dddmpLoad.c:733-736` | memory safety | medium | VERIFIED | defined behaviour for UB | `cd122_dddmp_matchpermids_smaller.c` |
 | [CD-123](#cd-123) | SubsetShortPaths / SupersetShortPaths write past pathLengthArray when numVars is below a path length | `src_c/cudd/cuddSubsetSP.c:315` | memory safety | low | VERIFIED | defined behaviour for UB | `cd123_shortpaths_numvars_small.c` |
-| [CD-124](#cd-124) | dddmp loaders: unknown `.mode` byte dereferences a NULL root; CNF clause buffer overflow (the CNF-id item is port-only) | `(a) `src_c/dddmp/dddmpLoad.c:1316`` | memory safety | low | VERIFIED (a, b); REFUTED (c, port-only) | fixed in the port | `cd124_dddmp_unknown_mode.c, cd124_dddmp_cnf_clause_buffer.c` |
+| [CD-124](#cd-124) | dddmp loaders: unknown `.mode` byte dereferences a NULL root; CNF clause buffer overflow; CNF ids of 2^30 and more are written negative | `(a) `src_c/dddmp/dddmpLoad.c:1316`` | memory safety | low | VERIFIED (a, b, c) | (a, b) fixed in the port; (c) kept faithful | `cd124_dddmp_unknown_mode.c, cd124_dddmp_cnf_clause_buffer.c` |
 | [CD-125](#cd-125) | Cudd_Init never initialises dd->hooks: Cudd_ReadApplicationHook on a fresh manager returns heap garbage | `src_c/cudd/cuddTable.c:348` | memory safety | low | VERIFIED | fixed in the port | `cd125_init_hooks_uninitialised.c` |
 | [CD-126](#cd-126) | Cudd_SolveEqn leaks the partial solutions G[j] when the recursion fails (retried after a reordering) | `src_c/cudd/cuddSolve.c:222-289` | ref leak | medium | VERIFIED | kept faithful | `cd126_solveeqn_leak_reorder.c` |
 | [CD-127](#cd-127) | Cudd_SubsetWithMaskVars: unchecked NULL from Cudd_Cofactor/Cudd_Support (SIGSEGV); weight[] overflow with more mask variables than manager variables | `src_c/cudd/cuddUtil.c:1701-1702` | crash | low | VERIFIED | fixed in the port | `cd127_subsetmask_unchecked.c` |
@@ -230,17 +230,17 @@ double deref kept; `difftest/tests/fault_injection.rs` (trans-v2).
 
 <a id="cd-124"></a>
 
-### CD-124: dddmp loaders: unknown `.mode` byte dereferences a NULL root; CNF clause buffer overflow (the CNF-id item is port-only)
+### CD-124: dddmp loaders: unknown `.mode` byte dereferences a NULL root; CNF clause buffer overflow; CNF ids of 2^30 and more are written negative
 
 - **C location:** (a) `src_c/dddmp/dddmpLoad.c:1316` (`Hdr->mode = buf[0]`, unchecked), `:890` (`switch (mode)` without default), `:1108` (`cuddRef` of the NULL root); (b) `src_c/dddmp/dddmpLoadCnf.c:802` (`clause = DDDMP_ALLOC(int, 2*Hdr->nVarsCnf+1)`), `:832` (`clause[j++] = var`, no bound)
 - **Category / severity:** memory safety / low
-- **Status:** (a) VERIFIED — `c_defects/repro/cd124_dddmp_unknown_mode.c` (plain); (b) VERIFIED — `c_defects/repro/cd124_dddmp_cnf_clause_buffer.c` (san); (c) REFUTED as a C defect
-- **Verdict (round 2):** split into three sub-items. (a) `.mode` "character signedness": the signedness is irrelevant; the real C defect is that any `.mode` other than `A`/`B` is accepted with DDDMP_MODE_DEFAULT and crashes the loader: VERIFIED (re-scoped). (b) CNF clause buffer: VERIFIED (same class as CD-107, "loaders trust the file", but a different site). (c) CNF ids >= 2^30 losing the top bit: REFUTED as a C defect, it is port-only (the port packs `id << 1` into a `u32` handle field, cudd/src/dddmp/node_cnf.rs:132/155; C keeps it in a pointer-sized field)
+- **Status:** (a) VERIFIED — `c_defects/repro/cd124_dddmp_unknown_mode.c` (plain); (b) VERIFIED — `c_defects/repro/cd124_dddmp_cnf_clause_buffer.c` (san); (c) VERIFIED on 2026-12-23 — `difftest/tests/audit5_g6.rs::cnf_store_large_ids` (C and Rust side by side)
+- **Verdict (round 2):** split into three sub-items. (a) `.mode` "character signedness": the signedness is irrelevant; the real C defect is that any `.mode` other than `A`/`B` is accepted with DDDMP_MODE_DEFAULT and crashes the loader: VERIFIED (re-scoped). (b) CNF clause buffer: VERIFIED (same class as CD-107, "loaders trust the file", but a different site). (c) CNF ids >= 2^30: round 2 refuted this as port-only, because C keeps `id << 1` in a pointer-sized field. **Corrected on 2026-12-23:** `DddmpSetVisitedCnf` and `DddmpClearVisitedCnf` (`dddmpNodeCnf.c:359`, `:489`) cast that field to `int`, so C reads these ids back negative and writes clauses with wrong signs (`--1073741821 0`). The port writes byte-identical files. Low severity: it needs ids or an `idInitial` of 2^30 or more. The casts are still in cuddorg/dddmp 4c9e9e1
 - **Found by:** AUDIT5 (SYNTH summary of its dddmp notes); re-scoped here
 - **Trigger:** (a) store f = x0 & x2 in text mode, change `.mode A` to `.mode X` (or byte 0xC1), load with DDDMP_MODE_DEFAULT; (b) a CNF file with header `p cnf 1 1` and the clause `1 1 1 1 1 0` loaded with `Dddmp_cuddBddLoadCnf` (Dddmp_Assert is compiled out without DDDMP_DEBUG)
 - **Expected:** (a) the load fails ("unknown mode"); (b) the clause is read (duplicate literals are legal DIMACS) or the file is rejected
 - **Actual (libcudd 3.0.0, 2026-12-14):** (a) `.mode byte 0x58: child killed by signal 11`, same for 0xc1 (ASan: `SEGV ... dddmpLoad.c:1108`, UBSan: member access within null pointer); (b) `AddressSanitizer: heap-buffer-overflow ... in DddmpReadCnfClauses dddmpLoadCnf.c:833`
-- **Port:** (a) fixed in the port: the load returns `None`, pinned by `cudd/tests/c_defects_r2_f1.rs::cd124_unknown_mode_byte_fails_the_load`; (b) fixed in the port (the clause vector grows), pinned by `cudd/tests/c_defects_r2_f1.rs::cd124_cnf_clause_with_repeated_literals_loads`; (c) port-only limit, not pinned here
+- **Port:** (a) fixed in the port: the load returns `None`, pinned by `cudd/tests/c_defects_r2_f1.rs::cd124_unknown_mode_byte_fails_the_load`; (b) fixed in the port (the clause vector grows), pinned by `cudd/tests/c_defects_r2_f1.rs::cd124_cnf_clause_with_repeated_literals_loads`; (c) kept faithful, pinned by `difftest/tests/audit5_g6.rs::cnf_store_large_ids`
 - **Suggested fix:** (a) reject a header mode other than A/B; (b) bound `j` by the buffer size (or grow it)
 - **Upstream report:** [upstream_reports/CD-124.md](upstream_reports/CD-124.md)
 

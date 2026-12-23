@@ -283,12 +283,12 @@ bring it back ("reclaim"). Only garbage collection frees it.
 | `cudd_dynamic_alloc_node` to `dynamic_alloc_new_chunk` | 382-430 | `cuddDynamicAllocNode` | 360-435 |
 | `cudd_sifting` | 452-490 | `cuddSifting` | 456-534 |
 | `cudd_swap_in_place` | 593-946 | `cuddSwapInPlace` | 708-1169 |
-| `swap_out_of_mem` | 950-956 | (label `cuddSwapOutOfMem`) | |
-| `dd_sifting_aux` | 1100-1185 | `ddSiftingAux` | 1435-1528 |
-| `dd_sifting_up` | 1193-1246 | `ddSiftingUp` | 1542-1627 |
-| `dd_sifting_down` | 1254-1302 | `ddSiftingDown` | 1641-1717 |
-| `dd_sifting_backward` | 1309-1328 | `ddSiftingBackward` | 1732-1755 |
-| `dd_reorder_preprocess` | 1339-1362 | `ddReorderPreprocess` | 1771-1797 |
+| `swap_out_of_mem` | 951-957 | (label `cuddSwapOutOfMem`) | |
+| `dd_sifting_aux` | 1101-1186 | `ddSiftingAux` | 1435-1528 |
+| `dd_sifting_up` | 1194-1247 | `ddSiftingUp` | 1542-1627 |
+| `dd_sifting_down` | 1255-1303 | `ddSiftingDown` | 1641-1717 |
+| `dd_sifting_backward` | 1310-1329 | `ddSiftingBackward` | 1732-1755 |
+| `dd_reorder_preprocess` | 1340-1363 | `ddReorderPreprocess` | 1771-1797 |
 
 | Rust (`interact.rs`) | Lines | C (`cuddInteract.c`) | Lines |
 |---|---|---|---|
