@@ -1057,6 +1057,23 @@ impl Bdd {
         self.op2(bias, |dd, f, b| dd.biased_over_approx(f, b, n, t, quality1, quality0))
     }
 
+    /// `Err(InvalidArg)` if a linear reordering (`CuddReorderingType::Linear`,
+    /// `LinearConverge`) has replaced the projection function of a variable in
+    /// the support by a function of several variables. `Cudd_SubsetHeavyBranch`
+    /// and `Cudd_SubsetShortPaths` rebuild the nodes of `self` as
+    /// `ITE(vars[i], T, E)`, so C then returns functions that are not subsets,
+    /// and `Cudd_SubsetCompress` reads out of bounds.
+    fn check_projections(&self) -> Result<()> {
+        let ok = self.mgr.with(|dd| {
+            let one = dd.read_one();
+            dd.support_indices(self.node).into_iter().all(|i| {
+                dd.read_vars(i)
+                    .is_some_and(|v| !v.is_complement() && dd.node_read_index(v) == i as u32 && dd.t(v) == one && dd.e(v) == one.not())
+            })
+        });
+        self.mgr.require(ok)
+    }
+
     /// The `num_vars` of the short-path functions as a C `int`:
     /// `Err(InvalidArg)` unless it is 0 or at least the support size, and
     /// below `i32::MAX`.
@@ -1064,6 +1081,7 @@ impl Bdd {
         let n = self.mgr.int(num_vars)?;
         let support = self.mgr.with(|dd| dd.support_size(self.node));
         self.mgr.require(n < i32::MAX && (n == 0 || n >= support))?;
+        self.check_projections()?;
         Ok(n)
     }
 
@@ -1156,8 +1174,8 @@ impl Bdd {
 
     /// Port of `BDD::SubsetCompress`.
     ///
-    /// `nvars` as for [`Bdd::subset_short_paths`] (C passes it on to
-    /// `Cudd_SubsetShortPaths`).
+    /// `nvars` and the errors as for [`Bdd::subset_short_paths`] (C passes
+    /// `nvars` on to `Cudd_SubsetShortPaths`).
     #[doc(alias = "BDD::SubsetCompress")]
     pub fn subset_compress(&self, nvars: usize, threshold: usize) -> Result<Bdd> {
         let (n, t) = (self.path_vars(nvars)?, self.mgr.int(threshold)?);
@@ -1166,7 +1184,7 @@ impl Bdd {
 
     /// Port of `BDD::SupersetCompress`.
     ///
-    /// `nvars` as for [`Bdd::subset_short_paths`].
+    /// `nvars` and the errors as for [`Bdd::subset_short_paths`].
     #[doc(alias = "BDD::SupersetCompress")]
     pub fn superset_compress(&self, nvars: usize, threshold: usize) -> Result<Bdd> {
         let (n, t) = (self.path_vars(nvars)?, self.mgr.int(threshold)?);
@@ -1205,16 +1223,24 @@ impl Bdd {
     }
 
     /// Port of `BDD::SubsetHeavyBranch`.
+    ///
+    /// After a linear reordering that changed the projection functions, the
+    /// result is `Err(InvalidArg)` (C returns wrong functions).
     #[doc(alias = "BDD::SubsetHeavyBranch")]
     pub fn subset_heavy_branch(&self, num_vars: usize, threshold: usize) -> Result<Bdd> {
         let (n, t) = (self.mgr.int(num_vars)?, self.mgr.int(threshold)?);
+        self.check_projections()?;
         self.op1(|dd, f| dd.subset_heavy_branch(f, n, t))
     }
 
     /// Port of `BDD::SupersetHeavyBranch`.
+    ///
+    /// After a linear reordering that changed the projection functions, the
+    /// result is `Err(InvalidArg)` (C returns wrong functions).
     #[doc(alias = "BDD::SupersetHeavyBranch")]
     pub fn superset_heavy_branch(&self, num_vars: usize, threshold: usize) -> Result<Bdd> {
         let (n, t) = (self.mgr.int(num_vars)?, self.mgr.int(threshold)?);
+        self.check_projections()?;
         self.op1(|dd, f| dd.superset_heavy_branch(f, n, t))
     }
 
@@ -1223,6 +1249,9 @@ impl Bdd {
     /// `num_vars` must be 0 (all variables) or at least the support size of
     /// `self`, and below C's `INT_MAX`; otherwise `Err(InvalidArg)` (C allocates
     /// `num_vars + 1` path lengths and indexes them by path length).
+    ///
+    /// After a linear reordering that changed the projection functions, the
+    /// result is `Err(InvalidArg)` (C returns wrong functions).
     #[doc(alias = "BDD::SubsetShortPaths")]
     pub fn subset_short_paths(&self, num_vars: usize, threshold: usize, hardlimit: bool) -> Result<Bdd> {
         let (n, t) = (self.path_vars(num_vars)?, self.mgr.int(threshold)?);
@@ -1231,7 +1260,7 @@ impl Bdd {
 
     /// Port of `BDD::SupersetShortPaths`.
     ///
-    /// `num_vars` as for [`Bdd::subset_short_paths`].
+    /// `num_vars` and the errors as for [`Bdd::subset_short_paths`].
     #[doc(alias = "BDD::SupersetShortPaths")]
     pub fn superset_short_paths(&self, num_vars: usize, threshold: usize, hardlimit: bool) -> Result<Bdd> {
         let (n, t) = (self.path_vars(num_vars)?, self.mgr.int(threshold)?);

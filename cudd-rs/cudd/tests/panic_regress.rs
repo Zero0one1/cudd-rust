@@ -571,3 +571,54 @@ fn composing_with_an_add_that_is_not_0_1_is_an_error() {
     assert_eq!(m.manager().check_zero_ref(), 0);
     assert_eq!(m.debug_check(), Ok(()));
 }
+
+// After a linear reordering `vars[i]` can be a function of several variables.
+// `Cudd_SubsetShortPaths` and `Cudd_SubsetHeavyBranch` rebuild nodes with
+// `ITE(vars[i], T, E)`: C and the C-style port return functions that are not
+// subsets, `Cudd_SubsetCompress` crashes in C and panicked in the port. Found
+// by tests/fuzz_obj.rs at salt 550917 (3000 seeds).
+#[test]
+fn approximations_after_a_linear_reordering_are_right_or_an_error() {
+    use cudd::CuddReorderingType;
+    let mut s = 88172645463325252u64;
+    let mut rnd = move || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        ((s >> 20) % 6) as usize
+    };
+    let (mut ok, mut rejected) = (0, 0);
+    for k in 0..200 {
+        let m = Cudd::with_vars(6, 0);
+        let x: Vec<Bdd> = (0..6).map(|i| m.bdd_var(i).unwrap()).collect();
+        let fs: Vec<Bdd> = (0..3)
+            .map(|_| (0..3).fold(m.bdd_zero(), |f, _| x[rnd()].ite(&(&x[rnd()] ^ &x[rnd()]), &f).unwrap()))
+            .collect();
+        let linear = k % 4 != 0;
+        let method = if linear { CuddReorderingType::LinearConverge } else { CuddReorderingType::SiftConverge };
+        m.reduce_heap(method, 0).unwrap();
+        for f in &fs {
+            for (sub, r) in [
+                (true, f.subset_short_paths(0, 2, false)),
+                (true, f.subset_heavy_branch(0, 2)),
+                (true, f.subset_compress(0, 2)),
+                (false, f.superset_short_paths(0, 2, false)),
+                (false, f.superset_heavy_branch(0, 2)),
+                (false, f.superset_compress(0, 2)),
+            ] {
+                match r {
+                    Ok(r) => {
+                        ok += 1;
+                        assert!(if sub { r.leq(f) } else { f.leq(&r) });
+                    }
+                    Err(e) => {
+                        rejected += 1;
+                        assert!(linear && e == CuddError::InvalidArg);
+                    }
+                }
+            }
+        }
+        assert_eq!(m.debug_check(), Ok(()));
+    }
+    assert!(ok > 0 && rejected > 0, "{ok} {rejected}");
+}

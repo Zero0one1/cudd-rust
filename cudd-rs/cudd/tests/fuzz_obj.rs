@@ -772,7 +772,12 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
             let n = c.count(rng);
             let which = rng.below(4);
             let support = c.a.mgr.support_indices(std::slice::from_ref(&f)).len();
-            let bad = n >= INT_MAX || (n != 0 && n < support);
+            // A linear reordering can change projection functions (C is wrong then).
+            let linear = c.a.mgr.support_indices(std::slice::from_ref(&f)).into_iter().any(|i| {
+                let v = c.a.mgr.bdd_var(i).unwrap();
+                v.node_count() != 2 || v.node_read_index() != Some(i)
+            });
+            let bad = n >= INT_MAX || (n != 0 && n < support) || linear;
             c.detail = format!("which={which} n={n} support={support} size={} f={}", c.size(), f.factored_form_string(None).unwrap_or_default());
             let r = match which {
                 0 => f.subset_short_paths(n, 10, rng.below(2) == 0),
@@ -781,6 +786,11 @@ fn step(c: &mut Ctx, rng: &mut Rng, skip: &[usize]) {
                 _ => f.superset_compress(n, 4),
             };
             c.expect(&r, false, bad);
+            if let Ok(r) = &r {
+                if !(if which % 2 == 0 { r.leq(&f) } else { f.leq(r) }) {
+                    c.wrong = Some(String::from("approximation on the wrong side of f"));
+                }
+            }
             c.keep_bdd(r);
         }
         23 => {
