@@ -82,8 +82,8 @@ AI-written Rust port. Mention the port as the tool that found the bugs, and disc
    - item 2: option A (it also needs a cuddorg/cudd change);
    - the cudd pin: d1857bf, and suggest that upstream adds a tag;
    - item 3: (b), restore the version string.
-2. **(owner) Whether to write reports** for CD-152..160 and 162, CD-164..166, and for the three issues found while testing dddmp (listed
-   at the end of the "Decisions" section in `upstream_reports/README.md`):
+2. **(owner) Whether to write reports** for CD-152..160 and 162, CD-164..166, and for the three issues found while testing
+   dddmp (listed at the end of the "Decisions" section in `upstream_reports/README.md`):
    - cudd 4.0.0 no longer links libm for static users (since 99ed7ee);
    - the `"DUMMY%d"` 10-byte overflow (`dddmpStoreBdd.c:428-431`, same in `dddmpStoreAdd.c`);
    - the `.orderedvarnames` header-reader overflow (`dddmpLoad.c:446`).
@@ -205,7 +205,8 @@ machine). Not re-checked there: the capi scripts, the sanitizer build, Kani and 
   checking.
 - **The repository is public.** Never commit personal data such as emails or local user names, and send none
   externally.
-- Commit in moderate-size steps (not too big) and push `main` at natural checkpoints. No PRs unless asked. Pull before starting new work.
+- Commit in moderate-size steps (not too big) and push `main` at natural checkpoints. No PRs unless asked. Pull
+  before starting new work.
 - Don't touch other tmux sessions or other sessions' processes. Keep RAM use moderate.
 - Quote heredoc delimiters (`<<'EOF'`). Use `timeout` on long commands.
 - Raise important problems with the owner immediately. Report results faithfully, including failures.
