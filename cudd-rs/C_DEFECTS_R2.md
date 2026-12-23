@@ -47,7 +47,7 @@ Other entries cite existing tests: on trans-v2 by path, on unmerged branches mar
 its upstream report), so round 2 has 27 VERIFIED; CD-127, CD-136, CD-143 and CD-151 got corrections in their entries.
 Round 3 (CD-152 to CD-163, at the end of this file) adds 10 new VERIFIED defects (0 high, 1 medium, 9 low) and 2
 duplicates (CD-161 of CD-119, CD-163 of CD-132); its 12 reproducers pass (`run_all.sh cd152 ... cd163`: 12 passed,
-0 failed). CD-164 was added on 2026-12-23 (VERIFIED, medium). Overall totals are in C_DEFECTS.md "Counts". The text
+0 failed). CD-164, CD-165 and CD-166 were added on 2026-12-23 (VERIFIED, medium). Overall totals are in C_DEFECTS.md "Counts". The text
 below is the round-2 state.
 
 **SYNTH's 26 candidates (CD-122 to CD-147):**
@@ -130,6 +130,8 @@ below is the round-2 state.
 | [CD-162](#cd-162) | cuddExact's checkSymmInfo compares an absolute level with a relative one: symmetry pruning is lost when the range does not start at level 0 | `src_c/cudd/cuddExact.c:934` | other | low | VERIFIED (performance only) | kept faithful | `cd162_exact_symm_prune_lower.c` |
 | [CD-163](#cd-163) | (duplicate of CD-132) ANNEALING never returns on one variable with a group of size 2 | `src_c/cudd/cuddAnneal.c:172-175` | crash | medium | DUPLICATE of CD-132 (reproduced) | kept faithful | `cd163_annealing_one_var_group_of_two.c` |
 | [CD-164](#cd-164) | The subset, superset and gen-decomposition functions return wrong results after linear sifting; Cudd_SubsetCompress crashes | `src_c/cudd/cuddSubsetSP.c:1500-1505` | wrong result | medium | VERIFIED | C-style layer: kept faithful (panics instead of the crash); object layer: `Err(InvalidArg)` | `cd164_subset_after_linear_sifting.c` |
+| [CD-165](#cd-165) | Cudd_addOuterSum returns a wrong ADD, or crashes, when a reordering starts in its inner Cudd_addApply | `src_c/cudd/cuddMatMult.c:646` | wrong result | medium | VERIFIED | C-style layer: kept faithful (never crashes); the object layer does not offer the operation | `cd165_outer_sum_reordering.c` |
+| [CD-166](#cd-166) | Cudd_bddMakePrime fails, returns a cube that is not prime, or crashes when a reordering starts inside it | `src_c/cudd/cuddSat.c:976-1000` | wrong result | medium | VERIFIED | C-style layer: kept faithful; object layer: fixed (no automatic reordering during the call) | `cd166_make_prime_reordering.c` |
 
 ## STRESS's C-side items
 
@@ -893,4 +895,36 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Port:** the C-style layer is kept faithful (same wrong functions; a panic instead of the wild pointer). The object layer returns `Err(CuddError::InvalidArg)` when a projection function in the support has been rewritten.
 - **Suggested fix (not tested):** build the node with `cuddUniqueInter(dd, index, T, E)` where the levels allow it, or refuse these calls once the linear transform is not the identity.
 - **Related:** CD-086 has the same mechanism (`vars[]` rewritten), but its fix (the leak check) would not repair these functions. In the same probe, functions that read a path of the BDD as an assignment to the variables were also wrong after linear sifting, because an index then stands for a linear combination of variables: `Cudd_Eval`, `Cudd_bddPickOneCube`, `Cudd_LargestCube`, `Cudd_ShortestPath`, `Cudd_FindEssential`, `Cudd_bddCharToVect`, `Cudd_bddRestrict` (also NULL results) and `Cudd_bddMakePrime` (NULL results). They are not counted here: this is what linear sifting does to the meaning of an index, but the CUDD documentation does not warn about it (see the caveat in `README.md`).
+- **Upstream report:** none yet (the owner decides whether to write one)
+
+<a id="cd-165"></a>
+### CD-165: Cudd_addOuterSum returns a wrong ADD, or crashes, when a reordering starts in its inner Cudd_addApply
+
+- **C location:** `src_c/cudd/cuddMatMult.c:646` (`cuddAddOuterSumRecur` calls the public `Cudd_addApply`); the stale values are `v` and the cofactors at `:660-667`, used again at `:679-680`
+- **Category / severity:** wrong result / medium (needs a reordering inside the call)
+- **Status:** VERIFIED — `c_defects/repro/cd165_outer_sum_reordering.c` (plain)
+- **Found by:** the retry sweep `cudd/tests/oracle_retry.rs` (2026-12-23), which starts a reordering at every new node of an operation
+- **Cause:** when `r` and `c` are constant and `M` is not, the recursion calls `Cudd_addApply(dd, Cudd_addMinimum, R, M)`. This public function handles a reordering itself: it repeats its work and returns with `dd->reordered == 0`. The callers further up the recursion therefore do not learn that the variable order has changed. They continue with the old level `v` and the old cofactors and create a node with index `invperm[v]` of the new order. Every other recursion in CUDD calls the internal `...Recur` functions, which return NULL so that the whole operation starts again.
+- **Trigger:** random ADDs `M`, `r`, `c` of 6 variables, `Cudd_AutodynEnable(SIFT)`, and `Cudd_SetNextReordering` so that the reordering starts at the k-th new node of `Cudd_addOuterSum`, for every k (924 calls)
+- **Expected:** min(M, r + c), and `Cudd_DebugCheck` = 0
+- **Actual (libcudd 3.0.0, 2026-12-23):** 2 of the 924 results are wrong (56 of the 64 values in each), without any error, and `Cudd_DebugCheck` then reports an inconsistent manager. The nodes that are out of order can also crash the rest of the recursion: 2 of 8 repeated runs ended with SIGSEGV inside `Cudd_addOuterSum`. Which of these happens depends on node addresses. 20 calls without a reordering are all right.
+- **Port:** the C-style layer is kept faithful (8 wrong results in the 931 calls of `difftest/tests/retry_lockstep.rs`, no crash; the other 923 match C). The object layer does not offer the operation, as C++ does not.
+- **Suggested fix (not tested):** call `cuddAddApplyRecur(dd, Cudd_addMinimum, R, M)` instead and return NULL when it does (after dereferencing `R`).
+- **Related:** CD-044 (the same lines do not check for NULL).
+- **Upstream report:** none yet (the owner decides whether to write one)
+
+<a id="cd-166"></a>
+### CD-166: Cudd_bddMakePrime fails, returns a cube that is not prime, or crashes when a reordering starts inside it
+
+- **C location:** `src_c/cudd/cuddSat.c:976-1000` (`cuddBddMakePrime`)
+- **Category / severity:** wrong result / medium (needs a reordering inside the call)
+- **Status:** VERIFIED — `c_defects/repro/cd166_make_prime_reordering.c` (plain)
+- **Found by:** reading the code while classifying a surviving mutant of the retry sweep (2026-12-23), then confirmed by a test
+- **Cause:** the function walks down the cube with `scan` and calls the public `Cudd_bddExistAbstract` on the way. A reordering inside that call rewrites the nodes of the cube. `scan` is not referenced, and the branches read after the call belong to another variable than the one that was abstracted. The retry loop in `Cudd_bddMakePrime` cannot help, because the public functions return with `dd->reordered == 0`.
+- **Trigger:** a random function of 6 variables and the cube of its first minterm; a reordering that starts at the k-th new node of `Cudd_bddMakePrime`, for every k (145 calls)
+- **Expected:** a prime implicant of f that contains the cube
+- **Actual (libcudd 3.0.0, 2026-12-23):** in nine runs, 80 to 96 of the 145 calls returned NULL, 2 to 8 returned an implicant that is not prime, and one call in one run crashed with SIGSEGV; the numbers depend on node addresses. No returned cube left f. 40 calls without a reordering are all right.
+- **Port:** the C-style layer is kept faithful (same inputs: 88 NULL, 3 not prime, no crash). The object layer (`Bdd::make_prime`) switches automatic reordering off during the call; test `make_prime_and_zdd_var_with_automatic_reordering` in `cudd/tests/panic_regress.rs`.
+- **Suggested fix (not tested):** switch automatic reordering off during the call, or use the internal recursions and return NULL to the retry loop when they do.
+- **Related:** CD-065 (`Cudd_zddIthVar`), where work done before the retry loop is out of date after a reordering. The object layer now protects `Cudd::zdd_var` in the same way.
 - **Upstream report:** none yet (the owner decides whether to write one)

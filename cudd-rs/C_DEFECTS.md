@@ -197,7 +197,7 @@ The new defects these audits found are listed in the [addendum](#addendum) at th
 
 Round 1 covered CD-001 to CD-121; round 2 covered the addendum (CD-122 to CD-151); round 3 (2026-12-14, CATFIX) added
 CD-152 to CD-163 from the issues the upstream reports' authors saw but did not report; CD-164 (2026-12-23) came from
-the object-layer fuzz test. Duplicates are not counted:
+the object-layer fuzz test, CD-165 and CD-166 (2026-12-23) from the retry sweep. Duplicates are not counted:
 CD-131 (of CD-130), CD-161 (of CD-119) and CD-163 (of CD-132).
 - **CD-044** counts as VERIFIED: four of its sites now have a reproducer (two in round 2, two in its upstream report).
 - **CD-140** counts as VERIFIED: its use after free was refuted, and its memset part was reproduced by `malloc`
@@ -207,13 +207,13 @@ CD-131 (of CD-130), CD-161 (of CD-119) and CD-163 (of CD-132).
 
 The totals depend on C_DEFECTS_R2.md and its reproducers.
 
-- **Total:** 161 defects:
-  - 155 VERIFIED (round 1: 117; round 2: 27; round 3: 10; later: CD-164);
+- **Total:** 163 defects:
+  - 157 VERIFIED (round 1: 117; round 2: 27; round 3: 10; later: CD-164, CD-165, CD-166);
   - 2 SOURCE-ONLY (CD-092, CD-120);
   - 4 NOT REPRODUCED (CD-042, CD-111; CD-148, CD-150).
-- **By severity:** 16 high, 48 medium, 97 low. Round 2 alone: 0 high, 5 medium, 24 low. Round 3 alone: 0 high,
-  1 medium (CD-156), 9 low. Later: 1 medium (CD-164).
-- **By category:** 45 wrong result, 29 crash, 32 memory safety, 15 doc mismatch, 11 UB, 9 accounting, 11 ref leak,
+- **By severity:** 16 high, 50 medium, 97 low. Round 2 alone: 0 high, 5 medium, 24 low. Round 3 alone: 0 high,
+  1 medium (CD-156), 9 low. Later: 3 medium (CD-164 to CD-166).
+- **By category:** 47 wrong result, 29 crash, 32 memory safety, 15 doc mismatch, 11 UB, 9 accounting, 11 ref leak,
   4 nondeterminism, 5 other.
 - **Round 1 only (CD-001 to CD-121, for comparison with earlier reports):** 121 defects, 117 VERIFIED (112 before the
   2026-12-14 upstream corrections), 2 SOURCE-ONLY, 2 NOT REPRODUCED; 16 high, 41 medium, 64 low.
@@ -288,7 +288,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers.
 | [CD-062](#cd-062) | Cudd_zddDiffConst caches DD_NON_CONSTANT under the cuddZddDiff tag; the next lookup dereferences NULL | `src_c/cudd/cuddCache.c:558` | crash | high | VERIFIED | fixed in the port |
 | [CD-063](#cd-063) | Cudd_zddDiffConst revives a dead cached cuddZddDiff result that nobody owns: next GC aborts | `src_c/cudd/cuddCache.c:558` | crash | high | VERIFIED | kept faithful; fixed in the obj layer only |
 | [CD-064](#cd-064) | Cudd_zddIthVar tests the index, not the level, against sizeZ - 1: wrong variable function or read of univ[sizeZ] | `src_c/cudd/cuddAPI.c:356` | wrong result | high | VERIFIED | kept faithful |
-| [CD-065](#cd-065) | Cudd_zddIthVar computes its child before the retry loop: under ZDD auto-reordering it builds an illegal ZDD | `src_c/cudd/cuddAPI.c:356` | crash | medium | VERIFIED | kept faithful |
+| [CD-065](#cd-065) | Cudd_zddIthVar computes its child before the retry loop: under ZDD auto-reordering it builds an illegal ZDD | `src_c/cudd/cuddAPI.c:356` | crash | medium | VERIFIED | kept faithful; fixed in the obj layer |
 | [CD-066](#cd-066) | ZDD division by the empty family uses CUDD_CONST_INDEX as a variable: huge allocation / crash | `src_c/cudd/cuddZddFuncs.c:1139` | crash | medium | VERIFIED | kept faithful |
 | [CD-067](#cd-067) | Cudd_zddIsop with L not <= U calls exit(1); Cudd_bddIsop crashes | `src_c/cudd/cuddZddIsop.c:248` | crash | low | VERIFIED | defined behaviour for UB |
 | [CD-068](#cd-068) | Cudd_zddDagSize does not count terminals although documented as duplicating Cudd_DagSize | `src_c/cudd/cuddZddMisc.c:224` | doc mismatch | low | VERIFIED | kept faithful |
@@ -1340,7 +1340,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers.
 - **Trigger:** nz = 12, identity order, a 40-set family; `Cudd_AutodynEnableZdd(SIFT)`, `Cudd_SetNextReordering(0)`, then `Cudd_zddIthVar(i)` (60 trials, each in a child process).
 - **Expected:** The i-th variable function (2048 sets), `Cudd_DebugCheck` = 0.
 - **Actual (libcudd 3.0.0, 2026-12-14):** `60 of 60 trials reordered inside zddIthVar; 54 gave an inconsistent manager or wrong family, 6 crashed`; DebugCheck reports `ZDD node has illegal children` (38 times; 0 times in a control that reorders explicitly before the call). Wrong counts after the reorder can also come from CD-064.
-- **Port:** kept faithful (the difftest never calls zddIthVar under ZDD auto-reordering); pinned by none (excluded by the G4b difftest generator, PROGRESS "G4b (ZDD reordering)")
+- **Port:** C-style layer kept faithful; object layer (`Cudd::zdd_var`) fixed on 2026-12-23: no automatic reordering during the call (the difftest never calls zddIthVar under ZDD auto-reordering); pinned by none (excluded by the G4b difftest generator, PROGRESS "G4b (ZDD reordering)")
 - **Suggested fix:** Recompute `lower` (and the filler range) inside the retry loop, or disable auto-reordering for the call.
 - **Upstream report:** [upstream_reports/CD-065.md](upstream_reports/CD-065.md)
 
@@ -2264,9 +2264,12 @@ Round-2 verdicts:
 | CD-162 | cuddExact's checkSymmInfo compares an absolute level with a relative one: symmetry pruning is lost when the range does not start at level 0 | `src_c/cudd/cuddExact.c:934` | other / low | VERIFIED (performance only) | kept faithful |
 | CD-163 | (duplicate of CD-132) ANNEALING never returns on one variable with a group of size 2 | `src_c/cudd/cuddAnneal.c:172-175` | crash / medium | DUPLICATE of CD-132 (reproduced) | kept faithful |
 | CD-164 | The subset, superset and gen-decomposition functions return wrong results after linear sifting; Cudd_SubsetCompress crashes | `src_c/cudd/cuddSubsetSP.c:1500-1505` | wrong result / medium | VERIFIED | C-style layer: kept faithful (panics instead of the crash); object layer: `Err(InvalidArg)` |
+| CD-165 | Cudd_addOuterSum returns a wrong ADD, or crashes, when a reordering starts in its inner Cudd_addApply | `src_c/cudd/cuddMatMult.c:646` | wrong result / medium | VERIFIED | C-style layer: kept faithful (never crashes); the object layer does not offer the operation |
+| CD-166 | Cudd_bddMakePrime fails, returns a cube that is not prime, or crashes when a reordering starts inside it | `src_c/cudd/cuddSat.c:976-1000` | wrong result / medium | VERIFIED | C-style layer: kept faithful; object layer: fixed (no automatic reordering during the call) |
 
 CD-152 to CD-163 (round 3, 2026-12-14, CATFIX) come from the upstream reports' "Seen while writing, not reported"
-list; CD-164 (2026-12-23) was found by the object-layer fuzz test. Their full entries are in C_DEFECTS_R2.md ("Round 3").
+list; CD-164 (2026-12-23) was found by the object-layer fuzz test, CD-165 and
+CD-166 (2026-12-23) by the retry sweep. Their full entries are in C_DEFECTS_R2.md ("Round 3").
 
 The round-2 additions to earlier entries are also in C_DEFECTS_R2.md ("Additions to round-1 entries"):
 - CD-044: two sites now have a fault-injection reproducer (`cd044b`), and its double-deref site is `BuildConjuncts`;

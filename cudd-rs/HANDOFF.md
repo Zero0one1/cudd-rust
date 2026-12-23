@@ -32,11 +32,11 @@ users and states the progress and limits honestly; keep it that way.
   the lib name is `cudd`. It is not published on crates.io.
 - **Verification** (`VERIFICATION.md`, with a methods × components table): lockstep difftests against libcudd,
   an executable spec, goldens, an app-level difftest, fuzzing, stress and fault injection, mutation testing,
-  metamorphic laws, two audit passes over the core, Kani and Verus proofs, and sanitizers. 31 port bugs were
+  metamorphic laws, two audit passes over the core, Kani and Verus proofs, and sanitizers. 33 port bugs were
   found and fixed. This is extensive testing, not a proof of canonicity.
 - **Performance:** Rust/C wall time 0.92 (geomean over 52 workloads) and 40–45% less peak memory. The numbers
   were measured on a heavily loaded machine (`bench/RESULTS.md`).
-- **C defects:** 161 catalogued in `C_DEFECTS.md` + `C_DEFECTS_R2.md`, 155 verified with standalone
+- **C defects:** 163 catalogued in `C_DEFECTS.md` + `C_DEFECTS_R2.md`, 157 verified with standalone
   reproducers in `c_defects/`.
 - **Upstream reports:** `upstream_reports/` holds 144 drafts (124 for cuddorg/cudd, 20 for cuddorg/dddmp; 15 high,
   46 medium, 83 low), all retargeted to the current upstream:
