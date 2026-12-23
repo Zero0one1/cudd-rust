@@ -22,6 +22,18 @@ the end of their section.
 - **Lesson:** code without a C counterpart needs its own list of invariants and its own tests. After fixing a bug like
   P-15, look for others of the same kind.
 
+### T-2. The object layer passed on arguments that C mishandles (P-33)
+- **What:** `compose` and two related ADD operations accepted an ADD that isn't 0-1 and panicked with an index error (C
+  follows a wild pointer). The subset approximations returned functions that aren't subsets after linear sifting, or
+  panicked, because C does the same (CD-164).
+- **Where it came from:** the C-style layer copies C's behaviour on purpose. The object layer promises more: a right
+  result or an `Err`. For these functions nobody had asked what C does with every argument the types allow.
+- **Why it wasn't noticed:** the object-layer fuzzer ran at a fixed set of salts, and these cases are rare.
+- **Found by:** the same fuzzer at fresh salts. A probe of 33 C functions after linear sifting then showed that two
+  decompositions have the same problem.
+- **Lesson:** run fuzzers at fresh salts before every merge. When one function fails for a reason, test all the functions
+  that could fail for the same reason, not only the one that was hit.
+
 ## Verification and claims
 
 ### V-1. A C defect was filed as a bug of the port (CD-124 (c))
@@ -54,6 +66,16 @@ the end of their section.
 - **Found by:** checking each statement against the code for the review guide.
 - **Lesson:** when a fix is merged, search for the ignore messages and comments that wait for it.
 
+### V-5. A lesson was written down twice and not carried out
+- **What:** round 1 of the mutation study ended with the advice to run every entry point with a reordering forced
+  inside it, and round 2 repeated it. The tests covered only the functions whose mutants had been sampled. A sweep over
+  all 112 retry loops then found 25 loops that the tests missed.
+- **What it hid:** two defects of C that the port had copied (CD-165, CD-166). The existing tests start a reordering at the
+  first new node only. CD-165 needs it at one particular later node: 8 of 931 calls are wrong.
+- **Found by:** `oracle_retry.rs`, which starts the reordering at every new node in turn.
+- **Lesson:** turn a lesson into a task with an owner, or into a test that covers the whole class at once. For events that
+  can happen at any point, try every point.
+
 ## Process
 
 ### W-1. A renamed package broke the mutation harness
@@ -68,3 +90,16 @@ the end of their section.
 - **What:** the scripts that patch nanotrav for the drop-in benchmark were deleted with the scratch directory, so they
   had to be written again. They are now in `bench/dropin/`.
 - **Lesson:** a script that produces a published number belongs in the repository.
+
+### W-3. A build that was cut off was reported as clean
+- **What:** after merging the object API, `cargo build | grep -c warning` ran under `timeout`. The time limit stopped the
+  build, and the merge was called "no warnings" and pushed. The full build and tests were run minutes later and passed.
+- **Why it wasn't noticed at once:** the pipe hides the exit status of the build, and no output looks like no warnings.
+- **Lesson:** print the exit status of the command itself, and push only after the gate has finished. V-3 is the same
+  mistake: a check that can't tell "fine" from "didn't run".
+
+### W-4. A test that waits for C had no time limit
+- **What:** a test runs a C function with known defects in a child process and expects it to fail. At one random seed the
+  C code loops forever (CD-085) instead of running out of memory, and the whole test run stood still for 15 minutes.
+- **Why it wasn't noticed:** the fixed seeds in use end within a second.
+- **Lesson:** give every child process a time limit, above all one that runs code known to be broken.
