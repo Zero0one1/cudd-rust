@@ -34,8 +34,8 @@ users and states the progress and limits honestly; keep it that way.
   an executable spec, goldens, an app-level difftest, fuzzing, stress and fault injection, mutation testing,
   metamorphic laws, two audit passes over the core, Kani and Verus proofs, and sanitizers. 33 port bugs were
   found and fixed. This is extensive testing, not a proof of canonicity.
-- **Performance:** Rust/C wall time 0.92 (geomean over 52 workloads) and 40–45% less peak memory. The numbers
-  were measured on a heavily loaded machine (`bench/RESULTS.md`).
+- **Performance:** Rust/C wall time 0.95 (geomean over 52 workloads) and 11–45% less peak memory (38% on
+  average), measured on a quiet machine on 2026-12-23 (`bench/RESULTS.md`).
 - **C defects:** 163 catalogued in `C_DEFECTS.md` + `C_DEFECTS_R2.md`, 157 verified with standalone
   reproducers in `c_defects/`.
 - **Upstream reports:** `upstream_reports/` holds 144 drafts (124 for cuddorg/cudd, 20 for cuddorg/dddmp; 15 high,
@@ -59,18 +59,17 @@ owner's decision or action. Everything else an agent can do, but nothing goes ou
 ### 3a. Before advertising internally
 1. **Human review (owner arranges it).** No human has reviewed the code yet, and this is the biggest credibility gap.
    Suggested scope for a reviewer who knows BDDs: the unique table and node allocation, ITE (`bddIte`), garbage
-   collection and reference counting, sifting, plus the claims in `../README.md`. An agent can prepare a reading
-   guide: files, line ranges, the C counterparts, and which tests cover each part.
-2. **Re-run the benchmarks on a quiet machine.** Run `bench/` and update `bench/RESULTS.md` and the README numbers.
-   Record the machine load.
+   collection and reference counting, sifting, plus the claims in `../README.md`. The reading guide is ready:
+   `REVIEW_GUIDE.md` (files, line ranges, the C counterparts, and which tests cover each part).
+2. Done on 2026-12-23: benchmarks on a quiet machine (`bench/RESULTS.md`).
 3. **First real users (owner finds them).** One or two people with a real CUDD workload try either the C-ABI
    library (`capi/`; programs that use `cuddInt.h` internals can't link it unchanged) or the Rust API.
    Collect what breaks.
-4. **Obj-layer usability items** from `USABILITY.md`: `usize`/`bool` argument types, counting helpers, ADD
-   construction helpers, and clearing the error code between calls. Do these before anyone depends on the API.
-5. **A short pitch** (one page or a few slides): what CUDD is, what the port gives (no manual reference counts,
-   memory safety, the same results as C, speed and memory), the evidence, the limits, and the C defects found.
-   Take the content from `../README.md`; don't overstate.
+4. Done on 2026-12-23: the obj-layer usability items of `USABILITY.md` (`journal/objapi.md`).
+   **(owner)** After linear sifting, the obj layer now returns `Err(InvalidArg)` for the subset approximations and
+   the `Gen` decompositions, where C returns wrong functions (CD-164). Other operations also misread variables
+   after linear sifting (caveat in `README.md`). Keep it so, or reject more?
+5. **(owner) Review the pitch.** A one-page draft exists as `PITCH.md`, outside git until the owner has read it.
 6. Optional, after items 1–3: publish `cudd-rs` 0.1 on crates.io (owner).
 7. Decide and state the target: the port follows **3.0.0** semantics, while upstream is moving to 4.0.0.
    Either port the 3.0→4.0 changes (start from the upstream check in `journal/upcheck.md`) or say clearly that
@@ -83,7 +82,7 @@ AI-written Rust port. Mention the port as the tool that found the bugs, and disc
    - item 2: option A (it also needs a cuddorg/cudd change);
    - the cudd pin: d1857bf, and suggest that upstream adds a tag;
    - item 3: (b), restore the version string.
-2. **(owner) Whether to write reports** for CD-152..163 and for the three issues found while testing dddmp (listed
+2. **(owner) Whether to write reports** for CD-152..160 and 162, CD-164..166, and for the three issues found while testing dddmp (listed
    at the end of the "Decisions" section in `upstream_reports/README.md`):
    - cudd 4.0.0 no longer links libm for static users (since 99ed7ee);
    - the `"DUMMY%d"` 10-byte overflow (`dddmpStoreBdd.c:428-431`, same in `dddmpStoreAdd.c`);
@@ -102,10 +101,10 @@ AI-written Rust port. Mention the port as the tool that found the bugs, and disc
 Before any batch is sent, re-check it against the then-current upstream (new commits may fix or move code).
 Re-apply the diffs (`git apply --check`) and re-run `ctest`.
 
-### 3c. Technical follow-ups (not started)
-- Run the 172 unrun round-2 mutants (`verif/data/round2/new_mutants.json` with `verif/harness/mutrun2.py`).
-  Mutation testing doesn't cover dddmp or the approximation code yet. Test every entry point with a
-  reorder-retry loop ("retry after forced reordering").
+### 3c. Technical follow-ups
+- Done on 2026-12-23: the 172 unrun round-2 mutants, and every reorder-retry loop (`verif/MUTATION_REPORT.md`
+  R2.7 and R2.8). Mutation testing still doesn't cover dddmp, the approximation code (except its retry loops)
+  or the obj layer.
 - Formal: prove the uniqueness half of BDD canonicity, and tie DEDUCT round 3 item 3 (then-edge regularity) to
   the code via manager-method stubs. Refactoring the st table would make it provable.
 - `FAILURE_ANALYSIS.md` is still a DRAFT. Two questions only the owner can answer: whether the owner chose the
@@ -118,7 +117,7 @@ Checked on 2026-12-23 with a fresh clone from GitHub (results at the end of this
 1. **Prerequisites:**
    - Rust ≥ 1.85, a C compiler and make;
    - python3;
-   - valgrind (capi gate);
+   - valgrind (capi gate; without root, unpack the distribution's packages into `.temp/` and set `VALGRIND_LIB`);
    - cmake (upstream 4.0.0 testing);
    - `gh` (pushing).
 2. **Clone:** `git clone https://github.com/Zero0one1/cudd-rust.git`. The repository root has `cudd-rs/` and
@@ -199,13 +198,14 @@ machine). Not re-checked there: the capi scripts, the sanitizer build, Kani and 
   manager reviews them, dry-runs, runs, and moves them to `done/`. `cargo clean` and stopping your own
   background tasks are allowed.
 - **Scratch only in `.temp/`, never `/tmp`.** Disk is limited: one target dir per worktree, and `cargo clean`
-  when done.
+  when done. Remove unused files, and check the disk use from time to time.
+- **Log mistakes** in the translation or in the process in `MISTAKES.md`: they may be worth studying.
 - **Never contact external services, trackers or maintainers without the owner's explicit OK.** That includes
   issues, PRs, comments, forks and stars. Read-only GETs and clones of cuddorg repositories are allowed for
   checking.
 - **The repository is public.** Never commit personal data such as emails or local user names, and send none
   externally.
-- Commit in moderate-size steps and push `main`. No PRs unless asked. Pull before starting new work.
+- Commit in moderate-size steps (not too big) and push `main` at natural checkpoints. No PRs unless asked. Pull before starting new work.
 - Don't touch other tmux sessions or other sessions' processes. Keep RAM use moderate.
 - Quote heredoc delimiters (`<<'EOF'`). Use `timeout` on long commands.
 - Raise important problems with the owner immediately. Report results faithfully, including failures.

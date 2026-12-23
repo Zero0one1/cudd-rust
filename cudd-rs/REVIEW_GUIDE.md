@@ -349,8 +349,8 @@ bring it back ("reclaim"). Only garbage collection frees it.
 ## 4. The object layer
 
 Most users will use `cudd::obj` (`Cudd`, `Bdd`, `Add`, `Zdd`), which counts references for them. In the C-style layer,
-counting is the user's job, as in C. The rules are in `cudd/src/obj/mod.rs`. Its argument types are about to change, so
-this section gives function names only.
+counting is the user's job, as in C. The rules are in `cudd/src/obj/mod.rs`. This section gives function names only, because
+the layer changed recently (`journal/objapi.md`).
 
 ### 4.1 Ownership rules
 
@@ -366,19 +366,17 @@ this section gives function names only.
 
 ### 4.2 Questions to ask
 
-1. Is every result referenced before anything else can release nodes? The helpers `op1`, `op2` and `op3` in
-   `cudd/src/obj/bdd.rs` run the operation in one `with` call, and `ref_node` references the result in a **second** one,
-   which first applies the queue. Suppose a termination callback drops a handle during the operation and lets it go on.
-   The queued release then runs before the new reference. If that handle held the only reference to the result, the
-   counts go wrong. This was found by reading while writing this guide. It is **not reproduced**, and no test was found
-   that drops a handle inside a callback.
+1. Is every result referenced before anything else can release nodes? It was not until 2026-12-23: a callback that
+   dropped the last handle of the result during the operation broke the counts (P-32, found while writing this guide).
+   Now the operation and the reference share one borrow. Is there another way to release a node too early?
 2. What can safe code break through `manager`? It can release a reference it doesn't own, or replace the whole manager
    with `std::mem::replace`. That isn't undefined behaviour, but results can be silently wrong. Is that documented
    clearly enough?
 3. `from_node` and `from_referenced` trust the caller to pass a node of the right manager. Is that acceptable?
 4. If an operation panics halfway, the manager can still be used afterwards. Can it be inconsistent?
-5. The error code isn't cleared between calls, so `error_from_code` may report an old error (known; see
-   [USABILITY.md](USABILITY.md)).
+5. The error code is now cleared before each operation that can fail. Can `error_from_code` still report an old error?
+6. Which operations does C get wrong for arguments that the types allow, or when a reordering starts inside? The layer
+   rejects or repairs the known ones (P-33, CD-065, CD-164, CD-166). Which are missing?
 
 **Tests:** `cargo test -p cudd-rs --test obj_refcount` (for example `drop_while_manager_is_borrowed_is_deferred`,
 `clone_while_manager_is_borrowed_is_deferred`, `bdd_random_sequences_balance_refcounts`), `--test panic_regress`
@@ -386,9 +384,7 @@ this section gives function names only.
 `--test fuzz_obj` (`fuzz_obj_api`).
 
 **Not covered:** this layer is never run step by step against C++. The mutation study didn't cover it.
-`obj_audit6.rs` still ignores `drop_after_clone_queued_during_borrow` and `solve_eqn_n_larger_than_cube`, although the
-ignore messages say that fixes exist, and those are merged. Run each with `-- --ignored <name>`; the messages are
-probably just out of date.
+`obj_audit6.rs` ignores one test, for a leak in C's `Cudd_SolveEqn` that the port keeps.
 
 ### 4.3 Optional: the `unsafe` code
 
@@ -415,7 +411,7 @@ Claims are from the main `README.md` at the repository root.
 | Speed 0.95 of C, 11–45% less memory | `bench/RESULTS.md` | Run `bench/` yourself ("Reproducing" in that file). The authors chose the workloads. |
 | Golden outputs match | VERIFICATION.md §b.3 | Run `cargo test -p ctests --test golden`, and read which lines the filters drop or rename before comparing. |
 | 33 port bugs found, all fixed | VERIFICATION.md §c | Pick three, undo each fix locally, and check that a test fails. The number counts bugs that were found, not bugs that exist. |
-| Mutation tests kill every non-equivalent mutant that was run | `verif/MUTATION_REPORT.md` | Agents judged which mutants are "equivalent": re-judge a few of the 18 survivors of round 1 and the 14 of round 2. No mutants in the dddmp or approximation code. |
+| Mutation tests kill every non-equivalent mutant that was run | `verif/MUTATION_REPORT.md` | Agents judged which mutants are "equivalent": re-judge a few of the 18 survivors of round 1 and the 16 of round 2. No mutants in dddmp or the obj layer, and only retry loops in the approximation code. |
 | Formal proofs: 287 Verus conditions, Kani harnesses | `verif-deduct/REPORT.md`, `verif/REPORT.md` | Verus checked **copies** of small functions; the Kani harnesses also cover small functions, and those that compare with C hold only within bounds. Nothing is proven about the manager as a whole. Run `python3 -I verif-deduct/check_sync.py` to compare copies and source, and read the `requires` lines for hidden assumptions. |
 | Line-by-line audits of everything | VERIFICATION.md §b.11 | AI agents of one model family did them. Your review is the first independent one. |
 | 163 defects in C CUDD, 157 verified | `C_DEFECTS.md`, `C_DEFECTS_R2.md`, `c_defects/repro/` | Run a few reproducers against your own C build, and judge whether each is a defect or a misuse of the API. None has been reported to the maintainers yet, so none is confirmed by them. |
