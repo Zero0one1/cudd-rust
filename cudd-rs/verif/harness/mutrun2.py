@@ -221,9 +221,11 @@ def one_target_args(name):
     pkg, tgt = name.split(":", 1)
     if pkg in ("nanotrav", "capi"):
         return None
+    if pkg == "cudd":  # the directory name; the package is called cudd-rs
+        pkg = "cudd-rs"
     if tgt.endswith("_lib"):
         t = tgt[:-4]
-        if t == pkg.replace("-", "_"):
+        if t in (pkg.replace("-", "_"), "cudd"):
             return ["-p", pkg, "--lib"]
         return ["-p", pkg, "--bin", t]
     return ["-p", pkg, "--test", tgt]
