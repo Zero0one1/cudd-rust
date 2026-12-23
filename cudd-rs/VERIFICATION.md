@@ -986,7 +986,7 @@ Numbers from the "Counts" section:
   - the 26 newly verified defects are 0 high, 5 medium and 21 low;
   - the last run of `run_all.sh` passed 32, failed 0 and skipped 2;
   - CD-044 moved to VERIFIED, with two sites reproduced by fault injection.
-- **Total after both rounds** (before CD-152 to CD-163 were added; `C_DEFECTS.md` now counts 160 defects, 154
+- **Total after both rounds** (before CD-152 to CD-164 were added; `C_DEFECTS.md` now counts 161 defects, 155
   verified): 150 defects: 138 VERIFIED, 7 SOURCE-ONLY, 5 NOT REPRODUCED. By
   severity: 15 high, 44 medium, 91 low.
 - **What the port does** (from the summary table; a few rows carry free-text notes, so the counts

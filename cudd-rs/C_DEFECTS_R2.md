@@ -47,7 +47,8 @@ Other entries cite existing tests: on trans-v2 by path, on unmerged branches mar
 its upstream report), so round 2 has 27 VERIFIED; CD-127, CD-136, CD-143 and CD-151 got corrections in their entries.
 Round 3 (CD-152 to CD-163, at the end of this file) adds 10 new VERIFIED defects (0 high, 1 medium, 9 low) and 2
 duplicates (CD-161 of CD-119, CD-163 of CD-132); its 12 reproducers pass (`run_all.sh cd152 ... cd163`: 12 passed,
-0 failed). Overall totals are in C_DEFECTS.md "Counts". The text below is the round-2 state.
+0 failed). CD-164 was added on 2026-12-23 (VERIFIED, medium). Overall totals are in C_DEFECTS.md "Counts". The text
+below is the round-2 state.
 
 **SYNTH's 26 candidates (CD-122 to CD-147):**
 - **24 VERIFIED.**
@@ -128,6 +129,7 @@ duplicates (CD-161 of CD-119, CD-163 of CD-132); its 12 reproducers pass (`run_a
 | [CD-161](#cd-161) | (duplicate of CD-119) `nanotrav -f` without a file name passes argv[argc] (NULL) to fopen and to printf %s | `src_c/nanotrav/main.c:625-626` | UB | low | DUPLICATE of CD-119 (missed site; reproduced) | defined behaviour (same message) | `cd161_nanotrav_f_without_file.c` |
 | [CD-162](#cd-162) | cuddExact's checkSymmInfo compares an absolute level with a relative one: symmetry pruning is lost when the range does not start at level 0 | `src_c/cudd/cuddExact.c:934` | other | low | VERIFIED (performance only) | kept faithful | `cd162_exact_symm_prune_lower.c` |
 | [CD-163](#cd-163) | (duplicate of CD-132) ANNEALING never returns on one variable with a group of size 2 | `src_c/cudd/cuddAnneal.c:172-175` | crash | medium | DUPLICATE of CD-132 (reproduced) | kept faithful | `cd163_annealing_one_var_group_of_two.c` |
+| [CD-164](#cd-164) | The subset, superset and gen-decomposition functions return wrong results after linear sifting; Cudd_SubsetCompress crashes | `src_c/cudd/cuddSubsetSP.c:1500-1505` | wrong result | medium | VERIFIED | C-style layer: kept faithful (panics instead of the crash); object layer: `Err(InvalidArg)` | `cd164_subset_after_linear_sifting.c` |
 
 ## STRESS's C-side items
 
@@ -876,3 +878,19 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Port:** kept faithful, as for CD-132 (`cudd/src/cudd/anneal.rs:71-78` loops while `x == y`)
 - **Suggested fix:** CD-132's fix (return 1 from `ddReorderChildren` when `lower == upper`)
 - **Upstream report:** none: DUPLICATE of CD-132, covered by [upstream_reports/CD-132.md](upstream_reports/CD-132.md)
+
+<a id="cd-164"></a>
+### CD-164: The subset, superset and gen-decomposition functions return wrong results after linear sifting; Cudd_SubsetCompress crashes
+
+- **C location:** `src_c/cudd/cuddSubsetSP.c:1500-1505` and `src_c/cudd/cuddSubsetHB.c:1274-1280` (`BuildSubsetBdd`), `src_c/cudd/cuddDecomp.c:1836` (`BuildConjuncts`) and `:1416` (`ZeroCase`); the crash is at `src_c/cudd/cuddGenCof.c:2010` (`cuddBddSqueeze`)
+- **Category / severity:** wrong result / medium (silent, but only after `CUDD_REORDER_LINEAR` or `CUDD_REORDER_LINEAR_CONVERGE`)
+- **Status:** VERIFIED — `c_defects/repro/cd164_subset_after_linear_sifting.c` (plain)
+- **Found by:** the object-layer fuzz test `fuzz_obj` at fresh salts (2026-12-23); the decompositions by a follow-up probe of 33 functions
+- **Cause:** these functions rebuild a node of f as `ITE(vars[index], T, E)`. Linear sifting rewrites `vars[index]` (CD-086), so it is no longer the function that a node with this index tests, and the rebuilt BDD is a different function. `Cudd_SubsetCompress` hands its wrong subset to `Cudd_bddSqueeze` as the lower bound; the recursion then goes below a constant node and follows a wild pointer.
+- **Trigger:** random functions of 6 variables (three per manager), `Cudd_ReduceHeap(dd, CUDD_REORDER_LINEAR_CONVERGE, 0)`, then `Cudd_SubsetShortPaths(dd, f, 0, 2, 0)`, `Cudd_SubsetHeavyBranch(dd, f, 0, 2)`, `Cudd_bddGenConjDecomp`, `Cudd_bddGenDisjDecomp`, `Cudd_SubsetCompress(dd, f, 0, 2)`; control: `CUDD_REORDER_SIFT_CONVERGE`
+- **Expected:** the subset implies f (f implies the superset), and the two factors give f back
+- **Actual (libcudd 3.0.0, 2026-12-23):** after linear sifting, of 2,937 functions: 304 short-path and 217 heavy-branch "subsets" do not imply f, 108 conjunctive and 108 disjunctive decompositions do not give f back, and `Cudd_SubsetCompress` is killed by SIGSEGV. After ordinary sifting there is no error. The supersets are the complemented subsets of the complement and fail in the same way.
+- **Port:** the C-style layer is kept faithful (same wrong functions; a panic instead of the wild pointer). The object layer returns `Err(CuddError::InvalidArg)` when a projection function in the support has been rewritten.
+- **Suggested fix (not tested):** build the node with `cuddUniqueInter(dd, index, T, E)` where the levels allow it, or refuse these calls once the linear transform is not the identity.
+- **Related:** CD-086 has the same mechanism (`vars[]` rewritten), but its fix (the leak check) would not repair these functions. In the same probe, functions that read a path of the BDD as an assignment to the variables were also wrong after linear sifting, because an index then stands for a linear combination of variables: `Cudd_Eval`, `Cudd_bddPickOneCube`, `Cudd_LargestCube`, `Cudd_ShortestPath`, `Cudd_FindEssential`, `Cudd_bddCharToVect`, `Cudd_bddRestrict` (also NULL results) and `Cudd_bddMakePrime` (NULL results). They are not counted here: this is what linear sifting does to the meaning of an index, but the CUDD documentation does not warn about it (see the caveat in `README.md`).
+- **Upstream report:** none yet (the owner decides whether to write one)

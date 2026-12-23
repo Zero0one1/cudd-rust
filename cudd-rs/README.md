@@ -180,7 +180,11 @@ match. So `Cudd_Eval` with an assignment to the *original* variables can give a 
 you built: 164 of 5,760 points in one test, identical in C and the port. Functions built from the projection
 functions after the reordering are consistent. Avoid the linear methods if you evaluate or interpret functions in
 terms of the original variables. Other consequences, shared with C, are listed in `C_DEFECTS.md` (CD-086: leak
-reports from `Cudd_CheckZeroRef`, and functions that expect `Cudd_bddIthVar` to be a single variable).
+reports from `Cudd_CheckZeroRef`, and functions that expect `Cudd_bddIthVar` to be a single variable) and in
+`C_DEFECTS_R2.md` (CD-164: the short-path and heavy-branch subsets and supersets and the `Gen` decompositions are
+wrong, and `Cudd_SubsetCompress` crashes in C). In a test of 33 C functions, `Cudd_bddPickOneCube`, `Cudd_LargestCube`,
+`Cudd_ShortestPath`, `Cudd_FindEssential`, `Cudd_bddCharToVect`, `Cudd_bddRestrict` and `Cudd_bddMakePrime` also
+failed for some functions; the C-style layer of the port follows C in all of these.
 
 ## Verification
 
