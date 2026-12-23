@@ -7,7 +7,9 @@
 #
 # Usage: run_valgrind.sh [program.c ...]   (default: all t_*.c)
 # Env:   as run_diff.sh (CUDD_C_PREFIX, CAPI_LIB, CUDD_SRC, OUT).
-# Exit status: number of failing programs.
+# Exit status: number of failing programs. A run counts as clean only if the program
+# exits as it does without valgrind and prints as many lines: valgrind itself
+# exits with 1 when it cannot start (for example without the libc6-dbg symbols).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 ws=$(cd "$here/../.." && pwd)
@@ -30,8 +32,14 @@ for prog in "$@"; do
     valgrind -q --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite \
         "$out/$name.vg.bin" > "$out/$name.vg.out" 2> "$out/$name.vg.err"
     st=$?
+    "$out/$name.vg.bin" > "$out/$name.plain.out" 2> /dev/null
+    plain=$?
     if [ $st -eq 99 ]; then
         echo "FAIL $name: valgrind errors (see $out/$name.vg.err)"; fail=$((fail+1))
+    elif [ $st -ne $plain ] || grep -q '^valgrind: ' "$out/$name.vg.err" \
+        || [ "$(wc -l < "$out/$name.vg.out")" -ne "$(wc -l < "$out/$name.plain.out")" ]; then
+        echo "FAIL $name: not a valid valgrind run (exit $st, without valgrind $plain; see $out/$name.vg.err)"
+        fail=$((fail+1))
     else
         echo "ok   $name: no valgrind errors (exit $st)"
     fi
