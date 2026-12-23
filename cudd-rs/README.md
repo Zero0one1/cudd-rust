@@ -203,9 +203,8 @@ reports from `Cudd_CheckZeroRef`, and functions that expect `Cudd_bddIthVar` to 
   where the documentation is unclear.
 - **Performance** (`bench/`, report in `bench/RESULTS.md`): it runs the same
   workloads on C and Rust. The geometric mean of the Rust/C time ratio over 52
-  workloads is 0.92 (PERF3 re-measurement, taken on a loaded machine, about
-  ±5%), with peak memory 40-45% below C on every workload, and results equal
-  to C. The hard counters are equal too, except on one
+  workloads is 0.95 (2026-12-23, on a quiet machine), with peak memory 11-45%
+  below C (38% on average), and results equal to C. The hard counters are equal too, except on one
   cache-dependent workload (`image:40:gc`) where C itself varies between runs.
 - **`VERIFICATION.md`** brings all methods together: differential testing,
   oracles, golden outputs, the C ABI, the executable spec, sanitizers on C,

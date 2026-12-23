@@ -361,8 +361,8 @@ hard counters match on all 13 circuits.
 
 ### 4. The C-ABI drop-in (`cudd-capi`)
 
-**What.** A cdylib and staticlib export all 468 `cudd.h` functions over the port: 376 generated,
-92 hand-written, 0 stubs. Among the library crates, `unsafe` is confined to this one (the
+**What.** A cdylib and staticlib export all 468 `cudd.h` functions over the port: 375 generated,
+93 hand-written, 0 stubs. Among the library crates, `unsafe` is confined to this one (the
 C-linking test, bench and Kani crates also use `unsafe` for FFI). Identical output does not show
 that the FFI code is memory-safe. The same C source is linked once
 against libcudd and once against the shim, and the outputs are diffed (`capi/ctests/run_diff.sh`).
@@ -785,6 +785,10 @@ Each performance change was gated by a bit-identical fingerprint of all counters
 included, over 28 and then 52 workloads (bench/RESULTS.md). Bench-scale workloads found the
 WINDOW_CONV bug, which reorder_g2's small sweeps did not show (P-12).
 
+**Quiet-machine run of 2026-12-23** (bench/RESULTS.md, top section; replaces the PERF3 numbers below): Rust/C geomean
+0.95 over 52 workloads, peak memory 11-45% lower, results equal to C on every workload; the drop-in output is
+identical to C in all 22 cases.
+
 **PERF3** (trans-v2-perf3 7e88e39, merged in cf5f111; bench/RESULTS.md, top section; measured
 under load 38-67, so single ratios are ±15% and geomeans about ±5%):
 - **Suite:** Rust/C geomean 0.92 over 52 workloads (best of 2 passes); perf2's table gave 0.94 on
@@ -974,7 +978,8 @@ Numbers from the "Counts" section:
   - the 26 newly verified defects are 0 high, 5 medium and 21 low;
   - the last run of `run_all.sh` passed 32, failed 0 and skipped 2;
   - CD-044 moved to VERIFIED, with two sites reproduced by fault injection.
-- **Total after both rounds:** 150 defects: 138 VERIFIED, 7 SOURCE-ONLY, 5 NOT REPRODUCED. By
+- **Total after both rounds** (before CD-152 to CD-163 were added; `C_DEFECTS.md` now counts 160 defects, 154
+  verified): 150 defects: 138 VERIFIED, 7 SOURCE-ONLY, 5 NOT REPRODUCED. By
   severity: 15 high, 44 medium, 91 low.
 - **What the port does** (from the summary table; a few rows carry free-text notes, so the counts
   are approximate): about 70 kept faithful, about 23 fixed in the port, about 22 given defined
