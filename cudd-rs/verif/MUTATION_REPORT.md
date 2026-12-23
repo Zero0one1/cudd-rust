@@ -801,3 +801,38 @@ An AI agent judged these seven, like the earlier equivalents.
 
 **Validation.** `validate2.py` first runs the new tests on the unmutated copy (they pass), then on each
 of the 13 mutants (`round2/validate_part2.jsonl`).
+
+### R2.8 Every retry loop (2026-12-23)
+
+**Why.** Rounds 1 and 2 both found retry loops that no test needed, and both advised testing every
+entry point that has one. Sampling can't show that this is done, so this run takes the whole class.
+
+**What ran.** `verif/harness/mutgen_retry.py` makes one mutant for each `if self.reordered != 1` in
+the C-style layer: the operation then doesn't start again after a reordering. That gives 112 mutants
+(R000 to R111), including the approximation code. Stages: `cudd` and `difftest`. Code and tests: main
+at 8b3778f. Data: `verif/data/retry/`.
+
+**Result.** 85 of 112 were killed, 27 survived. Of these, 2 make no difference and 25 were test gaps:
+
+* **No difference:** R011 (`Cudd_addWalsh`) and R083 (`Cudd_bddMakePrime`) call only public operations,
+  which start again by themselves and leave `reordered` at 0. So their own loop never runs twice.
+* **Gaps:** mostly ADD operations (`addCmpl`, `addIthBit`, `addMatrixMultiply`, ...), and also
+  `bddRestrict`, the clipping operations, `FindEssential`, `ShortestPath`, `bddClosestCube` (3 loops),
+  `bddLiteralSetIntersection`, `BiasedUnderApprox` and `zddPortFromBdd`.
+
+**New test.** `cudd/tests/oracle_retry.rs` kills all 25. It runs 64 operations. For each one,
+reordering starts at the k-th new node, for growing k until the operation finishes without
+reordering: about 5,400 runs in 35 s. The result is compared with a run without reordering, or with
+the specification if it may depend on the order.
+
+**Two C defects, copied by the port.** Earlier tests only started the reordering at the first new
+node. Trying later nodes, and reading the code of the survivors, led to:
+
+* **CD-165:** `Cudd_addOuterSum` calls the public `Cudd_addApply` inside its recursion. A reordering in
+  there goes unnoticed, and the result can be wrong or the program can crash.
+* **CD-166:** `Cudd_bddMakePrime` walks down a cube while the operations it calls may reorder. It then
+  fails in more than half of the cases.
+
+For CD-166 the two "no difference" verdicts deserve a remark. N159 in R2.7 is the same mutant as R083,
+and the reason given there is right: the inner call starts again by itself. But that is also why the
+loop can't repair the walk. An equivalent mutant can point to code that doesn't do its job.

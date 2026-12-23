@@ -1051,7 +1051,8 @@ What no method covers, or covers only thinly:
 5. **Generator reach.** Random sweeps are small (≤ 20 variables in most lockstep runs).
    - WINDOW_CONV showed that table-growth effects can appear only at bench scale.
    - Mutation round 1 did not cover ZDD, dddmp or approximation code. Round 2 sampled ZDD files
-     (243 of its 250 mutants run), but still no dddmp or approximation code (MUTATION_REPORT R2.7).
+     (243 of its 250 mutants run). All 112 retry loops were then mutated, including those of the
+     approximation code (R2.8). Still no dddmp or obj code, and no other approximation code.
    - The COV branch (merged 14154cb) measured 74.5% function coverage and 86% line coverage of
      `cudd/src` before its gap tests, and 97.25% functions and 90.38% lines after round 1 (cov
      journal). A coverage figure after round 2 is not recorded.
