@@ -1744,6 +1744,9 @@ impl DdManager {
                         for j in oldsize..=index {
                             self.subtables[j as usize].nodelist = Vec::new();
                         }
+                        // C leaves these two counters too high, and the next collection aborts (CD-171).
+                        self.keys -= (i - oldsize) as u32;
+                        self.dead -= (i - oldsize) as u32;
                         self.size = oldsize;
                         self.slots = self
                             .slots

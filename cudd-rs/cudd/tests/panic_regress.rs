@@ -761,6 +761,78 @@ fn gen_decomp_with_automatic_reordering_keeps_the_counts() {
     assert_eq!(bad, 0, "inconsistent managers, of {reordered} calls with a reordering inside");
 }
 
+/// A dddmp store takes the nodes out of the unique table while it writes. In C they stay outside if a write fails
+/// (CD-103), and the same function gets a second node. The object layer always puts them back.
+#[test]
+fn failed_store_leaves_the_manager_intact() {
+    use cudd::obj::{Add, DddmpError, DddmpMode, StoreOptions};
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    /// Accepts `left` bytes, then fails or panics.
+    struct Full {
+        left: usize,
+        panics: bool,
+    }
+    impl std::io::Write for Full {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            if self.left == 0 {
+                assert!(!self.panics, "a panic of the writer");
+                return Err(std::io::Error::other("full"));
+            }
+            let n = b.len().min(self.left);
+            self.left -= n;
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    type Store<'a> = &'a dyn Fn(&mut dyn std::io::Write, &StoreOptions) -> Result<(), DddmpError>;
+    let m = Cudd::with_vars(8, 0);
+    let bdd = || (0..4).fold(m.bdd_zero(), |f, i| &f | &(&m.bdd_var(i).unwrap() & &m.bdd_var(i + 4).unwrap()));
+    let add = || (0..4).fold(m.add_zero(), |f, i| &f + &(&m.add_var(i).unwrap() * &m.constant(i as f64 + 2.5).unwrap()));
+    let (f, g): (Bdd, Add) = (bdd(), add());
+    let cases: [(DddmpMode, Store); 3] = [
+        (DddmpMode::Text, &|w, o| f.store_to(w, o)),
+        (DddmpMode::Binary, &|w, o| f.store_to(w, o)),
+        (DddmpMode::Text, &|w, o| g.store_to(w, o)),
+    ];
+    for (mode, store) in cases {
+        let opts = StoreOptions { mode, ..Default::default() };
+        let mut file = Vec::new();
+        store(&mut file, &opts).unwrap();
+        for left in 0..file.len() {
+            let r = store(&mut Full { left, panics: false }, &opts);
+            assert!(matches!(r, Err(DddmpError::Io(_))), "{mode:?}, {left} bytes: {r:?}");
+            m.debug_check().unwrap();
+            assert!(bdd() == f && add() == g, "{mode:?}, {left} bytes: a function has two nodes");
+        }
+        let mut w = Full { left: file.len() / 2, panics: true };
+        assert!(catch_unwind(AssertUnwindSafe(|| store(&mut w, &opts))).is_err());
+        assert!(bdd() == f && add() == g, "{mode:?}: a function has two nodes after a panic");
+        let mut again = Vec::new();
+        store(&mut again, &opts).unwrap();
+        assert_eq!(again, file);
+    }
+    m.check_keys().unwrap();
+}
+
+/// A request for a variable that needs many new ones, and runs into the node limit halfway, is taken back completely. C
+/// leaves the node counters too high and aborts in the next garbage collection (CD-171).
+#[test]
+fn failed_variable_creation_leaves_no_trace() {
+    let m = Cudd::with_vars(4, 0);
+    let (nodes, dead) = (m.read_keys(), m.read_dead());
+    m.set_max_live(1000);
+    assert_eq!(m.bdd_var(1999).unwrap_err(), CuddError::TooManyNodes);
+    m.set_max_live(u32::MAX);
+    assert_eq!((m.read_size(), m.read_keys(), m.read_dead()), (4, nodes, dead));
+    m.debug_check().unwrap();
+    m.check_keys().unwrap();
+    m.reduce_heap(cudd::CuddReorderingType::Sift, 0).unwrap();
+    let f = &m.bdd_var(1999).unwrap() & &m.bdd_var(0).unwrap();
+    assert_eq!((m.read_size(), f.node_count()), (2000, 3));
+}
+
 /// C chooses the length of the node names and then calls a function that can reorder, so that two nodes can get the same
 /// name (CD-150). The C-style layer does the same; the object layer switches automatic reordering off for the call.
 #[test]
