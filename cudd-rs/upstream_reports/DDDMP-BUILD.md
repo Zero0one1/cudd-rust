@@ -648,7 +648,8 @@ These are not dddmp defects, but they affect dddmp's build:
   but does not install that file. So `find_package(cudd)` fails against an installed `4.0.0-rc2`. Branch
   `4.0.0` fixes this (`cmake/install.cmake`).
 - cudd branch `4.0.0` no longer links libm. The `find_library(MATH_LIBRARY m)` /
-  `target_link_libraries(cudd PUBLIC ...)` lines of `4.0.0-rc2` were removed in 99ed7ee. A static libcudd
+  `target_link_libraries(cudd PUBLIC ...)` lines of `4.0.0-rc2` were commented out in db0e672 and removed in 99ed7ee
+  ([CUDD4-LIBM](CUDD4-LIBM.md) reports this). A static libcudd
   then leaves `exp`, `log` and `pow` undefined for its users, e.g. `testdddmp` and the consumer above. Shared
   builds happen to work because the C++ runtime pulls in libm. The cudd diff of option A restores the
   link. cuddorg/cudd PR #22 (open) also changes how the math library is linked.
