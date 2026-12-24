@@ -243,10 +243,10 @@ fn operations() -> Vec<Op> {
     }
 }
 
-/// Runs all operations; returns per operation (right, wrong, refused, panicked).
-fn sweep(method: Option<CuddReorderingType>, seeds: std::ops::Range<u64>) -> (BTreeMap<&'static str, [u32; 4]>, u32) {
+/// Runs all operations; returns per operation (right, wrong, refused, panicked) and how many managers were inconsistent afterwards.
+fn sweep(method: Option<CuddReorderingType>, seeds: std::ops::Range<u64>) -> (BTreeMap<&'static str, [u32; 5]>, u32) {
     let ops = operations();
-    let (mut table, mut transformed) = (BTreeMap::<&'static str, [u32; 4]>::new(), 0);
+    let (mut table, mut transformed) = (BTreeMap::<&'static str, [u32; 5]>::new(), 0);
     for seed in seeds {
         transformed += M::new(seed, method).transformed() as u32;
         for (name, op) in &ops {
@@ -262,7 +262,10 @@ fn sweep(method: Option<CuddReorderingType>, seeds: std::ops::Range<u64>) -> (BT
                 Ok(g) if g == expected => 0,
                 Ok(_) => 1,
             };
-            table.entry(name).or_default()[k] += 1;
+            // C loses nodes in some operations after linear sifting; its next garbage collection then aborts.
+            let counts = table.entry(name).or_default();
+            counts[k] += 1;
+            counts[4] += lin.mgr.debug_check().is_err() as u32;
         }
     }
     (table, transformed)
@@ -287,45 +290,58 @@ fn after_linear_sifting_every_answer_is_right_or_refused() {
     let (linear, transformed) = sweep(Some(CuddReorderingType::LinearConverge), 1..seeds + 1);
     std::panic::set_hook(hook);
     println!("{transformed} of {seeds} managers transformed");
-    println!("{:38} {:>5} {:>5} {:>7} {:>5}", "after linear sifting", "right", "wrong", "refused", "panic");
-    for (name, [r, w, e, p]) in &linear {
-        println!("{name:38} {r:5} {w:5} {e:7} {p:5}");
+    println!("{:38} {:>5} {:>5} {:>7} {:>5} {:>8}", "after linear sifting", "right", "wrong", "refused", "panic", "damaged");
+    for (name, [r, w, e, p, d]) in &linear {
+        println!("{name:38} {r:5} {w:5} {e:7} {p:5} {d:8}");
     }
-    let bad = |t: &BTreeMap<&'static str, [u32; 4]>, k: std::ops::Range<usize>| -> Vec<&'static str> {
+    let bad = |t: &BTreeMap<&'static str, [u32; 5]>, k: std::ops::Range<usize>| -> Vec<&'static str> {
         t.iter().filter(|(_, c)| c[k.clone()].iter().sum::<u32>() > 0).map(|(n, _)| *n).collect()
     };
     assert!(2 * transformed as u64 > seeds);
-    assert_eq!(bad(&sift, 1..4), Vec::<&str>::new(), "after ordinary sifting");
+    assert_eq!(bad(&sift, 1..5), Vec::<&str>::new(), "after ordinary sifting");
+    assert_eq!(bad(&linear, 4..5), Vec::<&str>::new(), "inconsistent manager after linear sifting");
     let wrong: Vec<&str> = bad(&linear, 1..2).into_iter().filter(|n| !ABOUT_THE_NODES.contains(n)).collect();
     assert_eq!(wrong, Vec::<&str>::new(), "wrong after linear sifting");
     for name in NEVER_REFUSED {
-        assert_eq!(linear[name][2..], [0, 0], "{name} refused");
+        assert_eq!(linear[name][2..4], [0, 0], "{name} refused");
     }
 }
 
-/// The reordering can also start inside the operation, after the arguments were checked.
+/// An automatic linear sifting could also start inside the operation, after the arguments were checked. C then returns
+/// wrong results or loses nodes, so the object layer doesn't let it start there. Other operations may start it.
 #[test]
-fn automatic_linear_sifting_inside_an_operation() {
-    let (mut right, mut refused) = (0, 0);
+fn automatic_linear_sifting_never_starts_inside() {
+    let linear = CuddReorderingType::LinearConverge;
+    let (mut right, mut transformed) = (0, 0);
     for seed in 1..200 {
         let (plain, lin) = (M::new(seed, None), M::new(seed, None));
-        lin.mgr.autodyn_enable(CuddReorderingType::LinearConverge);
+        lin.mgr.autodyn_enable(linear);
         for i in 0..N {
             let x = lin.x(i);
             lin.mgr.set_next_reordering(1);
-            match lin.f[0].exist_abstract(&x) {
-                Err(_) => refused += 1,
-                Ok(g) => {
-                    lin.mgr.autodyn_disable();
-                    assert_eq!(lin.tt(&g), plain.tt(&plain.f[0].exist_abstract(&plain.x(i)).unwrap()), "seed {seed}, x{i}");
-                    lin.mgr.autodyn_enable(CuddReorderingType::LinearConverge);
-                    right += 1;
-                }
-            }
+            let before = lin.mgr.read_reorderings();
+            let g = lin.f[0].exist_abstract(&x).unwrap();
+            assert_eq!(lin.mgr.read_reorderings(), before, "seed {seed}, x{i}");
+            assert!(lin.mgr.reordering_status() == (true, linear), "not switched on again");
+            lin.mgr.autodyn_disable();
+            assert_eq!(lin.tt(&g), plain.tt(&plain.f[0].exist_abstract(&plain.x(i)).unwrap()), "seed {seed}, x{i}");
+            lin.mgr.autodyn_enable(linear);
+            right += 1;
         }
+        // An operation that doesn't name a variable reorders, and is right.
+        let and = plain.tt(&(&plain.f[0] & &plain.f[1]));
+        lin.mgr.set_next_reordering(1);
+        let g = &lin.f[0] & &lin.f[1];
+        lin.mgr.autodyn_disable();
+        assert_eq!(lin.tt(&g), and, "seed {seed}");
+        if lin.transformed() {
+            transformed += 1;
+            assert!(lin.f[0].exist_abstract(&lin.mgr.bdd_var(0).unwrap()).is_err());
+        }
+        lin.mgr.debug_check().unwrap();
     }
-    println!("{right} right, {refused} refused");
-    assert!(right > 0 && refused > 0);
+    println!("{right} right; {transformed} managers transformed by another operation");
+    assert!(transformed > 50);
 }
 
 #[test]

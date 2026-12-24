@@ -55,13 +55,15 @@ use crate::cudd::util_g1::LongDouble;
 /// combinations (XOR) of variables. A node with index `i` then need not test
 /// variable `i`, and C returns wrong results without an error (CD-086). In a
 /// manager where this has happened ([`Cudd::print_linear`] shows the
-/// combinations), or if it happens while the operation runs:
+/// combinations):
 ///
 /// - methods that take or return variables, cubes, indices or assignments
 ///   (`exist_abstract`, `cofactor`, `compose`, `permute`, `eval`,
 ///   `pick_one_cube`, `transfer`, ...) return `Err(CuddError::InvalidArg)`,
 ///   whatever their arguments are. Methods with a plain result, such as
 ///   `var_are_symmetric`, panic;
+/// - an automatic linear reordering ([`Cudd::autodyn_enable`]) doesn't start
+///   inside these methods, only inside the others (`and`, `ite`, ...);
 /// - storing with dddmp gives an error too, and so does loading an ADD;
 /// - `support`, `support_size`, `support_indices`, `classify_support`,
 ///   `is_cube` and the printing and dumping functions still work. They describe

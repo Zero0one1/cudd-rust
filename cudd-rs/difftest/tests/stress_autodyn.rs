@@ -318,6 +318,11 @@ fn runners(sc: &StressCfg, s: u64, steps: usize, what: &str, nondet: &mut usize)
     for op in ["NonSimCompose", "Swap", "VectorCompose", "GeneralVectorCompose"] {
         sca.skip_ops.push(op.to_string());
     }
+    // `Cudd_addRestrict` calls `Cudd_bddLiteralSetIntersection`, which loses a node when a projection function is an XOR
+    // (CD-086; Linear, seed 16045364031486, salt 2026122494): DebugCheck then fails on both sides.
+    if linear {
+        sca.skip_ops.push("Restrict".to_string());
+    }
     say("g1a-add");
     reorders += checked(
         &format!("{} g1a-add", what),

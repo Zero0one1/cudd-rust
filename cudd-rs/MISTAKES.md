@@ -154,3 +154,31 @@ the end of their section.
   ones. Nobody asked what the defect needs in order to show. For the port there was no run at all.
 - **Lesson:** when the source says "this can happen", construct the case instead of only trying at random. And run the
   comparison tests with new seeds: this one had passed with all the seeds used before.
+
+### W-10. "Protected" was assumed, not tested (CD-103 in the object layer)
+- **What:** the rule for this project is that the object layer protects its users from C's defects. For CD-103 (a store
+  that fails on a full disk leaves its nodes outside the unique table) the catalogue only said "kept faithful". The object layer
+  called the C-style store and had the same defect. After the failure, the same function could exist twice, and `==` was
+  wrong. It was there from the beginning until 2026-12-24.
+- **Why it wasn't noticed:** a test did make a store fail, but it only looked at the error code, not at the manager.
+- **How it was found:** by checking the core specification (rule S3) after every call in all tests, on the branch
+  `core-verification`.
+- **Lesson:** a test for a failure must also check the state after the failure. And the entry of a defect must say what happens in each
+  of the two layers.
+
+### W-11. A check whose return value says nothing (CD-171)
+- **What:** a test creates variables and lets it fail at every allocation, then calls `Cudd_DebugCheck` and `Cudd_CheckKeys` and
+  compares C with the port. It passed, although both managers were broken: the next garbage collection aborts.
+- **Why it wasn't noticed:** `Cudd_CheckKeys` finds wrong *totals*, prints a message, and still returns 0. The test
+  looked at the return value only. And comparing with C can't show a defect that both have.
+- **Lesson:** checks against C need a second, independent check. Here it was the specification (rule S6).
+
+### W-12. Refusing the answer is not enough (CD-086 in the object layer)
+- **What:** since the morning of 2026-12-24 the object layer refuses operations that name variables after linear sifting. If an
+  automatic linear sifting started *inside* such an operation, it returned the error afterwards. But C's algorithm had already
+  lost nodes in the manager, and a later garbage collection would have panicked.
+- **Why it wasn't noticed:** the new test checked the answers, not the manager (the same as W-10).
+- **How it was found:** a new random seed made the comparison with C fail in both. The cause was thought to be a wrong cube;
+  a trace showed that it was not, but a `cuddDeref` that relies on plain variables.
+- **Lesson:** after an error, check that the object is still usable. Better, don't start what may have to be refused: such
+  operations now run with the automatic linear sifting switched off.

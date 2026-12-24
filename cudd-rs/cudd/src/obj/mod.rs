@@ -461,13 +461,26 @@ impl Cudd {
 
     /// Runs `f`, an operation whose arguments or answer name variables by their
     /// index. `Err(InvalidArg)` if a linear reordering has changed what an index
-    /// means, before `f` or (automatic reordering) while it ran: C then returns
-    /// wrong results without an error (CD-086).
+    /// means: C then returns wrong results without an error, or loses nodes, so
+    /// that its next garbage collection aborts (CD-086).
+    ///
+    /// If the automatic reordering is a linear one, it is off while `f` runs.
     pub(crate) fn plain_vars<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        /// Switches the automatic reordering on again, also after a panic.
+        struct Pause<'a>(&'a Cudd, i32);
+        impl Drop for Pause<'_> {
+            fn drop(&mut self) {
+                if let Ok(mut dd) = self.0.p.manager.try_borrow_mut() {
+                    dd.auto_dyn = self.1;
+                }
+            }
+        }
         self.require(self.indices_are_variables())?;
-        let r = f()?;
-        self.require(self.indices_are_variables())?;
-        Ok(r)
+        let _pause = self.with(|dd| {
+            let linear = matches!(dd.auto_method, CuddReorderingType::Linear | CuddReorderingType::LinearConverge);
+            (linear && dd.auto_dyn != 0).then(|| Pause(self, std::mem::take(&mut dd.auto_dyn)))
+        });
+        f()
     }
 
     /// [`Cudd::plain_vars`] for the methods that return a plain value: panics.

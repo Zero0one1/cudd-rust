@@ -38,10 +38,10 @@ users and states the progress and limits honestly; keep it that way.
   average), measured on a quiet machine on 2026-12-23 (`bench/RESULTS.md`).
 - **Core specification:** `CORE_SPEC.md` says what the core must guarantee, for human review. `cudd/src/cudd/core_spec.rs`
   checks it after every step of random runs. `CORE_PLAN.md` has the next stages and four questions for the owner.
-- **C defects:** 167 catalogued in `C_DEFECTS.md` + `C_DEFECTS_R2.md`, 162 verified with standalone
+- **C defects:** 168 catalogued in `C_DEFECTS.md` + `C_DEFECTS_R2.md`, 163 verified with standalone
   reproducers in `c_defects/`.
-- **Upstream reports:** `upstream_reports/` holds 164 drafts (136 for cuddorg/cudd, 28 for cuddorg/dddmp; 15 high,
-  58 medium, 91 low), grouped by cause in `upstream_reports/OVERVIEW.md` (the best place to start), all retargeted to the current upstream:
+- **Upstream reports:** `upstream_reports/` holds 165 drafts (137 for cuddorg/cudd, 28 for cuddorg/dddmp; 15 high,
+  59 medium, 91 low), grouped by cause in `upstream_reports/OVERVIEW.md` (the best place to start), all retargeted to the current upstream:
   - cuddorg/cudd branch `4.0.0` at d1857bf;
   - cuddorg/dddmp `main` at 4c9e9e1 (dddmp is a separate repository since 4.0).
 
@@ -89,7 +89,7 @@ AI-written Rust port. Mention the port as the tool that found the bugs, and disc
    - item 2: option A (it also needs a cuddorg/cudd change);
    - the cudd pin: d1857bf, and suggest that upstream adds a tag;
    - item 3: (b), restore the version string.
-2. Done on 2026-12-24: the reports for CD-152 to CD-170 and CUDD4-LIBM, and the overview `upstream_reports/OVERVIEW.md`.
+2. Done on 2026-12-24: the reports for CD-150, CD-152 to CD-171 and CUDD4-LIBM, and the overview `upstream_reports/OVERVIEW.md`.
    To change the overview, edit it directly and run `python3 -I upstream_reports/tools/check_overview.py upstream_reports`.
    **(owner)** The choices are listed under "New on 2026-12-24" in `upstream_reports/README.md`.
 3. **(owner) Review the reports.** Suggested first batch: about 5 high-severity reports with short reproducers
