@@ -43,3 +43,6 @@ target/
 /src_c/doc/cudd.pdf
 /src_c/doc/cudd.tex
 /src_c/doc/cudd.toc
+
+# Internal draft of the owner, not part of the repository
+/cudd-rs/PITCH.md

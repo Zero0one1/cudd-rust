@@ -69,7 +69,7 @@ owner's decision or action. Everything else an agent can do, but nothing goes ou
    **(owner)** After linear sifting, the obj layer now returns `Err(InvalidArg)` for the subset approximations and
    the `Gen` decompositions, where C returns wrong functions (CD-164). Other operations also misread variables
    after linear sifting (caveat in `README.md`). Keep it so, or reject more?
-5. **(owner) Review the pitch.** A one-page draft exists as `PITCH.md`, outside git until the owner has read it.
+5. The pitch (`PITCH.md`) is an internal draft of the owner. It is in `.gitignore` and stays outside git.
 6. Optional, after items 1–3: publish `cudd-rs` 0.1 on crates.io (owner).
 7. Decide and state the target: the port follows **3.0.0** semantics, while upstream is moving to 4.0.0.
    Either port the 3.0→4.0 changes (start from the upstream check in `journal/upcheck.md`) or say clearly that
