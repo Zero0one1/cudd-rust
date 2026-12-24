@@ -32,6 +32,11 @@
 //! (failure paths, class entry), item 4. The sweep
 //! therefore replaces `Cudd_bddGen{Conj,Disj}Decomp` by
 //! `Cudd_bddIter{Conj,Disj}Decomp`.
+//!
+//! Third C defect: `Cudd_DumpDDcal` can give two nodes the same name when a
+//! reordering starts inside it (CD-150). Which nodes depends on their
+//! addresses, so the two sides differ. The sweep dumps the factored form
+//! instead.
 
 use std::cell::Cell;
 use std::os::raw::{c_char, c_int, c_uint, c_void};
@@ -103,6 +108,7 @@ fn autodyn_try(seed: u64, salt: u64, verbose: bool, defects: bool, check_every: 
         },
         &|op| match op {
             G5Op::Decomp(a, k @ (4 | 5)) if !defects => G5Op::Decomp(a, k - 2),
+            G5Op::Dump(4, a, b, s) if !defects => G5Op::Dump(5, a, b, s),
             op => op,
         },
     )?;

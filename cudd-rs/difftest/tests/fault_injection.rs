@@ -1161,10 +1161,19 @@ fn case(op: Op, r: &Recipe, lim: Limit, ctx: &str) -> bool {
     // possibly freeing live nodes); the port references `f1` first. After a
     // failure of an operation that uses it, node and reference counts differ.
     let cof2 = failed && matches!(op, Op::ZDivide);
+    // Deviation (CD-171, table.rs `dd_resize_table`): when the creation of the three variables fails, C removes the
+    // `drift` variables it has made, but still counts them, as dead nodes.
+    let drift = if failed && matches!(op, Op::NewVars) { co.keys - ro.keys } else { 0 };
+    assert!(drift < 3, "{}: outcome C vs Rust", ctx);
+    let as_in_c = |mut o: Outcome| {
+        o.keys += drift;
+        o.dead += drift;
+        o
+    };
     if cof2 {
         assert_eq!((co.ok, co.error), (ro.ok, ro.error), "{}: outcome C vs Rust", ctx);
     } else {
-        assert_eq!(co, ro, "{}: outcome C vs Rust", ctx);
+        assert_eq!(co, as_in_c(ro.clone()), "{}: outcome C vs Rust", ctx);
     }
     if failed {
         let want = match lim {
@@ -1196,7 +1205,7 @@ fn case(op: Op, r: &Recipe, lim: Limit, ctx: &str) -> bool {
     if cof2 {
         assert_eq!((co.ok, &co.sizes), (ro.ok, &ro.sizes), "{}: outcome after lifting the limit", ctx);
     } else {
-        assert_eq!(co, ro, "{}: outcome after lifting the limit", ctx);
+        assert_eq!(co, as_in_c(ro.clone()), "{}: outcome after lifting the limit", ctx);
     }
     assert!(ro.ok, "{}: the operation fails without a limit", ctx);
     unsafe { c.release(op, cres) };

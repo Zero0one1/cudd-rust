@@ -1,52 +1,79 @@
 /* CD-150: Cudd_DumpDDcal computes its node-name mask from the node addresses, then calls
 ** Cudd_VectorSupport, which builds a cube with Cudd_bddAnd and can trigger automatic reordering.
 ** The reordering frees and re-creates nodes, so the nodes printed afterwards have addresses the
-** mask was not computed for: names can collide (two different nodes printed with the same name).
+** mask was not computed for, and two different nodes can be printed with the same name.
 ** C location: src_c/cudd/cuddExport.c:745-759 (mask), :771 (Cudd_VectorSupport), :802 (dump).
 ** Expected: every node name is defined once.
+** An earlier version (2026-12-14) found no collision in 121 dumps. It built f last, so the new nodes were close to the
+** old ones. Here other functions are built after f, and the new nodes come from another part of memory.
 */
 //@ build: plain
 //@ expect: CD-150 REPRODUCED
-//@ skip: not reproduced (200 trials, 121 with a reordering inside the dump, 0 name collisions); the mask is computed too early in the source, but the re-created nodes stayed inside the masked address range
-#include "repro.h"
-#include "rnd.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "cudd.h"
 
-int main(int argc, char **argv) {
-    int trials = argc > 1 ? atoi(argv[1]) : 200, dup_runs = 0, reord_runs = 0;
-    for (int t = 0; t < trials; t++) {
-        int n = 12;
-        DdManager *dd = Cudd_Init(n, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0);
-        unsigned seed = 1000 + t;
-        DdNode *f[3];
-        for (int k = 0; k < 3; k++) f[k] = cd_rnd_bdd(dd, n, &seed, 30);
-        /* garbage, so that a reordering frees and re-creates nodes */
-        for (int k = 0; k < 3; k++) { DdNode *g = cd_rnd_bdd(dd, n, &seed, 40); Cudd_RecursiveDeref(dd, g); }
-        Cudd_AutodynEnable(dd, CUDD_REORDER_SIFT);
-        Cudd_SetNextReordering(dd, Cudd_ReadKeys(dd) - Cudd_ReadDead(dd) + 1);
-        unsigned before = Cudd_ReadReorderings(dd);
-        char *buf = NULL; size_t len = 0;
-        FILE *fp = open_memstream(&buf, &len);
-        int r = Cudd_DumpDDcal(dd, 3, f, NULL, NULL, fp);
-        fclose(fp);
-        int reord = Cudd_ReadReorderings(dd) != before;
-        reord_runs += reord;
-        /* count names defined more than once ("name = ..." lines) */
-        char names[20000][32]; int nn = 0, dup = 0;
-        for (char *line = strtok(buf, "\n"); line && nn < 20000; line = strtok(NULL, "\n")) {
-            char nm[32];
-            if (sscanf(line, "%31s =", nm) == 1 && strchr(line, '=')) {
-                for (int i = 0; i < nn; i++) if (strcmp(names[i], nm) == 0) { dup++; break; }
-                strcpy(names[nn++], nm);
+#define N 12
+
+/* f OP g, with a reference; f is released. */
+static DdNode *step(DdManager *dd, DdNode *(*op)(DdManager *, DdNode *, DdNode *), DdNode *f, DdNode *g)
+{
+    DdNode *r = op(dd, f, g);
+    Cudd_Ref(r);
+    Cudd_RecursiveDeref(dd, f);
+    return r;
+}
+
+int main(void)
+{
+    int inside = 0, bad = 0;
+    for (int seed = 0; seed < 2000; seed++) {
+        srand(seed);
+        DdManager *dd = Cudd_Init(N, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0);
+        /* f: a sum of products of pairs of variables. */
+        DdNode *f = Cudd_ReadLogicZero(dd);
+        Cudd_Ref(f);
+        for (int i = 0; i < 2 + seed % 4; i++) {
+            DdNode *a = Cudd_bddAnd(dd, Cudd_bddIthVar(dd, i), Cudd_bddIthVar(dd, i + N / 2));
+            Cudd_Ref(a);
+            f = step(dd, Cudd_bddOr, f, a);
+            Cudd_RecursiveDeref(dd, a);
+        }
+        /* Other functions, so that new nodes come from another part of memory. */
+        for (int i = rand() % 40; i > 0; i--) {
+            DdNode *g = Cudd_ReadOne(dd);
+            Cudd_Ref(g);
+            for (int v = 0; v < N / 2; v++) {
+                g = step(dd, Cudd_bddXor, g, Cudd_bddIthVar(dd, rand() % N));
+                g = step(dd, Cudd_bddAnd, g, Cudd_NotCond(Cudd_bddIthVar(dd, rand() % N), rand() % 2));
             }
         }
-        if (dup && reord) dup_runs++;
-        if (dup && t < 1000 && dup_runs <= 3)
-            printf("trial %d: DumpDDcal -> %d, reordering inside: %d, %d of %d names defined twice\n", t, r, reord, dup, nn);
-        free(buf);
+        Cudd_AutodynEnable(dd, CUDD_REORDER_SIFT);
+        Cudd_SetNextReordering(dd, 1);
+        unsigned int before = Cudd_ReadReorderings(dd);
+
+        FILE *fp = tmpfile();
+        Cudd_DumpDDcal(dd, 1, &f, NULL, NULL, fp);
+        inside += Cudd_ReadReorderings(dd) != before;
+
+        /* Is a node name defined twice? */
+        static char line[4096][200];
+        int n = 0, twice = -1, with = 0;
+        rewind(fp);
+        while (n < 4096 && fgets(line[n], sizeof line[n], fp)) {
+            size_t len = strcspn(line[n], " ");
+            if (line[n][0] != 'n') continue;
+            for (int i = 0; i < n; i++)
+                if (!strncmp(line[i], line[n], len + 1)) { twice = n; with = i; }
+            n++;
+        }
+        fclose(fp);
+        if (twice >= 0 && bad++ == 0)
+            printf("seed %d, two lines of the file:\n  %s  %s", seed, line[with], line[twice]);
         Cudd_Quit(dd);
     }
-    printf("%d trials, %d with a reordering inside DumpDDcal, %d of those with duplicate names\n", trials, reord_runs, dup_runs);
-    cd_result("CD-150", dup_runs > 0, "reordering inside Cudd_DumpDDcal makes node names collide");
+    printf("2000 files, %d with a reordering inside, %d with a name for two nodes (expected 0)\n", inside, bad);
+    if (bad) printf("CD-150 REPRODUCED\n");
     return 0;
 }

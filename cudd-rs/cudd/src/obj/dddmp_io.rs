@@ -19,6 +19,11 @@
 //!   duplicates. Here the `next` fields are saved before and restored after
 //!   the store, with garbage collection and automatic reordering paused so
 //!   that the constant table cannot change meanwhile;
+//! * a store takes the nodes out of the unique table while it writes, and
+//!   leaves them there if a write fails (a C bug, CD-103, kept in
+//!   `cudd::dddmp`): the same function built again would then get another node.
+//!   Here the first write error is remembered, the store runs to its end
+//!   without writing, and the error is returned afterwards;
 //! * options that the C functions would index out of bounds (or that make
 //!   them write files they cannot read back) are rejected with
 //!   [`DddmpError::InvalidOptions`].
@@ -224,6 +229,37 @@ fn check_store_options(opts: &StoreOptions, nvars: usize, nroots: usize, add: bo
     Ok(())
 }
 
+/// The writer a dddmp store sees: it never fails. After the first error, or a panic of the user's writer, nothing more is
+/// written; [`Cudd::store_raw`] reports it when the store has put all nodes back into the unique table.
+struct KeepGoing<'a> {
+    to: &'a mut dyn Write,
+    failed: Option<std::thread::Result<std::io::Error>>,
+}
+
+impl KeepGoing<'_> {
+    fn run(&mut self, f: impl FnOnce(&mut dyn Write) -> std::io::Result<()>) -> std::io::Result<()> {
+        if self.failed.is_none() {
+            let to = &mut *self.to;
+            self.failed = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(to))) {
+                Ok(Ok(())) => None,
+                Ok(Err(e)) => Some(Ok(e)),
+                Err(panic) => Some(Err(panic)),
+            };
+        }
+        Ok(())
+    }
+}
+
+impl Write for KeepGoing<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.run(|to| to.write_all(buf))?;
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.run(|to| to.flush())
+    }
+}
+
 /// Runs a dddmp store and repairs the `next` fields of the stored constants
 /// (see the module documentation).
 fn guarded_store(dd: &mut DdManager, roots: &[DdNode], store: impl FnOnce(&mut DdManager) -> i32) -> i32 {
@@ -293,6 +329,7 @@ impl Cudd {
         let mut rootnames: Option<Vec<Option<String>>> =
             opts.root_names.as_ref().map(|v| v.iter().cloned().map(Some).collect());
         let mode = mode_code(opts.mode);
+        let mut fp = KeepGoing { to: fp, failed: None };
         let r = self.op(|dd| {
             guarded_store(dd, roots, |dd| {
                 let store = if add { cudd_add_array_store } else { cudd_bdd_array_store };
@@ -307,10 +344,15 @@ impl Cudd {
                     mode,
                     opts.var_info,
                     None,
-                    Some(&mut *fp),
+                    Some(&mut fp),
                 )
             })
         });
+        match fp.failed {
+            Some(Ok(e)) => return Err(DddmpError::Io(e)),
+            Some(Err(panic)) => std::panic::resume_unwind(panic),
+            None => {}
+        }
         if r != DDDMP_SUCCESS {
             return Err(self.dddmp_failure(if add { "Dddmp_cuddAddArrayStore" } else { "Dddmp_cuddBddArrayStore" }));
         }
