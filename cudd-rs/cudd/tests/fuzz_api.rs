@@ -187,6 +187,12 @@ impl Ctx {
         f.not_cond(rng.below(2) == 0)
     }
 
+    /// The next call has undefined behaviour in C: the core specification does not apply either.
+    fn mark_ub(&mut self) {
+        self.ub = true;
+        self.dd.fault_spec_off();
+    }
+
     /// A BDD argument: mostly valid, sometimes hostile (then `ub`).
     fn bdd(&mut self, rng: &mut Rng) -> DdNode {
         if rng.below(100) < 92 {
@@ -203,7 +209,7 @@ impl Ctx {
             return self.adds[rng.below(self.adds.len())];
         }
         if rng.below(3) == 0 {
-            self.ub = true;
+            self.mark_ub();
             return self.pick_valid_bdd(rng).not();
         }
         self.hostile(rng)
@@ -214,7 +220,7 @@ impl Ctx {
             return self.zdds[rng.below(self.zdds.len())];
         }
         if rng.below(3) == 0 {
-            self.ub = true;
+            self.mark_ub();
             return self.pick_valid_bdd(rng);
         }
         self.hostile(rng)
@@ -232,7 +238,7 @@ impl Ctx {
     /// handles only while no garbage collection or reordering has run, and
     /// garbage handles point past the arena (an index panic).
     fn hostile(&mut self, rng: &mut Rng) -> DdNode {
-        self.ub = true;
+        self.mark_ub();
         let kind = rng.below(3);
         if kind == 1 {
             // A dead node freed by a collection or reordering inside the call
@@ -475,7 +481,7 @@ const HOOKS: [CuddHookType; 4] =
 macro_rules! ub_if {
     ($c:expr, $cond:expr) => {
         if $cond {
-            $c.ub = true;
+            $c.mark_ub();
         }
     };
 }
@@ -698,6 +704,7 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
             let t = [0u32, 4, 8, 12, u32::MAX][rng.below(5)];
             if h1 || sz < 0 || low as i64 + sz as i64 > size as i64 {
                 c.tainted = true;
+                c.dd.fault_spec_off();
             }
             // With a huge group, the next tree sifting allocates a perm entry
             // per index up to it (an allocation abort): the manager is
@@ -711,6 +718,7 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
             let sz = c.size(rng);
             if h1 || sz < 0 || low as i64 + sz as i64 > c.dd.read_zdd_size() as i64 {
                 c.tainted = true;
+                c.dd.fault_spec_off();
             }
             ub_if!(c, h1 && (low < 0 || low > HUGE) || sz < 0 || sz > HUGE);
             let _ = c.dd.make_zdd_tree_node(low as u32, sz as u32, 0);
@@ -839,7 +847,7 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
                 let distinct = idx.iter().enumerate().all(|(i, v)| !idx[..i].contains(v));
                 let covers = c.dd.support_indices(f).iter().all(|&s| idx.contains(&(s as u32)));
                 if !(distinct && covers) {
-                    c.ub = true;
+                    c.mark_ub();
                     return;
                 }
             } else {
@@ -874,7 +882,7 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
             // c/split.c). Not run either.
             let zero = c.dd.read_logic_zero();
             if m != 0.0 && f != zero && m <= 2f64.powi(k) && m > c.dd.count_minterm(f, k) {
-                c.ub = true;
+                c.mark_ub();
                 return;
             }
             let r = c.dd.split_set(f, &vars, k, m);
@@ -1091,6 +1099,7 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
             // manager.
             if c.dd.bdd_set_pair_index(i, j) == 1 && !(0..c.dd.read_size()).contains(&j) {
                 c.tainted = true;
+                c.dd.fault_spec_off();
             }
             let _ = c.dd.bdd_read_pair_index(i);
             let _ = c.dd.bdd_set_var_to_be_grouped(i);
@@ -1335,7 +1344,7 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
                 3 => c.dd.bdd_li_compaction(f, g),
                 _ => {
                     if rng.below(3) == 0 || c.ub {
-                        c.ub = true;
+                        c.mark_ub();
                         c.dd.bdd_squeeze(f, g)
                     } else {
                         // Both may fail (node or memory limit, time limit,
@@ -1490,7 +1499,7 @@ fn step(c: &mut Ctx, rng: &mut Rng) {
             // Releasing a reference twice: C asserts (ddReportRefMess) or
             // corrupts the counts.
             let f = c.bdd(rng);
-            c.ub = true;
+            c.mark_ub();
             c.dd.recursive_deref(f);
             c.dd.recursive_deref(f);
         }

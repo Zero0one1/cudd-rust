@@ -20,6 +20,8 @@ impl DdManager {
     /// [`CUDD_OUT_OF_MEM`]: super::cudd_h::CUDD_OUT_OF_MEM
     #[doc(alias = "Cudd_DebugCheck")]
     pub fn debug_check(&mut self) -> i32 {
+        #[cfg(any(test, feature = "fault-injection"))]
+        self.fault_spec_point();
         let mut flag = 0;
         /* stores internal ref count for each node (0 = not in table) */
         let mut edge_table: Vec<i32> = vec![0; self.nodes.len()];

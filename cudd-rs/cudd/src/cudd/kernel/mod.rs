@@ -31,6 +31,6 @@ pub(crate) mod gates;
 #[cfg(any(test, feature = "fault-injection"))]
 #[path = "../fault.rs"]
 pub mod fault;
-#[cfg(test)]
+#[cfg(any(test, feature = "fault-injection"))]
 #[path = "../core_spec.rs"]
 mod core_spec; // the executable form of CORE_SPEC.md

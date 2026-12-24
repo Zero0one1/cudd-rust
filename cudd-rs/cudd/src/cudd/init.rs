@@ -180,6 +180,11 @@ impl Drop for DdManager {
     /// Port of `cuddFreeTable` (called by `Cudd_Quit`). All memory is owned by
     /// Rust containers; only the output streams are flushed.
     fn drop(&mut self) {
+        #[cfg(any(test, feature = "fault-injection"))]
+        {
+            self.fault_spec_point();
+            self.fault_spec_log();
+        }
         let _ = self.out.flush();
         let _ = self.err.flush();
     }

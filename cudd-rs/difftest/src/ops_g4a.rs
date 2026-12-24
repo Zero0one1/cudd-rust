@@ -1121,6 +1121,7 @@ impl ZRSide {
             "Number of ZDD nodes: 0\nNumber of dead ZDD nodes: 0\n".to_string()
         };
         let dd = &self.dd;
+        dd.fault_spec_point();
         let size_z = dd.read_zdd_size();
         ZCounters {
             keys: dd.read_keys(),

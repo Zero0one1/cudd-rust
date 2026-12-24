@@ -34,6 +34,7 @@ impl DdManager {
     /// puts them back on the free list). Returns the length of the free list
     /// afterwards, `min(keep, old length)`.
     pub fn fault_truncate_free_list(&mut self, keep: usize) -> usize {
+        self.fault_cut = true;
         if keep == 0 {
             self.tables.next_free = DdNode::NULL;
             return 0;

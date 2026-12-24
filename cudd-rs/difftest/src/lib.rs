@@ -763,6 +763,7 @@ impl RSide {
 
     pub fn counters(&self) -> Counters {
         let dd = &self.dd;
+        dd.fault_spec_point();
         let size = dd.read_size();
         Counters {
             size,

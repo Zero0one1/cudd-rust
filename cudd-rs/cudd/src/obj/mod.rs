@@ -371,7 +371,10 @@ impl Cudd {
             };
             let pending = std::mem::take(&mut *self.p.pending.borrow_mut());
             apply_pending(&mut dd, pending);
-            f(&mut dd)
+            let r = f(&mut dd);
+            #[cfg(any(test, feature = "fault-injection"))]
+            dd.fault_spec_point();
+            r
         };
         self.resume_callback_panic();
         r

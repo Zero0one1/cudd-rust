@@ -288,6 +288,8 @@ impl DdManager {
         if self.dd_reorder_postprocess() == 0 {
             return 0;
         }
+        #[cfg(any(test, feature = "fault-injection"))]
+        self.fault_spec_point();
 
         if self.realign != 0 && self.cudd_zdd_align_to_bdd() == 0 {
             return 0;

@@ -398,6 +398,10 @@ impl std::ops::Deref for DdManager {
 pub struct DdManager {
     /// The node table and the computed table. Private: see [`Tables`].
     pub(in crate::cudd::kernel) tables: Tables,
+    #[cfg(any(test, feature = "fault-injection"))]
+    pub(crate) fault_cut: bool, // the free list was cut by `fault_truncate_free_list`
+    #[cfg(any(test, feature = "fault-injection"))]
+    pub(crate) fault_spec_calls: std::cell::Cell<u64>,
     /* Node arena (replaces the C memory chunks). Slot 0 is the sentinel. */
     /* Constants */
     pub(crate) background: DdNode,

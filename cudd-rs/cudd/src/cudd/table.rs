@@ -279,6 +279,10 @@ impl DdManager {
         memused += death_row_depth as usize * SIZEOF_PTR;
 
         DdManager {
+            #[cfg(any(test, feature = "fault-injection"))]
+            fault_cut: false,
+            #[cfg(any(test, feature = "fault-injection"))]
+            fault_spec_calls: Default::default(),
             tables: Tables {
                 nodes: vec![DdNodeData::default()],
                 one: DdNode::NULL,
@@ -543,6 +547,8 @@ impl DdManager {
         }
 
         self.gc_time += util_cpu_time().wrapping_sub(local_time);
+        #[cfg(any(test, feature = "fault-injection"))]
+        self.fault_spec_point_inside();
 
         if self.run_hooks(CuddHookType::PostGcHook, "DD", 0) == 0 {
             return 0;
