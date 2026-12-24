@@ -419,7 +419,7 @@ Claims are from the main `README.md` at the repository root.
 | Mutation tests kill every non-equivalent mutant that was run | `verif/MUTATION_REPORT.md` | Agents judged which mutants are "equivalent": re-judge a few of the 18 survivors of round 1 and the 16 of round 2. No mutants in dddmp or the obj layer, and only retry loops in the approximation code. |
 | Formal proofs: 287 Verus conditions, Kani harnesses | `verif-deduct/REPORT.md`, `verif/REPORT.md` | Verus checked **copies** of small functions; the Kani harnesses also cover small functions, and those that compare with C hold only within bounds. Nothing is proven about the manager as a whole. Run `python3 -I verif-deduct/check_sync.py` to compare copies and source, and read the `requires` lines for hidden assumptions. |
 | Line-by-line audits of everything | VERIFICATION.md §b.11 | AI agents of one model family did them. Your review is the first independent one. |
-| 163 defects in C CUDD, 157 verified | `C_DEFECTS.md`, `C_DEFECTS_R2.md`, `c_defects/repro/` | Run a few reproducers against your own C build, and judge whether each is a defect or a misuse of the API. None has been reported to the maintainers yet, so none is confirmed by them. |
+| 168 defects in C CUDD, 163 verified | `C_DEFECTS.md`, `C_DEFECTS_R2.md`, `c_defects/repro/` | Run a few reproducers against your own C build, and judge whether each is a defect or a misuse of the API. None has been reported to the maintainers yet, so none is confirmed by them. |
 
 The README also states limits: "This is extensive testing, not a proof" and "Equal to C is not correct". Check whether
 its other claims respect them.

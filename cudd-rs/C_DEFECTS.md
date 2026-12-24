@@ -197,8 +197,8 @@ The new defects these audits found are listed in the [addendum](#addendum) at th
 
 Round 1 covered CD-001 to CD-121; round 2 covered the addendum (CD-122 to CD-151); round 3 (2026-12-14, CATFIX) added
 CD-152 to CD-163 from the issues the upstream reports' authors saw but did not report; CD-164 (2026-12-23) came from
-the object-layer fuzz test, CD-165 and CD-166 (2026-12-23) from the retry sweep, and CD-167 to CD-170 (2026-12-24)
-from writing the dddmp reports. Duplicates are not counted:
+the object-layer fuzz test, CD-165 and CD-166 (2026-12-23) from the retry sweep, CD-167 to CD-170 (2026-12-24)
+from writing the dddmp reports, and CD-171 (2026-12-24) from checking the core specification in all tests. Duplicates are not counted:
 CD-131 (of CD-130), CD-161 (of CD-119) and CD-163 (of CD-132).
 - **CD-044** counts as VERIFIED: four of its sites now have a reproducer (two in round 2, two in its upstream report).
 - **CD-140** counts as VERIFIED: its use after free was refuted, and its memset part was reproduced by `malloc`
@@ -208,13 +208,13 @@ CD-131 (of CD-130), CD-161 (of CD-119) and CD-163 (of CD-132).
 
 The totals depend on C_DEFECTS_R2.md and its reproducers.
 
-- **Total:** 167 defects:
-  - 162 VERIFIED (round 1: 117; round 2: 28; round 3: 10; later: 7, CD-164 to CD-170);
+- **Total:** 168 defects:
+  - 163 VERIFIED (round 1: 117; round 2: 28; round 3: 10; later: 8, CD-164 to CD-171);
   - 2 SOURCE-ONLY (CD-092, CD-120);
   - 3 NOT REPRODUCED (CD-042, CD-111; CD-148).
-- **By severity:** 16 high, 56 medium, 95 low (CD-086 and CD-150 raised to medium on 2026-12-24). Round 2 alone: 0 high, 6 medium, 23 low. Round 3 alone: 0 high,
-  1 medium (CD-156), 9 low. Later: 7 medium (CD-164 to CD-170).
-- **By category:** 48 wrong result, 29 crash, 36 memory safety, 15 doc mismatch, 11 UB, 8 accounting, 11 ref leak,
+- **By severity:** 16 high, 57 medium, 95 low (CD-086 and CD-150 raised to medium on 2026-12-24). Round 2 alone: 0 high, 6 medium, 23 low. Round 3 alone: 0 high,
+  1 medium (CD-156), 9 low. Later: 8 medium (CD-164 to CD-171).
+- **By category:** 48 wrong result, 29 crash, 36 memory safety, 15 doc mismatch, 11 UB, 9 accounting, 11 ref leak,
   4 nondeterminism, 5 other.
 - **Round 1 only (CD-001 to CD-121, for comparison with earlier reports):** 121 defects, 117 VERIFIED (112 before the
   2026-12-14 upstream corrections), 2 SOURCE-ONLY, 2 NOT REPRODUCED; 16 high, 41 medium, 64 low.
@@ -327,7 +327,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers.
 | [CD-100](#cd-100) | DDDMP_VAR_MATCHAUXIDS works only when the reading variable has the stored variable's index | `src_c/dddmp/dddmpLoad.c:764-766` | wrong result | medium | VERIFIED | kept faithful |
 | [CD-101](#cd-101) | Dddmp_cuddBddArrayStoreCnf writes .nsuppvars larger than the support lists | `src_c/dddmp/dddmpStoreCnf.c:370-386` | memory safety | low | VERIFIED | kept faithful |
 | [CD-102](#cd-102) | Dddmp_cuddBddDisplayBinary aborts (assert) on a binary file the library wrote | `src_c/dddmp/dddmpDbg.c:98-106` | crash | low | VERIFIED | kept faithful |
-| [CD-103](#cd-103) | dddmp binary byte I/O errors are never detected; a failed store leaves nodes unlinked from the unique table | `src_c/dddmp/dddmpBinary.c:134, :180-185, :217` | wrong result | medium | VERIFIED | kept faithful |
+| [CD-103](#cd-103) | dddmp binary byte I/O errors are never detected; a failed store leaves nodes unlinked from the unique table | `src_c/dddmp/dddmpBinary.c:134, :180-185, :217` | wrong result | medium | VERIFIED | kept faithful; fixed in the obj layer only |
 | [CD-104](#cd-104) | Text store with varinfo AUXIDS/NAMES but NULL auxids/varnames writes a file the library cannot load (loader crashes) | `src_c/dddmp/dddmpStoreBdd.c:364-369` | crash | low | VERIFIED | kept faithful |
 | [CD-105](#cd-105) | Dddmp_cuddBddArrayStore/AddArrayStore with a NULL root name write ROOT<i> through rootnames[ids[i]] | `src_c/dddmp/dddmpStoreBdd.c:557-566` | memory safety | medium | VERIFIED | fixed in the port |
 | [CD-106](#cd-106) | Dddmp_cuddBddLoadCnf with several roots dereferences *rootsPtrPtr[i] (out of bounds) | `src_c/dddmp/dddmpLoadCnf.c:123` | memory safety | medium | VERIFIED | fixed in the port |
@@ -1659,7 +1659,8 @@ The totals depend on C_DEFECTS_R2.md and its reproducers.
 - **Expected:** 0 ("normally called before Cudd_Quit to make sure that there are no memory leaks").
 - **Actual (libcudd 3.0.0, 2026-12-14):** `projection DAG sizes: 2 2 2 3 3 2` and `Cudd_CheckZeroRef = 4 (expected 0)`: after the linear transform some projection functions are XORs whose internal nodes are referenced by `vars[]`, and only `vars[i]` itself is exempted. No node is actually lost, but the leak check is unusable after linear sifting.
 - **Wrong results (added 2026-12-24):** with the same h, `Cudd_bddExistAbstract` over x0 and over x1 returns a wrong function without an error (over x3 and x4: NULL). With 450 random functions of 6 variables and `CUDD_REORDER_LINEAR_CONVERGE`, of 2,700 calls each: `ExistAbstract` 822 wrong, `UnivAbstract` 698, `AndAbstract` 705, `Compose` 1,224, `Cofactor` 312, `BooleanDiff` 984; none after ordinary sifting. Cause: a node with index i tests a combination of variables, so the recursion looks for its variable in the wrong places. Programs in the upstream report.
-- **Port:** C-style layer kept faithful; since 2026-12-24 the object layer refuses operations that name variables once a projection function has changed (`cudd/tests/linear_refused.rs`); documented in trans-v2-panic PROGRESS (V-panic, C defects kept; unmerged)
+- **Lost nodes and abort (added 2026-12-24):** functions that build `ITE(vars[i], res1, res2)` and then `cuddDeref` both parts (`cuddBddAbs.c:453-460`, `cuddLiteral.c:242`, ...) lose them if `vars[i]` is an XOR. `Cudd_DebugCheck` reports a wrong number of dead nodes, and the next garbage collection aborts: 657 of 1000 random managers after `Cudd_bddExistAbstract`, none after ordinary sifting (`c_defects/repro/cd086d_linear_lost_nodes.c`). Found by a new seed of `stress_autodyn` (`Cudd_addRestrict`).
+- **Port:** C-style layer kept faithful; since 2026-12-24 the object layer refuses operations that name variables once a projection function has changed, and doesn't let an automatic linear sifting start inside them (`cudd/tests/linear_refused.rs`); documented in trans-v2-panic PROGRESS (V-panic, C defects kept; unmerged)
 - **Suggested fix:** Exempt the nodes reachable from `vars[]` (or the linear-transform matrix) in Cudd_CheckZeroRef.
 - **Upstream report:** [upstream_reports/CD-086.md](upstream_reports/CD-086.md)
 
@@ -1918,7 +1919,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers.
 - **Trigger:** a write error during a binary store (full device) or a truncated binary file.
 - **Expected:** the store/load returns failure and the manager is unchanged.
 - **Actual (libcudd 3.0.0, 2026-12-14):** not reproduced by this catalogue: the trailing `.end` write is checked with `fprintf(...) == EOF`, so a persistent write error is still reported at the end; a transient one would be needed. The unlink-on-failure path needs a failure after numbering (e.g. allocation failure). **Reproduced since (2026-12-14, upstream report):** a binary store to an unbuffered `/dev/full` fails in the header after numbering (`store to /dev/full returned 0`), and then `(x0 | !x1) & x1 is the node of x0 & x1: no`, `Error: wrong number of total nodes`, `Cudd_DebugCheck returned 1` (a duplicate node); loading a truncated binary file decodes an uninitialised byte (valgrind: `Conditional jump or move depends on uninitialised value(s)` at `dddmpLoad.c:963`); with a soft `RLIMIT_FSIZE` a store failing in the node section made the next stores crash.
-- **Port:** kept faithful; kept (the port's byte I/O compares with the same values; Rust writers report errors through `io::Result`, which the C-style layer maps to the same return codes).
+- **Port:** object layer: fixed on 2026-12-24 (`KeepGoing` in `cudd/src/obj/dddmp_io.rs`: the store always runs to its end, then the write error is returned as `DddmpError::Io`; test `cudd/tests/panic_regress.rs::failed_store_leaves_the_manager_intact`). C-style layer: kept faithful (the port's byte I/O compares with the same values; Rust writers report errors through `io::Result`, which the C-style layer maps to the same return codes).
 - **Suggested fix:** compare with 0 (the functions' failure value), and unnumber/relink the nodes on the failure path. The upstream report's tested diff also has to mark the nodes before `DddmpUnnumberBddNodes`, because the restore only relinks visited nodes; it covers the BDD store only (the ADD store needs the same change).
 - **Upstream report:** [upstream_reports/CD-103.md](upstream_reports/CD-103.md)
 
@@ -2272,10 +2273,11 @@ Round-2 verdicts:
 | CD-168 | The dddmp header readers read past a list when its count comes later or changes, and use a NULL header after an error | `src_c/dddmp/dddmpLoad.c:1334-1425` | memory safety / medium | VERIFIED | defined behaviour |
 | CD-169 | The dddmp loaders use the id lists of the header without checking that they exist and are in range | `src_c/dddmp/dddmpLoad.c:690-1160` | memory safety / medium | VERIFIED | no memory error possible |
 | CD-170 | The dddmp loaders read words of any length into a stack buffer of 500 characters | `src_c/dddmp/dddmpUtil.c:237` | memory safety / medium | VERIFIED | can't happen |
+| CD-171 | After a failed Cudd_bddIthVar the node counters are too high, and the next garbage collection aborts | `src_c/cudd/cuddTable.c:2793-2810` | accounting / medium | VERIFIED | fixed in the port |
 
 CD-152 to CD-163 (round 3, 2026-12-14, CATFIX) come from the upstream reports' "Seen while writing, not reported"
 list; CD-164 (2026-12-23) was found by the object-layer fuzz test, CD-165 and
-CD-166 (2026-12-23) by the retry sweep; CD-167 to CD-170 (2026-12-24) while the dddmp reports were written. Their full entries are in C_DEFECTS_R2.md ("Round 3").
+CD-166 (2026-12-23) by the retry sweep; CD-167 to CD-170 (2026-12-24) while the dddmp reports were written; CD-171 (2026-12-24) when the core specification was checked in all tests. Their full entries are in C_DEFECTS_R2.md ("Round 3").
 
 The round-2 additions to earlier entries are also in C_DEFECTS_R2.md ("Additions to round-1 entries"):
 - CD-044: two sites now have a fault-injection reproducer (`cd044b`), and its double-deref site is `BuildConjuncts`;

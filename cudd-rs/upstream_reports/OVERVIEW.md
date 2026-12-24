@@ -168,6 +168,7 @@ rarely tested, because failures are rare.
 | [CD-156](CD-156.md) | medium | Failed CNF load: it frees the caller's variable instead of its own memory. | don't free it; give back the finished parts |
 | [CD-012](CD-012.md) | medium | With fewer than 10 nodes in use, a reordering is announced but does nothing. The operation returns NULL without a reason. | don't announce it |
 | [CD-003](CD-003.md) | medium | A counter is raised before the memory is there, and not lowered when it is not. | raise it afterwards |
+| [CD-171](CD-171.md) | medium | `Cudd_bddIthVar` creates many variables and fails halfway. It removes them but still counts them, and the next garbage collection stops the program. | lower the two counters |
 | [CD-088](CD-088.md) | low | Memory runs out in the middle of a variable swap: half of the nodes are changed. | needs a decision: reserve memory first |
 | [CD-157](CD-157.md) | low | Showing a binary file: after an error the files stay open. | close them in one place |
 
@@ -230,7 +231,7 @@ Until then: **don't use the linear methods if you use other functions afterwards
 | Report | Severity | What happens | Fix |
 |---|---|---|---|
 | [CD-077](CD-077.md) | **high** | Accepted for ZDDs, where the method is not defined: all ZDDs change their meaning. | refuse it, or use plain sifting |
-| [CD-086](CD-086.md) | medium | "Exists x", composition, cofactors and others silently return wrong functions. Also false leak reports, and valid arguments refused. | needs a decision: refuse the calls, or say so in the text |
+| [CD-086](CD-086.md) | medium | "Exists x", composition, cofactors and others silently return wrong functions, or lose nodes, so that a later garbage collection stops the program. Also false leak reports, and valid arguments refused. | needs a decision: refuse the calls, or say so in the text |
 | [CD-164](CD-164.md) | medium | Subsets, supersets and decompositions are wrong functions; one call crashes. | build the nodes directly, without the variables |
 | [CD-136](CD-136.md) | low | A counter drifts, so later reorderings decide on wrong sizes. | needs a decision |
 

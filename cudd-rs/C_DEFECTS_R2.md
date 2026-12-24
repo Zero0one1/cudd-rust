@@ -47,7 +47,7 @@ Other entries cite existing tests: on trans-v2 by path, on unmerged branches mar
 its upstream report), so round 2 has 27 VERIFIED; CD-127, CD-136, CD-143 and CD-151 got corrections in their entries.
 Round 3 (CD-152 to CD-163, at the end of this file) adds 10 new VERIFIED defects (0 high, 1 medium, 9 low) and 2
 duplicates (CD-161 of CD-119, CD-163 of CD-132); its 12 reproducers pass (`run_all.sh cd152 ... cd163`: 12 passed,
-0 failed). CD-164, CD-165 and CD-166 were added on 2026-12-23 (VERIFIED, medium). CD-167 to CD-170 were added on 2026-12-24 (VERIFIED, medium). Overall totals are in C_DEFECTS.md "Counts". The text
+0 failed). CD-164, CD-165 and CD-166 were added on 2026-12-23 (VERIFIED, medium). CD-167 to CD-171 were added on 2026-12-24 (VERIFIED, medium). Overall totals are in C_DEFECTS.md "Counts". The text
 below is the round-2 state.
 
 **SYNTH's 26 candidates (CD-122 to CD-147):**
@@ -136,6 +136,7 @@ below is the round-2 state.
 | [CD-168](#cd-168) | The dddmp header readers read past a list when its count comes later or changes, and use a NULL header after an error | `src_c/dddmp/dddmpLoad.c:1334-1425` | memory safety | medium | VERIFIED | defined behaviour (missing entries read as 0, a bad header fails) | `cd168_dddmp_header_list_before_count.c` |
 | [CD-169](#cd-169) | The dddmp loaders use the id lists of the header without checking that they exist and are in range | `src_c/dddmp/dddmpLoad.c:690-1160` | memory safety | medium | VERIFIED | no memory error possible; cases not checked one by one | `cd169_dddmp_header_ids_unchecked.c` |
 | [CD-170](#cd-170) | The dddmp loaders read words of any length into a stack buffer of 500 characters | `src_c/dddmp/dddmpUtil.c:237` | memory safety | medium | VERIFIED | can't happen | `cd170_dddmp_long_word_overflow.c` |
+| [CD-171](#cd-171) | After a failed Cudd_bddIthVar the node counters are too high, and the next garbage collection aborts | `src_c/cudd/cuddTable.c:2793-2810` | accounting | medium | VERIFIED | fixed in the port | `cd171_ithvar_failure_counters.c` |
 
 ## STRESS's C-side items
 
@@ -1000,3 +1001,21 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Suggested fix:** read names into allocated memory, and give all other words a width
 - **Related:** CD-017 (the same mistake in `Mtr_ReadGroups`); possibly bug 3 of cuddorg/dddmp issue #1
 - **Upstream report:** [upstream_reports/CD-170.md](upstream_reports/CD-170.md) (2026-12-24, patch tested)
+
+<a id="cd-171"></a>
+### CD-171: After a failed Cudd_bddIthVar the node counters are too high, and the next garbage collection aborts
+
+- **C location:** `src_c/cudd/cuddTable.c:2793-2810` (`ddResizeTable`: the clean-up when a projection function can't be created)
+- **Category / severity:** accounting / medium
+- **Status:** VERIFIED — `c_defects/repro/cd171_ithvar_failure_counters.c` (plain)
+- **Found by:** the core specification (rule S6), checked in all tests of the workspace; the violation was in the port of
+  `testobj` (2026-12-24)
+- **Trigger:** 4 variables, `Cudd_SetMaxLive(dd, 1000)`, `Cudd_bddIthVar(dd, 1999)`; also a memory limit or a timeout
+- **Expected:** NULL, and the manager is as before
+- **Actual (libcudd 3.0.0, 2026-12-24):** NULL, and `keys` and `dead` are both 1014 too high. The next `Cudd_ReduceHeap` or
+  garbage collection aborts ("dead count != deleted")
+- **Port:** fixed, `cudd/src/cudd/table.rs` (`dd_resize_table`); before the fix it panicked where C aborts. Test
+  `cudd/tests/panic_regress.rs::failed_variable_creation_leaves_no_trace`
+- **Suggested fix:** subtract the number of removed variables from both counters
+- **Related:** CD-003 (a counter that is not lowered after a failure)
+- **Upstream report:** [upstream_reports/CD-171.md](upstream_reports/CD-171.md) (2026-12-24, patch tested)

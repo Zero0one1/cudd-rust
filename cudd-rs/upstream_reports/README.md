@@ -26,7 +26,7 @@ RT-A/B/C/DDDMP (2026-12-14). Journals: `../journal/{upstream-*,plain-*,primer,up
 - "Patch tested: yes" means: on a patched 4.0.0 copy the reproducer behaves as expected **and** upstream's
   Catch2 suite passes (`ctest` 1955/1955, built as in upstream CI with Catch2 3.4.0). dddmp has no test
   target; its reports use dddmp's `tests/testdddmp.c` and its 7 scripts (plain and ASan/UBSan).
-- The reports CD-150, CD-152 to CD-170 and CUDD4-LIBM were written on 2026-12-24 and checked in the same way: diff and program
+- The reports CD-150, CD-152 to CD-171 and CUDD4-LIBM were written on 2026-12-24 and checked in the same way: diff and program
   were taken from the finished report and run again by the manager. They have no row in `UPSTREAM_STATUS.md`.
 - All diffs of 2026-12-14 applied together (one copy per agent): `ctest` 1955/1955 for each cudd batch; dddmp's 7 scripts
   pass with no sanitizer messages. Conflicts are listed under "Applying several patches".
@@ -34,15 +34,15 @@ RT-A/B/C/DDDMP (2026-12-14). Journals: `../journal/{upstream-*,plain-*,primer,up
   (CD-011, CD-128, CD-151) or choose the fix that keeps upstream's tests meaningful (CD-077, CD-087).
 
 ## Counts
-- **164 reports to send**, 136 for cuddorg/cudd and 28 for cuddorg/dddmp (CD-044-dddmp is the dddmp part of
+- **165 reports to send**, 137 for cuddorg/cudd and 28 for cuddorg/dddmp (CD-044-dddmp is the dddmp part of
   CD-044; CUDD4-LIBM and DDDMP-BUILD are about building 4.0.0 and dddmp, and have no CD number). Archived, not to be sent ([archive/](archive/)): CD-013 and CD-018 (fixed upstream), CD-121 (only a
   legacy test script 4.0.0 no longer runs). Not written (6): CD-042, CD-111, CD-148 (not reproduced),
   CD-131, CD-161, CD-163 (duplicates of CD-130, CD-119, CD-132).
-- **On the current upstream:** 163 still present; CD-075 partly fixed (and the partial fix now crashes).
+- **On the current upstream:** 164 still present; CD-075 partly fixed (and the partial fix now crashes).
   CD-014 covers only its unfixed `CorrelHash` part.
-- **Severity:** 15 high, 58 medium, 91 low (CD-135 lowered to low: it aborts only with assertions enabled; CD-086
+- **Severity:** 15 high, 59 medium, 91 low (CD-135 lowered to low: it aborts only with assertions enabled; CD-086
   raised to medium on 2026-12-24: it also gives wrong results).
-- **Patch tested:** 143 yes, 9 documentation-only, 11 design decisions with options (CD-032, 047, 070, 077,
+- **Patch tested:** 144 yes, 9 documentation-only, 11 design decisions with options (CD-032, 047, 070, 077,
   079, 086, 088, 094, 113, 129, 136), 1 without reproducer (CD-120: suite passes, nanotrav output unchanged).
 - Upstream already touched some of these without fixing them: tests dropped or weakened (CD-017, 025, 026,
   074, 151), C++ tests commented out (CD-113, 115, 116), an open partial PR (CD-056, PR #45), and dddmp issue
@@ -267,5 +267,6 @@ the maintainers may prefer another listed option.
 | [CD-168](CD-168.md) | The header readers read past a list when its count comes later in the file or changes | dddmp | medium | present | yes |
 | [CD-169](CD-169.md) | The loaders use the id lists of the header without checking that they exist and are in range | dddmp | medium | present | yes |
 | [CD-170](CD-170.md) | Loading a file with a word of 500 or more characters writes past the end of a stack buffer | dddmp | medium | present | yes |
+| [CD-171](CD-171.md) | After a failed Cudd_bddIthVar the node counters are too high, and the next garbage collection aborts | cudd | medium | present | yes |
 | [CUDD4-LIBM](CUDD4-LIBM.md) | the exported CMake target of a static cudd does not name the math library, so C programs fail to link | cudd | medium | present | yes |
 | [DDDMP-BUILD](DDDMP-BUILD.md) | dddmp's CMake build: wrong install export, needs cudd's uninstalled `cuddInt.h`, stale test expectations, `DDDMP_BUILD_TESTS` unused | dddmp | medium | present | yes |
