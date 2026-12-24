@@ -7,6 +7,8 @@ reports (dddmp is a separate repository since 4.0). Each report also says whethe
 **Status: drafts for the repository owner's review. Nothing has been sent to any tracker, mailing list or
 person.**
 
+**Start with [OVERVIEW.md](OVERVIEW.md):** all reports grouped by cause, with a short explanation and the fix for each.
+
 **New to CUDD? Read [PRIMER.md](PRIMER.md) first.** It explains, for readers who know C but not decision
 diagrams, what CUDD is, its history, and each internal concept the reports refer to (unique table,
 computed table, complement edges, reference counts, reordering, ...). Every report starts with an
@@ -24,20 +26,23 @@ RT-A/B/C/DDDMP (2026-12-14). Journals: `../journal/{upstream-*,plain-*,primer,up
 - "Patch tested: yes" means: on a patched 4.0.0 copy the reproducer behaves as expected **and** upstream's
   Catch2 suite passes (`ctest` 1955/1955, built as in upstream CI with Catch2 3.4.0). dddmp has no test
   target; its reports use dddmp's `tests/testdddmp.c` and its 7 scripts (plain and ASan/UBSan).
-- All diffs applied together (one copy per agent): `ctest` 1955/1955 for each cudd batch; dddmp's 7 scripts
+- The reports CD-152 to CD-170 and CUDD4-LIBM were written on 2026-12-24 and checked in the same way: diff and program
+  were taken from the finished report and run again by the manager. They have no row in `UPSTREAM_STATUS.md`.
+- All diffs of 2026-12-14 applied together (one copy per agent): `ctest` 1955/1955 for each cudd batch; dddmp's 7 scripts
   pass with no sanitizer messages. Conflicts are listed under "Applying several patches".
 - Several upstream tests encode the reported behaviour; the affected reports include the test change
   (CD-011, CD-128, CD-151) or choose the fix that keeps upstream's tests meaningful (CD-077, CD-087).
 
 ## Counts
-- **144 reports to send**, 124 for cuddorg/cudd and 20 for cuddorg/dddmp (CD-044-dddmp is the dddmp part of
-  CD-044). Archived, not to be sent ([archive/](archive/)): CD-013 and CD-018 (fixed upstream), CD-121 (only a
-  legacy test script 4.0.0 no longer runs). Not written (5): CD-042, CD-111, CD-148, CD-150 (not reproduced),
-  CD-131 (duplicate of CD-130).
-- **On the current upstream:** 143 still present; CD-075 partly fixed (and the partial fix now crashes).
+- **163 reports to send**, 135 for cuddorg/cudd and 28 for cuddorg/dddmp (CD-044-dddmp is the dddmp part of
+  CD-044; CUDD4-LIBM and DDDMP-BUILD are about building 4.0.0 and dddmp, and have no CD number). Archived, not to be sent ([archive/](archive/)): CD-013 and CD-018 (fixed upstream), CD-121 (only a
+  legacy test script 4.0.0 no longer runs). Not written (7): CD-042, CD-111, CD-148, CD-150 (not reproduced),
+  CD-131, CD-161, CD-163 (duplicates of CD-130, CD-119, CD-132).
+- **On the current upstream:** 162 still present; CD-075 partly fixed (and the partial fix now crashes).
   CD-014 covers only its unfixed `CorrelHash` part.
-- **Severity:** 15 high, 46 medium, 83 low (CD-135 lowered to low: it aborts only with assertions enabled).
-- **Patch tested:** 123 yes, 9 documentation-only, 11 design decisions with options (CD-032, 047, 070, 077,
+- **Severity:** 15 high, 57 medium, 91 low (CD-135 lowered to low: it aborts only with assertions enabled; CD-086
+  raised to medium on 2026-12-24: it also gives wrong results).
+- **Patch tested:** 142 yes, 9 documentation-only, 11 design decisions with options (CD-032, 047, 070, 077,
   079, 086, 088, 094, 113, 129, 136), 1 without reproducer (CD-120: suite passes, nanotrav output unchanged).
 - Upstream already touched some of these without fixing them: tests dropped or weakened (CD-017, 025, 026,
   074, 151), C++ tests commented out (CD-113, 115, 116), an open partial PR (CD-056, PR #45), and dddmp issue
@@ -55,7 +60,12 @@ heap overflows (045, 046, 062, 064, and 075 on 4.0.0), reference-count / garbage
   diffs); CD-064 + CD-065 (CD-065's contains CD-064's); CD-033 + CD-127 (CD-127's contains CD-033's fix).
 - Neighbouring hunks, merged by hand in testing: CD-006 / CD-024 (`Cudd_bddAndAbstractLimit`); CD-051 / CD-062
   (both add a cache tag in `cuddInt.h`); CD-081 then CD-087 (`Cudd_zddShuffleHeap`, applies with fuzz 2);
-  dddmp: CD-099 / CD-107 (a shared context line), CD-096 needs a NULL check once CD-044-dddmp is applied.
+  dddmp: CD-099 / CD-107 (a shared context line), CD-096 needs a NULL check once CD-044-dddmp is applied;
+  CD-044-dddmp / CD-107 (third hunk, see CD-107).
+- CD-044 / CD-164: apply the second one with `git apply -C1`. CD-044 / CD-165: after CD-044, only one line of CD-165
+  remains (given in that report). CD-020 / CD-152 share one hunk; CUDD4-LIBM and DDDMP-BUILD (item 2, option A) share
+  the libm hunk: apply each of them once.
+- Belong together: CD-168, CD-169 and CD-170 with CD-107 (damaged files); CD-075 with CD-162 (exact reordering).
 - Intended changes to reference outputs that 4.0.0 no longer compares: CD-004 (`tests/legacy/cudd/r7x8.1.out`),
   CD-030 (nanotrav `s641.out`).
 
@@ -78,10 +88,19 @@ the maintainers may prefer another listed option.
   `main`. Owner to choose: item 2's option (A also needs a cuddorg/cudd change), the cudd pin (d1857bf or a new
   upstream tag), item 3 (a) update the expected files or (b) restore the version string.
 - **CD-107** starts with a draft comment for cuddorg/dddmp issue #1 (covers the issue's bugs 1, 4 and 5).
-- **Not yet written:** new C defects CD-152..CD-163 (catalogued); found on 2026-12-14 while testing dddmp:
-  cudd `4.0.0` no longer links libm for static users (since 99ed7ee); a dddmp heap overflow writing `"DUMMY%d"`
-  into a 10-byte buffer for variable index ≥ 10000 (`dddmpStoreBdd.c:428-431`, same in `dddmpStoreAdd.c`); a header
-  reader overflow when `.orderedvarnames` precedes `.nvars` (`dddmpLoad.c:446`, possibly the issue's bug 2).
+- **New on 2026-12-24** (suggested choice first):
+  - CD-086: refuse calls with a variable argument while the linear transform is not the identity, or only document it;
+  - CD-154: reject m = 1, as the documentation says, or keep returning 0;
+  - CD-158: install `mtr.h` and `epd.h`, or declare the group functions in `cudd.h`;
+  - CD-159: the public name `DD_NON_CONSTANT`, or one with the prefix `CUDD_`;
+  - CD-164: repair the functions, or refuse the calls after linear sifting;
+  - CD-166: switch reordering off during the call, or use the retry loop;
+  - CD-167: keep the generated names in the caller's array, or work on a copy;
+  - CD-168: reject header lines in an unusual order, or accept any order;
+  - CD-169: `.rootids 0` gives a NULL root with a warning, or an error.
+- **Seen, but not in any report:** `testdddmp` loops forever if its input ends without `quit`; a library built with
+  `DD_DEBUG` fails an assertion in `cuddReorder.c:1685` when sifting follows linear sifting. Two small dddmp problems
+  are only described under "Not covered" in CD-169 (a CNF file with too few clauses; storing a NULL root).
 
 ## Index
 | Id | Title | Repo | Severity | On current upstream | Patch tested |
@@ -126,8 +145,8 @@ the maintainers may prefer another listed option.
 | [CD-040](CD-040.md) | Cudd_SplitSet leaks references (result of selectMintermsFromUniverse referenced twice) | cudd | medium | present | yes |
 | [CD-041](CD-041.md) | Cudd_MinHammingDist can return less than the true minimum distance | cudd | medium | present | yes |
 | [CD-043](CD-043.md) | cuddEstimateCofactor sets the complement bit where it should toggle it | cudd | low | present | yes |
-| [CD-044-dddmp](CD-044-dddmp.md) | dddmp loader passes a failed `Cudd_bddIte` / `Cudd_addIte` result to `cuddRef` (crash on failure paths) | dddmp | medium | present | yes |
 | [CD-044](CD-044.md) | Failure paths with wrong or missing NULL checks (Walsh, Xeqy, OuterSum, BuildConjuncts, Squeeze, Decreasing) | cudd | medium | present | yes |
+| [CD-044-dddmp](CD-044-dddmp.md) | dddmp loader passes a failed `Cudd_bddIte` / `Cudd_addIte` result to `cuddRef` (crash on failure paths) | dddmp | medium | present | yes |
 | [CD-045](CD-045.md) | Cudd_addApply crashes when an operator's terminal case fails (Minus with reordering, constant operators out of nodes) | cudd | high | present | yes |
 | [CD-046](CD-046.md) | Cudd_addNonSimCompose writes past its cofactor vectors (heap buffer overflow) | cudd | high | present | yes |
 | [CD-047](CD-047.md) | Cudd_addNonSimCompose returns wrong results when a substituted function depends on a substituted variable | cudd | medium | present | design decision |
@@ -169,7 +188,7 @@ the maintainers may prefer another listed option.
 | [CD-083](CD-083.md) | ZDD realignment can leave the ZDD order unaligned and still report success | cudd | low | present | yes |
 | [CD-084](CD-084.md) | CUDD_REORDER_RANDOM_PIVOT draws the lower swap position without adding `lower`; variables are moved across groups | cudd | low | present | yes |
 | [CD-085](CD-085.md) | ZDD symmetric sifting to convergence sifts stale entries of its variable array (groups broken, hangs) | cudd | medium | present | yes |
-| [CD-086](CD-086.md) | After linear sifting, projection functions are no longer variable nodes (Cudd_CheckZeroRef reports leaks, cube arguments rejected) | cudd | low | present | design decision |
+| [CD-086](CD-086.md) | After linear sifting, functions that take a variable (Cudd_bddExistAbstract, Cudd_bddCompose, ...) silently return wrong results, and Cudd_CheckZeroRef reports leaks | cudd | medium | present | design decision |
 | [CD-087](CD-087.md) | Reordering ignores a refused garbage collection (expired time limit or pre-GC hook) and corrupts the unique table | cudd | medium | present | yes |
 | [CD-088](CD-088.md) | cuddSwapInPlace / cuddLinearInPlace leave the unique table half swapped when a node allocation fails | cudd | low | present | design decision |
 | [CD-089](CD-089.md) | Mtr_MakeGroup on the manager's group tree leaves the group's index at 0; group sifting then loops forever | cudd | low | present | n/a (docs) |
@@ -230,3 +249,22 @@ the maintainers may prefer another listed option.
 | [CD-147](CD-147.md) | Cudd_bddSetPairIndex does not check pairIndex; lazy sifting then reads perm[] out of bounds | cudd | low | present | yes |
 | [CD-149](CD-149.md) | Cudd_addResidue does not release its projection function when Cudd_addIte fails | cudd | low | present | yes |
 | [CD-151](CD-151.md) | One-key local hash tables lose entries on resize (rehash uses ddLCHash2, lookups use ddLCHash1) | cudd | low | present | yes |
+| [CD-152](CD-152.md) | EpdNormalize treats subnormal doubles as normal numbers: EpdPow2(n) for n < -1022 and EpdConvert of a subnormal give wrong values | cudd | low | present | yes |
+| [CD-153](CD-153.md) | The epd NaN tests recognise only one NaN bit pattern: EpdConvert(NAN) becomes the finite number 2.696540e+308 | cudd | low | present | yes |
+| [CD-154](CD-154.md) | Cudd_addResidue rejects its arguments only if both are invalid (`&&` instead of `\|\|`): division by zero, NULL dereference | cudd | low | present | yes |
+| [CD-155](CD-155.md) | Cudd_DebugCheck reads past its subtable array and crashes when it reports a reference-count error of a constant | cudd | low | present | yes |
+| [CD-156](CD-156.md) | A failed CNF load calls free() on the address of the caller's variable | dddmp | medium | present | yes |
+| [CD-157](CD-157.md) | Dddmp_cuddBddDisplayBinary leaves its files open on every error | dddmp | low | present | yes |
+| [CD-158](CD-158.md) | mtr.h and epd.h are not installed, so the group-tree functions and Cudd_EpdCountMinterm cannot be used from an installed CUDD | cudd | low | present | yes |
+| [CD-159](CD-159.md) | DD_NON_CONSTANT, a documented return value of four public functions, is not defined in cudd.h | cudd | low | present | yes |
+| [CD-160](CD-160.md) | The test program testdddmp cuts file names after 79 characters, so the test scripts fail in a long directory | dddmp | low | present | yes |
+| [CD-162](CD-162.md) | Exact reordering loses its symmetry pruning when the range does not start at level 0 | cudd | low | present | yes |
+| [CD-164](CD-164.md) | Subset, superset and Gen decomposition functions return wrong results after linear sifting; Cudd_SubsetCompress crashes | cudd | medium | present | yes |
+| [CD-165](CD-165.md) | Cudd_addOuterSum returns a wrong ADD, or crashes, when a reordering starts in its inner Cudd_addApply | cudd | medium | present | yes |
+| [CD-166](CD-166.md) | Cudd_bddMakePrime fails, returns a cube that is not prime, or crashes when a reordering starts inside it | cudd | medium | present | yes |
+| [CD-167](CD-167.md) | Generated variable names overflow a 10-byte buffer and can be given to two variables | dddmp | medium | present | yes |
+| [CD-168](CD-168.md) | The header readers read past a list when its count comes later in the file or changes | dddmp | medium | present | yes |
+| [CD-169](CD-169.md) | The loaders use the id lists of the header without checking that they exist and are in range | dddmp | medium | present | yes |
+| [CD-170](CD-170.md) | Loading a file with a word of 500 or more characters writes past the end of a stack buffer | dddmp | medium | present | yes |
+| [CUDD4-LIBM](CUDD4-LIBM.md) | the exported CMake target of a static cudd does not name the math library, so C programs fail to link | cudd | medium | present | yes |
+| [DDDMP-BUILD](DDDMP-BUILD.md) | dddmp's CMake build: wrong install export, needs cudd's uninstalled `cuddInt.h`, stale test expectations, `DDDMP_BUILD_TESTS` unused | dddmp | medium | present | yes |

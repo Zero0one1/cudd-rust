@@ -23,7 +23,7 @@ and the same printed output. A separate C-ABI library lets existing `cudd.h` pro
 - **Memory safety.** The library crate has `#![forbid(unsafe_code)]` and no dependencies, so it has no undefined
   behaviour: an out-of-range index panics instead of corrupting the heap. (Reference counting in the C-style layer is
   still your job, as in C; the object layer does it for you.) The verification work also catalogued
-  [163 defects in CUDD 3.0.0 itself](#c-defects-found-along-the-way), heap overflows and use-after-free among them.
+  [167 defects in CUDD 3.0.0 itself](#c-defects-found-along-the-way), heap overflows and use-after-free among them.
 - **Same algorithms, same numbers.** The computed-table usage, the terminal cases, the `reordered` retry loops, the
   `Cudd_Random` sequence and the `util_qsort` tie order are all kept. Lockstep differential tests run random operation
   sequences in C and in Rust side by side, and compare results, `Cudd_DagSize`, variable orders and the hard manager
@@ -168,7 +168,7 @@ with comments and blank lines it is 114,583.
 - *Formal*: Kani proves 12 Rust-only harnesses for all inputs and 10 C ≡ Rust harnesses within bounds. Verus proves 287
   verification conditions on token-identical copies of pure kernels (unique-table insertion, cache keys, `util_qsort`,
   ITE/And/Xor terminal cases).
-- *Result*: these methods found 33 port bugs, and all are fixed
+- *Result*: these methods found 34 port bugs, and all are fixed
   ([list](cudd-rs/VERIFICATION.md#c-port-bugs-found-by-verification)).
 
 **Limits and open work.**
@@ -211,12 +211,15 @@ translation. Almost all defects that we found in 3.0.0 are still in 4.0.0, and o
 ## C defects found along the way
 
 A faithful port has to explain every mismatch with C, and the spec, sanitizers, fuzzers and audits looked at C too. The
-result is a catalogue of **163 defects in CUDD 3.0.0**, 157 of them verified with a standalone C reproducer: wrong
+result is a catalogue of **167 defects in CUDD 3.0.0**, 161 of them verified with a standalone C reproducer: wrong
 results from computed-table keys that miss an argument, heap overflows, reference-count corruption, non-optimal "exact"
 reordering, and more ([cudd-rs/C_DEFECTS.md](cudd-rs/C_DEFECTS.md), with `C_DEFECTS_R2.md`; reproducers in
 `cudd-rs/c_defects/`). If you use CUDD from C, some of these may affect you today. Reports for the maintainers are being
 prepared and will go to [cuddorg/cudd](https://github.com/cuddorg/cudd) (and [cuddorg/dddmp](https://github.com/cuddorg/dddmp));
 none has been sent yet.
+
+**Start here: [What is wrong in CUDD, and how to fix it](cudd-rs/upstream_reports/OVERVIEW.md).** It groups all reports by
+cause (about 20), explains each cause in plain words, and gives one line and a fix per report.
 
 ## Building and testing
 
@@ -243,6 +246,8 @@ re-run with new seeds (`CUDD_DIFFTEST_SALT`, `CUDD_DIFFTEST_SCALE`) is in
 | `cudd-rs/nanotrav/`, `ctests/` | nanotrav and CUDD's test programs, compared with C's golden output |
 | `cudd-rs/verif*/`, `appdiff/`, `bench/` | Mutation, Kani, Verus, sanitizer, coverage and sweep studies; app-level difftest; benchmarks |
 | `cudd-rs/c_defects/`, `C_DEFECTS*.md` | The C defect catalogue and its reproducers |
+| [`cudd-rs/upstream_reports/`](cudd-rs/upstream_reports/OVERVIEW.md) | Bug reports for the CUDD maintainers (drafts), with an overview by cause |
+| [`cudd-rs/CORE_SPEC.md`](cudd-rs/CORE_SPEC.md), `CORE_PLAN.md` | What the core must guarantee, written for human review, and how the code is checked against it |
 | `cudd-rs/*.md`, `journal/`, `process/` | Design, status, verification, the agentic process, per-agent journals |
 | [`src_c/`](src_c/) | The CUDD 3.0.0 C sources used as the reference (from cuddorg/cudd 774ee84) |
 | [`cudd-rs/review.md`](cudd-rs/review.md) | Review of the abandoned 2025 attempt, whose files are on branch [`attempt-2025`](../../tree/attempt-2025), not here |

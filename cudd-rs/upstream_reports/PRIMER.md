@@ -4,7 +4,8 @@ This page is for readers who know C and basic data structures (pointers, `malloc
 but have never met decision diagrams or CUDD. For each part of CUDD that the reports talk about, it
 explains *why it exists* and *what goes wrong when its rules are broken*. File names such as
 `cudd/cuddTable.c` refer to the CUDD 3.0.0 sources (`src_c/` in this repository). The reports link to the
-anchors of this page, for example `PRIMER.md#computed-table`.
+anchors of this page, for example `PRIMER.md#computed-table`. For the reports themselves, grouped by cause, see
+[OVERVIEW.md](OVERVIEW.md).
 
 <a id="what-is-cudd"></a>
 ## What CUDD is and who uses it
