@@ -186,6 +186,11 @@ wrong, and `Cudd_SubsetCompress` crashes in C). In a test of 33 C functions, `Cu
 `Cudd_ShortestPath`, `Cudd_FindEssential`, `Cudd_bddCharToVect`, `Cudd_bddRestrict` and `Cudd_bddMakePrime` also
 failed for some functions; the C-style layer of the port follows C in all of these.
 
+**Functions with a variable argument silently return wrong results** after linear sifting: `exist_abstract`,
+`univ_abstract`, `and_abstract`, `compose`, `cofactor`, `boolean_diff` (in a C test 12 to 45% of the results, CD-086). The
+port follows C here, in the object layer too (checked there for `exist_abstract`). Don't use the linear methods if you
+call these functions afterwards.
+
 ## Verification
 
 - **`PROGRESS.md`** has the status of each package, the integration log, and

@@ -32,19 +32,22 @@ users and states the progress and limits honestly; keep it that way.
   the lib name is `cudd`. It is not published on crates.io.
 - **Verification** (`VERIFICATION.md`, with a methods × components table): lockstep difftests against libcudd,
   an executable spec, goldens, an app-level difftest, fuzzing, stress and fault injection, mutation testing,
-  metamorphic laws, two audit passes over the core, Kani and Verus proofs, and sanitizers. 33 port bugs were
+  metamorphic laws, two audit passes over the core, Kani and Verus proofs, and sanitizers. 34 port bugs were
   found and fixed. This is extensive testing, not a proof of canonicity.
 - **Performance:** Rust/C wall time 0.95 (geomean over 52 workloads) and 11–45% less peak memory (38% on
   average), measured on a quiet machine on 2026-12-23 (`bench/RESULTS.md`).
-- **C defects:** 163 catalogued in `C_DEFECTS.md` + `C_DEFECTS_R2.md`, 157 verified with standalone
+- **Core specification:** `CORE_SPEC.md` says what the core must guarantee, for human review. `cudd/src/cudd/core_spec.rs`
+  checks it after every step of random runs. `CORE_PLAN.md` has the next stages and four questions for the owner.
+- **C defects:** 167 catalogued in `C_DEFECTS.md` + `C_DEFECTS_R2.md`, 161 verified with standalone
   reproducers in `c_defects/`.
-- **Upstream reports:** `upstream_reports/` holds 144 drafts (124 for cuddorg/cudd, 20 for cuddorg/dddmp; 15 high,
-  46 medium, 83 low), all retargeted to the current upstream:
+- **Upstream reports:** `upstream_reports/` holds 163 drafts (135 for cuddorg/cudd, 28 for cuddorg/dddmp; 15 high,
+  57 medium, 91 low), grouped by cause in `upstream_reports/OVERVIEW.md` (the best place to start), all retargeted to the current upstream:
   - cuddorg/cudd branch `4.0.0` at d1857bf;
   - cuddorg/dddmp `main` at 4c9e9e1 (dddmp is a separate repository since 4.0).
 
-  Each report has "In plain words", reproduction steps and a diff against 4.0.0. All diffs applied together pass
-  upstream's Catch2 suite (`ctest` 1955/1955), and the dddmp diffs pass dddmp's 7 test scripts. The index and the
+  Each report has "In plain words", reproduction steps and a diff against 4.0.0. Each tested patch passes
+  upstream's Catch2 suite (`ctest` 1955/1955) or dddmp's 7 test scripts. The diffs of 2026-12-14 also pass applied
+  together; the later ones were not all combined. The index and the
   owner's decisions are in `upstream_reports/README.md`; archived reports (fixed upstream, or not applicable) are
   in `upstream_reports/archive/`.
   **Nothing has been sent upstream.**
@@ -68,7 +71,9 @@ owner's decision or action. Everything else an agent can do, but nothing goes ou
 4. Done on 2026-12-23: the obj-layer usability items of `USABILITY.md` (`journal/objapi.md`).
    **(owner)** After linear sifting, the obj layer now returns `Err(InvalidArg)` for the subset approximations and
    the `Gen` decompositions, where C returns wrong functions (CD-164). Other operations also misread variables
-   after linear sifting (caveat in `README.md`). Keep it so, or reject more?
+   after linear sifting (caveat in `README.md`). Keep it so, or reject more? **Found on 2026-12-24:** `exist_abstract`,
+   `compose`, `cofactor` and others then return wrong functions without an error (CD-086). Suggestion: the object layer
+   returns `Err(InvalidArg)` for every operation with a variable argument once a projection function has changed.
 5. The pitch (`PITCH.md`) is an internal draft of the owner. It is in `.gitignore` and stays outside git.
 6. Optional, after items 1–3: publish `cudd-rs` 0.1 on crates.io (owner).
 7. Decide and state the target: the port follows **3.0.0** semantics, while upstream is moving to 4.0.0.
@@ -82,14 +87,9 @@ AI-written Rust port. Mention the port as the tool that found the bugs, and disc
    - item 2: option A (it also needs a cuddorg/cudd change);
    - the cudd pin: d1857bf, and suggest that upstream adds a tag;
    - item 3: (b), restore the version string.
-2. **(owner) Whether to write reports** for CD-152..160 and 162, CD-164..166, and for the three issues found while testing
-   dddmp (listed at the end of the "Decisions" section in `upstream_reports/README.md`):
-   - cudd 4.0.0 no longer links libm for static users (since 99ed7ee);
-   - the `"DUMMY%d"` 10-byte overflow (`dddmpStoreBdd.c:428-431`, same in `dddmpStoreAdd.c`);
-   - the `.orderedvarnames` header-reader overflow (`dddmpLoad.c:446`).
-
-   If yes, follow `process/UPSTREAM_REPORT_BRIEF.md` and `process/PLAIN_WORDS_BRIEF.md`, and test on 4.0.0 with
-   `upstream_reports/tools/`.
+2. Done on 2026-12-24: the reports for CD-152 to CD-170 and CUDD4-LIBM, and the overview `upstream_reports/OVERVIEW.md`.
+   To change the overview, edit it directly and run `python3 -I upstream_reports/tools/check_overview.py upstream_reports`.
+   **(owner)** The choices are listed under "New on 2026-12-24" in `upstream_reports/README.md`.
 3. **(owner) Review the reports.** Suggested first batch: about 5 high-severity reports with short reproducers
    and tested patches, chosen from the 15 high ones listed in `upstream_reports/README.md`.
 4. **(owner) Send the first batch** as one issue or a few. CD-107 goes as a comment on cuddorg/dddmp issue #1
