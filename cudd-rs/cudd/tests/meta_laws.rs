@@ -376,7 +376,14 @@ impl Ctx {
                     let pool = self.pool();
                     let g = gen_formula(&mut self.rng, &pool, 4).build(&self.mgr, &self.vars);
                     let v = self.rng.below(self.n);
-                    f = f.compose(&g, v).unwrap();
+                    f = match f.compose(&g, v) {
+                        // After a linear transformation the object layer refuses.
+                        Err(e) => {
+                            assert!(self.linear, "compose: {e:?}");
+                            break;
+                        }
+                        Ok(f) => f,
+                    };
                     if f.node_count() > 3000 * self.scale {
                         break;
                     }
@@ -974,7 +981,17 @@ fn laws_reorder(c: &mut Ctx) {
         let mut ok = true;
         for _ in 0..16 {
             let pt: Vec<bool> = (0..c.n).map(|_| c.rng.chance(500)).collect();
-            if fb.eval(&pt).unwrap().is_one() != fa.eval(&pt) {
+            // The object layer refuses after a linear transformation; the
+            // C-style layer answers as C does.
+            let refused = fb.eval(&pt).map(|v| v.is_one());
+            if let Ok(v) = refused {
+                c.record("reorder.truth.obj", v == fa.eval(&pt), || format!("method {m:?}"));
+            } else {
+                assert!(lin, "eval failed: {refused:?}");
+            }
+            let inputs: Vec<i32> = pt.iter().map(|&b| b as i32).collect();
+            let one = fb.manager().bdd_one().node();
+            if (c.mgr.manager().eval(fb.node(), &inputs) == one) != fa.eval(&pt) {
                 ok = false;
             }
         }

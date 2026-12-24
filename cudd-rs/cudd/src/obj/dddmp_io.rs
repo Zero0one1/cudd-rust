@@ -275,7 +275,17 @@ impl Cudd {
         }
     }
 
+    /// After a linear reordering a node with index `i` need not test variable `i`:
+    /// the stored file, or an ADD built from a file, would be another function.
+    fn check_plain_vars(&self) -> DResult<()> {
+        if self.indices_are_variables() {
+            return Ok(());
+        }
+        invalid("a linear reordering has changed what the variable indices mean".into())
+    }
+
     fn store_raw(&self, add: bool, roots: &[DdNode], opts: &StoreOptions, fp: &mut dyn Write) -> DResult<()> {
+        self.check_plain_vars()?;
         check_store_options(opts, self.read_size(), roots.len(), add)?;
         let nroots = self.int(roots.len())?;
         let mut varnames: Option<Vec<Option<String>>> =
@@ -308,6 +318,8 @@ impl Cudd {
     }
 
     fn store_file(&self, add: bool, roots: &[DdNode], opts: &StoreOptions, path: &Path) -> DResult<()> {
+        // Before the file is created: an existing one must survive the error.
+        self.check_plain_vars()?;
         let mut w = std::io::BufWriter::new(std::fs::File::create(path)?);
         self.store_raw(add, roots, opts, &mut w)?;
         w.flush()?;
@@ -363,6 +375,9 @@ impl Cudd {
 
     /// Loads all roots; each returned node carries one reference owned by the caller.
     fn load_raw(&self, add: bool, mut file: DddmpFile, opts: &LoadOptions) -> DResult<Vec<DdNode>> {
+        if add {
+            self.check_plain_vars()?;
+        }
         let hdr = self.check_load(add, &file, opts)?;
         // Checked to fit by `check_load`.
         let compose_ids = match &opts.var_match {

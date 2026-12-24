@@ -380,8 +380,8 @@ the layer changed recently (`journal/objapi.md`).
 4. If an operation panics halfway, the manager can still be used afterwards. Can it be inconsistent?
 5. The error code is now cleared before each operation that can fail. Can `error_from_code` still report an old error?
 6. Which operations does C get wrong for arguments that the types allow, or when a reordering starts inside? The layer
-   rejects or repairs the known ones (P-33, P-34, CD-065, CD-164, CD-166). Which are missing? One is known and open: after
-   linear sifting, operations with a variable argument return wrong results without an error (CD-086).
+   rejects or repairs the known ones (P-33, P-34, CD-065, CD-086, CD-164, CD-166). Which are missing? One is known and
+   open: linear sifting of ZDDs changes the families of sets without an error (CD-077).
 
 **Tests:** `cargo test -p cudd-rs --test obj_refcount` (for example `drop_while_manager_is_borrowed_is_deferred`,
 `clone_while_manager_is_borrowed_is_deferred`, `bdd_random_sequences_balance_refcounts`), `--test panic_regress`

@@ -126,6 +126,13 @@ struct Ctx {
 }
 
 impl Ctx {
+    /// Whether a linear reordering has changed what the indices of manager `a` mean.
+    fn linear(&self) -> bool {
+        (0..self.size()).any(|i| {
+            let v = self.a.mgr.bdd_var(i).unwrap();
+            v.node_count() != 2 || v.node_read_index() != Some(i)
+        })
+    }
     fn size(&self) -> usize {
         self.a.mgr.read_size()
     }
@@ -187,7 +194,7 @@ impl Ctx {
                     *any = true;
                     self.a.adds[rng.below(self.a.adds.len())].clone()
                 } else {
-                    self.a.mgr.add_var(rng.below(self.size())).unwrap()
+                    self.a.mgr.bdd_var(rng.below(self.size())).unwrap().to_add().unwrap()
                 }
             })
             .collect()
@@ -264,7 +271,14 @@ impl Ctx {
 
     /// Records a contract failure unless `r` is `Err(want)` (when `bad`) or
     /// any result (when `!bad`: C may still fail, e.g. on a limit).
+    ///
+    /// After a linear reordering, operations that name variables give
+    /// `InvalidArg`, whatever their arguments are (`linear_refused.rs` checks
+    /// which ones).
     fn expect_err<T>(&mut self, r: &Result<T, CuddError>, bad: bool, want: CuddError) {
+        if matches!(r, Err(CuddError::InvalidArg)) && self.linear() {
+            return;
+        }
         if bad {
             match r {
                 Err(e) if *e == want => {}

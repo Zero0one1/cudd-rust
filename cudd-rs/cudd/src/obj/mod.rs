@@ -65,7 +65,8 @@
 //! with slices of different lengths, a `phase` shorter than the variables,
 //! a `shuffle_heap` order that is not a permutation, ...), the object layer
 //! returns `Err(CuddError::InvalidArg)` before calling C. The manager is left
-//! unchanged.
+//! unchanged. After a *linear* reordering, operations that name variables are
+//! refused in the same way: see [`Bdd`](Bdd#linear-reordering).
 //!
 //! **Types.** Variable indices, levels, counts and sizes are `usize`, both as
 //! arguments and as results, so an index that was read can be passed back as
@@ -339,6 +340,12 @@ pub struct Cudd {
     p: Rc<Capsule>,
 }
 
+/// Whether the function of variable `i` is the single node `(i, 1, 0)`.
+pub(crate) fn is_projection(dd: &DdManager, i: i32) -> bool {
+    let one = dd.read_one();
+    dd.read_vars(i).is_some_and(|v| !v.is_complement() && dd.node_read_index(v) == i as u32 && dd.t(v) == one && dd.e(v) == one.not())
+}
+
 impl Cudd {
     // ------------------------------------------------------------------
     // Internal helpers (the private parts of the C++ classes).
@@ -450,6 +457,29 @@ impl Cudd {
         } else {
             Err(self.invalid_arg())
         }
+    }
+
+    /// Runs `f`, an operation whose arguments or answer name variables by their
+    /// index. `Err(InvalidArg)` if a linear reordering has changed what an index
+    /// means, before `f` or (automatic reordering) while it ran: C then returns
+    /// wrong results without an error (CD-086).
+    pub(crate) fn plain_vars<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.require(self.indices_are_variables())?;
+        let r = f()?;
+        self.require(self.indices_are_variables())?;
+        Ok(r)
+    }
+
+    /// [`Cudd::plain_vars`] for the methods that return a plain value: panics.
+    pub(crate) fn assert_plain_vars(&self, method: &str) {
+        assert!(self.indices_are_variables(), "Invalid argument: {method} after a linear reordering, which changed what the indices mean");
+    }
+
+    /// Whether a node with index `i` tests the variable `i`, for all BDD variables.
+    /// `false` after a linear reordering (`CuddReorderingType::Linear`,
+    /// `LinearConverge`) that replaced variables by combinations of variables.
+    pub(crate) fn indices_are_variables(&self) -> bool {
+        self.with(|dd| dd.linear.is_empty() || (0..dd.read_size()).all(|i| is_projection(dd, i)))
     }
 
     /// `n` as a C `int` (see [`c_int`]), or `Err(invalid_arg())`.

@@ -270,22 +270,28 @@ macro_rules! impl_abdd {
             /// Port of `ABDD::FindEssential`: the cube of the essential variables.
             #[doc(alias = "ABDD::FindEssential")]
             pub fn find_essential(&self) -> Result<Bdd> {
-                let r = self.mgr.op(|dd| dd.find_essential(self.node));
-                let n = self.mgr.check(r)?;
-                Ok(Bdd::wrap(&self.mgr, n))
+                self.mgr.plain_vars(|| {
+                    let r = self.mgr.op(|dd| dd.find_essential(self.node));
+                    let n = self.mgr.check(r)?;
+                    Ok(Bdd::wrap(&self.mgr, n))
+                })
             }
 
             /// Port of `ABDD::PrintTwoLiteralClauses` with `fp = stdout`.
             #[doc(alias = "ABDD::PrintTwoLiteralClauses")]
             pub fn print_two_literal_clauses(&self, names: Option<&[&str]>) -> Result<()> {
-                let r = self.mgr.op(|dd| dd.print_two_literal_clauses(self.node, names, None));
-                self.mgr.check_int(r == 1)
+                self.mgr.plain_vars(|| {
+                    let r = self.mgr.op(|dd| dd.print_two_literal_clauses(self.node, names, None));
+                    self.mgr.check_int(r == 1)
+                })
             }
 
             /// Port of `ABDD::PrintTwoLiteralClauses` writing to `fp`.
             pub fn print_two_literal_clauses_to(&self, names: Option<&[&str]>, fp: &mut dyn Write) -> Result<()> {
-                let r = self.mgr.op(|dd| dd.print_two_literal_clauses(self.node, names, Some(fp)));
-                self.mgr.check_int(r == 1)
+                self.mgr.plain_vars(|| {
+                    let r = self.mgr.op(|dd| dd.print_two_literal_clauses(self.node, names, Some(fp)));
+                    self.mgr.check_int(r == 1)
+                })
             }
 
             /// Port of `ABDD::ShortestPath`: a shortest path to 1 as a cube, and
@@ -305,15 +311,17 @@ macro_rules! impl_abdd {
                 weight: Option<&[i32]>,
                 support: Option<&mut [bool]>,
             ) -> Result<(Bdd, Option<i32>)> {
-                let size = self.mgr.read_size();
-                self.mgr.require(weight.is_none_or(|w| w.len() >= size) && support.as_ref().is_none_or(|s| s.len() >= size))?;
-                let mut marks = support.as_ref().map(|_| vec![0; size]);
-                let (r, length) = self.mgr.op(|dd| dd.shortest_path(self.node, weight, marks.as_deref_mut()));
-                let n = self.mgr.check(r)?;
-                if let (Some(s), Some(marks)) = (support, marks) {
-                    s.iter_mut().zip(marks).for_each(|(b, m)| *b = m != 0);
-                }
-                Ok((Bdd::wrap(&self.mgr, n), (!self.is_logic_zero()).then_some(length)))
+                self.mgr.plain_vars(|| {
+                    let size = self.mgr.read_size();
+                    self.mgr.require(weight.is_none_or(|w| w.len() >= size) && support.as_ref().is_none_or(|s| s.len() >= size))?;
+                    let mut marks = support.as_ref().map(|_| vec![0; size]);
+                    let (r, length) = self.mgr.op(|dd| dd.shortest_path(self.node, weight, marks.as_deref_mut()));
+                    let n = self.mgr.check(r)?;
+                    if let (Some(s), Some(marks)) = (support, marks) {
+                        s.iter_mut().zip(marks).for_each(|(b, m)| *b = m != 0);
+                    }
+                    Ok((Bdd::wrap(&self.mgr, n), (!self.is_logic_zero()).then_some(length)))
+                })
             }
 
             /// Whether this is the BDD or the ADD zero, the functions without a
@@ -327,9 +335,11 @@ macro_rules! impl_abdd {
             /// is zero and the length `None` (C returns 100000000).
             #[doc(alias = "ABDD::LargestCube")]
             pub fn largest_cube(&self) -> Result<(Bdd, Option<usize>)> {
-                let (r, length) = self.mgr.op(|dd| dd.largest_cube(self.node));
-                let n = self.mgr.check(r)?;
-                Ok((Bdd::wrap(&self.mgr, n), (!self.is_logic_zero()).then(|| size(length))))
+                self.mgr.plain_vars(|| {
+                    let (r, length) = self.mgr.op(|dd| dd.largest_cube(self.node));
+                    let n = self.mgr.check(r)?;
+                    Ok((Bdd::wrap(&self.mgr, n), (!self.is_logic_zero()).then(|| size(length))))
+                })
             }
 
             /// Port of `ABDD::ShortestLength`: the length that
@@ -342,10 +352,12 @@ macro_rules! impl_abdd {
             /// `Err(CuddError::InvalidArg)` if `weight` has fewer than
             /// `read_size()` entries.
             pub fn shortest_length(&self, weight: Option<&[i32]>) -> Result<Option<i32>> {
-                self.mgr.require(weight.is_none_or(|w| w.len() >= self.mgr.read_size()))?;
-                let r = self.mgr.op(|dd| dd.shortest_length(self.node, weight));
-                self.mgr.check_int(r != CUDD_OUT_OF_MEM)?;
-                Ok((!self.is_logic_zero()).then_some(r))
+                self.mgr.plain_vars(|| {
+                    self.mgr.require(weight.is_none_or(|w| w.len() >= self.mgr.read_size()))?;
+                    let r = self.mgr.op(|dd| dd.shortest_length(self.node, weight));
+                    self.mgr.check_int(r != CUDD_OUT_OF_MEM)?;
+                    Ok((!self.is_logic_zero()).then_some(r))
+                })
             }
 
             /// Port of `ABDD::EquivDC`: whether `self` and `g` agree outside the
@@ -360,10 +372,12 @@ macro_rules! impl_abdd {
             /// Port of `ABDD::CofMinterm` (`Cudd_CofMinterm`).
             #[doc(alias = "ABDD::CofMinterm")]
             pub fn cof_minterm(&self) -> Result<Vec<f64>> {
-                match self.mgr.op(|dd| dd.cof_minterm(self.node)) {
-                    Some(v) => Ok(v),
-                    None => Err(self.mgr.dd_error(false)),
-                }
+                self.mgr.plain_vars(|| {
+                    match self.mgr.op(|dd| dd.cof_minterm(self.node)) {
+                        Some(v) => Ok(v),
+                        None => Err(self.mgr.dd_error(false)),
+                    }
+                })
             }
 
             /// Port of `ABDD::PrintMinterm` (`Cudd_PrintMinterm`).

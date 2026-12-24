@@ -137,3 +137,10 @@ the end of their section.
   cudd headers that the next script needs. Both had been used, and called working, in a directory with leftovers from
   earlier steps.
 - **Lesson:** run a script once in an empty directory before it goes into the repository.
+
+### W-8. Nearly reported a known defect as new, and changed an API without searching its users
+- **What:** while testing linear sifting, ZDDs turned out to change their sets. It looked like a new finding, but it is
+  CD-077, in the catalogue since the start. In the same work two test files outside the package broke, because they
+  called the object layer's `eval` after linear sifting; only the full test run showed it.
+- **Lesson:** search `C_DEFECTS.md` before calling something new, and search the whole workspace for uses of a method
+  before changing when it fails.

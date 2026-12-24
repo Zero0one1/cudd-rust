@@ -107,7 +107,7 @@ Last run (2026-12-14, gcc 13, x86-64 Linux, glibc): **111 passed, 0 failed, 1 sk
 - **fixed in the obj layer only:** the C-style API keeps the defect, the object API `cudd::obj` avoids it.
 - **defined behaviour for UB:** where C has undefined behaviour, the port does something defined (documented).
 
-Most entries name the Rust test that pins the choice (a few, e.g. CD-086 and CD-112, have no dedicated test). Tests on branches that are not merged yet are marked "(unmerged)" (trans-v2-panic). trans-v2-gaps (08e76c6) and trans-v2-spec3 (8190c57) were merged into trans-v2 while this catalogue was written; their tests are cited by their path on trans-v2. Some pins are strict `spec-vs-c` tests that are `#[ignore]`d because they fail on C by design.
+Most entries name the Rust test that pins the choice (a few, e.g. CD-112, have no dedicated test). Tests on branches that are not merged yet are marked "(unmerged)" (trans-v2-panic). trans-v2-gaps (08e76c6) and trans-v2-spec3 (8190c57) were merged into trans-v2 while this catalogue was written; their tests are cited by their path on trans-v2. Some pins are strict `spec-vs-c` tests that are `#[ignore]`d because they fail on C by design.
 
 ## Duplicates merged
 
@@ -310,7 +310,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers.
 | [CD-083](#cd-083) | ZDD realignment silently leaves the ZDD order unaligned (invpermZ not a permutation) | `src_c/cudd/cuddZddReord.c:328-342` | wrong result | low | VERIFIED | kept faithful |
 | [CD-084](#cd-084) | RANDOM_PIVOT swapping forgets to add lower: variables of other groups are moved into a group | `src_c/cudd/cuddZddReord.c:735` | wrong result | low | VERIFIED | kept faithful |
 | [CD-085](#cd-085) | ZDD symmetric sifting to convergence sifts stale entries without the range test | `src_c/cudd/cuddZddSymm.c:481-494` | crash | medium | VERIFIED | kept faithful |
-| [CD-086](#cd-086) | After linear sifting, functions with a variable argument are silently wrong, and Cudd_CheckZeroRef reports leaks | `src_c/cudd/cuddLinear.c:308` | wrong result | medium | VERIFIED | kept faithful |
+| [CD-086](#cd-086) | After linear sifting, functions with a variable argument are silently wrong, and Cudd_CheckZeroRef reports leaks | `src_c/cudd/cuddLinear.c:308` | wrong result | medium | VERIFIED | kept faithful; obj layer refuses |
 | [CD-087](#cd-087) | Reordering after the time limit expired works on a table with dead nodes and corrupts it | `src_c/cudd/cuddTable.c:760-763` | memory safety | medium | VERIFIED | kept faithful in release builds |
 | [CD-088](#cd-088) | cuddSwapInPlace / cuddLinearInPlace leave the subtables half swapped when they run out of memory | `src_c/cudd/cuddReorder.c:1164` | wrong result | low | VERIFIED | kept faithful |
 | [CD-089](#cd-089) | Mtr_MakeGroup on the manager's tree leaves the new group's index unset | `src_c/mtr/mtrGroup.c:137` | crash | low | VERIFIED | harness only: G2 runs filter Op::Tree |
@@ -1659,7 +1659,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers.
 - **Expected:** 0 ("normally called before Cudd_Quit to make sure that there are no memory leaks").
 - **Actual (libcudd 3.0.0, 2026-12-14):** `projection DAG sizes: 2 2 2 3 3 2` and `Cudd_CheckZeroRef = 4 (expected 0)`: after the linear transform some projection functions are XORs whose internal nodes are referenced by `vars[]`, and only `vars[i]` itself is exempted. No node is actually lost, but the leak check is unusable after linear sifting.
 - **Wrong results (added 2026-12-24):** with the same h, `Cudd_bddExistAbstract` over x0 and over x1 returns a wrong function without an error (over x3 and x4: NULL). With 450 random functions of 6 variables and `CUDD_REORDER_LINEAR_CONVERGE`, of 2,700 calls each: `ExistAbstract` 822 wrong, `UnivAbstract` 698, `AndAbstract` 705, `Compose` 1,224, `Cofactor` 312, `BooleanDiff` 984; none after ordinary sifting. Cause: a node with index i tests a combination of variables, so the recursion looks for its variable in the wrong places. Programs in the upstream report.
-- **Port:** kept faithful, in the object layer too (`Bdd::exist_abstract` gives the same wrong results; checked 2026-12-24, the owner decides whether to reject such calls); documented in trans-v2-panic PROGRESS (V-panic, C defects kept; unmerged), no dedicated test
+- **Port:** C-style layer kept faithful; since 2026-12-24 the object layer refuses operations that name variables once a projection function has changed (`cudd/tests/linear_refused.rs`); documented in trans-v2-panic PROGRESS (V-panic, C defects kept; unmerged)
 - **Suggested fix:** Exempt the nodes reachable from `vars[]` (or the linear-transform matrix) in Cudd_CheckZeroRef.
 - **Upstream report:** [upstream_reports/CD-086.md](upstream_reports/CD-086.md)
 

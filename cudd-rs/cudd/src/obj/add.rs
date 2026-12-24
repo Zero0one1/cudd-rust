@@ -106,19 +106,19 @@ impl Add {
     /// Port of `ADD::ExistAbstract`: sums out the variables of `cube`.
     #[doc(alias = "ADD::ExistAbstract")]
     pub fn exist_abstract(&self, cube: &Add) -> Result<Add> {
-        self.op2(cube, |dd, f, c| dd.add_exist_abstract(f, c))
+        self.mgr.plain_vars(|| self.op2(cube, |dd, f, c| dd.add_exist_abstract(f, c)))
     }
 
     /// Port of `ADD::UnivAbstract`: multiplies out the variables of `cube`.
     #[doc(alias = "ADD::UnivAbstract")]
     pub fn univ_abstract(&self, cube: &Add) -> Result<Add> {
-        self.op2(cube, |dd, f, c| dd.add_univ_abstract(f, c))
+        self.mgr.plain_vars(|| self.op2(cube, |dd, f, c| dd.add_univ_abstract(f, c)))
     }
 
     /// Port of `ADD::OrAbstract`.
     #[doc(alias = "ADD::OrAbstract")]
     pub fn or_abstract(&self, cube: &Add) -> Result<Add> {
-        self.op2(cube, |dd, f, c| dd.add_or_abstract(f, c))
+        self.mgr.plain_vars(|| self.op2(cube, |dd, f, c| dd.add_or_abstract(f, c)))
     }
 
     /// Pointwise sum `self + g`.
@@ -425,7 +425,7 @@ impl Add {
     /// Port of `ADD::Cofactor` (`Cudd_Cofactor`).
     #[doc(alias = "ADD::Cofactor")]
     pub fn cofactor(&self, g: &Add) -> Result<Add> {
-        self.op2(g, |dd, f, g| dd.cofactor(f, g))
+        self.mgr.plain_vars(|| self.op2(g, |dd, f, g| dd.cofactor(f, g)))
     }
 
     /// Port of `ADD::Compose`: substitutes the 0-1 ADD `g` for variable `v`.
@@ -436,10 +436,12 @@ impl Add {
     /// a 0-1 ADD (C reads the constant's value as pointers).
     #[doc(alias = "ADD::Compose")]
     pub fn compose(&self, g: &Add, v: usize) -> Result<Add> {
-        self.mgr.check_same(&g.mgr)?;
-        let v = self.mgr.var_index(v)?;
-        self.check_01(std::slice::from_ref(g))?;
-        self.op2(g, |dd, f, g| dd.add_compose(f, g, v))
+        self.mgr.plain_vars(|| {
+            self.mgr.check_same(&g.mgr)?;
+            let v = self.mgr.var_index(v)?;
+            self.check_01(std::slice::from_ref(g))?;
+            self.op2(g, |dd, f, g| dd.add_compose(f, g, v))
+        })
     }
 
     /// Port of `ADD::Permute`: renames variable `i` to `permut[i]`.
@@ -448,8 +450,10 @@ impl Add {
     /// otherwise `Err(InvalidArg)` (C reads out of bounds).
     #[doc(alias = "ADD::Permute")]
     pub fn permute(&self, permut: &[usize]) -> Result<Add> {
-        let permut = self.mgr.substitution(permut)?;
-        self.op1(|dd, f| dd.add_permute(f, &permut))
+        self.mgr.plain_vars(|| {
+            let permut = self.mgr.substitution(permut)?;
+            self.op1(|dd, f| dd.add_permute(f, &permut))
+        })
     }
 
     /// Port of `ADD::SwapVariables`.
@@ -457,13 +461,15 @@ impl Add {
     /// `y` shorter than `x` is `Err(InvalidArg)`.
     #[doc(alias = "ADD::SwapVariables")]
     pub fn swap_variables(&self, x: &[Add], y: &[Add]) -> Result<Add> {
-        self.check_vec(x)?;
-        self.check_vec(y)?;
-        self.check_index_vec(x)?;
-        self.check_index_vec(y)?;
-        self.mgr.require(y.len() >= x.len())?;
-        let (xs, ys, n) = (nodes(x), nodes(y), self.mgr.int(x.len())?);
-        self.op1(|dd, f| dd.add_swap_variables(f, &xs, &ys, n))
+        self.mgr.plain_vars(|| {
+            self.check_vec(x)?;
+            self.check_vec(y)?;
+            self.check_index_vec(x)?;
+            self.check_index_vec(y)?;
+            self.mgr.require(y.len() >= x.len())?;
+            let (xs, ys, n) = (nodes(x), nodes(y), self.mgr.int(x.len())?);
+            self.op1(|dd, f| dd.add_swap_variables(f, &xs, &ys, n))
+        })
     }
 
     /// Port of `ADD::VectorCompose` (one entry of `vector` per variable).
@@ -472,12 +478,14 @@ impl Add {
     /// `Err(InvalidArg)` (C reads a constant's value as pointers).
     #[doc(alias = "ADD::VectorCompose")]
     pub fn vector_compose(&self, vector: &[Add]) -> Result<Add> {
-        self.check_vec(vector)?;
-        let n = self.mgr.read_size();
-        self.mgr.require(vector.len() >= n)?;
-        self.check_01(&vector[..n])?;
-        let vs = nodes(&vector[..n]);
-        self.op1(|dd, f| dd.add_vector_compose(f, &vs))
+        self.mgr.plain_vars(|| {
+            self.check_vec(vector)?;
+            let n = self.mgr.read_size();
+            self.mgr.require(vector.len() >= n)?;
+            self.check_01(&vector[..n])?;
+            let vs = nodes(&vector[..n]);
+            self.op1(|dd, f| dd.add_vector_compose(f, &vs))
+        })
     }
 
     /// Port of `ADD::NonSimCompose` (one entry of `vector` per variable).
@@ -486,12 +494,14 @@ impl Add {
     /// `Err(InvalidArg)` (C reads a constant's value as pointers).
     #[doc(alias = "ADD::NonSimCompose")]
     pub fn non_sim_compose(&self, vector: &[Add]) -> Result<Add> {
-        self.check_vec(vector)?;
-        let n = self.mgr.read_size();
-        self.mgr.require(vector.len() >= n)?;
-        self.check_01(&vector[..n])?;
-        let vs = nodes(&vector[..n]);
-        self.op1(|dd, f| dd.add_non_sim_compose(f, &vs))
+        self.mgr.plain_vars(|| {
+            self.check_vec(vector)?;
+            let n = self.mgr.read_size();
+            self.mgr.require(vector.len() >= n)?;
+            self.check_01(&vector[..n])?;
+            let vs = nodes(&vector[..n]);
+            self.op1(|dd, f| dd.add_non_sim_compose(f, &vs))
+        })
     }
 
     /// Port of `ADD::Constrain` (`Cudd_addConstrain`).
@@ -503,7 +513,7 @@ impl Add {
     /// Port of `ADD::Restrict` (`Cudd_addRestrict`).
     #[doc(alias = "ADD::Restrict")]
     pub fn restrict(&self, c: &Add) -> Result<Add> {
-        self.op2(c, |dd, f, c| dd.add_restrict(f, c))
+        self.mgr.plain_vars(|| self.op2(c, |dd, f, c| dd.add_restrict(f, c)))
     }
 
     /// Port of `ADD::MatrixMultiply`: `self × b`, summing over the variables `z`.
@@ -514,10 +524,12 @@ impl Add {
     /// add_matrix` shows a product.
     #[doc(alias = "ADD::MatrixMultiply")]
     pub fn matrix_multiply(&self, b: &Add, z: &[Add]) -> Result<Add> {
-        self.check_vec(z)?;
-        let (zs, n) = (nodes(z), self.mgr.int(z.len())?);
-        self.check_index_vec(z)?;
-        self.op2(b, |dd, a, b| dd.add_matrix_multiply(a, b, &zs, n))
+        self.mgr.plain_vars(|| {
+            self.check_vec(z)?;
+            let (zs, n) = (nodes(z), self.mgr.int(z.len())?);
+            self.check_index_vec(z)?;
+            self.op2(b, |dd, a, b| dd.add_matrix_multiply(a, b, &zs, n))
+        })
     }
 
     /// Matrix product `self × b` by the CMU algorithm (Clarke et al.): `self`
@@ -526,10 +538,12 @@ impl Add {
     /// The same product as [`Add::matrix_multiply`], computed by another algorithm.
     #[doc(alias = "ADD::TimesPlus")]
     pub fn times_plus(&self, b: &Add, z: &[Add]) -> Result<Add> {
-        self.check_vec(z)?;
-        let (zs, n) = (nodes(z), self.mgr.int(z.len())?);
-        self.check_index_vec(z)?;
-        self.op2(b, |dd, a, b| dd.add_times_plus(a, b, &zs, n))
+        self.mgr.plain_vars(|| {
+            self.check_vec(z)?;
+            let (zs, n) = (nodes(z), self.mgr.int(z.len())?);
+            self.check_index_vec(z)?;
+            self.op2(b, |dd, a, b| dd.add_times_plus(a, b, &zs, n))
+        })
     }
 
     /// Min-plus (shortest path) product: the triangulation step of
@@ -539,10 +553,12 @@ impl Add {
     /// `cargo run --example add_matrix`.
     #[doc(alias = "ADD::Triangle")]
     pub fn triangle(&self, g: &Add, z: &[Add]) -> Result<Add> {
-        self.check_vec(z)?;
-        let (zs, n) = (nodes(z), self.mgr.int(z.len())?);
-        self.check_index_vec(z)?;
-        self.op2(g, |dd, f, g| dd.add_triangle(f, g, &zs, n))
+        self.mgr.plain_vars(|| {
+            self.check_vec(z)?;
+            let (zs, n) = (nodes(z), self.mgr.int(z.len())?);
+            self.check_index_vec(z)?;
+            self.op2(g, |dd, f, g| dd.add_triangle(f, g, &zs, n))
+        })
     }
 
     /// Port of `ADD::Eval`: the leaf reached by the assignment `inputs`
@@ -554,10 +570,12 @@ impl Add {
     /// entries.
     #[doc(alias = "ADD::Eval")]
     pub fn eval(&self, inputs: &[bool]) -> Result<Add> {
-        self.mgr.require(inputs.len() >= self.mgr.read_size())?;
-        let inputs = c_bools(inputs);
-        let r = self.mgr.with(|dd| dd.eval(self.node, &inputs));
-        Ok(Add::wrap(&self.mgr, r))
+        self.mgr.plain_vars(|| {
+            self.mgr.require(inputs.len() >= self.mgr.read_size())?;
+            let inputs = c_bools(inputs);
+            let r = self.mgr.with(|dd| dd.eval(self.node, &inputs));
+            Ok(Add::wrap(&self.mgr, r))
+        })
     }
 
     /// The value of a constant ADD, or `None` if `self` is not a leaf.

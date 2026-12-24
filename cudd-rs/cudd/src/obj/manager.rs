@@ -285,9 +285,11 @@ impl Cudd {
     /// Port of `Cudd::addVar(int)` (`Cudd_addIthVar`).
     #[doc(alias = "Cudd::addVar(int)")]
     pub fn add_var(&self, index: usize) -> Result<Add> {
-        let index = self.int(index)?;
-        let r = self.op(|dd| dd.add_ith_var(index));
-        self.mk_add(r)
+        self.plain_vars(|| {
+            let index = self.int(index)?;
+            let r = self.op(|dd| dd.add_ith_var(index));
+            self.mk_add(r)
+        })
     }
 
     /// Port of `Cudd::addOne`.
@@ -1545,13 +1547,15 @@ impl Cudd {
     /// `CUDD_RESIDUE_TC`).
     #[doc(alias = "Cudd::addResidue")]
     pub fn add_residue(&self, n: usize, m: i32, options: i32, top: usize) -> Result<Add> {
-        let (n, top) = (self.int(n)?, self.int(top)?);
-        if !(n < 1 && m < 2) {
-            // C divides by `m` and indexes the variables `top..top + n`.
-            self.require(m >= 1 && (top as i64) + (n as i64) < CUDD_MAXINDEX as i64 - 1)?;
-        }
-        let r = self.op(|dd| dd.add_residue(n, m, options, top));
-        self.mk_add(r)
+        self.plain_vars(|| {
+            let (n, top) = (self.int(n)?, self.int(top)?);
+            if !(n < 1 && m < 2) {
+                // C divides by `m` and indexes the variables `top..top + n`.
+                self.require(m >= 1 && (top as i64) + (n as i64) < CUDD_MAXINDEX as i64 - 1)?;
+            }
+            let r = self.op(|dd| dd.add_residue(n, m, options, top));
+            self.mk_add(r)
+        })
     }
 
     /// Port of `Cudd::Xgty`: `x > y` for the binary numbers `x` and `y` (`z` are

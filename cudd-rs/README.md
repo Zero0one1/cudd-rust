@@ -187,9 +187,14 @@ wrong, and `Cudd_SubsetCompress` crashes in C). In a test of 33 C functions, `Cu
 failed for some functions; the C-style layer of the port follows C in all of these.
 
 **Functions with a variable argument silently return wrong results** after linear sifting: `exist_abstract`,
-`univ_abstract`, `and_abstract`, `compose`, `cofactor`, `boolean_diff` (in a C test 12 to 45% of the results, CD-086). The
-port follows C here, in the object layer too (checked there for `exist_abstract`). Don't use the linear methods if you
-call these functions afterwards.
+`univ_abstract`, `and_abstract`, `compose`, `cofactor`, `boolean_diff` (in a C test 12 to 45% of the results, CD-086).
+The C-style layer and the C ABI follow C here. The **object layer refuses** such calls with `Err(InvalidArg)` (methods
+with a plain result panic), and so do `eval`, `transfer`, `pick_one_cube`, dddmp storing and others that name variables.
+The documentation of `Bdd` has the rules, and `cudd/tests/linear_refused.rs` checks about 100 operations. Printing,
+dumping and `support` still work, but their indices then mean the combinations.
+
+Linear sifting of **ZDDs** (`zdd_reduce_heap` with these methods) changes the families of sets themselves, without an
+error (CD-077). All layers follow C in this. Don't use it.
 
 ## Verification
 

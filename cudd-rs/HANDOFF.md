@@ -70,10 +70,12 @@ owner's decision or action. Everything else an agent can do, but nothing goes ou
    Collect what breaks.
 4. Done on 2026-12-23: the obj-layer usability items of `USABILITY.md` (`journal/objapi.md`).
    **(owner)** After linear sifting, the obj layer now returns `Err(InvalidArg)` for the subset approximations and
-   the `Gen` decompositions, where C returns wrong functions (CD-164). Other operations also misread variables
-   after linear sifting (caveat in `README.md`). Keep it so, or reject more? **Found on 2026-12-24:** `exist_abstract`,
-   `compose`, `cofactor` and others then return wrong functions without an error (CD-086). Suggestion: the object layer
-   returns `Err(InvalidArg)` for every operation with a variable argument once a projection function has changed.
+   the `Gen` decompositions, where C returns wrong functions (CD-164). **Done on 2026-12-24 (owner's decision):** all
+   operations that name variables are refused once a projection function has changed (CD-086,
+   `cudd/tests/linear_refused.rs`). This includes some without a variable *argument* whose answer was wrong
+   (`transfer`, `largest_cube`, dddmp storing, ...), and methods with a plain result panic. **(owner) Still open:** linear
+   sifting of ZDDs changes the families of sets (CD-077), and the object layer allows it. Suggestion: refuse
+   `zdd_reduce_heap` and `autodyn_enable_zdd` with the two linear methods.
 5. The pitch (`PITCH.md`) is an internal draft of the owner. It is in `.gitignore` and stays outside git.
 6. Optional, after items 1–3: publish `cudd-rs` 0.1 on crates.io (owner).
 7. Decide and state the target: the port follows **3.0.0** semantics, while upstream is moving to 4.0.0.
