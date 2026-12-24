@@ -110,7 +110,7 @@ impl DdManager {
         ** structure in postorder fashion.
         */
         for i in 0..nvars {
-            self.subtable_z[i as usize].next = i as u32;
+            self.set_group_next_z(i, i as u32);
         }
 
         /* Reorder. */
@@ -659,18 +659,18 @@ impl DdManager {
         /* fix groups */
         y = xtop; /* ytop is now where xtop used to be */
         for _i in 0..ysize - 1 {
-            self.subtable_z[y as usize].next = self.cudd_zdd_next_high(y) as u32;
+            self.set_group_next_z(y, self.cudd_zdd_next_high(y) as u32);
             y = self.cudd_zdd_next_high(y);
         }
-        self.subtable_z[y as usize].next = xtop as u32; /* y is bottom of its group, join */
+        self.set_group_next_z(y, xtop as u32); /* y is bottom of its group, join */
         /* it to top of its group */
         x = self.cudd_zdd_next_high(y);
         let newxtop = x;
         for _i in 0..xsize - 1 {
-            self.subtable_z[x as usize].next = self.cudd_zdd_next_high(x) as u32;
+            self.set_group_next_z(x, self.cudd_zdd_next_high(x) as u32);
             x = self.cudd_zdd_next_high(x);
         }
-        self.subtable_z[x as usize].next = newxtop as u32; /* x is bottom of its group, join */
+        self.set_group_next_z(x, newxtop as u32); /* x is bottom of its group, join */
         /* it to top of its group */
 
         /* Store group move */
@@ -717,18 +717,18 @@ impl DdManager {
         /* fix groups */
         y = xtop;
         for _i in 0..ysize - 1 {
-            self.subtable_z[y as usize].next = self.cudd_zdd_next_high(y) as u32;
+            self.set_group_next_z(y, self.cudd_zdd_next_high(y) as u32);
             y = self.cudd_zdd_next_high(y);
         }
-        self.subtable_z[y as usize].next = xtop as u32; /* y is bottom of its group, join */
+        self.set_group_next_z(y, xtop as u32); /* y is bottom of its group, join */
         /* to its top */
         x = self.cudd_zdd_next_high(y);
         let newxtop = x;
         for _i in 0..xsize - 1 {
-            self.subtable_z[x as usize].next = self.cudd_zdd_next_high(x) as u32;
+            self.set_group_next_z(x, self.cudd_zdd_next_high(x) as u32);
             x = self.cudd_zdd_next_high(x);
         }
-        self.subtable_z[x as usize].next = newxtop as u32; /* x is bottom of its group, join */
+        self.set_group_next_z(x, newxtop as u32); /* x is bottom of its group, join */
         /* to its top */
 
         1
@@ -776,9 +776,9 @@ impl DdManager {
         ** we lose the symmetry information. */
         if Some(treenode) != self.tree_z {
             for i in low..high {
-                self.subtable_z[i as usize].next = (i + 1) as u32;
+                self.set_group_next_z(i, (i + 1) as u32);
             }
-            self.subtable_z[high as usize].next = low as u32;
+            self.set_group_next_z(high, low as u32);
         }
 
         /* Adjust the index fields of the tree nodes. If a node is the

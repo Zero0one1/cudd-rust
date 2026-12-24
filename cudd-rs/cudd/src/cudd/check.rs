@@ -32,7 +32,7 @@ impl DdManager {
                 let _ = writeln!(
                     self.err,
                     "Permutation corrupted: invperm[{}] = {}\t perm[{}] = {}",
-                    i, index, index, self.perm[index as usize]
+                    i, index, index, { self.perm[index as usize] }
                 );
             }
             let slots = self.subtables[i as usize].slots;
@@ -118,7 +118,7 @@ impl DdManager {
                 let _ = writeln!(
                     self.err,
                     "Permutation corrupted: invpermZ[{}] = {}\t permZ[{}] = {} in ZDD",
-                    i, index, index, self.perm_z[index as usize]
+                    i, index, index, { self.perm_z[index as usize] }
                 );
             }
             let slots = self.subtable_z[i as usize].slots;

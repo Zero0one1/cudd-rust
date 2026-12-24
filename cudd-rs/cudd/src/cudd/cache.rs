@@ -222,10 +222,10 @@ impl DdManager {
         ** initial cache size. */
         let log_size = cudd_compute_floor_log2(std::cmp::max(cache_size, self.slots / 2));
         let cache_size: u32 = 1u32 << log_size;
-        self.cache = vec![DdCache::default(); cache_size as usize];
+        self.tables.cache = vec![DdCache::default(); cache_size as usize];
         self.memused += (cache_size as usize + 1) * SIZEOF_DDCACHE;
-        self.cache_slots = cache_size;
-        self.cache_shift = (SIZEOF_INT * 8) as i32 - log_size;
+        self.tables.cache_slots = cache_size;
+        self.tables.cache_shift = (SIZEOF_INT * 8) as i32 - log_size;
         self.max_cache_hard = max_cache_size;
         /* If cacheSlack is non-negative, we can resize. */
         self.cache_slack = std::cmp::min(
@@ -263,7 +263,7 @@ impl DdManager {
         let uh = uptr(h.ptr());
 
         let posn = dd_chash2(uh, uf, ug, self.cache_shift) as usize;
-        let entry = &mut self.cache[posn];
+        let entry = &mut self.tables.cache[posn];
 
         self.cachecollisions += (!entry.data.is_null()) as i32 as f64;
         self.cacheinserts += 1.0;
@@ -280,7 +280,7 @@ impl DdManager {
     #[inline(always)]
     pub(crate) fn cudd_cache_insert2(&mut self, op: CacheOp, f: DdNode, g: DdNode, data: DdNode) {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(g.ptr()), self.cache_shift) as usize;
-        let entry = &mut self.cache[posn];
+        let entry = &mut self.tables.cache[posn];
 
         if !entry.data.is_null() {
             self.cachecollisions += 1.0;
@@ -299,7 +299,7 @@ impl DdManager {
     #[inline(always)]
     pub(crate) fn cudd_cache_insert1(&mut self, op: CacheOp, f: DdNode, data: DdNode) {
         let posn = dd_chash2(uptr(op.h()), uptr(f.ptr()), uptr(f.ptr()), self.cache_shift) as usize;
-        let entry = &mut self.cache[posn];
+        let entry = &mut self.tables.cache[posn];
 
         if !entry.data.is_null() {
             self.cachecollisions += 1.0;
@@ -516,12 +516,12 @@ impl DdManager {
     #[doc(alias = "cuddCacheResize")]
     pub(crate) fn cudd_cache_resize(&mut self) {
         let oldslots = self.cache_slots;
-        self.cache_slots = oldslots << 1;
+        self.tables.cache_slots = oldslots << 1;
         let slots = self.cache_slots;
 
-        let oldcache = std::mem::replace(&mut self.cache, vec![DdCache::default(); slots as usize]);
+        let oldcache = std::mem::replace(&mut self.tables.cache, vec![DdCache::default(); slots as usize]);
 
-        self.cache_shift -= 1;
+        self.tables.cache_shift -= 1;
         let shift = self.cache_shift;
         self.memused += (slots - oldslots) as usize * SIZEOF_DDCACHE;
         self.cache_slack -= slots as i32; /* need these many slots to double again */
@@ -531,7 +531,7 @@ impl DdManager {
         for old in oldcache.iter() {
             if !old.data.is_null() {
                 let posn = dd_chash2(old.h, old.f, old.g, shift) as usize;
-                self.cache[posn] = *old;
+                self.tables.cache[posn] = *old;
                 moved += 1;
             }
         }
@@ -555,7 +555,7 @@ impl DdManager {
     #[doc(hidden)]
     pub fn testcudd_clear_cache_data(&mut self) {
         for i in (0..self.cache_slots as usize).rev() {
-            self.cache[i].data = DdNode::NULL;
+            self.tables.cache[i].data = DdNode::NULL;
         }
     }
 
@@ -563,7 +563,7 @@ impl DdManager {
     #[doc(alias = "cuddCacheFlush")]
     pub(crate) fn cudd_cache_flush(&mut self) {
         let mut deletions = 0.0;
-        for c in self.cache.iter_mut() {
+        for c in self.tables.cache.iter_mut() {
             deletions += (!c.data.is_null()) as i32 as f64;
             c.data = DdNode::NULL;
         }

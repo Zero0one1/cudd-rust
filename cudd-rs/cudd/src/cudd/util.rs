@@ -1203,8 +1203,8 @@ impl DdManager {
             }
             return 0;
         }
-        let nd = &mut self.nodes[node.idx()];
-        nd.next = nd.next.not();
+        self.set_mark(node);
+        let nd = &self.nodes[node.idx()];
         let (nindex, nref, t, e) = (nd.index, nd.ref_, nd.t, nd.e);
         if nindex == CUDD_CONST_INDEX {
             *ptr = node;
@@ -1355,22 +1355,15 @@ impl DdManager {
         self.cudd_collect_nodes(e, visited)
     }
 
-    /// Port of `ddDagInt`: performs the recursive step of `Cudd_DagSize`.
-    /// Marks visited nodes by complementing their `next` field.
-    #[doc(alias = "ddDagInt")]
-    fn dd_dag_int(&mut self, n: DdNode) -> i32 {
-        dag_int(&mut self.nodes, n)
-    }
-
     /// Port of `cuddNodeArrayRecur`: performs the recursive step of
     /// `cuddNodeArray`. Clears the visited flags set by `ddDagInt`.
     fn cudd_node_array_recur(&mut self, f: DdNode, table: &mut [DdNode], index: i32) -> i32 {
-        let nd = &mut self.nodes[f.idx()];
-        if !nd.next.is_complement() {
+        if !self.nodes[f.idx()].next.is_complement() {
             return index;
         }
         /* Clear visited flag. */
-        nd.next = nd.next.regular();
+        self.clear_mark(f);
+        let nd = &self.nodes[f.idx()];
         if nd.index == CUDD_CONST_INDEX {
             table[index as usize] = f;
             return index + 1;
@@ -1403,10 +1396,7 @@ impl DdManager {
         if self.node(n).ref_ != 1 {
             if let Some(res) = table.cudd_hash_table_lookup1(self, node) {
                 let min = self.cudd_v(res);
-                if self.node(res).ref_ == 0 {
-                    self.dead = self.dead.wrapping_add(1);
-                    self.constants.dead = self.constants.dead.wrapping_add(1);
-                }
+                self.recount_dead_constant(res);
                 return min;
             }
         }
@@ -1512,25 +1502,17 @@ impl DdManager {
         self.dd_support_step(t, support);
         self.dd_support_step(e.regular(), support);
         /* Mark as visited. */
-        let nd = &mut self.nodes[f.idx()];
-        nd.next = nd.next.complement();
-    }
-
-    /// Port of `ddClearFlag`: performs a DFS from f, clearing the visited
-    /// flag (the complement bit of `next`) of the nodes.
-    #[doc(alias = "ddClearFlag")]
-    pub(crate) fn dd_clear_flag(&mut self, f: DdNode) {
-        clear_flag(&mut self.nodes, f)
+        self.set_mark(f);
     }
 
     /// Port of `ddLeavesInt`: performs the recursive step of
     /// `Cudd_CountLeaves`.
     fn dd_leaves_int(&mut self, n: DdNode) -> i32 {
-        let nd = &mut self.nodes[n.idx()];
-        if nd.next.is_complement() {
+        if self.nodes[n.idx()].next.is_complement() {
             return 0;
         }
-        nd.next = nd.next.not();
+        self.set_mark(n);
+        let nd = &self.nodes[n.idx()];
         if nd.index == CUDD_CONST_INDEX {
             return 1;
         }
@@ -1560,17 +1542,15 @@ impl DdManager {
         ** though, because if we see it after encountering another node with
         ** the same index, nothing is supposed to happen.
         */
-        let vn = &mut self.nodes[var.idx()];
-        if !vn.next.is_complement() {
-            vn.next = vn.next.complement();
+        if !self.nodes[var.idx()].next.is_complement() {
+            self.set_mark(var);
             self.stack[*sp] = DdNode(index);
             *sp += 1;
         }
         self.dd_find_support(t, sp);
         self.dd_find_support(e.regular(), sp);
         /* Mark as visited. */
-        let nd = &mut self.nodes[f.idx()];
-        nd.next = nd.next.complement();
+        self.set_mark(f);
     }
 
     /// Port of `ddClearVars`: clears visited flags for variables.
@@ -1579,8 +1559,7 @@ impl DdManager {
         for i in 0..sp {
             let index = self.stack[i].0 as usize;
             let var = self.vars[index];
-            let vn = &mut self.nodes[var.idx()];
-            vn.next = vn.next.regular();
+            self.clear_mark(var);
         }
     }
 }
@@ -1600,54 +1579,3 @@ pub(crate) fn cudd_st_countfree<K, V>(_key: &K, _value: &mut V) -> crate::st::St
     crate::st::StRetval::Continue
 }
 
-/* `ddDagInt` and `ddClearFlag` as loops with an explicit stack: the else
-** child is pushed and the walk continues with the then child, so there is
-** no call per edge. The stack is local (not the manager's `stack`, which
-** callers such as `Cudd_SupportIndices` use while clearing flags). They
-** mark and unmark exactly the nodes the C recursion visits; only the order
-** differs, which nothing observes (the count is a sum). */
-
-/// `ddDagInt` (see [`DdManager::dd_dag_int`]).
-fn dag_int(nodes: &mut [DdNodeData], n: DdNode) -> i32 {
-    let mut count = 0;
-    let mut stack: Vec<DdNode> = Vec::new();
-    let mut n = n;
-    loop {
-        let nd = &mut nodes[n.idx()];
-        if !nd.next.is_complement() {
-            nd.next = nd.next.not();
-            count += 1;
-            if nd.index != CUDD_CONST_INDEX {
-                stack.push(nd.e.regular());
-                n = nd.t;
-                continue;
-            }
-        }
-        match stack.pop() {
-            Some(e) => n = e,
-            None => return count,
-        }
-    }
-}
-
-/// `ddClearFlag` (see [`DdManager::dd_clear_flag`]).
-fn clear_flag(nodes: &mut [DdNodeData], f: DdNode) {
-    let mut stack: Vec<DdNode> = Vec::new();
-    let mut f = f;
-    loop {
-        let nd = &mut nodes[f.idx()];
-        if nd.next.is_complement() {
-            /* Clear visited flag. */
-            nd.next = nd.next.regular();
-            if nd.index != CUDD_CONST_INDEX {
-                stack.push(nd.e.regular());
-                f = nd.t;
-                continue;
-            }
-        }
-        match stack.pop() {
-            Some(e) => f = e,
-            None => return,
-        }
-    }
-}

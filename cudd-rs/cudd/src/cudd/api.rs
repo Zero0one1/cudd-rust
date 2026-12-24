@@ -130,9 +130,10 @@ pub fn print_grouped_order(dd: &mut DdManager, str_: &str, _data: usize) -> i32 
     if let Some(tree) = tree {
         // Only the existing levels: past `size` C reads stale or
         // uninitialised entries (CD-072); see `MtrArena::print_grouped_order`.
-        let invperm = if is_bdd { &dd.invperm } else { &dd.invperm_z };
+        let (mtr, out, t) = dd.mtr_and_tables();
+        let invperm = if is_bdd { &t.invperm } else { &t.invperm_z };
         let invperm = &invperm[..(size.max(0) as usize).min(invperm.len())];
-        return dd.mtr.print_grouped_order(tree, invperm, &mut *dd.out);
+        return mtr.print_grouped_order(tree, invperm, out);
     }
     for i in 0..size as usize {
         let v = if is_bdd { dd.invperm[i] } else { dd.invperm_z[i] };
@@ -554,14 +555,7 @@ impl DdManager {
         /* If reordering is enabled, using the death row causes too many
         ** invocations. Hence, we shrink the death row to just one entry.
         */
-        self.cudd_clear_death_row();
-        self.death_row_depth = 1;
-        self.dead_mask = (self.death_row_depth - 1) as u32;
-        if self.next_dead as u32 > self.dead_mask {
-            self.next_dead = 0;
-        }
-        self.death_row.truncate(self.death_row_depth as usize);
-        self.death_row.resize(self.death_row_depth as usize, DdNode::NULL);
+        self.shrink_death_row();
     }
 
     /// Port of `Cudd_AutodynDisable`: disables automatic dynamic reordering.
@@ -1060,7 +1054,8 @@ impl DdManager {
         self.tree = tree;
         let Some(tree) = tree else { return };
 
-        fix_var_tree(&mut self.mtr, tree, &self.perm, self.size);
+        let (mtr, _, t) = self.mtr_and_tables();
+        fix_var_tree(mtr, tree, &t.perm, t.size);
     }
 
     /// Port of `Cudd_FreeTree`: frees the variable group tree of the manager.
@@ -1682,7 +1677,7 @@ impl DdManager {
             return 0;
         }
         let l = self.perm[index as usize] as usize;
-        self.subtables[l].bind_var = 1;
+        self.set_bind_var(l, 1);
         1
     }
 
@@ -1693,7 +1688,7 @@ impl DdManager {
             return 0;
         }
         let l = self.perm[index as usize] as usize;
-        self.subtables[l].bind_var = 0;
+        self.set_bind_var(l, 0);
         1
     }
 
@@ -1711,7 +1706,7 @@ impl DdManager {
             return 0;
         }
         let l = self.perm[index as usize] as usize;
-        self.subtables[l].var_type = t;
+        self.set_level_type(l, t);
         1
     }
 
@@ -1767,7 +1762,7 @@ impl DdManager {
             return 0;
         }
         let l = self.perm[index as usize] as usize;
-        self.subtables[l].pair_index = pair_index;
+        self.set_pair_index(l, pair_index);
         1
     }
 
@@ -1789,7 +1784,7 @@ impl DdManager {
         }
         let l = self.perm[index as usize] as usize;
         if self.subtables[l].var_to_be_grouped <= CuddLazyGroupType::LazySoftGroup {
-            self.subtables[l].var_to_be_grouped = CuddLazyGroupType::LazySoftGroup;
+            self.set_to_be_grouped(l, CuddLazyGroupType::LazySoftGroup);
         }
         1
     }
@@ -1801,7 +1796,7 @@ impl DdManager {
             return 0;
         }
         let l = self.perm[index as usize] as usize;
-        self.subtables[l].var_to_be_grouped = CuddLazyGroupType::LazyHardGroup;
+        self.set_to_be_grouped(l, CuddLazyGroupType::LazyHardGroup);
         1
     }
 
@@ -1814,7 +1809,7 @@ impl DdManager {
         }
         let l = self.perm[index as usize] as usize;
         if self.subtables[l].var_to_be_grouped <= CuddLazyGroupType::LazySoftGroup {
-            self.subtables[l].var_to_be_grouped = CuddLazyGroupType::LazyNone;
+            self.set_to_be_grouped(l, CuddLazyGroupType::LazyNone);
         }
         1
     }
@@ -1842,7 +1837,7 @@ impl DdManager {
             return 0;
         }
         let l = self.perm[index as usize] as usize;
-        self.subtables[l].var_to_be_grouped = CuddLazyGroupType::LazyUngroup;
+        self.set_to_be_grouped(l, CuddLazyGroupType::LazyUngroup);
         1
     }
 

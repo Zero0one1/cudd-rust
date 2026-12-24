@@ -218,14 +218,14 @@ impl DdManager {
 
         /* Get parameters of x subtable. */
         let xindex = self.invperm_z[xu];
-        let mut xlist = std::mem::take(&mut self.subtable_z[xu].nodelist);
+        let mut xlist = std::mem::take(&mut self.tables.subtable_z[xu].nodelist);
         let oldxkeys = self.subtable_z[xu].keys as i32;
         let xslots = self.subtable_z[xu].slots;
         let xshift = self.subtable_z[xu].shift;
         let mut newxkeys: i32 = 0;
 
         let yindex = self.invperm_z[yu];
-        let mut ylist = std::mem::take(&mut self.subtable_z[yu].nodelist);
+        let mut ylist = std::mem::take(&mut self.tables.subtable_z[yu].nodelist);
         let oldykeys = self.subtable_z[yu].keys as i32;
         let yslots = self.subtable_z[yu].slots;
         let yshift = self.subtable_z[yu].shift;
@@ -243,7 +243,7 @@ impl DdManager {
         {
             /* `lastx` is the node C's previousP points into (NULL: the
             ** bucket itself). */
-            let nodes = &mut self.nodes[..];
+            let nodes = &mut self.tables.nodes[..];
             for head in xlist[..xslots as usize].iter_mut() {
                 let mut lastx = DdNode::NULL;
                 let mut f = *head;
@@ -315,7 +315,7 @@ impl DdManager {
                 /* For each element newf1 in collision list xlist[posn]. */
                 newf1 = xlist[posn];
                 while !newf1.is_null() {
-                    let c = &mut self.nodes[newf1.idx()];
+                    let c = &mut self.tables.nodes[newf1.idx()];
                     if c.t == f11 && c.e == f01 {
                         c.ref_ = c.ref_.wrapping_add(1); /* cuddRef(newf1) */
                         break; /* match */
@@ -332,7 +332,7 @@ impl DdManager {
                     ** increase the ref counts of f11 and f01
                     */
                     newxkeys += 1;
-                    self.nodes[newf1.idx()] = DdNodeData { index: xidx, ref_: 1, next: xlist[posn], t: f11, e: f01 };
+                    self.tables.nodes[newf1.idx()] = DdNodeData { index: xidx, ref_: 1, next: xlist[posn], t: f11, e: f01 };
                     xlist[posn] = newf1;
                     self.cudd_ref(f11);
                     self.cudd_ref(f01);
@@ -353,7 +353,7 @@ impl DdManager {
                 /* For each element newf0 in collision list xlist[posn]. */
                 newf0 = xlist[posn];
                 while !newf0.is_null() {
-                    let c = &mut self.nodes[newf0.idx()];
+                    let c = &mut self.tables.nodes[newf0.idx()];
                     if c.t == f10 && c.e == f00 {
                         c.ref_ = c.ref_.wrapping_add(1); /* cuddRef(newf0) */
                         break; /* match */
@@ -366,7 +366,7 @@ impl DdManager {
                         Some(n) => n,
                         None => {
                             /* C has already set f->T = newf1. */
-                            self.nodes[f.idx()].t = newf1;
+                            self.tables.nodes[f.idx()].t = newf1;
                             return self.zdd_swap_out_of_mem(xu, yu, xlist, ylist);
                         }
                     };
@@ -374,7 +374,7 @@ impl DdManager {
                     ** increase the ref counts of f10 and f00.
                     */
                     newxkeys += 1;
-                    self.nodes[newf0.idx()] = DdNodeData { index: xidx, ref_: 1, next: xlist[posn], t: f10, e: f00 };
+                    self.tables.nodes[newf0.idx()] = DdNodeData { index: xidx, ref_: 1, next: xlist[posn], t: f10, e: f00 };
                     xlist[posn] = newf0;
                     self.cudd_ref(f10);
                     self.cudd_ref(f00);
@@ -388,7 +388,7 @@ impl DdManager {
             let posn = dd_hash(uptr(newf1.ptr()), uptr(newf0.ptr()), yshift) as usize;
             newykeys += 1;
             {
-                let fm = &mut self.nodes[f.idx()];
+                let fm = &mut self.tables.nodes[f.idx()];
                 fm.t = newf1;
                 fm.e = newf0;
                 fm.next = ylist[posn];
@@ -401,13 +401,13 @@ impl DdManager {
 
         /* For each node f in ylist. */
         {
-            let DdManager { nodes, next_free, .. } = self;
+            let Tables { nodes, next_free, .. } = &mut self.tables;
             newykeys -= gc_reorder_layer(&mut nodes[..], next_free, &mut ylist[..yslots as usize]);
         }
 
         /* Set the appropriate fields in table. */
         {
-            let sx = &mut self.subtable_z[xu];
+            let sx = &mut self.tables.subtable_z[xu];
             sx.nodelist = ylist;
             sx.slots = yslots;
             sx.shift = yshift;
@@ -415,7 +415,7 @@ impl DdManager {
             sx.max_keys = yslots.wrapping_mul(DD_MAX_SUBTABLE_DENSITY);
         }
         {
-            let sy = &mut self.subtable_z[yu];
+            let sy = &mut self.tables.subtable_z[yu];
             sy.nodelist = xlist;
             sy.slots = xslots;
             sy.shift = xshift;
@@ -423,20 +423,20 @@ impl DdManager {
             sy.max_keys = xslots.wrapping_mul(DD_MAX_SUBTABLE_DENSITY);
         }
 
-        self.perm_z[xindex as usize] = y;
-        self.perm_z[yindex as usize] = x;
-        self.invperm_z[xu] = yindex;
-        self.invperm_z[yu] = xindex;
+        self.tables.perm_z[xindex as usize] = y;
+        self.tables.perm_z[yindex as usize] = x;
+        self.tables.invperm_z[xu] = yindex;
+        self.tables.invperm_z[yu] = xindex;
 
-        self.keys_z = self
+        self.tables.keys_z = self
             .keys_z
             .wrapping_add((newxkeys + newykeys - oldxkeys - oldykeys) as u32);
 
         /* Update univ section; univ[x] remains the same. */
-        let univ = self.univ.as_mut().expect("univ");
+        let univ = self.tables.univ.as_mut().expect("univ");
         let ux = univ[xu];
         let t = self.nodes[ux.idx()].t;
-        self.univ.as_mut().expect("univ")[yu] = t;
+        self.tables.univ.as_mut().expect("univ")[yu] = t;
 
         self.keys_z as i32
     }
@@ -447,8 +447,8 @@ impl DdManager {
     fn zdd_swap_out_of_mem(&mut self, xu: usize, yu: usize, xlist: Vec<DdNode>, ylist: Vec<DdNode>) -> i32 {
         use std::io::Write;
         let _ = write!(self.err, "Error: cuddZddSwapInPlace out of memory\n");
-        self.subtable_z[xu].nodelist = xlist;
-        self.subtable_z[yu].nodelist = ylist;
+        self.tables.subtable_z[xu].nodelist = xlist;
+        self.tables.subtable_z[yu].nodelist = ylist;
         0
     }
 
@@ -843,10 +843,10 @@ impl DdManager {
                 continue;
             }
             let slots = oldslots >> 1;
-            let oldnodelist = std::mem::replace(&mut self.subtable_z[i].nodelist, vec![DdNode::NULL; slots as usize]);
-            self.subtable_z[i].slots = slots;
-            self.subtable_z[i].shift += 1;
-            self.subtable_z[i].max_keys = slots.wrapping_mul(DD_MAX_SUBTABLE_DENSITY);
+            let oldnodelist = std::mem::replace(&mut self.tables.subtable_z[i].nodelist, vec![DdNode::NULL; slots as usize]);
+            self.tables.subtable_z[i].slots = slots;
+            self.tables.subtable_z[i].shift += 1;
+            self.tables.subtable_z[i].max_keys = slots.wrapping_mul(DD_MAX_SUBTABLE_DENSITY);
 
             let shift = self.subtable_z[i].shift;
             for &head in oldnodelist.iter() {
@@ -854,8 +854,8 @@ impl DdManager {
                 while !node.is_null() {
                     let next = self.node(node).next;
                     let posn = dd_hash(uptr(self.cudd_t(node).ptr()), uptr(self.cudd_e(node).ptr()), shift) as usize;
-                    self.nodes[node.idx()].next = self.subtable_z[i].nodelist[posn];
-                    self.subtable_z[i].nodelist[posn] = node;
+                    self.tables.nodes[node.idx()].next = self.subtable_z[i].nodelist[posn];
+                    self.tables.subtable_z[i].nodelist[posn] = node;
                     node = next;
                 }
             }
@@ -868,7 +868,7 @@ impl DdManager {
             self.memused = self
                 .memused
                 .wrapping_add((slots.wrapping_sub(oldslots) as usize).wrapping_mul(SIZEOF_PTR));
-            self.slots = self.slots.wrapping_add(slots.wrapping_sub(oldslots));
+            self.tables.slots = self.slots.wrapping_add(slots.wrapping_sub(oldslots));
             self.min_dead = (self.gc_frac * self.slots as f64) as u32;
             self.cache_slack = std::cmp::min(self.max_cache_hard, DD_MAX_CACHE_TO_SLOTS_RATIO.wrapping_mul(self.slots))
                 as i32

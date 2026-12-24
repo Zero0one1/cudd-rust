@@ -337,7 +337,7 @@ mod tests {
         let mut last = None;
         if quiet {
             w.dd.gc_enabled = 0;
-            w.dd.stash = false;
+            w.dd.tables.stash = false;
         }
         const LIMIT: u32 = 30;
         for step in 0..steps {
@@ -496,37 +496,37 @@ mod tests {
             w.held.last().unwrap().0.idx()
         }
         let cases: [(&str, Break); 15] = [
-            ("S1", |w| w.dd.perm.swap(0, 1)),
-            ("S2", |w| { let n = node(w); w.dd.nodes[n].index ^= 1 }),
-            ("S2", |w| { let n = node(w); w.dd.nodes[n].next = DdNode::from_idx(n) }),
+            ("S1", |w| w.dd.tables.perm.swap(0, 1)),
+            ("S2", |w| { let n = node(w); w.dd.tables.nodes[n].index ^= 1 }),
+            ("S2", |w| { let n = node(w); w.dd.tables.nodes[n].next = DdNode::from_idx(n) }),
             ("S3", |w| { // T and E complemented: the same function up to a mark, but not the canonical form
                 let n = node(w);
-                w.dd.nodes[n].t = w.dd.nodes[n].t.not();
-                w.dd.nodes[n].e = w.dd.nodes[n].e.not();
+                w.dd.tables.nodes[n].t = w.dd.nodes[n].t.not();
+                w.dd.tables.nodes[n].e = w.dd.nodes[n].e.not();
                 rehang(w, n);
             }),
-            ("S3", |w| { let n = node(w); w.dd.nodes[n].e = w.dd.nodes[n].t; rehang(w, n) }),
+            ("S3", |w| { let n = node(w); w.dd.tables.nodes[n].e = w.dd.nodes[n].t; rehang(w, n) }),
             ("S4", |w| {
                 let n = node(w);
                 let copy = w.dd.cudd_alloc_node().unwrap();
-                w.dd.nodes[copy.idx()] = w.dd.nodes[n];
-                w.dd.nodes[n].next = copy;
+                w.dd.tables.nodes[copy.idx()] = w.dd.nodes[n];
+                w.dd.tables.nodes[n].next = copy;
             }),
-            ("S5", |w| { let n = node(w); w.dd.nodes[n].ref_ += 1 }),
-            ("S5", |w| { let t = w.dd.nodes[node(w)].t; w.dd.nodes[t.idx()].ref_ = 0 }),
-            ("S6", |w| w.dd.keys += 1),
-            ("S6", |w| w.dd.subtables[2].dead += 1),
-            ("S7", |w| { let c = w.dd.cache.iter_mut().find(|c| !c.data.is_null()).unwrap(); c.data = c.data.not() }),
-            ("S8", |w| w.dd.next_free = w.dd.nodes[w.dd.next_free.idx()].next), // a slot is lost
-            ("S8", |w| { let n = node(w); let f = w.dd.next_free; w.dd.nodes[f.idx()].next = DdNode::from_idx(n) }),
-            ("S9", |w| w.dd.vars.swap(0, 1)),
+            ("S5", |w| { let n = node(w); w.dd.tables.nodes[n].ref_ += 1 }),
+            ("S5", |w| { let t = w.dd.nodes[node(w)].t; w.dd.tables.nodes[t.idx()].ref_ = 0 }),
+            ("S6", |w| w.dd.tables.keys += 1),
+            ("S6", |w| w.dd.tables.subtables[2].dead += 1),
+            ("S7", |w| { let c = w.dd.tables.cache.iter_mut().find(|c| !c.data.is_null()).unwrap(); c.data = c.data.not() }),
+            ("S8", |w| w.dd.tables.next_free = w.dd.nodes[w.dd.next_free.idx()].next), // a slot is lost
+            ("S8", |w| { let n = node(w); let f = w.dd.next_free; w.dd.tables.nodes[f.idx()].next = DdNode::from_idx(n) }),
+            ("S9", |w| w.dd.tables.vars.swap(0, 1)),
             ("P2", |w| w.held[0].1 ^= 1),
         ];
         fn rehang(w: &mut World, n: usize) {
             // Move the changed node to the slot that its new children hash to, so that only its shape is wrong.
             let level = w.dd.perm[w.dd.nodes[n].index as usize] as usize;
             let me = DdNode::from_idx(n);
-            let DdManager { nodes, subtables, .. } = &mut w.dd;
+            let Tables { nodes, subtables, .. } = &mut w.dd.tables;
             let st = &mut subtables[level];
             for s in 0..st.nodelist.len() {
                 if st.nodelist[s] == me {

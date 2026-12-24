@@ -384,7 +384,7 @@ impl DdManager {
             return None;
         }
         let node = self.next_free;
-        self.next_free = self.nodes[node.idx()].next;
+        self.tables.next_free = self.nodes[node.idx()].next;
         Some(node)
     }
 
@@ -402,12 +402,12 @@ impl DdManager {
                 /* MMalloc calls the handler, here table->outOfMemCallback. */
                 (self.out_of_mem_callback)(size);
                 if self.stash {
-                    self.stash = false;
+                    self.tables.stash = false;
                     /* Inhibit resizing of tables. */
                     self.max_cache_hard = self.cache_slots.wrapping_sub(1);
                     self.cache_slack = -(self.cache_slots.wrapping_add(1) as i32);
                     for i in 0..self.size as usize {
-                        self.subtables[i].max_keys <<= 2;
+                        self.tables.subtables[i].max_keys <<= 2;
                     }
                     mem = self.arena_has_room();
                     if !mem {
@@ -603,14 +603,14 @@ impl DdManager {
 
         /* Get parameters of x subtable. */
         let xindex = self.invperm[xu];
-        let mut xlist = std::mem::take(&mut self.subtables[xu].nodelist);
+        let mut xlist = std::mem::take(&mut self.tables.subtables[xu].nodelist);
         let oldxkeys = self.subtables[xu].keys as i32;
         let mut xslots = self.subtables[xu].slots as i32;
         let mut xshift = self.subtables[xu].shift;
 
         /* Get parameters of y subtable. */
         let yindex = self.invperm[yu];
-        let mut ylist = std::mem::take(&mut self.subtables[yu].nodelist);
+        let mut ylist = std::mem::take(&mut self.tables.subtables[yu].nodelist);
         let oldykeys = self.subtables[yu].keys as i32;
         let yslots = self.subtables[yu].slots as i32;
         let yshift = self.subtables[yu].shift;
@@ -645,7 +645,7 @@ impl DdManager {
             {
                 /* `last` is the node C's previousP points into (NULL: the
                 ** bucket itself). */
-                let nodes = &mut self.nodes[..];
+                let nodes = &mut self.tables.nodes[..];
                 for head in xlist[..xslots as usize].iter_mut() {
                     let mut last = DdNode::NULL;
                     let mut f = *head;
@@ -680,7 +680,7 @@ impl DdManager {
                 /* Empty current xlist. Nodes that stay go to list h;
                 ** nodes that move go to list g. */
                 {
-                    let nodes = &mut self.nodes;
+                    let nodes = &mut self.tables.nodes;
                     for i in 0..xslots as usize {
                         let mut f = xlist[i];
                         while f != DdNode::NULL {
@@ -713,7 +713,7 @@ impl DdManager {
                     newxslots >>= 1;
                 }
                 /* Try to allocate new table (cannot fail in safe Rust). */
-                self.slots = self.slots.wrapping_add((newxslots as i32 - xslots) as u32);
+                self.tables.slots = self.slots.wrapping_add((newxslots as i32 - xslots) as u32);
                 self.min_dead = (self.gc_frac * self.slots as f64) as u32;
                 self.cache_slack = std::cmp::min(self.max_cache_hard, DD_MAX_CACHE_TO_SLOTS_RATIO.wrapping_mul(self.slots))
                     as i32
@@ -726,7 +726,7 @@ impl DdManager {
                 /* Initialize new subtable. */
                 xlist = vec![DdNode::NULL; xslots as usize];
                 /* Move nodes that were parked in list h to their new home. */
-                let nodes = &mut self.nodes;
+                let nodes = &mut self.tables.nodes;
                 let mut f = h;
                 while f != DdNode::NULL {
                     let next = nodes[f.idx()].next;
@@ -788,9 +788,9 @@ impl DdManager {
                         /* Insert newf1 in the collision list xlist[posn];
                         ** increase the ref counts of f11 and f01.
                         */
-                        self.nodes[newf1.idx()] = DdNodeData { index: xidx, ref_: 1, next: cand, t: f11, e: f01 };
+                        self.tables.nodes[newf1.idx()] = DdNodeData { index: xidx, ref_: 1, next: cand, t: f11, e: f01 };
                         newxkeys += 1;
-                        chain_link(&mut xlist, &mut self.nodes, posn, prev, newf1);
+                        chain_link(&mut xlist, &mut self.tables.nodes, posn, prev, newf1);
                         self.cudd_ref(f11);
                         self.cudd_ref(f01.regular());
                     }
@@ -824,16 +824,16 @@ impl DdManager {
                             Some(n) => n,
                             None => {
                                 /* C has already set f->T = newf1. */
-                                self.nodes[f.idx()].t = newf1;
+                                self.tables.nodes[f.idx()].t = newf1;
                                 return self.swap_out_of_mem(xu, yu, xlist, ylist);
                             }
                         };
                         /* Insert newf0 in the collision list xlist[posn];
                         ** increase the ref counts of f10 and f00.
                         */
-                        self.nodes[newf0.idx()] = DdNodeData { index: xidx, ref_: 1, next: cand, t: f10, e: f00 };
+                        self.tables.nodes[newf0.idx()] = DdNodeData { index: xidx, ref_: 1, next: cand, t: f10, e: f00 };
                         newxkeys += 1;
-                        chain_link(&mut xlist, &mut self.nodes, posn, prev, newf0);
+                        chain_link(&mut xlist, &mut self.tables.nodes, posn, prev, newf0);
                         self.cudd_ref(f10);
                         self.cudd_ref(f00.regular());
                     }
@@ -850,12 +850,12 @@ impl DdManager {
                 newykeys += 1;
                 let (prev, cand, _) = chain_find(&ylist, &self.nodes, posn, newf1, newf0);
                 {
-                    let fm = &mut self.nodes[f.idx()];
+                    let fm = &mut self.tables.nodes[f.idx()];
                     fm.t = newf1;
                     fm.e = newf0;
                     fm.next = cand;
                 }
-                chain_link(&mut ylist, &mut self.nodes, posn, prev, f);
+                chain_link(&mut ylist, &mut self.tables.nodes, posn, prev, f);
                 f = next;
             } /* while f != NULL */
 
@@ -864,7 +864,7 @@ impl DdManager {
             /* For each node f in ylist. (Same loop as gc_reorder_layer, kept
             ** inline: the shared helper costs 0.8% more instructions here.) */
             {
-                let DdManager { nodes, next_free, .. } = self;
+                let Tables { nodes, next_free, .. } = &mut self.tables;
                 let nodes = &mut nodes[..];
                 for head in ylist[..yslots as usize].iter_mut() {
                     let mut last = DdNode::NULL;
@@ -901,44 +901,44 @@ impl DdManager {
 
             isolated += ((self.node(self.vars[xindex as usize]).ref_ == 1) as i32)
                 + ((self.node(self.vars[yindex as usize]).ref_ == 1) as i32);
-            self.isolated = self.isolated.wrapping_add(isolated as u32);
+            self.tables.isolated = self.isolated.wrapping_add(isolated as u32);
         }
 
         /* Set the appropriate fields in table. */
-        self.subtables[xu].nodelist = ylist;
-        self.subtables[xu].slots = yslots as u32;
-        self.subtables[xu].shift = yshift;
-        self.subtables[xu].keys = newykeys as u32;
-        self.subtables[xu].max_keys = yslots as u32 * DD_MAX_SUBTABLE_DENSITY;
+        self.tables.subtables[xu].nodelist = ylist;
+        self.tables.subtables[xu].slots = yslots as u32;
+        self.tables.subtables[xu].shift = yshift;
+        self.tables.subtables[xu].keys = newykeys as u32;
+        self.tables.subtables[xu].max_keys = yslots as u32 * DD_MAX_SUBTABLE_DENSITY;
         let i = self.subtables[xu].bind_var;
-        self.subtables[xu].bind_var = self.subtables[yu].bind_var;
-        self.subtables[yu].bind_var = i;
+        self.tables.subtables[xu].bind_var = self.subtables[yu].bind_var;
+        self.tables.subtables[yu].bind_var = i;
         /* Adjust fields for lazy sifting. */
         let var_type = self.subtables[xu].var_type;
-        self.subtables[xu].var_type = self.subtables[yu].var_type;
-        self.subtables[yu].var_type = var_type;
+        self.tables.subtables[xu].var_type = self.subtables[yu].var_type;
+        self.tables.subtables[yu].var_type = var_type;
         let i = self.subtables[xu].pair_index;
-        self.subtables[xu].pair_index = self.subtables[yu].pair_index;
-        self.subtables[yu].pair_index = i;
+        self.tables.subtables[xu].pair_index = self.subtables[yu].pair_index;
+        self.tables.subtables[yu].pair_index = i;
         let i = self.subtables[xu].var_handled;
-        self.subtables[xu].var_handled = self.subtables[yu].var_handled;
-        self.subtables[yu].var_handled = i;
+        self.tables.subtables[xu].var_handled = self.subtables[yu].var_handled;
+        self.tables.subtables[yu].var_handled = i;
         let group_type = self.subtables[xu].var_to_be_grouped;
-        self.subtables[xu].var_to_be_grouped = self.subtables[yu].var_to_be_grouped;
-        self.subtables[yu].var_to_be_grouped = group_type;
+        self.tables.subtables[xu].var_to_be_grouped = self.subtables[yu].var_to_be_grouped;
+        self.tables.subtables[yu].var_to_be_grouped = group_type;
 
-        self.subtables[yu].nodelist = xlist;
-        self.subtables[yu].slots = xslots as u32;
-        self.subtables[yu].shift = xshift;
-        self.subtables[yu].keys = newxkeys as u32;
-        self.subtables[yu].max_keys = xslots as u32 * DD_MAX_SUBTABLE_DENSITY;
+        self.tables.subtables[yu].nodelist = xlist;
+        self.tables.subtables[yu].slots = xslots as u32;
+        self.tables.subtables[yu].shift = xshift;
+        self.tables.subtables[yu].keys = newxkeys as u32;
+        self.tables.subtables[yu].max_keys = xslots as u32 * DD_MAX_SUBTABLE_DENSITY;
 
-        self.perm[xindex as usize] = y;
-        self.perm[yindex as usize] = x;
-        self.invperm[xu] = yindex;
-        self.invperm[yu] = xindex;
+        self.tables.perm[xindex as usize] = y;
+        self.tables.perm[yindex as usize] = x;
+        self.tables.invperm[xu] = yindex;
+        self.tables.invperm[yu] = xindex;
 
-        self.keys = self
+        self.tables.keys = self
             .keys
             .wrapping_add((newxkeys + newykeys - oldxkeys - oldykeys) as u32);
 
@@ -951,8 +951,8 @@ impl DdManager {
     fn swap_out_of_mem(&mut self, xu: usize, yu: usize, xlist: Vec<DdNode>, ylist: Vec<DdNode>) -> i32 {
         use std::io::Write;
         let _ = writeln!(self.err, "Error: cuddSwapInPlace out of memory");
-        self.subtables[xu].nodelist = xlist;
-        self.subtables[yu].nodelist = ylist;
+        self.tables.subtables[xu].nodelist = xlist;
+        self.tables.subtables[yu].nodelist = ylist;
         0
     }
 
@@ -993,10 +993,10 @@ impl DdManager {
         self.cudd_garbage_collect(0);
 
         /* Initialize number of isolated projection functions. */
-        self.isolated = 0;
+        self.tables.isolated = 0;
         for i in 0..self.size as usize {
             if self.node(self.vars[i]).ref_ == 1 {
-                self.isolated += 1;
+                self.tables.isolated += 1;
             }
         }
 
@@ -1009,7 +1009,7 @@ impl DdManager {
         let result = self.dd_shuffle(&invperm);
         drop(invperm);
         /* Free interaction matrix. */
-        self.interact = Vec::new();
+        self.tables.interact = Vec::new();
         /* Fix the BDD variable group tree. */
         let tree = self.tree;
         self.bdd_fix_tree(tree);
@@ -1346,10 +1346,10 @@ impl DdManager {
         self.cudd_garbage_collect(0);
 
         /* Initialize number of isolated projection functions. */
-        self.isolated = 0;
+        self.tables.isolated = 0;
         for i in 0..self.size as usize {
             if self.node(self.vars[i]).ref_ == 1 {
-                self.isolated += 1;
+                self.tables.isolated += 1;
             }
         }
 
@@ -1367,7 +1367,7 @@ impl DdManager {
     #[doc(alias = "ddReorderPostprocess")]
     pub(crate) fn dd_reorder_postprocess(&mut self) -> i32 {
         /* Free interaction matrix. */
-        self.interact = Vec::new();
+        self.tables.interact = Vec::new();
 
         1
     }

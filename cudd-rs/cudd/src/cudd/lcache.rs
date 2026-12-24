@@ -570,8 +570,9 @@ impl DdManager {
     /// local caches of a manager. Used during garbage collection.
     #[doc(alias = "cuddLocalCacheClearDead")]
     pub(crate) fn cudd_local_cache_clear_dead(&mut self) {
-        let nodes = &self.nodes;
-        for c in self.local_caches.iter_mut().flatten() {
+        let (local_caches, t) = self.local_caches_and_tables();
+        let nodes = &t.nodes;
+        for c in local_caches.iter_mut().flatten() {
             let ks = c.keysize as usize;
             for i in 0..c.slots as usize {
                 let v = c.values[i];

@@ -333,29 +333,20 @@ impl Default for DdSubtable {
     }
 }
 
-/// The decision diagram manager (`DdManager`).
+/// The data that `CORE_SPEC.md` speaks about: nodes, unique table, computed table, variable order, counts.
 ///
-/// Field names follow the C fields (snake_cased). Methods are spread over the
-/// modules that port the corresponding C files.
-pub struct DdManager {
-    /* Node arena (replaces the C memory chunks). Slot 0 is the sentinel. */
+/// The rest of the crate can read all fields (`dd.keys`, through `Deref`), but
+/// only the modules of `kernel` can write them. There is no `DerefMut`, so
+/// that a write elsewhere does not compile.
+pub struct Tables {
     pub(crate) nodes: Vec<DdNodeData>,
-    /* Constants */
     pub(crate) one: DdNode,
     pub(crate) zero: DdNode,
     pub(crate) plusinfinity: DdNode,
     pub(crate) minusinfinity: DdNode,
-    pub(crate) background: DdNode,
-    /* Computed Table */
     pub(crate) cache: Vec<DdCache>,
     pub(crate) cache_slots: u32,
     pub(crate) cache_shift: i32,
-    pub(crate) cache_misses: f64,
-    pub(crate) cache_hits: f64,
-    pub(crate) min_hit: f64,
-    pub(crate) cache_slack: i32,
-    pub(crate) max_cache_hard: u32,
-    /* Unique Table */
     pub(crate) size: i32,
     pub(crate) size_z: i32,
     pub(crate) max_size: i32,
@@ -368,30 +359,18 @@ pub struct DdManager {
     pub(crate) keys_z: u32,
     pub(crate) dead: u32,
     pub(crate) dead_z: u32,
-    pub(crate) max_live: u32,
-    pub(crate) min_dead: u32,
-    pub(crate) gc_enabled: i32,
-    pub(crate) gc_frac: f64,
-    pub(crate) loose_up_to: u32,
-    pub(crate) init_slots: u32,
-    pub(crate) stack: Vec<DdNode>,
-    pub(crate) allocated: f64,
-    pub(crate) reclaimed: f64,
     pub(crate) perm: Vec<i32>,
     pub(crate) perm_z: Vec<i32>,
     pub(crate) invperm: Vec<i32>,
     pub(crate) invperm_z: Vec<i32>,
     pub(crate) vars: Vec<DdNode>,
-    pub(crate) map: Option<Vec<i32>>,
     pub(crate) univ: Option<Vec<DdNode>>,
     pub(crate) isolated: u32,
-    pub(crate) original_size: u32,
     pub(crate) linear_size: i32,
     /// Interacting variable matrix (`interact`, a bit vector of `ptruint`).
     pub(crate) interact: Vec<u64>,
     /// Linear transform matrix (`linear`).
     pub(crate) linear: Vec<u64>,
-    /* Memory Management */
     /// Start index (in `nodes`) of each chunk of `DD_MEM_CHUNK` nodes, in
     /// allocation order (C keeps the newest chunk at the head of its list).
     pub(crate) memory_list: Vec<u32>,
@@ -402,6 +381,45 @@ pub struct DdManager {
     pub(crate) death_row_depth: i32,
     pub(crate) next_dead: i32,
     pub(crate) dead_mask: u32,
+}
+
+impl std::ops::Deref for DdManager {
+    type Target = Tables;
+    #[inline(always)]
+    fn deref(&self) -> &Tables {
+        &self.tables
+    }
+}
+
+/// The decision diagram manager (`DdManager`).
+///
+/// Field names follow the C fields (snake_cased). Methods are spread over the
+/// modules that port the corresponding C files.
+pub struct DdManager {
+    /// The node table and the computed table. Private: see [`Tables`].
+    pub(in crate::cudd::kernel) tables: Tables,
+    /* Node arena (replaces the C memory chunks). Slot 0 is the sentinel. */
+    /* Constants */
+    pub(crate) background: DdNode,
+    /* Computed Table */
+    pub(crate) cache_misses: f64,
+    pub(crate) cache_hits: f64,
+    pub(crate) min_hit: f64,
+    pub(crate) cache_slack: i32,
+    pub(crate) max_cache_hard: u32,
+    /* Unique Table */
+    pub(crate) max_live: u32,
+    pub(crate) min_dead: u32,
+    pub(crate) gc_enabled: i32,
+    pub(crate) gc_frac: f64,
+    pub(crate) loose_up_to: u32,
+    pub(crate) init_slots: u32,
+    pub(crate) stack: Vec<DdNode>,
+    pub(crate) allocated: f64,
+    pub(crate) reclaimed: f64,
+    pub(crate) map: Option<Vec<i32>>,
+    pub(crate) original_size: u32,
+    /* Memory Management */
     /* General Parameters */
     pub(crate) epsilon: f64,
     /* Dynamic Reordering Parameters */
@@ -530,8 +548,8 @@ impl DdManager {
 
     /// Mutable node data of the node an edge points to.
     #[inline(always)]
-    pub(crate) fn node_mut(&mut self, n: DdNode) -> &mut DdNodeData {
-        &mut self.nodes[n.idx()]
+    pub(in crate::cudd::kernel) fn node_mut(&mut self, n: DdNode) -> &mut DdNodeData {
+        &mut self.tables.nodes[n.idx()]
     }
 
     /// `cuddT`: then child (argument must be regular).
@@ -567,14 +585,14 @@ impl DdManager {
     /// `cuddRef`. On 64-bit platforms C does not saturate (`x++`).
     #[inline(always)]
     pub(crate) fn cudd_ref(&mut self, n: DdNode) {
-        let r = &mut self.nodes[n.idx()].ref_;
+        let r = &mut self.tables.nodes[n.idx()].ref_;
         *r = r.wrapping_add(1);
     }
 
     /// `cuddDeref`. On 64-bit platforms C does not saturate (`x--`).
     #[inline(always)]
     pub(crate) fn cudd_deref(&mut self, n: DdNode) {
-        let r = &mut self.nodes[n.idx()].ref_;
+        let r = &mut self.tables.nodes[n.idx()].ref_;
         *r = r.wrapping_sub(1);
     }
 
@@ -614,8 +632,8 @@ impl DdManager {
     #[inline(always)]
     pub(crate) fn cudd_dealloc_node(&mut self, node: DdNode) {
         let nf = self.next_free;
-        self.nodes[node.idx()].next = nf;
-        self.next_free = node.regular();
+        self.tables.nodes[node.idx()].next = nf;
+        self.tables.next_free = node.regular();
     }
 
     /// `cuddDeallocMove`.
@@ -623,10 +641,10 @@ impl DdManager {
     #[allow(dead_code)]
     pub(crate) fn cudd_dealloc_move(&mut self, node: DdNode) {
         let nf = self.next_free;
-        let n = &mut self.nodes[node.idx()];
+        let n = &mut self.tables.nodes[node.idx()];
         n.ref_ = 0;
         n.next = nf;
-        self.next_free = node.regular();
+        self.tables.next_free = node.regular();
     }
 
     /// True if a time limit is set and it has expired:

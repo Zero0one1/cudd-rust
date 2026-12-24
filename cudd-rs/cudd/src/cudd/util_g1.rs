@@ -944,10 +944,7 @@ impl DdManager {
         if self.node(node).next.is_complement() {
             return 0;
         }
-        {
-            let nd = self.node_mut(node);
-            nd.next = nd.next.not();
-        }
+        self.set_mark(node);
         if self.is_constant_int(node) {
             return 1;
         }

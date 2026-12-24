@@ -4,7 +4,6 @@
 //! Same scheme as `node_bdd.rs`: the CNF index of a node lives in its
 //! `next` field (shifted left by one), the LSB is the "visited" flag.
 
-use super::node_bdd::{relink_in_unique, unlink_from_unique};
 use super::DDDMP_SUCCESS;
 use crate::cudd::cudd_int::{DdManager, DdNode};
 
@@ -129,7 +128,7 @@ pub fn dddmp_print_bdd_and_next(dd_mgr: &DdManager, f: &[DdNode], root_n: i32) -
 #[doc(alias = "DddmpWriteNodeIndexCnf")]
 pub(crate) fn dddmp_write_node_index_cnf(dd: &mut DdManager, f: DdNode, id: i32) -> i32 {
     if !dd.is_constant_int(f) {
-        dd.node_mut(f).next = DdNode((id as u32) << 1);
+        dd.write_number(f, id);
     }
     DDDMP_SUCCESS
 }
@@ -143,8 +142,7 @@ pub(crate) fn dddmp_visited_cnf(dd: &DdManager, f: DdNode) -> bool {
 /// Port of `DddmpSetVisitedCnf`: marks a node as visited.
 #[doc(alias = "DddmpSetVisitedCnf")]
 pub(crate) fn dddmp_set_visited_cnf(dd: &mut DdManager, f: DdNode) {
-    let n = dd.node_mut(f.regular());
-    n.next = DdNode(n.next.0 | 1);
+    dd.set_mark(f);
 }
 
 /// Port of `DddmpReadNodeIndexCnf`: reads the index of a node (1 for
@@ -169,9 +167,9 @@ fn dddmp_write_node_index_cnf_with_terminal_check(dd: &mut DdManager, f: DdNode,
         if dd.is_constant_int(dd.cudd_t(f)) && dd.is_constant_int(dd.cudd_e(f)) {
             /* If Variable SET ID as Variable ID */
             let v = cnf_ids[dd.index_of(f) as usize];
-            dd.node_mut(f).next = DdNode((v as u32) << 1);
+            dd.write_number(f, v);
         } else {
-            dd.node_mut(f).next = DdNode((id as u32) << 1);
+            dd.write_number(f, id);
             id += 1;
         }
     }
@@ -181,8 +179,7 @@ fn dddmp_write_node_index_cnf_with_terminal_check(dd: &mut DdManager, f: DdNode,
 /// Port of `DddmpClearVisitedCnf`: marks a node as not visited.
 #[doc(alias = "DddmpClearVisitedCnf")]
 fn dddmp_clear_visited_cnf(dd: &mut DdManager, f: DdNode) {
-    let n = dd.node_mut(f.regular());
-    n.next = DdNode(n.next.0 & !1);
+    dd.clear_mark(f);
 }
 
 /// Port of `NumberNodeRecurCnf`: numbers nodes recursively in post-order
@@ -332,8 +329,7 @@ fn remove_from_unique_recur_cnf(dd_mgr: &mut DdManager, f: DdNode) {
     if !dd_mgr.is_constant_int(f) {
         remove_from_unique_recur_cnf(dd_mgr, dd_mgr.cudd_t(f));
         remove_from_unique_recur_cnf(dd_mgr, dd_mgr.cudd_e(f));
-        unlink_from_unique(dd_mgr, f);
-        dd_mgr.node_mut(f).next = DdNode::NULL;
+        dd_mgr.take_out_of_chain(f);
     }
     dddmp_set_visited_cnf(dd_mgr, f);
 }
@@ -349,12 +345,12 @@ fn restore_in_unique_recur_cnf(dd_mgr: &mut DdManager, f: DdNode) {
     if dd_mgr.is_constant_int(f) {
         /* StQ 11.02.2004:
         Bug fixed --> restore NULL within the next field */
-        dd_mgr.node_mut(f).next = DdNode::NULL;
+        dd_mgr.restore_constant_link(f, DdNode::NULL);
         return;
     }
     restore_in_unique_recur_cnf(dd_mgr, dd_mgr.cudd_t(f));
     restore_in_unique_recur_cnf(dd_mgr, dd_mgr.cudd_e(f));
-    relink_in_unique(dd_mgr, f);
+    dd_mgr.put_back_in_chain(f);
 }
 
 /// Port of `DddmpPrintBddAndNextRecur`: prints debug information for a BDD

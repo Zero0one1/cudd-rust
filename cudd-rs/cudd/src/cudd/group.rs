@@ -129,7 +129,7 @@ impl DdManager {
         ** structure in postorder fashion.
         */
         for i in 0..nvars {
-            self.subtables[i as usize].next = i as u32;
+            self.set_group_next(i, i as u32);
         }
 
         /* Reorder. */
@@ -502,7 +502,7 @@ impl DdManager {
                 if lazy_flag == 0 && dissolve {
                     loop {
                         let j = self.subtables[x as usize].next as i32;
-                        self.subtables[x as usize].next = x as u32;
+                        self.set_group_next(x, x as u32);
                         x = j;
                         if x == x_init {
                             break;
@@ -532,8 +532,8 @@ impl DdManager {
         }
 
         /* Link groups. */
-        self.subtables[x as usize].next = y as u32;
-        self.subtables[gybot as usize].next = x as u32;
+        self.set_group_next(x, y as u32);
+        self.set_group_next(gybot, x as u32);
     }
 
     /// Port of `ddGroupSiftingAux`: sifts one variable up and down until it
@@ -566,8 +566,8 @@ impl DdManager {
                     break;
                 }
                 let topbot = self.subtables[(y - 1) as usize].next; /* find top of y-1's group */
-                self.subtables[(y - 1) as usize].next = y as u32;
-                self.subtables[x as usize].next = topbot; /* x is bottom of group so its */
+                self.set_group_next(y - 1, y as u32);
+                self.set_group_next(x, topbot); /* x is bottom of group so its */
                 /* next is top of y-1's group */
                 y = topbot as i32 + 1; /* add 1 for y--; new y is top of group */
                 y -= 1;
@@ -585,8 +585,8 @@ impl DdManager {
                 while (topbot as u32) < self.subtables[topbot as usize].next {
                     topbot = self.subtables[topbot as usize].next as i32;
                 }
-                self.subtables[topbot as usize].next = self.subtables[y as usize].next;
-                self.subtables[y as usize].next = (y + 1) as u32;
+                self.set_group_next(topbot, self.subtables[y as usize].next);
+                self.set_group_next(y, (y + 1) as u32);
                 y = topbot - 1; /* subtract 1 for y++; new y is bottom of group */
                 y += 1;
             }
@@ -759,12 +759,12 @@ impl DdManager {
             let gxtop = self.subtables[x as usize].next as i32;
             if check_function(self, x, y) != 0 {
                 /* Group found, attach groups */
-                self.subtables[x as usize].next = y as u32;
+                self.set_group_next(x, y as u32);
                 let mut i = self.subtables[y as usize].next as i32;
                 while self.subtables[i as usize].next != y as u32 {
                     i = self.subtables[i as usize].next as i32;
                 }
-                self.subtables[i as usize].next = gxtop as u32;
+                self.set_group_next(i, gxtop as u32);
                 let size = self.keys.wrapping_sub(self.isolated) as i32;
                 if !self.group_record_move(moves, x, y, MTR_NEWNODE, size) {
                     return self.group_moves_out_of_mem(moves);
@@ -882,8 +882,8 @@ impl DdManager {
             if check_function(self, x, y) != 0 {
                 /* Group found: attach groups and record move. */
                 gxtop = self.subtables[x as usize].next as i32;
-                self.subtables[x as usize].next = y as u32;
-                self.subtables[gybot as usize].next = gxtop as u32;
+                self.set_group_next(x, y as u32);
+                self.set_group_next(gybot, gxtop as u32);
                 let sz = self.keys.wrapping_sub(self.isolated) as i32;
                 if !self.group_record_move(moves, x, y, MTR_NEWNODE, sz) {
                     return self.group_moves_out_of_mem(moves);
@@ -996,18 +996,18 @@ impl DdManager {
         /* fix groups */
         y = xtop; /* ytop is now where xtop used to be */
         for _i in 0..(ysize - 1) {
-            self.subtables[y as usize].next = self.cudd_next_high(y) as u32;
+            self.set_group_next(y, self.cudd_next_high(y) as u32);
             y = self.cudd_next_high(y);
         }
-        self.subtables[y as usize].next = xtop as u32; /* y is bottom of its group, join */
+        self.set_group_next(y, xtop as u32); /* y is bottom of its group, join */
         /* it to top of its group */
         x = self.cudd_next_high(y);
         let newxtop = x;
         for _i in 0..(xsize - 1) {
-            self.subtables[x as usize].next = self.cudd_next_high(x) as u32;
+            self.set_group_next(x, self.cudd_next_high(x) as u32);
             x = self.cudd_next_high(x);
         }
-        self.subtables[x as usize].next = newxtop as u32; /* x is bottom of its group, join */
+        self.set_group_next(x, newxtop as u32); /* x is bottom of its group, join */
         /* it to top of its group */
 
         /* Store group move */
@@ -1054,18 +1054,18 @@ impl DdManager {
         /* fix groups */
         y = xtop;
         for _i in 0..(ysize - 1) {
-            self.subtables[y as usize].next = self.cudd_next_high(y) as u32;
+            self.set_group_next(y, self.cudd_next_high(y) as u32);
             y = self.cudd_next_high(y);
         }
-        self.subtables[y as usize].next = xtop as u32; /* y is bottom of its group, join */
+        self.set_group_next(y, xtop as u32); /* y is bottom of its group, join */
         /* to its top */
         x = self.cudd_next_high(y);
         let newxtop = x;
         for _i in 0..(xsize - 1) {
-            self.subtables[x as usize].next = self.cudd_next_high(x) as u32;
+            self.set_group_next(x, self.cudd_next_high(x) as u32);
             x = self.cudd_next_high(x);
         }
-        self.subtables[x as usize].next = newxtop as u32; /* x is bottom of its group, join */
+        self.set_group_next(x, newxtop as u32); /* x is bottom of its group, join */
         /* to its top */
 
         1
@@ -1173,9 +1173,9 @@ impl DdManager {
         ** we lose the symmetry information. */
         if Some(treenode) != self.tree {
             for i in low..high {
-                self.subtables[i as usize].next = (i + 1) as u32;
+                self.set_group_next(i, (i + 1) as u32);
             }
-            self.subtables[high as usize].next = low as u32;
+            self.set_group_next(high, low as u32);
         }
 
         /* Adjust the index fields of the tree nodes. If a node is the
@@ -1205,8 +1205,8 @@ impl DdManager {
 
         let topx = self.subtables[boty as usize].next;
 
-        self.subtables[boty as usize].next = y as u32;
-        self.subtables[x as usize].next = topx;
+        self.set_group_next(boty, y as u32);
+        self.set_group_next(x, topx);
     }
 
     /// Port of `ddSecDiffCheck`: checks two variables for aggregation, based
@@ -1354,7 +1354,7 @@ impl DdManager {
             return 0;
         }
         let p = self.perm[index as usize] as usize;
-        self.subtables[p].var_handled = 1;
+        self.set_var_handled(p, 1);
         1
     }
 
@@ -1366,7 +1366,7 @@ impl DdManager {
             return 0;
         }
         let p = self.perm[index as usize] as usize;
-        self.subtables[p].var_handled = 0;
+        self.set_var_handled(p, 0);
         1
     }
 

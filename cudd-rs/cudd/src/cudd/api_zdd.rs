@@ -34,19 +34,7 @@ impl DdManager {
         }
         /* Impose the order of the BDD variables to the ZDD variables. */
         if allnew {
-            let m = multiplicity as usize;
-            for i in 0..self.size as usize {
-                for j in 0..m {
-                    self.perm_z[i * m + j] = self.perm[i] * multiplicity + j as i32;
-                    let p = self.perm_z[i * m + j] as usize;
-                    self.invperm_z[p] = (i * m + j) as i32;
-                }
-            }
-            for i in 0..self.size_z as usize {
-                let u = self.univ.as_ref().unwrap()[i];
-                let ip = self.invperm_z[i] as u32;
-                self.node_mut(u).index = ip;
-            }
+            self.zdd_order_from_bdd(multiplicity);
         } else {
             let sz = self.size_z as usize;
             let m = multiplicity as usize;
@@ -113,7 +101,8 @@ impl DdManager {
         self.tree_z = tree;
         let Some(tree) = tree else { return };
 
-        fix_var_tree_z(&mut self.mtr, tree, &self.perm_z, self.size_z);
+        let (mtr, _, t) = self.mtr_and_tables();
+        fix_var_tree_z(mtr, tree, &t.perm_z, t.size_z);
     }
 
     /// Port of `Cudd_FreeZddTree`: frees the ZDD variable group tree of the

@@ -742,20 +742,19 @@ impl DdManager {
         self.zdd_support_step(t, support);
         self.zdd_support_step(e.regular(), support);
         /* Mark as visited. */
-        let nd = &mut self.nodes[f.idx()];
-        nd.next = nd.next.not();
+        self.set_mark(f);
     }
 
     /// Port of `zddClearFlag`: performs a DFS from f, clearing the LSB of
     /// the next pointers.
     #[doc(alias = "zddClearFlag")]
     fn zdd_clear_flag(&mut self, f: DdNode) {
-        let nd = &mut self.nodes[f.idx()];
-        if !nd.next.is_complement() {
+        if !self.nodes[f.idx()].next.is_complement() {
             return;
         }
         /* Clear visited flag. */
-        nd.next = nd.next.regular();
+        self.clear_mark(f);
+        let nd = &self.nodes[f.idx()];
         if nd.index == CUDD_CONST_INDEX {
             return;
         }

@@ -13,33 +13,26 @@
 #![allow(dead_code)]
 
 pub mod cudd_h;
-pub mod cudd_int;
+
+pub mod kernel;
+pub use kernel::{cache, cudd_int, init, interact, linear, refs, reorder, table, zdd_lin, zdd_reord};
 pub(crate) mod port_util;
 
 pub mod apa;
 pub mod apa_dd;
 pub mod api;
 pub mod bdd_ite;
-pub mod cache;
 pub mod check;
-pub mod init;
 pub mod lcache;
-pub mod refs;
-pub mod reorder;
-pub mod interact;
 pub mod group;
 pub mod window;
 pub mod symmetry;
-pub mod linear;
 pub mod anneal;
 pub mod genetic;
 pub mod exact;
 pub mod sat;
-pub mod table;
 pub mod util;
-pub mod zdd_reord;
 pub mod zdd_group;
-pub mod zdd_lin;
 pub mod zdd_symm;
 pub mod api_zdd;
 pub mod zdd_count;
@@ -87,6 +80,4 @@ pub mod priority;
 pub mod util_g1;
 pub mod raw_handle; // X-capi core-fix: DdNode::from_raw
 #[cfg(any(test, feature = "fault-injection"))]
-pub mod fault; // V-gaps: test-only fault injection
-#[cfg(test)]
-mod core_spec; // the executable form of CORE_SPEC.md
+pub use kernel::fault; // V-gaps: test-only fault injection

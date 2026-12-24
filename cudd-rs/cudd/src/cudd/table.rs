@@ -91,7 +91,7 @@ impl DdManager {
         }
         self.allocated += 1.0;
         let node = self.next_free;
-        self.next_free = self.nodes[node.idx()].next;
+        self.tables.next_free = self.nodes[node.idx()].next;
         Some(node)
     }
 
@@ -143,7 +143,7 @@ impl DdManager {
                     ** any. If this succeeeds, mem != NULL and
                     ** unique->nextFree still NULL. */
                     if self.stash {
-                        self.stash = false;
+                        self.tables.stash = false;
                         /* Inhibit resizing of tables. */
                         self.cudd_slow_table_growth();
                         /* Now try again. */
@@ -177,15 +177,15 @@ impl DdManager {
     pub(crate) fn slice_new_chunk(&mut self) {
         self.memused += (DD_MEM_CHUNK + 1) * SIZEOF_DDNODE;
         let start = self.nodes.len();
-        self.nodes.extend((1..=DD_MEM_CHUNK).map(|i| DdNodeData {
+        self.tables.nodes.extend((1..=DD_MEM_CHUNK).map(|i| DdNodeData {
             index: 0,
             ref_: 0,
             next: if i < DD_MEM_CHUNK { DdNode::from_idx(start + i) } else { DdNode::NULL },
             t: DdNode::NULL,
             e: DdNode::NULL,
         }));
-        self.memory_list.push(start as u32);
-        self.next_free = DdNode::from_idx(start);
+        self.tables.memory_list.push(start as u32);
+        self.tables.next_free = DdNode::from_idx(start);
     }
 
     /// True if one more chunk of `DD_MEM_CHUNK` nodes fits in the arena
@@ -279,33 +279,52 @@ impl DdManager {
         memused += death_row_depth as usize * SIZEOF_PTR;
 
         DdManager {
+            tables: Tables {
+                nodes: vec![DdNodeData::default()],
+                one: DdNode::NULL,
+                zero: DdNode::NULL,
+                plusinfinity: DdNode::NULL,
+                minusinfinity: DdNode::NULL,
+                cache: Vec::new(),
+                cache_slots: 0,
+                cache_shift: 0,
+                size: num_vars as i32,
+                size_z: num_vars_z as i32,
+                max_size,
+                max_size_z,
+                subtables,
+                subtable_z,
+                constants,
+                slots: total_slots,
+                keys: 0,
+                keys_z: 0,
+                dead: 0,
+                dead_z: 0,
+                perm,
+                perm_z,
+                invperm,
+                invperm_z,
+                vars: Vec::new(),
+                univ: None,
+                isolated: 0,
+                linear_size: 0,
+                interact: Vec::new(),
+                linear: Vec::new(),
+                memory_list: Vec::new(),
+                next_free: DdNode::NULL,
+                stash: false,
+                death_row,
+                death_row_depth,
+                next_dead: 0,
+                dead_mask: (death_row_depth - 1) as u32,
+            },
             /* Slot 0: the sentinel (index 0, ref 0, children NULL). */
-            nodes: vec![DdNodeData::default()],
-            one: DdNode::NULL,
-            zero: DdNode::NULL,
-            plusinfinity: DdNode::NULL,
-            minusinfinity: DdNode::NULL,
             background: DdNode::NULL,
-            cache: Vec::new(),
-            cache_slots: 0,
-            cache_shift: 0,
             cache_misses: 0.0,
             cache_hits: 0.0,
             min_hit: 0.0,
             cache_slack: 0,
             max_cache_hard: 0,
-            size: num_vars as i32,
-            size_z: num_vars_z as i32,
-            max_size,
-            max_size_z,
-            subtables,
-            subtable_z,
-            constants,
-            slots: total_slots,
-            keys: 0,
-            keys_z: 0,
-            dead: 0,
-            dead_z: 0,
             max_live: !0u32, /* very large number */
             min_dead: (DD_GC_FRAC_HI * total_slots as f64) as u32,
             gc_enabled: 1,
@@ -315,25 +334,8 @@ impl DdManager {
             stack,
             allocated: 0.0,
             reclaimed: 0.0,
-            perm,
-            perm_z,
-            invperm,
-            invperm_z,
-            vars: Vec::new(),
             map: None,
-            univ: None,
-            isolated: 0,
             original_size: 0,
-            linear_size: 0,
-            interact: Vec::new(),
-            linear: Vec::new(),
-            memory_list: Vec::new(),
-            next_free: DdNode::NULL,
-            stash: false,
-            death_row,
-            death_row_depth,
-            next_dead: 0,
-            dead_mask: (death_row_depth - 1) as u32,
             epsilon: DD_EPSILON,
             /* Initialize fields concerned with automatic dynamic reordering. */
             reordered: 0,
@@ -445,9 +447,9 @@ impl DdManager {
 
         /* Remove references to garbage collected nodes from the cache. */
         if clear_cache != 0 {
-            let nodes = &self.nodes;
+            let nodes = &self.tables.nodes;
             let mut deletions = 0.0;
-            for c in self.cache.iter_mut() {
+            for c in self.tables.cache.iter_mut() {
                 if !c.data.is_null() {
                     let fr = nodes[(cudd_clean(c.f as u64) >> 4) as usize].ref_;
                     let gr = nodes[(cudd_clean(c.g as u64) >> 4) as usize].ref_;
@@ -472,28 +474,28 @@ impl DdManager {
             if self.subtables[i].dead == 0 {
                 continue;
             }
-            let deleted = Self::gc_sweep_list(&mut self.nodes, &mut self.subtables[i].nodelist);
+            let deleted = Self::gc_sweep_list(&mut self.tables.nodes, &mut self.tables.subtables[i].nodelist);
             if deleted as u32 != self.subtables[i].dead {
                 self.dd_report_ref_mess(i as i32, "cuddGarbageCollect");
             }
             total_deleted += deleted;
-            self.subtables[i].keys -= deleted as u32;
-            self.subtables[i].dead = 0;
+            self.tables.subtables[i].keys -= deleted as u32;
+            self.tables.subtables[i].dead = 0;
         }
         if self.constants.dead != 0 {
-            let deleted = Self::gc_sweep_list(&mut self.nodes, &mut self.constants.nodelist);
+            let deleted = Self::gc_sweep_list(&mut self.tables.nodes, &mut self.tables.constants.nodelist);
             if deleted as u32 != self.constants.dead {
                 self.dd_report_ref_mess(CUDD_CONST_INDEX as i32, "cuddGarbageCollect");
             }
             total_deleted += deleted;
-            self.constants.keys -= deleted as u32;
-            self.constants.dead = 0;
+            self.tables.constants.keys -= deleted as u32;
+            self.tables.constants.dead = 0;
         }
         if total_deleted as u32 != self.dead {
             self.dd_report_ref_mess(-1, "cuddGarbageCollect");
         }
-        self.keys -= total_deleted as u32;
-        self.dead = 0;
+        self.tables.keys -= total_deleted as u32;
+        self.tables.dead = 0;
 
         let mut total_deleted_z: i32 = 0;
 
@@ -501,43 +503,43 @@ impl DdManager {
             if self.subtable_z[i].dead == 0 {
                 continue;
             }
-            let deleted = Self::gc_sweep_list(&mut self.nodes, &mut self.subtable_z[i].nodelist);
+            let deleted = Self::gc_sweep_list(&mut self.tables.nodes, &mut self.tables.subtable_z[i].nodelist);
             if deleted as u32 != self.subtable_z[i].dead {
                 self.dd_report_ref_mess(i as i32, "cuddGarbageCollect");
             }
             total_deleted_z += deleted;
-            self.subtable_z[i].keys -= deleted as u32;
-            self.subtable_z[i].dead = 0;
+            self.tables.subtable_z[i].keys -= deleted as u32;
+            self.tables.subtable_z[i].dead = 0;
         }
 
         /* No need to examine the constant table for ZDDs. */
         if total_deleted_z as u32 != self.dead_z {
             self.dd_report_ref_mess(-1, "cuddGarbageCollect");
         }
-        self.keys_z -= total_deleted_z as u32;
-        self.dead_z = 0;
+        self.tables.keys_z -= total_deleted_z as u32;
+        self.tables.dead_z = 0;
 
         /* Rebuild the (sorted) free list: all nodes with ref == 0, scanning the
         ** memory chunks from the most recent one, in increasing address order
         ** within each chunk. */
         let mut sentry = DdNode::NULL;
-        for &start in self.memory_list.iter().rev() {
+        for &start in self.tables.memory_list.iter().rev() {
             let start = start as usize;
             for k in 0..DD_MEM_CHUNK {
                 let n = start + k;
                 if self.nodes[n].ref_ == 0 {
                     let h = DdNode::from_idx(n);
                     if sentry.is_null() {
-                        self.next_free = h;
+                        self.tables.next_free = h;
                     } else {
-                        self.nodes[sentry.idx()].next = h;
+                        self.tables.nodes[sentry.idx()].next = h;
                     }
                     sentry = h;
                 }
             }
         }
         if !sentry.is_null() {
-            self.nodes[sentry.idx()].next = DdNode::NULL;
+            self.tables.nodes[sentry.idx()].next = DdNode::NULL;
         }
 
         self.gc_time += util_cpu_time().wrapping_sub(local_time);
@@ -696,8 +698,8 @@ impl DdManager {
 
         let gc_number = self.garbage_collections;
         let looking = self.cudd_alloc_node()?;
-        self.keys += 1;
-        self.subtables[level].keys += 1;
+        self.tables.keys += 1;
+        self.tables.subtables[level].keys += 1;
 
         if gc_number != self.garbage_collections {
             pos = dd_hash(uptr(t.ptr()), uptr(e.ptr()), self.subtables[level].shift) as usize;
@@ -708,15 +710,15 @@ impl DdManager {
             Some(p) => self.nodes[p.idx()].next,
         };
         {
-            let n = &mut self.nodes[looking.idx()];
+            let n = &mut self.tables.nodes[looking.idx()];
             n.index = index as u32;
             n.t = t;
             n.e = e;
             n.next = head;
         }
         match previous {
-            None => self.subtables[level].nodelist[pos] = looking,
-            Some(p) => self.nodes[p.idx()].next = looking,
+            None => self.tables.subtables[level].nodelist[pos] = looking,
+            Some(p) => self.tables.nodes[p.idx()].next = looking,
         }
         self.cudd_ref(t); /* we know T is a regular pointer */
         self.cudd_ref(e);
@@ -858,19 +860,19 @@ impl DdManager {
             return None;
         }
 
-        self.keys_z += 1;
-        self.subtable_z[level].keys += 1;
+        self.tables.keys_z += 1;
+        self.tables.subtable_z[level].keys += 1;
 
         let looking = self.cudd_alloc_node()?;
         let head = self.subtable_z[level].nodelist[pos];
         {
-            let n = &mut self.nodes[looking.idx()];
+            let n = &mut self.tables.nodes[looking.idx()];
             n.index = index as u32;
             n.t = t;
             n.e = e;
             n.next = head;
         }
-        self.subtable_z[level].nodelist[pos] = looking;
+        self.tables.subtable_z[level].nodelist[pos] = looking;
         self.cudd_ref(t);
         self.cudd_ref(e);
 
@@ -983,18 +985,18 @@ impl DdManager {
             looking = n.next;
         }
 
-        self.keys += 1;
-        self.constants.keys += 1;
+        self.tables.keys += 1;
+        self.tables.constants.keys += 1;
 
         let looking = self.cudd_alloc_node()?;
         let head = self.constants.nodelist[pos];
         {
-            let n = &mut self.nodes[looking.idx()];
+            let n = &mut self.tables.nodes[looking.idx()];
             n.index = CUDD_CONST_INDEX;
             n.set_value(value);
             n.next = head;
         }
-        self.constants.nodelist[pos] = looking;
+        self.tables.constants.nodelist[pos] = looking;
 
         Some(looking)
     }
@@ -1023,7 +1025,7 @@ impl DdManager {
             let iu = i as usize;
             oldslots = self.subtables[iu].slots;
             let oldshift = self.subtables[iu].shift;
-            let oldnodelist = std::mem::take(&mut self.subtables[iu].nodelist);
+            let oldnodelist = std::mem::take(&mut self.tables.subtables[iu].nodelist);
 
             /* Compute the new size of the subtable. */
             slots = oldslots << 1;
@@ -1039,7 +1041,7 @@ impl DdManager {
             /* `even_p`/`odd_p` are C's `evenP`/`oddP`: the last node of
             ** each new list, `NULL` while it still points at the bucket
             ** head (a node in a list is never `NULL`). */
-            let nodes = &mut self.nodes[..];
+            let nodes = &mut self.tables.nodes[..];
             for (&head, pair) in oldnodelist[..oldslots as usize].iter().zip(nodelist.chunks_exact_mut(2)) {
                 let mut node = head;
                 let mut even_p = DdNode::NULL;
@@ -1074,7 +1076,7 @@ impl DdManager {
                     nodes[odd_p.idx()].next = DdNode::NULL;
                 }
             }
-            let st = &mut self.subtables[iu];
+            let st = &mut self.tables.subtables[iu];
             st.nodelist = nodelist;
             st.slots = slots;
             st.shift = shift;
@@ -1082,7 +1084,7 @@ impl DdManager {
         } else {
             oldslots = self.constants.slots;
             let oldshift = self.constants.shift;
-            let oldnodelist = std::mem::take(&mut self.constants.nodelist);
+            let oldnodelist = std::mem::take(&mut self.tables.constants.nodelist);
 
             /* The constant subtable is never subjected to reordering.
             ** Therefore, when it is resized, it is because it has just
@@ -1097,22 +1099,22 @@ impl DdManager {
                 while !node.is_null() {
                     let next = self.nodes[node.idx()].next;
                     let pos = const_hash(self.nodes[node.idx()].value(), shift) as usize;
-                    self.nodes[node.idx()].next = nodelist[pos];
+                    self.tables.nodes[node.idx()].next = nodelist[pos];
                     nodelist[pos] = node;
                     node = next;
                 }
             }
-            self.constants.slots = slots;
-            self.constants.shift = shift;
-            self.constants.max_keys = slots * DD_MAX_SUBTABLE_DENSITY;
-            self.constants.nodelist = nodelist;
+            self.tables.constants.slots = slots;
+            self.tables.constants.shift = shift;
+            self.tables.constants.max_keys = slots * DD_MAX_SUBTABLE_DENSITY;
+            self.tables.constants.nodelist = nodelist;
         }
 
         /* Update global data */
         self.memused = self
             .memused
             .wrapping_add(((slots - oldslots) as usize).wrapping_mul(SIZEOF_PTR));
-        self.slots = self.slots.wrapping_add(slots - oldslots);
+        self.tables.slots = self.slots.wrapping_add(slots - oldslots);
         self.dd_fix_limits();
     }
 
@@ -1120,13 +1122,13 @@ impl DdManager {
     #[doc(alias = "cuddShrinkSubtable")]
     pub(crate) fn cudd_shrink_subtable(&mut self, i: i32) {
         let iu = i as usize;
-        let oldnodelist = std::mem::take(&mut self.subtables[iu].nodelist);
+        let oldnodelist = std::mem::take(&mut self.tables.subtables[iu].nodelist);
         let oldslots = self.subtables[iu].slots;
         let slots = oldslots >> 1;
         let mut nodelist = vec![DdNode::NULL; slots as usize];
-        self.subtables[iu].slots = slots;
-        self.subtables[iu].shift += 1;
-        self.subtables[iu].max_keys = slots * DD_MAX_SUBTABLE_DENSITY;
+        self.tables.subtables[iu].slots = slots;
+        self.tables.subtables[iu].shift += 1;
+        self.tables.subtables[iu].max_keys = slots * DD_MAX_SUBTABLE_DENSITY;
 
         let shift = self.subtables[iu].shift;
         for j in 0..oldslots as usize {
@@ -1146,19 +1148,19 @@ impl DdManager {
                     previous = Some(looking);
                     looking = self.nodes[looking.idx()].next;
                 }
-                self.nodes[node.idx()].next = looking;
+                self.tables.nodes[node.idx()].next = looking;
                 match previous {
                     None => nodelist[posn] = node,
-                    Some(p) => self.nodes[p.idx()].next = node,
+                    Some(p) => self.tables.nodes[p.idx()].next = node,
                 }
                 node = next;
             }
         }
-        self.subtables[iu].nodelist = nodelist;
+        self.tables.subtables[iu].nodelist = nodelist;
 
         self.memused = (self.memused as i64
             + (slots as i64 - oldslots as i64) * SIZEOF_PTR as i64) as usize;
-        self.slots = self.slots.wrapping_add(slots).wrapping_sub(oldslots);
+        self.tables.slots = self.slots.wrapping_add(slots).wrapping_sub(oldslots);
         self.min_dead = (self.gc_frac * self.slots as f64) as u32;
         self.cache_slack = std::cmp::min(
             self.max_cache_hard,
@@ -1217,17 +1219,17 @@ impl DdManager {
             let mut i = oldsize - 1;
             while i >= level {
                 let iu = i as usize;
-                Self::move_subtable(&mut self.subtables, iu, iu + nu);
+                Self::move_subtable(&mut self.tables.subtables, iu, iu + nu);
                 let index = self.invperm[iu];
-                self.invperm[iu + nu] = index;
-                self.perm[index as usize] += n;
+                self.tables.invperm[iu + nu] = index;
+                self.tables.perm[index as usize] += n;
                 i -= 1;
             }
             /* Create new subtables. */
             for i in 0..nu {
-                Self::init_new_subtable(&mut self.subtables[levelu + i], num_slots, levelu + i);
-                self.perm[oldsize as usize + i] = level + i as i32;
-                self.invperm[levelu + i] = oldsize + i as i32;
+                Self::init_new_subtable(&mut self.tables.subtables[levelu + i], num_slots, levelu + i);
+                self.tables.perm[oldsize as usize + i] = level + i as i32;
+                self.tables.invperm[levelu + i] = oldsize + i as i32;
             }
             if let Some(map) = self.map.as_mut() {
                 for i in 0..nu {
@@ -1252,7 +1254,7 @@ impl DdManager {
             let mut newinvperm = vec![0i32; newsize as usize];
             /* Copy levels before insertion points from old tables. */
             for i in 0..levelu {
-                newsubtables[i] = std::mem::take(&mut self.subtables[i]);
+                newsubtables[i] = std::mem::take(&mut self.tables.subtables[i]);
                 newsubtables[i].next = i as u32;
                 newvars[i] = self.vars[i];
                 newperm[i] = self.perm[i];
@@ -1270,7 +1272,7 @@ impl DdManager {
             }
             /* Copy the old tables for levels past the insertion point. */
             for i in levelu..oldsize as usize {
-                newsubtables[i + nu] = std::mem::take(&mut self.subtables[i]);
+                newsubtables[i + nu] = std::mem::take(&mut self.tables.subtables[i]);
                 newsubtables[i + nu].next = (i + nu) as u32;
                 newvars[i] = self.vars[i];
                 let index = self.invperm[i];
@@ -1287,11 +1289,11 @@ impl DdManager {
                 *map = newmap;
             }
             /* Install the new tables and free the old ones. */
-            self.subtables = newsubtables;
-            self.max_size = newsize;
-            self.vars = newvars;
-            self.perm = newperm;
-            self.invperm = newinvperm;
+            self.tables.subtables = newsubtables;
+            self.tables.max_size = newsize;
+            self.tables.vars = newvars;
+            self.tables.perm = newperm;
+            self.tables.invperm = newinvperm;
             /* Update the stack for iterative procedures. */
             if newsize > self.max_size_z {
                 self.stack = vec![DdNode::NULL; newsize as usize + 1];
@@ -1300,9 +1302,9 @@ impl DdManager {
             }
         }
         /* Update manager parameters to account for the new subtables. */
-        self.slots = self.slots.wrapping_add(n as u32 * num_slots);
+        self.tables.slots = self.slots.wrapping_add(n as u32 * num_slots);
         self.dd_fix_limits();
-        self.size += n;
+        self.tables.size += n;
 
         /* Now that the table is in a coherent state, create the new
         ** projection functions. We need to temporarily disable reordering,
@@ -1317,7 +1319,7 @@ impl DdManager {
             let iu = i as usize;
             match self.cudd_unique_inter(i, one, zero) {
                 Some(v) => {
-                    self.vars[iu] = v;
+                    self.tables.vars[iu] = v;
                     self.cudd_ref(v);
                 }
                 None => {
@@ -1327,12 +1329,12 @@ impl DdManager {
                         let v = self.vars[j];
                         self.iter_deref_bdd(v);
                         self.cudd_dealloc_node(v);
-                        self.vars[j] = DdNode::NULL;
+                        self.tables.vars[j] = DdNode::NULL;
                     }
                     for j in levelu..oldsize as usize {
-                        let nodelist = std::mem::take(&mut self.subtables[j + nu].nodelist);
+                        let nodelist = std::mem::take(&mut self.tables.subtables[j + nu].nodelist);
                         let src = self.subtables[j + nu].clone();
-                        let dst = &mut self.subtables[j];
+                        let dst = &mut self.tables.subtables[j];
                         dst.slots = src.slots;
                         dst.shift = src.shift;
                         dst.keys = src.keys;
@@ -1346,11 +1348,11 @@ impl DdManager {
                         dst.var_handled = src.var_handled;
                         dst.var_to_be_grouped = src.var_to_be_grouped;
                         let index = self.invperm[j + nu];
-                        self.invperm[j] = index;
-                        self.perm[index as usize] -= n;
+                        self.tables.invperm[j] = index;
+                        self.tables.perm[index as usize] -= n;
                     }
-                    self.size = oldsize;
-                    self.slots = self.slots.wrapping_sub(n as u32 * num_slots);
+                    self.tables.size = oldsize;
+                    self.tables.slots = self.slots.wrapping_sub(n as u32 * num_slots);
                     self.dd_fix_limits();
                     let _ = self.debug_check();
                     return 0;
@@ -1415,7 +1417,7 @@ impl DdManager {
                 if found {
                     return 0;
                 } else {
-                    self.nodes[v.idx()].ref_ = 1;
+                    self.tables.nodes[v.idx()].ref_ = 1;
                 }
             }
             self.recursive_deref(v);
@@ -1430,10 +1432,10 @@ impl DdManager {
         for index in first_index..last_index {
             let level = self.perm[index as usize] as usize;
             let slots = self.subtables[level].slots;
-            self.subtables[level].nodelist = Vec::new();
+            self.tables.subtables[level].nodelist = Vec::new();
             self.memused -= SIZEOF_PTR * slots as usize;
-            self.slots -= slots;
-            self.dead -= self.subtables[level].dead;
+            self.tables.slots -= slots;
+            self.tables.dead -= self.subtables[level].dead;
         }
 
         /* Here all subtables to be destroyed have their keys field == 0 and
@@ -1451,9 +1453,9 @@ impl DdManager {
                 continue;
             }
             let newlevel = (level - shift) as usize;
-            let nodelist = std::mem::take(&mut self.subtables[lu].nodelist);
+            let nodelist = std::mem::take(&mut self.tables.subtables[lu].nodelist);
             let src = self.subtables[lu].clone();
-            let dst = &mut self.subtables[newlevel];
+            let dst = &mut self.tables.subtables[newlevel];
             dst.slots = src.slots;
             dst.shift = src.shift;
             dst.keys = src.keys;
@@ -1462,9 +1464,9 @@ impl DdManager {
             dst.next = newlevel as u32;
             dst.nodelist = nodelist;
             let index = self.invperm[lu];
-            self.perm[index as usize] = newlevel as i32;
-            self.invperm[newlevel] = index;
-            let dst = &mut self.subtables[newlevel];
+            self.tables.perm[index as usize] = newlevel as i32;
+            self.tables.invperm[newlevel] = index;
+            let dst = &mut self.tables.subtables[newlevel];
             dst.bind_var = src.bind_var;
             dst.var_type = src.var_type;
             dst.pair_index = src.pair_index;
@@ -1480,7 +1482,7 @@ impl DdManager {
         }
 
         self.min_dead = (self.gc_frac * self.slots as f64) as u32;
-        self.size -= n;
+        self.tables.size -= n;
 
         1
     }
@@ -1496,7 +1498,7 @@ impl DdManager {
         if index < self.max_size_z {
             for i in oldsize..=index {
                 let iu = i as usize;
-                let st = &mut self.subtable_z[iu];
+                let st = &mut self.tables.subtable_z[iu];
                 st.slots = num_slots;
                 st.shift = (SIZEOF_INT * 8) as i32 - cudd_compute_floor_log2(num_slots);
                 st.keys = 0;
@@ -1504,8 +1506,8 @@ impl DdManager {
                 st.dead = 0;
                 st.next = iu as u32;
                 st.nodelist = vec![DdNode::NULL; num_slots as usize];
-                self.perm_z[iu] = i;
-                self.invperm_z[iu] = i;
+                self.tables.perm_z[iu] = i;
+                self.tables.invperm_z[iu] = i;
             }
         } else {
             /* The current table is too small: we need to allocate a new,
@@ -1520,15 +1522,15 @@ impl DdManager {
                 self.memused += (newsize - std::cmp::max(self.max_size, self.max_size_z)) as usize
                     * SIZEOF_PTR;
             }
-            self.subtable_z.resize_with(newsize as usize, DdSubtable::default);
-            self.perm_z.resize(newsize as usize, 0);
-            self.invperm_z.resize(newsize as usize, 0);
+            self.tables.subtable_z.resize_with(newsize as usize, DdSubtable::default);
+            self.tables.perm_z.resize(newsize as usize, 0);
+            self.tables.invperm_z.resize(newsize as usize, 0);
             for i in 0..oldsize as usize {
-                self.subtable_z[i].next = i as u32;
+                self.tables.subtable_z[i].next = i as u32;
             }
             for i in oldsize..=index {
                 let iu = i as usize;
-                let st = &mut self.subtable_z[iu];
+                let st = &mut self.tables.subtable_z[iu];
                 st.slots = num_slots;
                 st.shift = (SIZEOF_INT * 8) as i32 - cudd_compute_floor_log2(num_slots);
                 st.keys = 0;
@@ -1536,16 +1538,16 @@ impl DdManager {
                 st.dead = 0;
                 st.next = iu as u32;
                 st.nodelist = vec![DdNode::NULL; num_slots as usize];
-                self.perm_z[iu] = i;
-                self.invperm_z[iu] = i;
+                self.tables.perm_z[iu] = i;
+                self.tables.invperm_z[iu] = i;
             }
-            self.max_size_z = newsize;
+            self.tables.max_size_z = newsize;
         }
-        self.slots = self
+        self.tables.slots = self
             .slots
             .wrapping_add(((index + 1 - self.size_z) as u32).wrapping_mul(num_slots));
         self.dd_fix_limits();
-        self.size_z = index + 1;
+        self.tables.size_z = index + 1;
 
         /* Now that the table is in a coherent state, update the ZDD
         ** universe. We need to temporarily disable reordering,
@@ -1570,7 +1572,7 @@ impl DdManager {
         self.max_cache_hard = self.cache_slots.wrapping_sub(1);
         self.cache_slack = -((self.cache_slots + 1) as i32);
         for i in 0..self.size as usize {
-            self.subtables[i].max_keys <<= 2;
+            self.tables.subtables[i].max_keys <<= 2;
         }
         self.gc_frac = DD_GC_FRAC_MIN;
         self.min_dead = (DD_GC_FRAC_MIN * self.slots as f64) as u32;
@@ -1593,7 +1595,7 @@ impl DdManager {
         let iu = i as usize;
         let oldslots = self.subtable_z[iu].slots;
         let oldshift = self.subtable_z[iu].shift;
-        let oldnodelist = std::mem::take(&mut self.subtable_z[iu].nodelist);
+        let oldnodelist = std::mem::take(&mut self.tables.subtable_z[iu].nodelist);
 
         /* Compute the new size of the subtable. Normally, we just
         ** double.  However, after reordering, a table may be severely
@@ -1618,12 +1620,12 @@ impl DdManager {
                     uptr(self.nodes[node.idx()].e.ptr()),
                     shift,
                 ) as usize;
-                self.nodes[node.idx()].next = nodelist[pos];
+                self.tables.nodes[node.idx()].next = nodelist[pos];
                 nodelist[pos] = node;
                 node = next;
             }
         }
-        let st = &mut self.subtable_z[iu];
+        let st = &mut self.tables.subtable_z[iu];
         st.nodelist = nodelist;
         st.slots = slots;
         st.shift = shift;
@@ -1631,7 +1633,7 @@ impl DdManager {
 
         /* Update global data. */
         self.memused += (slots - oldslots) as usize * SIZEOF_PTR;
-        self.slots = self.slots.wrapping_add(slots - oldslots);
+        self.tables.slots = self.slots.wrapping_add(slots - oldslots);
         self.dd_fix_limits();
     }
 
@@ -1649,9 +1651,9 @@ impl DdManager {
         if index >= 0 && index < self.max_size {
             for i in oldsize..=index {
                 let iu = i as usize;
-                Self::init_new_subtable(&mut self.subtables[iu], num_slots, iu);
-                self.perm[iu] = i;
-                self.invperm[iu] = i;
+                Self::init_new_subtable(&mut self.tables.subtables[iu], num_slots, iu);
+                self.tables.perm[iu] = i;
+                self.tables.invperm[iu] = i;
             }
             if let Some(map) = self.map.as_mut() {
                 for i in oldsize..=index {
@@ -1683,18 +1685,18 @@ impl DdManager {
                 self.memused += (newsize - std::cmp::max(self.max_size, self.max_size_z)) as usize
                     * SIZEOF_PTR;
             }
-            self.subtables.resize_with(newsize as usize, DdSubtable::default);
+            self.tables.subtables.resize_with(newsize as usize, DdSubtable::default);
             for i in 0..oldsize as usize {
-                self.subtables[i].next = i as u32;
+                self.tables.subtables[i].next = i as u32;
             }
-            self.vars.resize(newsize as usize, DdNode::NULL);
-            self.perm.resize(newsize as usize, 0);
-            self.invperm.resize(newsize as usize, 0);
+            self.tables.vars.resize(newsize as usize, DdNode::NULL);
+            self.tables.perm.resize(newsize as usize, 0);
+            self.tables.invperm.resize(newsize as usize, 0);
             for i in oldsize..=index {
                 let iu = i as usize;
-                Self::init_new_subtable(&mut self.subtables[iu], num_slots, iu);
-                self.perm[iu] = i;
-                self.invperm[iu] = i;
+                Self::init_new_subtable(&mut self.tables.subtables[iu], num_slots, iu);
+                self.tables.perm[iu] = i;
+                self.tables.invperm[iu] = i;
             }
             if let Some(map) = self.map.as_mut() {
                 map.resize(newsize as usize, 0);
@@ -1702,7 +1704,7 @@ impl DdManager {
                     map[i as usize] = i;
                 }
             }
-            self.max_size = newsize;
+            self.tables.max_size = newsize;
         }
 
         /* Now that the table is in a coherent state, create the new
@@ -1713,13 +1715,13 @@ impl DdManager {
             let one = self.one;
             let zero = one.not();
 
-            self.size = index + 1;
+            self.tables.size = index + 1;
             if let Some(tree) = self.tree {
                 let size = self.size as u32;
                 let t = &mut self.mtr[tree];
                 t.size = t.size.max(size);
             }
-            self.slots = self
+            self.tables.slots = self
                 .slots
                 .wrapping_add(((index + 1 - oldsize) as u32).wrapping_mul(num_slots));
             self.dd_fix_limits();
@@ -1730,7 +1732,7 @@ impl DdManager {
                 let iu = i as usize;
                 match self.cudd_unique_inter(i, one, zero) {
                     Some(v) => {
-                        self.vars[iu] = v;
+                        self.tables.vars[iu] = v;
                         self.cudd_ref(v);
                     }
                     None => {
@@ -1739,13 +1741,13 @@ impl DdManager {
                             let v = self.vars[j];
                             self.iter_deref_bdd(v);
                             self.cudd_dealloc_node(v);
-                            self.vars[j] = DdNode::NULL;
+                            self.tables.vars[j] = DdNode::NULL;
                         }
                         for j in oldsize..=index {
-                            self.subtables[j as usize].nodelist = Vec::new();
+                            self.tables.subtables[j as usize].nodelist = Vec::new();
                         }
-                        self.size = oldsize;
-                        self.slots = self
+                        self.tables.size = oldsize;
+                        self.tables.slots = self
                             .slots
                             .wrapping_sub(((index + 1 - oldsize) as u32).wrapping_mul(num_slots));
                         self.dd_fix_limits();
@@ -1766,10 +1768,10 @@ impl DdManager {
         fn more<T>(v: &mut Vec<T>, n: usize) -> bool {
             v.try_reserve_exact(n.saturating_sub(v.len())).is_ok()
         }
-        more(&mut self.subtables, newsize)
-            && more(&mut self.vars, newsize)
-            && more(&mut self.perm, newsize)
-            && more(&mut self.invperm, newsize)
+        more(&mut self.tables.subtables, newsize)
+            && more(&mut self.tables.vars, newsize)
+            && more(&mut self.tables.perm, newsize)
+            && more(&mut self.tables.invperm, newsize)
             && self.map.as_mut().is_none_or(|m| more(m, newsize))
             && (newsize <= self.max_size_z as usize || more(&mut Vec::<DdNode>::new(), newsize + 1))
     }
@@ -1922,7 +1924,7 @@ mod tests {
         /* Same for cuddDynamicAllocNode (used by reordering): manager
         ** callback, free the stash (once), global handler, CUDD_MEMORY_OUT. */
         dd.clear_error_code();
-        dd.stash = true;
+        dd.tables.stash = true;
         let (l0, g0) = (LOCAL_OOM.load(Ordering::SeqCst), GLOBAL_OOM.load(Ordering::SeqCst));
         dd.max_arena_nodes = dd.nodes.len();
         let mut taken = Vec::new();

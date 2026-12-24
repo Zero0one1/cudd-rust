@@ -1258,10 +1258,7 @@ impl DdManager {
         }
         if let Some(res) = table.cudd_hash_table_lookup1(self, f) {
             let h = self.cudd_v(res);
-            if self.node(res).ref_ == 0 {
-                self.dead = self.dead.wrapping_add(1);
-                self.constants.dead = self.constants.dead.wrapping_add(1);
-            }
+            self.recount_dead_constant(res);
             return h as i32;
         }
 

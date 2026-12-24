@@ -248,7 +248,7 @@ fn guarded_store(dd: &mut DdManager, roots: &[DdNode], store: impl FnOnce(&mut D
     }
     let r = store(dd);
     for (n, next) in saved {
-        dd.node_mut(n).next = next;
+        dd.restore_constant_link(n, next);
     }
     dd.gc_enabled = gc;
     dd.auto_dyn = autodyn;

@@ -6,7 +6,7 @@
 //! "visited" flag. Because `next` is also the unique-table chain link, the
 //! nodes are first unlinked from the unique table and relinked afterwards.
 
-use crate::cudd::cudd_int::{dd_hash, uptr, DdManager, DdNode};
+use crate::cudd::cudd_int::{DdManager, DdNode};
 
 /// Port of `DddmpNumberBddNodes`: removes nodes from the unique table and
 /// numbers them (post-order, from 1). Returns the number of nodes.
@@ -39,7 +39,7 @@ pub(crate) fn dddmp_unnumber_bdd_nodes(dd_mgr: &mut DdManager, f: &[DdNode], n: 
 #[doc(alias = "DddmpWriteNodeIndexBdd")]
 pub(crate) fn dddmp_write_node_index_bdd(dd: &mut DdManager, f: DdNode, id: i32) {
     if !dd.is_constant_int(f) {
-        dd.node_mut(f).next = DdNode((id as u32) << 1);
+        dd.write_number(f, id);
     }
 }
 
@@ -63,15 +63,13 @@ pub(crate) fn dddmp_visited_bdd(dd: &DdManager, f: DdNode) -> bool {
 /// Port of `DddmpSetVisitedBdd`: marks a node as visited.
 #[doc(alias = "DddmpSetVisitedBdd")]
 pub(crate) fn dddmp_set_visited_bdd(dd: &mut DdManager, f: DdNode) {
-    let n = dd.node_mut(f.regular());
-    n.next = DdNode(n.next.0 | 1);
+    dd.set_mark(f);
 }
 
 /// Port of `DddmpClearVisitedBdd`: marks a node as not visited.
 #[doc(alias = "DddmpClearVisitedBdd")]
 pub(crate) fn dddmp_clear_visited_bdd(dd: &mut DdManager, f: DdNode) {
-    let n = dd.node_mut(f.regular());
-    n.next = DdNode(n.next.0 & !1);
+    dd.clear_mark(f);
 }
 
 /// Port of `NumberNodeRecurBdd`: numbers nodes recursively in post-order.
@@ -106,34 +104,9 @@ fn remove_from_unique_recur_bdd(dd_mgr: &mut DdManager, f: DdNode) {
     if !dd_mgr.is_constant_int(f) {
         remove_from_unique_recur_bdd(dd_mgr, dd_mgr.cudd_t(f));
         remove_from_unique_recur_bdd(dd_mgr, dd_mgr.cudd_e(f));
-        unlink_from_unique(dd_mgr, f);
-        dd_mgr.node_mut(f).next = DdNode::NULL;
+        dd_mgr.take_out_of_chain(f);
     }
     dddmp_set_visited_bdd(dd_mgr, f);
-}
-
-/// The unlinking loop shared by the `RemoveFromUniqueRecur*` functions:
-/// locates the subtable and collision list of `f` and unlinks `f`.
-pub(crate) fn unlink_from_unique(dd_mgr: &mut DdManager, f: DdNode) {
-    let level = dd_mgr.perm[dd_mgr.index_of(f) as usize] as usize;
-    let (t, e) = (dd_mgr.cudd_t(f), dd_mgr.cudd_e(f));
-    let pos = dd_hash(uptr(t.ptr()), uptr(e.ptr()), dd_mgr.subtables[level].shift) as usize;
-    let mut node = dd_mgr.subtables[level].nodelist[pos];
-    let mut last: Option<DdNode> = None;
-    while !node.is_null() {
-        /* node != sentinel */
-        let next = dd_mgr.node(node).next;
-        if node == f {
-            match last {
-                Some(l) => dd_mgr.node_mut(l).next = next,
-                None => dd_mgr.subtables[level].nodelist[pos] = next,
-            }
-            break;
-        } else {
-            last = Some(node);
-            node = next;
-        }
-    }
 }
 
 /// Port of `RestoreInUniqueRecurBdd`: restores a node in the unique table
@@ -148,34 +121,10 @@ fn restore_in_unique_recur_bdd(dd_mgr: &mut DdManager, f: DdNode) {
     if dd_mgr.is_constant_int(f) {
         /* StQ 11.02.2004:
         Bug fixed --> restore NULL within the next field */
-        dd_mgr.node_mut(f).next = DdNode::NULL;
+        dd_mgr.restore_constant_link(f, DdNode::NULL);
         return;
     }
     restore_in_unique_recur_bdd(dd_mgr, dd_mgr.cudd_t(f));
     restore_in_unique_recur_bdd(dd_mgr, dd_mgr.cudd_e(f));
-    relink_in_unique(dd_mgr, f);
-}
-
-/// The insertion code shared by the `RestoreInUniqueRecur*` functions.
-pub(crate) fn relink_in_unique(dd_mgr: &mut DdManager, f: DdNode) {
-    let level = dd_mgr.perm[dd_mgr.index_of(f) as usize] as usize;
-    let t = dd_mgr.cudd_t(f);
-    let e = dd_mgr.cudd_e(f);
-    let pos = dd_hash(uptr(t.ptr()), uptr(e.ptr()), dd_mgr.subtables[level].shift) as usize;
-    /* previousP = &(nodelist[pos]): None stands for the bucket head. */
-    let mut previous: Option<DdNode> = None;
-    let mut looking = dd_mgr.subtables[level].nodelist[pos];
-    while t < dd_mgr.cudd_t(looking) {
-        previous = Some(looking);
-        looking = dd_mgr.node(looking).next;
-    }
-    while t == dd_mgr.cudd_t(looking) && e < dd_mgr.cudd_e(looking) {
-        previous = Some(looking);
-        looking = dd_mgr.node(looking).next;
-    }
-    dd_mgr.node_mut(f).next = looking;
-    match previous {
-        Some(p) => dd_mgr.node_mut(p).next = f,
-        None => dd_mgr.subtables[level].nodelist[pos] = f,
-    }
+    dd_mgr.put_back_in_chain(f);
 }

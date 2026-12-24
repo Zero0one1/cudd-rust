@@ -132,12 +132,12 @@ impl DdManager {
 
         if self.cudd_test_interact(xindex, yindex) != 0 {
             /* Get parameters of x subtable. */
-            let mut xlist = std::mem::take(&mut self.subtables[xu].nodelist);
+            let mut xlist = std::mem::take(&mut self.tables.subtables[xu].nodelist);
             let xslots = self.subtables[xu].slots as usize;
             let xshift = self.subtables[xu].shift;
 
             /* Get parameters of y subtable. */
-            let mut ylist = std::mem::take(&mut self.subtables[yu].nodelist);
+            let mut ylist = std::mem::take(&mut self.tables.subtables[yu].nodelist);
             let oldykeys = self.subtables[yu].keys as i32;
             let yslots = self.subtables[yu].slots as usize;
             let yshift = self.subtables[yu].shift;
@@ -169,7 +169,7 @@ impl DdManager {
                 if g == DdNode::NULL {
                     g = f;
                 } else {
-                    self.nodes[last.idx()].next = f;
+                    self.tables.nodes[last.idx()].next = f;
                 }
                 loop {
                     let next = self.nodes[f.idx()].next;
@@ -182,7 +182,7 @@ impl DdManager {
             } /* for each slot of the x subtable */
             /* last is always assigned in the for loop because there is at
             ** least one key */
-            self.nodes[last.idx()].next = DdNode::NULL;
+            self.tables.nodes[last.idx()].next = DdNode::NULL;
 
             /* Take care of the x nodes that must be re-expressed.
             ** They form a linked list pointed by g.
@@ -229,9 +229,9 @@ impl DdManager {
                         /* Insert newf1 in the collision list ylist[posn];
                         ** increase the ref counts of f11 and f00.
                         */
-                        self.nodes[newf1.idx()] = DdNodeData { index: yidx, ref_: 1, next: cand, t: f11, e: f00 };
+                        self.tables.nodes[newf1.idx()] = DdNodeData { index: yidx, ref_: 1, next: cand, t: f11, e: f00 };
                         newykeys += 1;
-                        chain_link(&mut ylist, &mut self.nodes, posn, prev, newf1);
+                        chain_link(&mut ylist, &mut self.tables.nodes, posn, prev, newf1);
                         self.cudd_ref(f11);
                         self.cudd_ref(f00.regular());
                     }
@@ -265,16 +265,16 @@ impl DdManager {
                             Some(n) => n,
                             None => {
                                 /* C has already set f->T = newf1. */
-                                self.nodes[f.idx()].t = newf1;
+                                self.tables.nodes[f.idx()].t = newf1;
                                 return self.linear_out_of_mem(xu, yu, xlist, ylist);
                             }
                         };
                         /* Insert newf0 in the collision list ylist[posn];
                         ** increase the ref counts of f01 and f10.
                         */
-                        self.nodes[newf0.idx()] = DdNodeData { index: yidx, ref_: 1, next: cand, t: f01, e: f10 };
+                        self.tables.nodes[newf0.idx()] = DdNodeData { index: yidx, ref_: 1, next: cand, t: f01, e: f10 };
                         newykeys += 1;
-                        chain_link(&mut ylist, &mut self.nodes, posn, prev, newf0);
+                        chain_link(&mut ylist, &mut self.tables.nodes, posn, prev, newf0);
                         self.cudd_ref(f01);
                         self.cudd_ref(f10.regular());
                     }
@@ -291,12 +291,12 @@ impl DdManager {
                 newxkeys += 1;
                 let (prev, cand, _) = chain_find(&xlist, &self.nodes, posn, newf1, newf0);
                 {
-                    let fm = &mut self.nodes[f.idx()];
+                    let fm = &mut self.tables.nodes[f.idx()];
                     fm.t = newf1;
                     fm.e = newf0;
                     fm.next = cand;
                 }
-                chain_link(&mut xlist, &mut self.nodes, posn, prev, f);
+                chain_link(&mut xlist, &mut self.tables.nodes, posn, prev, f);
                 f = next;
             } /* while f != NULL */
             let _ = newxkeys;
@@ -305,26 +305,26 @@ impl DdManager {
 
             /* For each node f in ylist. */
             {
-                let DdManager { nodes, next_free, .. } = self;
+                let Tables { nodes, next_free, .. } = &mut self.tables;
                 newykeys -= gc_reorder_layer(&mut nodes[..], next_free, &mut ylist[..yslots]);
             }
 
             isolated += ((self.node(self.vars[xindex as usize]).ref_ == 1) as i32)
                 + ((self.node(self.vars[yindex as usize]).ref_ == 1) as i32);
-            self.isolated = self.isolated.wrapping_add(isolated as u32);
+            self.tables.isolated = self.isolated.wrapping_add(isolated as u32);
 
-            self.subtables[xu].nodelist = xlist;
-            self.subtables[yu].nodelist = ylist;
+            self.tables.subtables[xu].nodelist = xlist;
+            self.tables.subtables[yu].nodelist = ylist;
 
             /* Set the appropriate fields in table. */
-            self.subtables[yu].keys = newykeys as u32;
+            self.tables.subtables[yu].keys = newykeys as u32;
 
             /* Here we should update the linear combination table
             ** to record that x <- x EXNOR y. This is done by complementing
             ** the (x,y) entry of the table.
             */
 
-            self.keys = self.keys.wrapping_add((newykeys - oldykeys) as u32);
+            self.tables.keys = self.keys.wrapping_add((newykeys - oldykeys) as u32);
 
             self.cudd_xor_linear(xindex, yindex);
         }
@@ -337,8 +337,8 @@ impl DdManager {
     /// returns 0.
     fn linear_out_of_mem(&mut self, xu: usize, yu: usize, xlist: Vec<DdNode>, ylist: Vec<DdNode>) -> i32 {
         let _ = writeln!(self.err, "Error: cuddLinearInPlace out of memory");
-        self.subtables[xu].nodelist = xlist;
-        self.subtables[yu].nodelist = ylist;
+        self.tables.subtables[xu].nodelist = xlist;
+        self.tables.subtables[yu].nodelist = ylist;
         0
     }
 
@@ -373,13 +373,13 @@ impl DdManager {
         let nvars = self.size;
         let words_per_row = ((nvars - 1) >> LOGBPL) + 1;
         let words = words_per_row * nvars;
-        self.linear = vec![0u64; words as usize];
+        self.tables.linear = vec![0u64; words as usize];
         self.memused = self.memused.wrapping_add((words as isize as usize).wrapping_mul(SIZEOF_PTR));
-        self.linear_size = nvars;
+        self.tables.linear_size = nvars;
         for i in 0..nvars {
             let word = words_per_row * i + (i >> LOGBPL);
             let bit = i & (BPL - 1);
-            self.linear[word as usize] = 1u64 << bit;
+            self.tables.linear[word as usize] = 1u64 << bit;
         }
         1
     }
@@ -392,7 +392,7 @@ impl DdManager {
         let old_nvars = self.linear_size;
         let old_words_per_row = ((old_nvars - 1) >> LOGBPL) + 1;
         let old_words = old_words_per_row * old_nvars;
-        let old_linear = std::mem::take(&mut self.linear);
+        let old_linear = std::mem::take(&mut self.tables.linear);
 
         let nvars = self.size;
         let words_per_row = ((nvars - 1) >> LOGBPL) + 1;
@@ -418,8 +418,8 @@ impl DdManager {
             let bit = i & (BPL - 1);
             linear[word as usize] = 1u64 << bit;
         }
-        self.linear = linear;
-        self.linear_size = nvars;
+        self.tables.linear = linear;
+        self.tables.linear_size = nvars;
 
         1
     }
@@ -796,7 +796,7 @@ impl DdManager {
 
         for i in 0..words_per_row {
             let v = self.linear[(ystart + i) as usize];
-            self.linear[(xstart + i) as usize] ^= v;
+            self.tables.linear[(xstart + i) as usize] ^= v;
         }
     }
 }

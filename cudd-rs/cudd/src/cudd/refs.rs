@@ -42,7 +42,7 @@ impl DdManager {
         }
         /* Inline fast path: the node does not die (the first iteration of
         ** the C loop, which then pops the empty stack and stops). */
-        let nd = &mut self.nodes[n.idx()];
+        let nd = &mut self.tables.nodes[n.idx()];
         if nd.ref_ != 1 {
             nd.ref_ = nd.ref_.wrapping_sub(1);
             return;
@@ -57,7 +57,7 @@ impl DdManager {
         let mut nn = n.regular();
 
         /* Disjoint borrows of the fields the loop touches. */
-        let DdManager { nodes, stack, perm, subtables, constants, dead, .. } = self;
+        let DdManager { tables: Tables { nodes, perm, subtables, constants, dead, .. }, stack, .. } = &mut *self;
         let (nodes, stack, perm) = (&mut nodes[..], &mut stack[..], &perm[..]);
 
         loop {
@@ -99,7 +99,7 @@ impl DdManager {
             self.peak_live_nodes = live;
         }
         /* Inline fast path: the node does not die. */
-        let nd = &mut self.nodes[n.idx()];
+        let nd = &mut self.tables.nodes[n.idx()];
         if nd.ref_ != 1 {
             nd.ref_ = nd.ref_.wrapping_sub(1);
             return;
@@ -113,7 +113,7 @@ impl DdManager {
         let mut sp: usize = 1;
         let mut nn = n.regular();
 
-        let DdManager { nodes, stack, perm, subtables, dead, .. } = self;
+        let DdManager { tables: Tables { nodes, perm, subtables, dead, .. }, stack, .. } = &mut *self;
         let (nodes, stack, perm) = (&mut nodes[..], &mut stack[..], &perm[..]);
 
         loop {
@@ -161,15 +161,15 @@ impl DdManager {
             loop {
                 let ni = nn.idx();
                 if self.nodes[ni].ref_ == 1 {
-                    self.nodes[ni].ref_ = 0;
-                    self.dead += 1;
+                    self.tables.nodes[ni].ref_ = 0;
+                    self.tables.dead += 1;
                     let ord = self.perm[self.nodes[ni].index as usize] as usize;
                     self.stack[sp] = self.nodes[ni].e.regular();
                     sp += 1;
-                    self.subtables[ord].dead += 1;
+                    self.tables.subtables[ord].dead += 1;
                     nn = self.nodes[ni].t;
                 } else {
-                    self.nodes[ni].ref_ = self.nodes[ni].ref_.wrapping_sub(1);
+                    self.tables.nodes[ni].ref_ = self.nodes[ni].ref_.wrapping_sub(1);
                     sp -= 1;
                     nn = self.stack[sp];
                 }
@@ -178,11 +178,11 @@ impl DdManager {
                 }
             }
         }
-        self.death_row[self.next_dead as usize] = n;
+        self.tables.death_row[self.tables.next_dead as usize] = n;
 
         /* Udate insertion point. */
-        self.next_dead += 1;
-        self.next_dead &= self.dead_mask as i32;
+        self.tables.next_dead += 1;
+        self.tables.next_dead &= self.dead_mask as i32;
     }
 
     /// Port of `Cudd_RecursiveDerefZdd`: decreases the reference count of ZDD
@@ -196,7 +196,7 @@ impl DdManager {
     pub fn recursive_deref_zdd(&mut self, n: DdNode) {
         /* Inline fast path: the node does not die (the first iteration of
         ** the C loop, which then pops the empty stack and stops). */
-        let nd = &mut self.nodes[n.idx()];
+        let nd = &mut self.tables.nodes[n.idx()];
         if nd.ref_ != 1 {
             nd.ref_ = nd.ref_.wrapping_sub(1);
             return;
@@ -211,7 +211,7 @@ impl DdManager {
         let mut nn = n;
 
         /* Disjoint field borrows: one bounds-checked node access per step. */
-        let DdManager { nodes, stack, perm_z, subtable_z, dead_z, .. } = self;
+        let DdManager { tables: Tables { nodes, perm_z, subtable_z, dead_z, .. }, stack, .. } = &mut *self;
         let (nodes, stack, perm_z) = (&mut nodes[..], &mut stack[..], &perm_z[..]);
 
         loop {
@@ -354,7 +354,7 @@ impl DdManager {
         let mut nn = n.regular();
 
         {
-            let DdManager { nodes, stack, perm, subtables, constants, dead, .. } = &mut *self;
+            let DdManager { tables: Tables { nodes, perm, subtables, constants, dead, .. }, stack, .. } = &mut *self;
             let (nodes, stack, perm) = (&mut nodes[..], &mut stack[..], &perm[..]);
 
             loop {
@@ -397,15 +397,15 @@ impl DdManager {
 
         loop {
             let ni = nn.idx();
-            self.nodes[ni].ref_ = self.nodes[ni].ref_.wrapping_add(1);
+            self.tables.nodes[ni].ref_ = self.nodes[ni].ref_.wrapping_add(1);
 
             if self.nodes[ni].ref_ == 1 {
-                self.dead_z -= 1;
+                self.tables.dead_z -= 1;
                 self.reclaimed += 1.0;
                 let ord = self.perm_z[self.nodes[ni].index as usize] as usize;
                 self.stack[sp] = self.nodes[ni].e;
                 sp += 1;
-                self.subtable_z[ord].dead -= 1;
+                self.tables.subtable_z[ord].dead -= 1;
                 nn = self.nodes[ni].t;
             } else {
                 sp -= 1;
@@ -429,14 +429,14 @@ impl DdManager {
                     break;
                 }
                 self.iter_deref_bdd(d);
-                self.death_row[i] = DdNode::NULL;
+                self.tables.death_row[i] = DdNode::NULL;
             }
-            self.death_row_depth /= 4;
-            self.dead_mask = (self.death_row_depth - 1) as u32;
+            self.tables.death_row_depth /= 4;
+            self.tables.dead_mask = (self.death_row_depth - 1) as u32;
             if self.next_dead as u32 > self.dead_mask {
-                self.next_dead = 0;
+                self.tables.next_dead = 0;
             }
-            self.death_row.truncate(self.death_row_depth as usize);
+            self.tables.death_row.truncate(self.death_row_depth as usize);
         }
     }
 
@@ -449,9 +449,9 @@ impl DdManager {
                 break;
             }
             self.iter_deref_bdd(d);
-            self.death_row[i] = DdNode::NULL;
+            self.tables.death_row[i] = DdNode::NULL;
         }
-        self.next_dead = 0;
+        self.tables.next_dead = 0;
     }
 
     /// Port of `cuddIsInDeathRow`: returns the position of `f` in the death

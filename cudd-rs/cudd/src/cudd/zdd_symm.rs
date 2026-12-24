@@ -28,7 +28,7 @@ impl DdManager {
                 let _ = write!(self.out, "Group:");
                 let mut gbot;
                 loop {
-                    let _ = write!(self.out, "  {}", self.invperm_z[x as usize]);
+                    let _ = write!(self.out, "  {}", { self.invperm_z[x as usize] });
                     total_symm += 1;
                     gbot = x;
                     x = self.subtable_z[x as usize].next as i32;
@@ -141,7 +141,7 @@ impl DdManager {
 
         /* Initialize the symmetry of each subtable to itself. */
         for i in lower..=upper {
-            self.subtable_z[i as usize].next = i as u32;
+            self.set_group_next_z(i, i as u32);
         }
 
         let iteration = std::cmp::min(self.sift_max_var, nvars);
@@ -203,7 +203,7 @@ impl DdManager {
         ** for first pass of converging symmetric sifting.
         */
         for i in lower..=upper {
-            self.subtable_z[i as usize].next = i as u32;
+            self.set_group_next_z(i, i as u32);
         }
 
         let iteration = std::cmp::min(self.sift_max_var, self.size_z);
@@ -319,8 +319,8 @@ impl DdManager {
             }
             /* find top of i-1's symmetry */
             let topbot = self.subtable_z[(i - 1) as usize].next;
-            self.subtable_z[(i - 1) as usize].next = i as u32;
-            self.subtable_z[x as usize].next = topbot;
+            self.set_group_next_z(i - 1, i as u32);
+            self.set_group_next_z(x, topbot);
             /* x is bottom of group so its symmetry is top of i-1's
             group */
             i = topbot as i32 + 1; /* add 1 for i--, new i is top of symm group */
@@ -334,8 +334,8 @@ impl DdManager {
             }
             /* find bottom of i+1's symm group */
             let topbot = self.zdd_symm_bottom(i + 1);
-            self.subtable_z[topbot as usize].next = self.subtable_z[i as usize].next;
-            self.subtable_z[i as usize].next = (i + 1) as u32;
+            self.set_group_next_z(topbot, self.subtable_z[i as usize].next);
+            self.set_group_next_z(i, (i + 1) as u32);
             i = topbot - 1; /* add 1 for i++,
                             new i is bottom of symm group */
             i += 1;
@@ -809,13 +809,13 @@ impl DdManager {
             let gytop = self.subtable_z[y as usize].next;
             if self.cudd_zdd_symm_check(y, x) != 0 {
                 /* Symmetry found, attach symm groups */
-                self.subtable_z[y as usize].next = x as u32;
+                self.set_group_next_z(y, x as u32);
                 /* C loops forever if the ring misses x (CD-085). */
                 let Some(i) = self.zdd_ring_bottom(x) else {
                     self.cudd_free_moves(moves);
                     return None;
                 };
-                self.subtable_z[i as usize].next = gytop;
+                self.set_group_next_z(i, gytop);
             } else if self.subtable_z[x as usize].next == x as u32 && self.subtable_z[y as usize].next == y as u32 {
                 /* x and y have self symmetry */
                 let size = self.cudd_zdd_swap_in_place(y, x);
@@ -876,12 +876,12 @@ impl DdManager {
             if self.cudd_zdd_symm_check(x, y) != 0 {
                 /* Symmetry found, attach symm groups */
                 let gxtop = self.subtable_z[x as usize].next;
-                self.subtable_z[x as usize].next = y as u32;
+                self.set_group_next_z(x, y as u32);
                 let Some(i) = self.zdd_ring_bottom(y) else {
                     self.cudd_free_moves(moves);
                     return None;
                 };
-                self.subtable_z[i as usize].next = gxtop;
+                self.set_group_next_z(i, gxtop);
             } else if self.subtable_z[x as usize].next == x as u32 && self.subtable_z[y as usize].next == y as u32 {
                 /* x and y have self symmetry */
                 let size = self.cudd_zdd_swap_in_place(x, y);
@@ -983,24 +983,24 @@ impl DdManager {
                 let mut i = gxtop;
                 loop {
                     if self.subtable_z[i as usize].next == x as u32 {
-                        self.subtable_z[i as usize].next = y as u32;
+                        self.set_group_next_z(i, y as u32);
                         break;
                     } else {
                         i = self.subtable_z[i as usize].next as i32;
                     }
                 }
                 if self.subtable_z[y as usize].next != y as u32 {
-                    self.subtable_z[x as usize].next = self.subtable_z[y as usize].next;
+                    self.set_group_next_z(x, self.subtable_z[y as usize].next);
                 } else {
-                    self.subtable_z[x as usize].next = x as u32;
+                    self.set_group_next_z(x, x as u32);
                 }
 
                 if yprev != y {
-                    self.subtable_z[yprev as usize].next = x as u32;
+                    self.set_group_next_z(yprev, x as u32);
                 } else {
                     yprev = x;
                 }
-                self.subtable_z[y as usize].next = temp as u32;
+                self.set_group_next_z(y, temp as u32);
 
                 let size = self.cudd_zdd_swap_in_place(x, y);
                 if size == 0 {
@@ -1064,24 +1064,24 @@ impl DdManager {
                 let mut i = gxtop;
                 loop {
                     if self.subtable_z[i as usize].next == x as u32 {
-                        self.subtable_z[i as usize].next = y as u32;
+                        self.set_group_next_z(i, y as u32);
                         break;
                     } else {
                         i = self.subtable_z[i as usize].next as i32;
                     }
                 }
                 if self.subtable_z[y as usize].next != y as u32 {
-                    self.subtable_z[x as usize].next = self.subtable_z[y as usize].next;
+                    self.set_group_next_z(x, self.subtable_z[y as usize].next);
                 } else {
-                    self.subtable_z[x as usize].next = x as u32;
+                    self.set_group_next_z(x, x as u32);
                 }
 
                 if yprev != y {
-                    self.subtable_z[yprev as usize].next = x as u32;
+                    self.set_group_next_z(yprev, x as u32);
                 } else {
                     yprev = x;
                 }
-                self.subtable_z[y as usize].next = temp as u32;
+                self.set_group_next_z(y, temp as u32);
 
                 size = self.cudd_zdd_swap_in_place(x, y);
                 if size == 0 {

@@ -32,7 +32,7 @@ impl DdManager {
                 let _ = write!(self.out, "Group:");
                 let mut gbot;
                 loop {
-                    let _ = write!(self.out, "  {}", self.invperm[x as usize]);
+                    let _ = write!(self.out, "  {}", { self.invperm[x as usize] });
                     total_symm += 1;
                     gbot = x;
                     x = self.subtables[x as usize].next as i32;
@@ -157,7 +157,7 @@ impl DdManager {
 
         /* Initialize the symmetry of each subtable to itself. */
         for i in lower..=upper {
-            self.subtables[i as usize].next = i as u32;
+            self.set_group_next(i, i as u32);
         }
 
         for i in 0..std::cmp::min(self.sift_max_var, size) {
@@ -215,7 +215,7 @@ impl DdManager {
         ** for first pass of converging symmetric sifting.
         */
         for i in lower..=upper {
-            self.subtables[i as usize].next = i as u32;
+            self.set_group_next(i, i as u32);
         }
 
         for i in 0..std::cmp::min(self.sift_max_var, self.size) {
@@ -318,8 +318,8 @@ impl DdManager {
                     break;
                 }
                 let topbot = self.subtables[(i - 1) as usize].next; /* find top of i-1's group */
-                self.subtables[(i - 1) as usize].next = i as u32;
-                self.subtables[x as usize].next = topbot; /* x is bottom of group so its */
+                self.set_group_next(i - 1, i as u32);
+                self.set_group_next(x, topbot); /* x is bottom of group so its */
                 /* next is top of i-1's group */
                 i = topbot as i32 + 1; /* add 1 for i--; new i is top of symm group */
                 i -= 1;
@@ -338,8 +338,8 @@ impl DdManager {
                 while (topbot as u32) < self.subtables[topbot as usize].next {
                     topbot = self.subtables[topbot as usize].next as i32;
                 }
-                self.subtables[topbot as usize].next = self.subtables[i as usize].next;
-                self.subtables[i as usize].next = (i + 1) as u32;
+                self.set_group_next(topbot, self.subtables[i as usize].next);
+                self.set_group_next(i, (i + 1) as u32);
                 i = topbot - 1; /* subtract 1 for i++; new i is bottom of group */
                 i += 1;
             }
@@ -819,12 +819,12 @@ impl DdManager {
             let gxtop = self.subtables[x as usize].next as i32;
             if self.cudd_symm_check(x, y) != 0 {
                 /* Symmetry found, attach symm groups */
-                self.subtables[x as usize].next = y as u32;
+                self.set_group_next(x, y as u32);
                 let mut i = self.subtables[y as usize].next as i32;
                 while self.subtables[i as usize].next != y as u32 {
                     i = self.subtables[i as usize].next as i32;
                 }
-                self.subtables[i as usize].next = gxtop as u32;
+                self.set_group_next(i, gxtop as u32);
             } else if self.subtables[x as usize].next == x as u32 && self.subtables[y as usize].next == y as u32 {
                 /* x and y have self symmetry */
                 let xindex = self.invperm[x as usize];
@@ -919,8 +919,8 @@ impl DdManager {
             if self.cudd_symm_check(x, y) != 0 {
                 /* Symmetry found, attach symm groups */
                 gxtop = self.subtables[x as usize].next as i32;
-                self.subtables[x as usize].next = y as u32;
-                self.subtables[gybot as usize].next = gxtop as u32;
+                self.set_group_next(x, y as u32);
+                self.set_group_next(gybot, gxtop as u32);
             } else if self.subtables[x as usize].next == x as u32 && self.subtables[y as usize].next == y as u32 {
                 /* x and y have self symmetry */
                 /* Update upper bound on node decrease. */
@@ -1033,18 +1033,18 @@ impl DdManager {
         /* fix symmetries */
         y = xtop; /* ytop is now where xtop used to be */
         for _i in 0..(ysize - 1) {
-            self.subtables[y as usize].next = (y + 1) as u32;
+            self.set_group_next(y, (y + 1) as u32);
             y += 1;
         }
-        self.subtables[y as usize].next = xtop as u32; /* y is bottom of its group, join */
+        self.set_group_next(y, xtop as u32); /* y is bottom of its group, join */
         /* its symmetry to top of its group */
         x = y + 1;
         let newxtop = x;
         for _i in 0..(xsize - 1) {
-            self.subtables[x as usize].next = (x + 1) as u32;
+            self.set_group_next(x, (x + 1) as u32);
             x += 1;
         }
-        self.subtables[x as usize].next = newxtop as u32; /* x is bottom of its group, join */
+        self.set_group_next(x, newxtop as u32); /* x is bottom of its group, join */
         /* its symmetry to top of its group */
         /* Store group move */
         match self.cudd_new_move(swapx, swapy, 0, size) {
@@ -1092,18 +1092,18 @@ impl DdManager {
         /* Fix symmetries. */
         y = xtop;
         for _i in 0..(ysize - 1) {
-            self.subtables[y as usize].next = (y + 1) as u32;
+            self.set_group_next(y, (y + 1) as u32);
             y += 1;
         }
-        self.subtables[y as usize].next = xtop as u32; /* y is bottom of its group, join */
+        self.set_group_next(y, xtop as u32); /* y is bottom of its group, join */
         /* its symmetry to top of its group */
         x = y + 1;
         let newxtop = x;
         for _i in 0..(xsize - 1) {
-            self.subtables[x as usize].next = (x + 1) as u32;
+            self.set_group_next(x, (x + 1) as u32);
             x += 1;
         }
-        self.subtables[x as usize].next = newxtop as u32; /* x is bottom of its group, join */
+        self.set_group_next(x, newxtop as u32); /* x is bottom of its group, join */
         /* its symmetry to top of its group */
 
         size

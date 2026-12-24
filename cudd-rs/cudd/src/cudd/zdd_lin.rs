@@ -78,7 +78,7 @@ impl DdManager {
 
         /* Get parameters of x subtable. */
         let xindex = self.invperm_z[xu];
-        let mut xlist = std::mem::take(&mut self.subtable_z[xu].nodelist);
+        let mut xlist = std::mem::take(&mut self.tables.subtable_z[xu].nodelist);
         let oldxkeys = self.subtable_z[xu].keys as i32;
         let xslots = self.subtable_z[xu].slots;
         let xshift = self.subtable_z[xu].shift;
@@ -86,7 +86,7 @@ impl DdManager {
 
         /* Get parameters of y subtable. */
         let yindex = self.invperm_z[yu];
-        let mut ylist = std::mem::take(&mut self.subtable_z[yu].nodelist);
+        let mut ylist = std::mem::take(&mut self.tables.subtable_z[yu].nodelist);
         let oldykeys = self.subtable_z[yu].keys as i32;
         let yslots = self.subtable_z[yu].slots;
         let yshift = self.subtable_z[yu].shift;
@@ -119,10 +119,10 @@ impl DdManager {
                     && self.nodes[f1.idx()].e == empty
                     && self.nodes[f0.idx()].index != yidx
                 {
-                    self.nodes[f.idx()].next = special;
+                    self.tables.nodes[f.idx()].next = special;
                     special = f;
                 } else {
-                    self.nodes[f.idx()].next = g;
+                    self.tables.nodes[f.idx()].next = g;
                     g = f;
                 }
                 f = next;
@@ -136,7 +136,7 @@ impl DdManager {
             let mut f = ylist[i];
             while !f.is_null() {
                 if self.nodes[f.idx()].ref_ != 0 {
-                    self.nodes[f.idx()].index = xidx;
+                    self.tables.nodes[f.idx()].index = xidx;
                 }
                 f = self.nodes[f.idx()].next;
             } /* while there are elements in the collision chain */
@@ -148,18 +148,18 @@ impl DdManager {
             let next = self.nodes[f.idx()].next;
             let f1 = self.nodes[f.idx()].t;
             let f11 = self.nodes[f1.idx()].t;
-            self.nodes[f.idx()].t = f11;
+            self.tables.nodes[f.idx()].t = f11;
             self.cudd_ref(f11);
             let f0 = self.nodes[f.idx()].e;
             self.cudd_ref(f0);
-            self.nodes[f.idx()].index = yidx;
+            self.tables.nodes[f.idx()].index = yidx;
             /* Insert at the beginning of the list so that it will be
             ** found first if there is a duplicate. The duplicate will
             ** eventually be moved or garbage collected. No node
             ** re-expression will add a pointer to it.
             */
             let posn = dd_hash(uptr(f11.ptr()), uptr(f0.ptr()), yshift) as usize;
-            self.nodes[f.idx()].next = ylist[posn];
+            self.tables.nodes[f.idx()].next = ylist[posn];
             ylist[posn] = f;
             newykeys += 1;
             f = next;
@@ -217,7 +217,7 @@ impl DdManager {
                         None => return self.zdd_linear_out_of_mem(xu, yu, xlist, ylist),
                     };
                     {
-                        let n = &mut self.nodes[newf1.idx()];
+                        let n = &mut self.tables.nodes[newf1.idx()];
                         n.index = yidx;
                         n.ref_ = 1;
                         n.t = f01;
@@ -227,13 +227,13 @@ impl DdManager {
                     ** increase the ref counts of f01 and f10
                     */
                     newykeys += 1;
-                    self.nodes[newf1.idx()].next = ylist[posn];
+                    self.tables.nodes[newf1.idx()].next = ylist[posn];
                     ylist[posn] = newf1;
                     self.cudd_ref(f01);
                     self.cudd_ref(f10);
                 }
             }
-            self.nodes[f.idx()].t = newf1;
+            self.tables.nodes[f.idx()].t = newf1;
 
             /* Do the same for f0. */
             /* Create the new E child. */
@@ -261,7 +261,7 @@ impl DdManager {
                         None => return self.zdd_linear_out_of_mem(xu, yu, xlist, ylist),
                     };
                     {
-                        let n = &mut self.nodes[newf0.idx()];
+                        let n = &mut self.tables.nodes[newf0.idx()];
                         n.index = yidx;
                         n.ref_ = 1;
                         n.t = f11;
@@ -271,13 +271,13 @@ impl DdManager {
                     ** increase the ref counts of f11 and f00.
                     */
                     newykeys += 1;
-                    self.nodes[newf0.idx()].next = ylist[posn];
+                    self.tables.nodes[newf0.idx()].next = ylist[posn];
                     ylist[posn] = newf0;
                     self.cudd_ref(f11);
                     self.cudd_ref(f00);
                 }
             }
-            self.nodes[f.idx()].e = newf0;
+            self.tables.nodes[f.idx()].e = newf0;
 
             /* Re-insert the modified f in xlist.
             ** The modified f does not already exists in xlist.
@@ -285,7 +285,7 @@ impl DdManager {
             */
             let posn = dd_hash(uptr(newf1.ptr()), uptr(newf0.ptr()), xshift) as usize;
             newxkeys += 1;
-            self.nodes[f.idx()].next = xlist[posn];
+            self.tables.nodes[f.idx()].next = xlist[posn];
             xlist[posn] = f;
             f = next;
         } /* while f != NULL */
@@ -307,14 +307,14 @@ impl DdManager {
                     if previous.is_null() {
                         ylist[i] = next;
                     } else {
-                        self.nodes[previous.idx()].next = next;
+                        self.tables.nodes[previous.idx()].next = next;
                     }
                 } else if self.nodes[f.idx()].index == xidx {
                     /* move marked node */
                     if previous.is_null() {
                         ylist[i] = next;
                     } else {
-                        self.nodes[previous.idx()].next = next;
+                        self.tables.nodes[previous.idx()].next = next;
                     }
                     let f1 = self.nodes[f.idx()].t;
                     self.cudd_deref(f1);
@@ -337,7 +337,7 @@ impl DdManager {
                             None => return self.zdd_linear_out_of_mem(xu, yu, xlist, ylist),
                         };
                         {
-                            let n = &mut self.nodes[newf1.idx()];
+                            let n = &mut self.tables.nodes[newf1.idx()];
                             n.index = yidx;
                             n.ref_ = 1;
                             n.t = f1;
@@ -347,7 +347,7 @@ impl DdManager {
                         ** increase the ref counts of f1 and empty.
                         */
                         newykeys += 1;
-                        self.nodes[newf1.idx()].next = ylist[posn];
+                        self.tables.nodes[newf1.idx()].next = ylist[posn];
                         ylist[posn] = newf1;
                         if posn == i && previous.is_null() {
                             previous = newf1;
@@ -355,13 +355,13 @@ impl DdManager {
                         self.cudd_ref(f1);
                         self.cudd_ref(empty);
                     }
-                    self.nodes[f.idx()].t = newf1;
+                    self.tables.nodes[f.idx()].t = newf1;
                     let f0 = self.nodes[f.idx()].e;
                     /* Insert f in x list. */
                     let posn = dd_hash(uptr(newf1.ptr()), uptr(f0.ptr()), xshift) as usize;
                     newxkeys += 1;
                     newykeys -= 1;
-                    self.nodes[f.idx()].next = xlist[posn];
+                    self.tables.nodes[f.idx()].next = xlist[posn];
                     xlist[posn] = f;
                 } else {
                     previous = f;
@@ -371,19 +371,19 @@ impl DdManager {
         } /* for i */
 
         /* Set the appropriate fields in table. */
-        self.subtable_z[xu].nodelist = xlist;
-        self.subtable_z[yu].nodelist = ylist;
-        self.subtable_z[xu].keys = newxkeys as u32;
-        self.subtable_z[yu].keys = newykeys as u32;
+        self.tables.subtable_z[xu].nodelist = xlist;
+        self.tables.subtable_z[yu].nodelist = ylist;
+        self.tables.subtable_z[xu].keys = newxkeys as u32;
+        self.tables.subtable_z[yu].keys = newykeys as u32;
 
-        self.keys_z = self
+        self.tables.keys_z = self
             .keys_z
             .wrapping_add((newxkeys + newykeys - oldxkeys - oldykeys) as u32);
 
         /* Update univ section; univ[x] remains the same. */
         let ux = self.univ.as_ref().expect("univ")[xu];
         let t = self.nodes[ux.idx()].t;
-        self.univ.as_mut().expect("univ")[yu] = t;
+        self.tables.univ.as_mut().expect("univ")[yu] = t;
 
         self.keys_z as i32
     }
@@ -393,8 +393,8 @@ impl DdManager {
     fn zdd_linear_out_of_mem(&mut self, xu: usize, yu: usize, xlist: Vec<DdNode>, ylist: Vec<DdNode>) -> i32 {
         use std::io::Write;
         let _ = write!(self.err, "Error: cuddZddSwapInPlace out of memory\n");
-        self.subtable_z[xu].nodelist = xlist;
-        self.subtable_z[yu].nodelist = ylist;
+        self.tables.subtable_z[xu].nodelist = xlist;
+        self.tables.subtable_z[yu].nodelist = ylist;
         0
     }
 

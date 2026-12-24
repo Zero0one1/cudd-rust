@@ -338,8 +338,7 @@ impl DdManager {
                     }
                     let t = fd.t;
                     if !self.is_constant_int(t) {
-                        let n = &mut self.nodes[t.idx()];
-                        n.next = n.next.complement();
+                        self.set_mark(t);
                         if self.perm[self.nodes[t.idx()].index as usize] > maxlevel {
                             maxlevel = self.perm[self.nodes[t.idx()].index as usize];
                         }
@@ -347,8 +346,7 @@ impl DdManager {
                     let e = fd.e;
                     if !self.is_constant_int(e) {
                         let er = e.regular();
-                        let n = &mut self.nodes[er.idx()];
-                        n.next = n.next.complement();
+                        self.set_mark(er);
                         if self.perm[self.nodes[er.idx()].index as usize] > maxlevel {
                             maxlevel = self.perm[self.nodes[er.idx()].index as usize];
                         }
@@ -374,9 +372,8 @@ impl DdManager {
             for j in 0..slots {
                 let mut f = self.subtables[i as usize].nodelist[j];
                 while f != DdNode::NULL {
-                    let next = self.nodes[f.idx()].next.regular();
-                    self.nodes[f.idx()].next = next;
-                    f = next;
+                    self.clear_mark(f);
+                    f = self.nodes[f.idx()].next;
                 }
             }
         }

@@ -7,7 +7,6 @@
 //! the constant table. As in C, that link is lost: after the store the
 //! `next` field of each stored constant is `NULL`.
 
-use super::node_bdd::{relink_in_unique, unlink_from_unique};
 use crate::cudd::cudd_int::{DdManager, DdNode};
 
 /// Port of `DddmpNumberAddNodes`: removes nodes from the unique table and
@@ -38,7 +37,7 @@ pub(crate) fn dddmp_unnumber_add_nodes(dd_mgr: &mut DdManager, f: &[DdNode], n: 
 #[doc(alias = "DddmpWriteNodeIndexAdd")]
 pub(crate) fn dddmp_write_node_index_add(dd: &mut DdManager, f: DdNode, id: i32) {
     /* if (1 || !Cudd_IsConstant (f)) */
-    dd.node_mut(f).next = DdNode((id as u32) << 1);
+    dd.write_number(f, id);
 }
 
 /// Port of `DddmpReadNodeIndexAdd`: reads the index of a node (constants
@@ -58,15 +57,13 @@ pub(crate) fn dddmp_visited_add(dd: &DdManager, f: DdNode) -> bool {
 /// Port of `DddmpSetVisitedAdd`: marks a node as visited.
 #[doc(alias = "DddmpSetVisitedAdd")]
 pub(crate) fn dddmp_set_visited_add(dd: &mut DdManager, f: DdNode) {
-    let n = dd.node_mut(f.regular());
-    n.next = DdNode(n.next.0 | 1);
+    dd.set_mark(f);
 }
 
 /// Port of `DddmpClearVisitedAdd`: marks a node as not visited.
 #[doc(alias = "DddmpClearVisitedAdd")]
 pub(crate) fn dddmp_clear_visited_add(dd: &mut DdManager, f: DdNode) {
-    let n = dd.node_mut(f.regular());
-    n.next = DdNode(n.next.0 & !1);
+    dd.clear_mark(f);
 }
 
 /// Port of `NumberNodeRecurAdd`: numbers nodes recursively in post-order
@@ -99,8 +96,7 @@ fn remove_from_unique_recur_add(dd_mgr: &mut DdManager, f: DdNode) {
     if !dd_mgr.is_constant_int(f) {
         remove_from_unique_recur_add(dd_mgr, dd_mgr.cudd_t(f));
         remove_from_unique_recur_add(dd_mgr, dd_mgr.cudd_e(f));
-        unlink_from_unique(dd_mgr, f);
-        dd_mgr.node_mut(f).next = DdNode::NULL;
+        dd_mgr.take_out_of_chain(f);
     }
     dddmp_set_visited_add(dd_mgr, f);
 }
@@ -116,10 +112,10 @@ fn restore_in_unique_recur_add(dd_mgr: &mut DdManager, f: DdNode) {
     if dd_mgr.is_constant_int(f) {
         /* StQ 11.02.2004:
         Bug fixed --> restore NULL within the next field */
-        dd_mgr.node_mut(f).next = DdNode::NULL;
+        dd_mgr.restore_constant_link(f, DdNode::NULL);
         return;
     }
     restore_in_unique_recur_add(dd_mgr, dd_mgr.cudd_t(f));
     restore_in_unique_recur_add(dd_mgr, dd_mgr.cudd_e(f));
-    relink_in_unique(dd_mgr, f);
+    dd_mgr.put_back_in_chain(f);
 }

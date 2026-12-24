@@ -30,7 +30,7 @@ impl DdManager {
             .wrapping_sub(1);
         let word = (posn >> LOGBPL) as usize;
         let bit = posn & (BPL - 1);
-        self.interact[word] |= 1u64 << bit;
+        self.tables.interact[word] |= 1u64 << bit;
     }
 
     /// Port of `cuddTestInteract`: tests whether variables `x` and `y`
@@ -70,7 +70,7 @@ impl DdManager {
             return 0;
         }
         interact.resize(words as usize, 0u64);
-        self.interact = interact;
+        self.tables.interact = interact;
 
         let mut support = vec![0u8; n as usize];
 
@@ -113,7 +113,7 @@ impl DdManager {
         let e = self.nodes[f.idx()].e.regular();
         self.dd_supp_interact(e, support);
         /* mark as visited */
-        let n = &mut self.nodes[f.idx()];
+        let n = &mut self.tables.nodes[f.idx()];
         n.t = n.t.complement();
         n.next = n.next.complement();
     }
@@ -127,7 +127,7 @@ impl DdManager {
         }
         /* clear visited flag */
         let t = self.nodes[f.idx()].t.regular();
-        self.nodes[f.idx()].t = t;
+        self.tables.nodes[f.idx()].t = t;
         self.dd_clear_local(t);
         let e = self.nodes[f.idx()].e.regular();
         self.dd_clear_local(e);
@@ -162,7 +162,7 @@ impl DdManager {
                 let mut f = self.subtables[i].nodelist[j];
                 while f != DdNode::NULL {
                     let next = self.nodes[f.idx()].next.regular();
-                    self.nodes[f.idx()].next = next;
+                    self.tables.nodes[f.idx()].next = next;
                     f = next;
                 }
             }

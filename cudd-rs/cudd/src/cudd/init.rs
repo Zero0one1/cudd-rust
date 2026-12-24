@@ -45,21 +45,21 @@ impl DdManager {
 
         /* The stash is a memory reserve (maxMemory / DD_STASH_FRACTION + 4
         ** bytes); only its existence matters for the table policies. */
-        unique.stash = true;
+        unique.tables.stash = true;
         let _ = DD_STASH_FRACTION;
 
         /* Initialize constants. */
         let one = unique.cudd_unique_const(1.0)?;
-        unique.one = one;
+        unique.tables.one = one;
         unique.cudd_ref(one);
         let zero = unique.cudd_unique_const(0.0)?;
-        unique.zero = zero;
+        unique.tables.zero = zero;
         unique.cudd_ref(zero);
         let pinf = unique.cudd_unique_const(DD_PLUS_INF_VAL)?;
-        unique.plusinfinity = pinf;
+        unique.tables.plusinfinity = pinf;
         unique.cudd_ref(pinf);
         let minf = unique.cudd_unique_const(DD_MINUS_INF_VAL)?;
-        unique.minusinfinity = minf;
+        unique.tables.minusinfinity = minf;
         unique.cudd_ref(minf);
         unique.background = unique.zero;
 
@@ -67,10 +67,10 @@ impl DdManager {
         let one = unique.one;
         let zero = one.not();
         /* Create the projection functions. */
-        unique.vars = vec![DdNode::NULL; unique.max_size as usize];
+        unique.tables.vars = vec![DdNode::NULL; unique.max_size as usize];
         for i in 0..unique.size {
             let v = unique.cudd_unique_inter(i, one, zero)?;
-            unique.vars[i as usize] = v;
+            unique.tables.vars[i as usize] = v;
             unique.cudd_ref(v);
         }
 
@@ -118,7 +118,7 @@ impl DdManager {
             univ[i as usize] = res;
             i -= 1;
         }
-        self.univ = Some(univ);
+        self.tables.univ = Some(univ);
 
         1
     }
@@ -126,7 +126,7 @@ impl DdManager {
     /// Port of `cuddZddFreeUniv`: frees the ZDD universe.
     #[doc(alias = "cuddZddFreeUniv")]
     pub(crate) fn cudd_zdd_free_univ(&mut self) {
-        if let Some(univ) = self.univ.take() {
+        if let Some(univ) = self.tables.univ.take() {
             if !univ.is_empty() {
                 self.recursive_deref_zdd(univ[0]);
             }

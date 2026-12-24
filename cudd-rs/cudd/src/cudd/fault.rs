@@ -35,7 +35,7 @@ impl DdManager {
     /// afterwards, `min(keep, old length)`.
     pub fn fault_truncate_free_list(&mut self, keep: usize) -> usize {
         if keep == 0 {
-            self.next_free = DdNode::NULL;
+            self.tables.next_free = DdNode::NULL;
             return 0;
         }
         let mut p = self.next_free;
@@ -43,7 +43,7 @@ impl DdManager {
         while !p.is_null() {
             k += 1;
             if k == keep {
-                self.nodes[p.idx()].next = DdNode::NULL;
+                self.tables.nodes[p.idx()].next = DdNode::NULL;
                 break;
             }
             p = self.nodes[p.idx()].next;
@@ -133,16 +133,16 @@ mod tests {
         let f = dd.bdd_xnor(a, b).unwrap();
         dd.ref_(f);
         let old = dd.nodes[b.idx()].ref_;
-        dd.nodes[b.idx()].ref_ = DD_MAXREF;
+        dd.tables.nodes[b.idx()].ref_ = DD_MAXREF;
         assert_eq!(dd.cudd_destroy_subtables(1), 0);
         assert_eq!(dd.read_size(), 2);
-        dd.nodes[b.idx()].ref_ = old;
+        dd.tables.nodes[b.idx()].ref_ = old;
         dd.recursive_deref(f);
         assert_eq!(dd.debug_check(), 0);
         assert_eq!(dd.check_zero_ref(), 0);
         // Without a parent the variable goes away, saturated or not.
         dd.cudd_garbage_collect(1);
-        dd.nodes[b.idx()].ref_ = DD_MAXREF;
+        dd.tables.nodes[b.idx()].ref_ = DD_MAXREF;
         assert_eq!(dd.cudd_destroy_subtables(1), 1);
         assert_eq!(dd.read_size(), 1);
         assert_eq!(dd.debug_check(), 0);

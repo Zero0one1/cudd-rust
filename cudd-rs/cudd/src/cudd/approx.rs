@@ -1315,10 +1315,7 @@ impl DdManager {
 
         if self.node(f).ref_ != 1 || self.node(b.regular()).ref_ != 1 {
             if let Some(res) = cache.cudd_hash_table_lookup2(self, f, b) {
-                if self.node(res).ref_ == 0 {
-                    self.dead += 1;
-                    self.constants.dead += 1;
-                }
+                self.recount_dead_constant(res);
                 return info.page[info_f].care as i32;
             }
         }
