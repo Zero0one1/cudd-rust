@@ -47,7 +47,7 @@ Other entries cite existing tests: on trans-v2 by path, on unmerged branches mar
 its upstream report), so round 2 has 27 VERIFIED; CD-127, CD-136, CD-143 and CD-151 got corrections in their entries.
 Round 3 (CD-152 to CD-163, at the end of this file) adds 10 new VERIFIED defects (0 high, 1 medium, 9 low) and 2
 duplicates (CD-161 of CD-119, CD-163 of CD-132); its 12 reproducers pass (`run_all.sh cd152 ... cd163`: 12 passed,
-0 failed). CD-164, CD-165 and CD-166 were added on 2026-12-23 (VERIFIED, medium). Overall totals are in C_DEFECTS.md "Counts". The text
+0 failed). CD-164, CD-165 and CD-166 were added on 2026-12-23 (VERIFIED, medium). CD-167 to CD-170 were added on 2026-12-24 (VERIFIED, medium). Overall totals are in C_DEFECTS.md "Counts". The text
 below is the round-2 state.
 
 **SYNTH's 26 candidates (CD-122 to CD-147):**
@@ -132,6 +132,10 @@ below is the round-2 state.
 | [CD-164](#cd-164) | The subset, superset and gen-decomposition functions return wrong results after linear sifting; Cudd_SubsetCompress crashes | `src_c/cudd/cuddSubsetSP.c:1500-1505` | wrong result | medium | VERIFIED | C-style layer: kept faithful (panics instead of the crash); object layer: `Err(InvalidArg)` | `cd164_subset_after_linear_sifting.c` |
 | [CD-165](#cd-165) | Cudd_addOuterSum returns a wrong ADD, or crashes, when a reordering starts in its inner Cudd_addApply | `src_c/cudd/cuddMatMult.c:646` | wrong result | medium | VERIFIED | C-style layer: kept faithful (never crashes); the object layer does not offer the operation | `cd165_outer_sum_reordering.c` |
 | [CD-166](#cd-166) | Cudd_bddMakePrime fails, returns a cube that is not prime, or crashes when a reordering starts inside it | `src_c/cudd/cuddSat.c:976-1000` | wrong result | medium | VERIFIED | C-style layer: kept faithful; object layer: fixed (no automatic reordering during the call) | `cd166_make_prime_reordering.c` |
+| [CD-167](#cd-167) | The BDD and ADD stores generate variable names that overflow a 10-byte buffer or are given to two variables | `src_c/dddmp/dddmpStoreBdd.c:437-468` | memory safety | medium | VERIFIED | no overflow; duplicate names kept faithful | `cd167_dddmp_dummy_name_overflow.c` |
+| [CD-168](#cd-168) | The dddmp header readers read past a list when its count comes later or changes, and use a NULL header after an error | `src_c/dddmp/dddmpLoad.c:1334-1425` | memory safety | medium | VERIFIED | defined behaviour (missing entries read as 0, a bad header fails) | `cd168_dddmp_header_list_before_count.c` |
+| [CD-169](#cd-169) | The dddmp loaders use the id lists of the header without checking that they exist and are in range | `src_c/dddmp/dddmpLoad.c:690-1160` | memory safety | medium | VERIFIED | no memory error possible; cases not checked one by one | `cd169_dddmp_header_ids_unchecked.c` |
+| [CD-170](#cd-170) | The dddmp loaders read words of any length into a stack buffer of 500 characters | `src_c/dddmp/dddmpUtil.c:237` | memory safety | medium | VERIFIED | can't happen | `cd170_dddmp_long_word_overflow.c` |
 
 ## STRESS's C-side items
 
@@ -703,7 +707,8 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** `EpdPow2(-1030) = 1.116883e-308 (expected 8.691695e-311)`, `EpdConvert(2^-1074) = 1.112537e-308 (expected 4.940656e-324)`; control correct. A subnormal 0.m * 2^-1022 becomes 1.m * 2^-1023. No CUDD function feeds subnormals to the epd code (`Cudd_EpdCountMinterm` uses `EpdPow2(nvars)` with nvars >= 0 and multiplies normalised values by 0.5), so only users of the epd API (in libcudd, header `epd.h` not installed) see it.
 - **Port:** kept faithful (`cudd/src/epd/mod.rs::epd_normalize` sets the exponent bits the same way; by reading, no dedicated test)
 - **Suggested fix:** in `EpdNormalize`, treat exponent field 0 separately: return at once for 0.0 (see CD-021's report for the zero case), and for a subnormal multiply by 2^52 first (exponent -= 52), then normalise as now.
-- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+- **Correction (2026-12-24, from the upstream report):** this fix alone is not enough. `EpdPow2` and `EpdPow2Decimal` compute `pow(2, n)` as a double, which is 0 for n < -1074. With only `EpdNormalize` corrected, `EpdGetString` crashes for the small values, because it uses `EpdPow2Decimal` (CD-020). The report's patch changes all three functions.
+- **Upstream report:** [upstream_reports/CD-152.md](upstream_reports/CD-152.md) (2026-12-24, patch tested)
 
 <a id="cd-153"></a>
 
@@ -719,7 +724,7 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** `control EpdConvert(-NaN): NaN, EpdIsNan = 1`; `EpdConvert(+NaN): 2.696540e+308, EpdIsNan = 0`; raw +NaN: `epd.c:117: EpdGetString: Assertion ... failed`, child killed by SIGABRT. On x86 the NaN of `0.0/0.0` is the negative default NaN (0xfff8000000000000), so CUDD's own arithmetic produces the recognised pattern; `NAN`, `strtod("nan")` and NaNs with a payload are not recognised. Reachable only through the epd API.
 - **Port:** kept faithful (`cudd/src/epd/mod.rs::is_nan_double` / `is_nan_or_inf_double` test the same bits, and the comment there says so); for a raw +NaN, `epd_get_string` has a `debug_assert!` (panic in debug builds) and prints like C in release builds (by reading)
 - **Suggested fix:** test NaN with `isnan(value)` (and infinity with `isinf`) instead of matching one bit pattern.
-- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+- **Upstream report:** [upstream_reports/CD-153.md](upstream_reports/CD-153.md) (2026-12-24, patch tested)
 
 <a id="cd-154"></a>
 
@@ -735,7 +740,8 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** `n = 0, m = 0: exited with status 0` (NULL); `n = 3, m = 0: killed by signal 8 (Floating point exception)`; `n = -1, m = 5: killed by signal 11 (Segmentation fault)` (no layer is built, so the final loop releases `array[0][i]`, all NULL); `n = 0, m = 5`: returns the constant 0. (m = 1 with n >= 1 also passes the check and returns the constant 0, which is at least the correct residue.)
 - **Port:** kept faithful for the check (`cudd/src/cudd/add_walsh.rs::add_residue`, comment "Faithful to C, which tests `n < 1 && m < 2`"); by reading: m = 0 panics on the remainder by zero (defined, instead of SIGFPE); odd negative n releases and returns the NULL handle (arena slot 0, the sentinel) instead of crashing, so the caller gets `Some` of a bogus handle. No dedicated test.
 - **Suggested fix:** `if (n < 1 || m < 2) return(NULL);`.
-- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+- **Correction (2026-12-24, from the upstream report):** the patch also rejects m = 1, as the documentation says; until now m = 1 returned the constant 0.
+- **Upstream report:** [upstream_reports/CD-154.md](upstream_reports/CD-154.md) (2026-12-24, patch tested)
 
 <a id="cd-155"></a>
 
@@ -751,7 +757,8 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** control: `ref count error at node ..., id = 1, ref = 0`, `parent is at ...`, `Cudd_DebugCheck = 1`; constant: `ref count error at node ..., count = 1, id = 2147483647, ref = 0`, `parent is at ...`, then the child is `killed by signal 11 (Segmentation fault)`. The checker crashes on the kind of error it reports, e.g. the dropped references of the constant one of CD-097.
 - **Port:** fixed in the port (`cudd/src/cudd/check.rs::debug_find_parent` bounds the loop by `min(cuddI(index), size)`; by reading, no dedicated test)
 - **Suggested fix:** in `debugFindParent`, use `table->size` as the bound when `cuddIsConstant(node)` (and scan the ZDD subtables for ZDD nodes).
-- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+- **Correction (2026-12-24, from the upstream report):** a bound of `table->size` is not enough. For a ZDD node with a wrong count, `debugFindParent` also reads past the end of `subtables`, and it never finds the parent, because it looks only at the BDD subtables. The report's patch searches the right set of tables.
+- **Upstream report:** [upstream_reports/CD-155.md](upstream_reports/CD-155.md) (2026-12-24, patch tested)
 
 <a id="cd-156"></a>
 
@@ -766,14 +773,14 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Expected:** `DDDMP_FAILURE` from the load
 - **Actual (libcudd 3.0.0, 2026-12-14):** control loads (1 root); the modified file: `FATAL ERROR: Error allocating memory. File .../dddmpLoadCnf.c -> Line 978`, then `free(): invalid pointer` and the child is `killed by signal 6 (Aborted)`
 - **Port:** fixed in the port (`cudd/src/dddmp/load_cnf.rs`: the failed `try_reserve_exact` returns `DDDMP_FAILURE`; nothing is freed; by reading, no dedicated test)
-- **Suggested fix:** `DDDMP_FREE (rootsPtr);` in the failure path (and release `rel[i]` and the cubes there).
-- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+- **Suggested fix:** remove the `DDDMP_FREE (rootsPtrPtr);` (`rootsPtr` is NULL there, so nothing takes its place) and release `rel[i]` and the three cubes.
+- **Upstream report:** [upstream_reports/CD-156.md](upstream_reports/CD-156.md) (2026-12-24, patch tested)
 
 <a id="cd-157"></a>
 
 ### CD-157: Dddmp_cuddBddDisplayBinary leaks its input and output FILEs on every error
 
-- **C location:** `src_c/dddmp/dddmpDbg.c:93-96` (output `fopen` fails: the input `fp` stays open), `:108-148` (seven `return (0)` without `fclose(fp)` / `fclose(fpo)`); also `:85`/`:99-101` (`nnodes` uninitialised when the header has no `.nnodes` line)
+- **C location:** `src_c/dddmp/dddmpDbg.c:93-96` (output `fopen` fails: the input `fp` stays open), `:108-148` (six `return (0)` without `fclose(fp)` / `fclose(fpo)`); also `:85`/`:99-101` (`nnodes` uninitialised when the header has no `.nnodes` line)
 - **Category / severity:** ref leak / low
 - **Status:** VERIFIED — `c_defects/repro/cd157_dddmp_displaybinary_fd_leak.c` (plain)
 - **Verdict (round 2):** New (2026-12-14, CATFIX, from UPSTREAM-C's notes). Not CD-102 (misdecoding of valid files).
@@ -783,7 +790,7 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** `open descriptors: 3 before; 23 after 20 calls with a bad output path (all returned 0: 1); 63 after 20 calls on a header-only file (all returned 0: 1)`. The text written before the error stays in the unflushed buffer of the leaked output FILE.
 - **Port:** fixed in the port (`cudd/src/dddmp/dbg.rs::cudd_bdd_display_binary`: both files are closed when they go out of scope; `nnodes` starts at 0; by reading)
 - **Suggested fix:** close `fp` (and `fpo`) on every error return, e.g. through a common failure label; initialise `nnodes` to 0.
-- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+- **Upstream report:** [upstream_reports/CD-157.md](upstream_reports/CD-157.md) (2026-12-24, patch tested)
 
 <a id="cd-158"></a>
 
@@ -799,7 +806,8 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** `installed: cudd.h 1, dddmp.h 1, cuddObj.hh 1, mtr.h 0, util.h 0, config.h 0`; `'#include <dddmp.h>': exit 1`; `'#include <cudd.h>' + Cudd_MakeTreeNode(...)`: exit 1 (implicit declaration)
 - **Port:** not applicable (the port is a Cargo workspace with no install step; the group-tree API is public in the `cudd` crate)
 - **Suggested fix:** install `mtr/mtr.h` (and make `dddmp.h` include only what it needs: `stdio.h` and `cudd.h`, not the private `util.h` / `config.h`); or declare an opaque `MtrNode` and the `MTR_*` flags in cudd.h
-- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+- **Correction (2026-12-24, from the upstream report):** `epd.h` is missing too, so `Cudd_EpdCountMinterm` can't be called either. The 3.0.0 `cudd.h` also needs `<stdio.h>` to be included first (fixed in 4.0.0).
+- **Upstream report:** [upstream_reports/CD-158.md](upstream_reports/CD-158.md) (2026-12-24, patch tested)
 
 <a id="cd-159"></a>
 
@@ -815,7 +823,7 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** `DD_NON_CONSTANT defined by cudd.h: 0`; `Cudd_bddIteConstant(x0, x1, x2) = 0x1, Cudd_IsNonConstant = 1`; `Cudd_IsConstant on that result: killed by signal 11 (Segmentation fault)`
 - **Port:** fixed in the port: `DD_NON_CONSTANT` is public (`cudd::DD_NON_CONSTANT`, cudd/src/lib.rs:247, = `DdNode(1)`), and `is_constant(DD_NON_CONSTANT)` reads the sentinel slot 0 (index 0) and returns 0 without a crash (cudd/src/cudd/api.rs:380-382); no dedicated test
 - **Suggested fix:** move `DD_NON_CONSTANT` to cudd.h (it is part of the API contract), and add "test the result with Cudd_IsNonConstant" to the four functions' documentation
-- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+- **Upstream report:** [upstream_reports/CD-159.md](upstream_reports/CD-159.md) (2026-12-24, patch tested)
 
 <a id="cd-160"></a>
 
@@ -831,7 +839,8 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** short path: `Number of roots: 3`; long path: `FATAL ERROR: Error opening file.` (the name was cut after 79 characters), then `Command not found: xxx.../s27.bdd` (the rest of the line is read as the next command), `DD TYPE: NONE - Error`
 - **Port:** kept faithful in the testdddmp port (`cudd/tests/dddmp_testdddmp.rs`: `fgets` emulates the 79-character cut, lines 258-270); the port's scripted tests avoid the problem by running from a working directory with short relative paths (module doc, lines 18-22)
 - **Suggested fix:** read answers with `fgets(localString, DDDMPTEST_MAX_FILENAME_LENGTH, stdin)` (and size `localString` accordingly), or run the scripts from `dddmp/exp` with relative names
-- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+- **Correction (2026-12-24, from the upstream report):** enlarging only `localString` is unsafe: `ReadString` also fills the 80-byte buffers `row` and `buf`, which then overflow. Both constants must have the same value; the report uses 4096.
+- **Upstream report:** [upstream_reports/CD-160.md](upstream_reports/CD-160.md) (2026-12-24, patch tested)
 
 <a id="cd-161"></a>
 
@@ -863,7 +872,8 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Actual (libcudd 3.0.0, 2026-12-14):** control: `2208 / 2208 / 2208` swaps at lower 0 / 4 / 8; symmetric pair: `1355` swaps at lower 0 but `1867 / 1867` at lower 4 / 8 (same DagSize 46). With an instrumented copy of cuddExact.c linked before libcudd.a (scratch only), `checkSymmInfo` returned 0 in 36 of 243 calls at lower 0 and in 0 of 279 calls at lower 4 and 8; with the test changed to `perm[i] <= lower + level`, every lower gives 1355 swaps and 36 prunings. With 3 symmetric pairs the work roughly doubles (872 -> 1856 swaps, seed 1). In 3 of 12 symmetric configurations (6 seeds x 1 or 3 pairs) the final DagSize also differed between lower values (e.g. 38 at lower 0, 39 at lower 4): exact reordering is not always optimal (CD-075); this was not analysed further
 - **Port:** kept faithful (`cudd/src/cudd/exact.rs:518-527`, `check_symm_info` compares `self.perm[i] <= level`); no dedicated test
 - **Suggested fix:** pass `lower` to `checkSymmInfo` and test `table->perm[i] <= lower + level`
-- **Upstream report:** none yet (added 2026-12-14 after the upstream reports were written)
+- **Correction (2026-12-24, from the upstream report):** the loss can be much larger than above. For three blocks of five symmetric variables (15 variables), a group at level 5 needs 2,429,111 swaps instead of 93,323 at level 0 (26 times). With the fix it is 93,323 at every level.
+- **Upstream report:** [upstream_reports/CD-162.md](upstream_reports/CD-162.md) (2026-12-24, patch tested)
 
 <a id="cd-163"></a>
 
@@ -893,9 +903,9 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Expected:** the subset implies f (f implies the superset), and the two factors give f back
 - **Actual (libcudd 3.0.0, 2026-12-23):** after linear sifting, of 2,937 functions: 304 short-path and 217 heavy-branch "subsets" do not imply f, 108 conjunctive and 108 disjunctive decompositions do not give f back, and `Cudd_SubsetCompress` is killed by SIGSEGV. After ordinary sifting there is no error. The supersets are the complemented subsets of the complement and fail in the same way.
 - **Port:** the C-style layer is kept faithful (same wrong functions; a panic instead of the wild pointer). The object layer returns `Err(CuddError::InvalidArg)` when a projection function in the support has been rewritten.
-- **Suggested fix (not tested):** build the node with `cuddUniqueInter(dd, index, T, E)` where the levels allow it, or refuse these calls once the linear transform is not the identity.
-- **Related:** CD-086 has the same mechanism (`vars[]` rewritten), but its fix (the leak check) would not repair these functions. In the same probe, functions that read a path of the BDD as an assignment to the variables were also wrong after linear sifting, because an index then stands for a linear combination of variables: `Cudd_Eval`, `Cudd_bddPickOneCube`, `Cudd_LargestCube`, `Cudd_ShortestPath`, `Cudd_FindEssential`, `Cudd_bddCharToVect`, `Cudd_bddRestrict` (also NULL results) and `Cudd_bddMakePrime` (NULL results). They are not counted here: this is what linear sifting does to the meaning of an index, but the CUDD documentation does not warn about it (see the caveat in `README.md`).
-- **Upstream report:** none yet (the owner decides whether to write one)
+- **Suggested fix (tested in the upstream report):** build the node with `cuddUniqueInter(dd, index, T, E)`, through a small wrapper for T == E and for a complemented T. `ZeroCase` also needs its references corrected. For the decompositions the fix of CD-044 is necessary too.
+- **Related:** CD-086 has the same mechanism (`vars[]` rewritten), but its fix (the leak check) would not repair these functions. In the same probe, functions that read a path of the BDD as an assignment to the variables were also wrong after linear sifting, because an index then stands for a linear combination of variables: `Cudd_Eval`, `Cudd_bddPickOneCube`, `Cudd_LargestCube`, `Cudd_ShortestPath`, `Cudd_FindEssential`, `Cudd_bddCharToVect`, `Cudd_bddRestrict` (also NULL results) and `Cudd_bddMakePrime` (NULL results). `Cudd_bddExistAbstract`, `Cudd_bddCompose` and other functions with a variable argument are wrong as well, see CD-086. They are not counted here: this is what linear sifting does to the meaning of an index, but the CUDD documentation does not warn about it (see the caveat in `README.md`).
+- **Upstream report:** [upstream_reports/CD-164.md](upstream_reports/CD-164.md) (2026-12-24, patch tested)
 
 <a id="cd-165"></a>
 ### CD-165: Cudd_addOuterSum returns a wrong ADD, or crashes, when a reordering starts in its inner Cudd_addApply
@@ -909,9 +919,9 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Expected:** min(M, r + c), and `Cudd_DebugCheck` = 0
 - **Actual (libcudd 3.0.0, 2026-12-23):** 2 of the 924 results are wrong (56 of the 64 values in each), without any error, and `Cudd_DebugCheck` then reports an inconsistent manager. The nodes that are out of order can also crash the rest of the recursion: 2 of 8 repeated runs ended with SIGSEGV inside `Cudd_addOuterSum`. Which of these happens depends on node addresses. 20 calls without a reordering are all right.
 - **Port:** the C-style layer is kept faithful (8 wrong results in the 931 calls of `difftest/tests/retry_lockstep.rs`, no crash; the other 923 match C). The object layer does not offer the operation, as C++ does not.
-- **Suggested fix (not tested):** call `cuddAddApplyRecur(dd, Cudd_addMinimum, R, M)` instead and return NULL when it does (after dereferencing `R`).
+- **Suggested fix (tested in the upstream report):** call `cuddAddApplyRecur(dd, Cudd_addMinimum, R, M)` instead and return NULL when it does (after dereferencing `R`).
 - **Related:** CD-044 (the same lines do not check for NULL).
-- **Upstream report:** none yet (the owner decides whether to write one)
+- **Upstream report:** [upstream_reports/CD-165.md](upstream_reports/CD-165.md) (2026-12-24, patch tested)
 
 <a id="cd-166"></a>
 ### CD-166: Cudd_bddMakePrime fails, returns a cube that is not prime, or crashes when a reordering starts inside it
@@ -925,6 +935,68 @@ nested read at cuddCompose.c:1571 is a missed site of CD-046 (all three noted in
 - **Expected:** a prime implicant of f that contains the cube
 - **Actual (libcudd 3.0.0, 2026-12-23):** in nine runs, 80 to 96 of the 145 calls returned NULL, 2 to 8 returned an implicant that is not prime, and one call in one run crashed with SIGSEGV; the numbers depend on node addresses. No returned cube left f. 40 calls without a reordering are all right.
 - **Port:** the C-style layer is kept faithful (same inputs: 88 NULL, 3 not prime, no crash). The object layer (`Bdd::make_prime`) switches automatic reordering off during the call; test `make_prime_and_zdd_var_with_automatic_reordering` in `cudd/tests/panic_regress.rs`.
-- **Suggested fix (not tested):** switch automatic reordering off during the call, or use the internal recursions and return NULL to the retry loop when they do.
+- **Suggested fix (tested in the upstream report):** switch automatic reordering off during the call. Using the internal recursions and returning NULL to the retry loop also works, except when linear sifting is the automatic method.
 - **Related:** CD-065 (`Cudd_zddIthVar`), where work done before the retry loop is out of date after a reordering. The object layer now protects `Cudd::zdd_var` in the same way.
-- **Upstream report:** none yet (the owner decides whether to write one)
+- **Upstream report:** [upstream_reports/CD-166.md](upstream_reports/CD-166.md) (2026-12-24, patch tested)
+
+<a id="cd-167"></a>
+### CD-167: The BDD and ADD stores generate variable names that overflow a 10-byte buffer or are given to two variables
+
+- **C location:** `src_c/dddmp/dddmpStoreBdd.c:437-440` and `:463-468` (`DddmpCuddBddArrayStore`), `src_c/dddmp/dddmpStoreAdd.c:430-433` and `:456-461` (`DddmpCuddDdArrayStoreBdd`)
+- **Category / severity:** memory safety / medium
+- **Status:** VERIFIED — `c_defects/repro/cd167_dddmp_dummy_name_overflow.c` (plain)
+- **Found by:** testing the dddmp reports on upstream (2026-12-14, the overflow); writing the report (2026-12-24, the duplicate names)
+- **Cause:** for a NULL entry of the caller's `varnames`, the store writes `"DUMMY%d"` into a block of 10 bytes, which has room for 4 digits. The loop for `.suppvarnames` uses the variable index as the number, and the loop for `.orderedvarnames` uses the level.
+- **Trigger:** (a) an unnamed variable with number 10000 or more; (b) two unnamed variables in the order x1 < x0, then a store of x0 and a load by name
+- **Expected:** (a) no write past the block; (b) two different names, and the load returns x0
+- **Actual (libcudd 3.0.0, 2026-12-24):** (a) both stores write past the block (killed by SIGSEGV when the block ends at an inaccessible page); (b) both variables are called `DUMMY0`, and the load returns x1
+- **Port:** (a) can't happen (`format!`); (b) kept faithful (`cudd/src/dddmp/store_bdd.rs:261`, `:282`; `store_add.rs:222`, `:243`; by reading)
+- **Suggested fix:** a buffer large enough for any `int`, and the variable index as the number in both loops
+- **Related:** CD-105 (the generated root names in the same functions)
+- **Upstream report:** [upstream_reports/CD-167.md](upstream_reports/CD-167.md) (2026-12-24, patch tested)
+
+<a id="cd-168"></a>
+### CD-168: The dddmp header readers read past a list when its count comes later or changes, and use a NULL header after an error
+
+- **C location:** `src_c/dddmp/dddmpLoad.c:1343`, `:1351`, `:1359`, `:1409` (counts), `:1367-1425` (lists), `:435`, `:455`, `:474`, `:690`, `:706`, `:1146` (reads past a list), `:414`, `:652` (NULL header); the same in `src_c/dddmp/dddmpLoadCnf.c` (`:612-700`, `:269`, `:291`, `:312`, `:986-987`, `:249`, `:444`)
+- **Category / severity:** memory safety / medium
+- **Status:** VERIFIED — `c_defects/repro/cd168_dddmp_header_list_before_count.c` (plain)
+- **Found by:** testing the dddmp reports on upstream (2026-12-14); the NULL header while writing the report (2026-12-24)
+- **Cause:** each list is read with the value its count has at that moment, but used and freed with the final value. After any error the reader returns NULL, and its callers use the result without a check.
+- **Trigger:** `.orderedvarnames` before `.nvars`, a second `.nvars` with a larger value, `.ids` before `.nsuppvars`, `.rootids` before `.nroots`, or a text file that isn't a DDDMP file; controls: the usual order
+- **Expected:** the load fails and returns 0
+- **Actual (libcudd 3.0.0, 2026-12-24):** 6 of 6 malformed headers end with SIGSEGV; the controls load
+- **Port:** defined behaviour: missing entries of an integer list read as 0 and a failed header read returns failure (`cudd/src/dddmp/load.rs:221`, `:283-287`, `:378`; by reading). A header with a late count can therefore load without an error.
+- **Suggested fix:** reject a count that arrives after its list or changes, and check the header for NULL in the callers
+- **Related:** CD-101, CD-107, CD-124; possibly bug 2 of cuddorg/dddmp issue #1
+- **Upstream report:** [upstream_reports/CD-168.md](upstream_reports/CD-168.md) (2026-12-24, patch tested)
+
+<a id="cd-169"></a>
+### CD-169: The dddmp loaders use the id lists of the header without checking that they exist and are in range
+
+- **C location:** `src_c/dddmp/dddmpLoad.c:690` (`.permids`), `:730`, `:860` (writes), `:770` (`.auxids`), `:1132` (`.rootnames`), `:1146`, `:1160` (`.rootids`); `src_c/dddmp/dddmpLoadCnf.c:927`, `:943`, `:983`, `:993`; `src_c/dddmp/dddmpUtil.c:387` (a short list leaves entries unset)
+- **Category / severity:** memory safety / medium
+- **Status:** VERIFIED — `c_defects/repro/cd169_dddmp_header_ids_unchecked.c` (plain)
+- **Found by:** writing the reports CD-167 and CD-168 (2026-12-24)
+- **Trigger:** a small valid file with one or two header lines changed or missing; also a valid file that was stored without root names, loaded with `DDDMP_ROOT_MATCHNAMES`
+- **Expected:** the load fails, or uses its fallback
+- **Actual (libcudd 3.0.0, 2026-12-24):** 11 of 11 cases end with SIGSEGV; the two unchanged files load
+- **Port:** not checked case by case; the crate has no `unsafe`, so an access out of range can only panic or fail
+- **Suggested fix:** check presence and range of all lists once, before they are used
+- **Related:** CD-101, CD-107, CD-168
+- **Upstream report:** [upstream_reports/CD-169.md](upstream_reports/CD-169.md) (2026-12-24, patch tested)
+
+<a id="cd-170"></a>
+### CD-170: The dddmp loaders read words of any length into a stack buffer of 500 characters
+
+- **C location:** `src_c/dddmp/dddmpUtil.c:237`, `src_c/dddmp/dddmpLoad.c:1275`, `:1290`, `:1312`, `:1331`, `src_c/dddmp/dddmpLoadCnf.c:560`, `:574`, `:588`, `:600`, `:814` (`fscanf` with `"%s"`)
+- **Category / severity:** memory safety / medium
+- **Status:** VERIFIED — `c_defects/repro/cd170_dddmp_long_word_overflow.c` (plain)
+- **Found by:** writing the report CD-169 (2026-12-24)
+- **Trigger:** a variable name of 5000 letters, stored with `Dddmp_cuddBddStore` and loaded again; or a file with one long word
+- **Expected:** the stored file loads; the other file is rejected
+- **Actual (libcudd 3.0.0, 2026-12-24):** both abort with "stack smashing detected"; a name of 400 letters loads
+- **Port:** can't happen (words are read into a growing buffer, `cudd/src/dddmp/cstdio.rs`; by reading)
+- **Suggested fix:** read names into allocated memory, and give all other words a width
+- **Related:** CD-017 (the same mistake in `Mtr_ReadGroups`); possibly bug 3 of cuddorg/dddmp issue #1
+- **Upstream report:** [upstream_reports/CD-170.md](upstream_reports/CD-170.md) (2026-12-24, patch tested)

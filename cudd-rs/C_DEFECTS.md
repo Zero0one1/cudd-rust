@@ -3,7 +3,7 @@
 This is the catalogue of defects in the C sources of CUDD 3.0.0 (`src_c/`) that the cudd-rs project found while porting
 CUDD to safe Rust and verifying the port. Each defect has a stable ID. Each entry gives the C location and what goes wrong.
 112 of them have a standalone C reproducer, re-run against the reference library on 2026-12-14 (111 show the defect; CD-111's is skipped as not observable). A second round (CD-122 to CD-151, from the late audits) is summarised in the [addendum](#addendum); its entries and reproducers are in `C_DEFECTS_R2.md` (trans-v2-defects2). Nothing here has been
-reported upstream yet. The entries are written so that they can be filed as they are. Upstream-ready drafts of 146 of
+reported upstream yet. The entries are written so that they can be filed as they are. Upstream-ready drafts of nearly all of
 them (not sent) are in [`upstream_reports/`](upstream_reports/README.md); each entry links to its draft. See the
 [changelog](#changelog) for the corrections those drafts brought back into this catalogue.
 
@@ -197,7 +197,8 @@ The new defects these audits found are listed in the [addendum](#addendum) at th
 
 Round 1 covered CD-001 to CD-121; round 2 covered the addendum (CD-122 to CD-151); round 3 (2026-12-14, CATFIX) added
 CD-152 to CD-163 from the issues the upstream reports' authors saw but did not report; CD-164 (2026-12-23) came from
-the object-layer fuzz test, CD-165 and CD-166 (2026-12-23) from the retry sweep. Duplicates are not counted:
+the object-layer fuzz test, CD-165 and CD-166 (2026-12-23) from the retry sweep, and CD-167 to CD-170 (2026-12-24)
+from writing the dddmp reports. Duplicates are not counted:
 CD-131 (of CD-130), CD-161 (of CD-119) and CD-163 (of CD-132).
 - **CD-044** counts as VERIFIED: four of its sites now have a reproducer (two in round 2, two in its upstream report).
 - **CD-140** counts as VERIFIED: its use after free was refuted, and its memset part was reproduced by `malloc`
@@ -207,13 +208,13 @@ CD-131 (of CD-130), CD-161 (of CD-119) and CD-163 (of CD-132).
 
 The totals depend on C_DEFECTS_R2.md and its reproducers.
 
-- **Total:** 163 defects:
-  - 157 VERIFIED (round 1: 117; round 2: 27; round 3: 10; later: CD-164, CD-165, CD-166);
+- **Total:** 167 defects:
+  - 161 VERIFIED (round 1: 117; round 2: 27; round 3: 10; later: 7, CD-164 to CD-170);
   - 2 SOURCE-ONLY (CD-092, CD-120);
   - 4 NOT REPRODUCED (CD-042, CD-111; CD-148, CD-150).
-- **By severity:** 16 high, 50 medium, 97 low. Round 2 alone: 0 high, 5 medium, 24 low. Round 3 alone: 0 high,
-  1 medium (CD-156), 9 low. Later: 3 medium (CD-164 to CD-166).
-- **By category:** 47 wrong result, 29 crash, 32 memory safety, 15 doc mismatch, 11 UB, 9 accounting, 11 ref leak,
+- **By severity:** 16 high, 55 medium, 96 low (CD-086 raised to medium on 2026-12-24). Round 2 alone: 0 high, 5 medium, 24 low. Round 3 alone: 0 high,
+  1 medium (CD-156), 9 low. Later: 7 medium (CD-164 to CD-170).
+- **By category:** 48 wrong result, 29 crash, 36 memory safety, 15 doc mismatch, 11 UB, 8 accounting, 11 ref leak,
   4 nondeterminism, 5 other.
 - **Round 1 only (CD-001 to CD-121, for comparison with earlier reports):** 121 defects, 117 VERIFIED (112 before the
   2026-12-14 upstream corrections), 2 SOURCE-ONLY, 2 NOT REPRODUCED; 16 high, 41 medium, 64 low.
@@ -309,7 +310,7 @@ The totals depend on C_DEFECTS_R2.md and its reproducers.
 | [CD-083](#cd-083) | ZDD realignment silently leaves the ZDD order unaligned (invpermZ not a permutation) | `src_c/cudd/cuddZddReord.c:328-342` | wrong result | low | VERIFIED | kept faithful |
 | [CD-084](#cd-084) | RANDOM_PIVOT swapping forgets to add lower: variables of other groups are moved into a group | `src_c/cudd/cuddZddReord.c:735` | wrong result | low | VERIFIED | kept faithful |
 | [CD-085](#cd-085) | ZDD symmetric sifting to convergence sifts stale entries without the range test | `src_c/cudd/cuddZddSymm.c:481-494` | crash | medium | VERIFIED | kept faithful |
-| [CD-086](#cd-086) | Cudd_CheckZeroRef reports leaks after linear sifting | `src_c/cudd/cuddRef.c:447-463` | accounting | low | VERIFIED | kept faithful |
+| [CD-086](#cd-086) | After linear sifting, functions with a variable argument are silently wrong, and Cudd_CheckZeroRef reports leaks | `src_c/cudd/cuddLinear.c:308` | wrong result | medium | VERIFIED | kept faithful |
 | [CD-087](#cd-087) | Reordering after the time limit expired works on a table with dead nodes and corrupts it | `src_c/cudd/cuddTable.c:760-763` | memory safety | medium | VERIFIED | kept faithful in release builds |
 | [CD-088](#cd-088) | cuddSwapInPlace / cuddLinearInPlace leave the subtables half swapped when they run out of memory | `src_c/cudd/cuddReorder.c:1164` | wrong result | low | VERIFIED | kept faithful |
 | [CD-089](#cd-089) | Mtr_MakeGroup on the manager's tree leaves the new group's index unset | `src_c/mtr/mtrGroup.c:137` | crash | low | VERIFIED | harness only: G2 runs filter Op::Tree |
@@ -1018,10 +1019,10 @@ The totals depend on C_DEFECTS_R2.md and its reproducers.
   - `src_c/cudd/cuddAddWalsh.c:357-358` (`addWalshInt`): `t = Cudd_addIte(..); if (u == NULL)` tests the wrong variable;
   - `src_c/cudd/cuddPriority.c:413-414` (`Cudd_addXeqy`): `u = Cudd_addIte(dd, x[i], v, w); if (w == NULL)` tests the wrong variable, then `cuddRef(u)`;
   - `src_c/cudd/cuddMatMult.c:635-636`, `:646-647` (`cuddAddOuterSumRecur`): `cuddRef` of the results of `cuddUniqueConst` / `Cudd_addApply` without NULL checks;
-  - `src_c/cudd/cuddDecomp.c:1882-1892` (`BuildConjuncts`, called by `cuddConjunctsAux`, `h2 == NULL`): the clean-up dereferences nodes that are also released by the caller's path (double deref). **Correction:** this is not memory-out only. AUDIT5 reached it through reordering (cuddDecomp.c:1881-1889, `factorsNv->g` / `factorsNnv->h` dereferenced twice). At seed 323, salt 9001, step 990, `Cudd_DebugCheck` fails on both sides (ref 4294967295). At seed 326, salt 77, C aborts in GC 9 steps later. Test: `gen_conj_decomp_double_deref_under_reordering` (trans-v2-audit5, merged);
+  - `src_c/cudd/cuddDecomp.c:1882-1892` (`BuildConjuncts`, called by `cuddConjunctsAux`, `h2 == NULL`): the clean-up dereferences nodes that are also released by the caller's path (double deref). **Correction:** this is not memory-out only. AUDIT5 reached it through reordering (cuddDecomp.c:1881-1889, `factorsNv->g` / `factorsNnv->h` dereferenced twice). At seed 323, salt 9001, step 990, `Cudd_DebugCheck` fails on both sides (ref 4294967295). At seed 326, salt 77, C aborts in GC 9 steps later. Test: `gen_conj_decomp_double_deref_under_reordering` (trans-v2-audit5, merged). **Not rare (2026-12-24):** with ordinary automatic sifting and no failure, 203 of 541 calls with a reordering inside corrupt the manager or crash (program in the upstream report). `ZeroCase` also leaks `g1` when `h2` fails (fixed by the diff of CD-164);
   - `src_c/cudd/cuddSat.c:446-452` (`Cudd_Decreasing`, also `Cudd_Increasing`): a NULL from the recursion (termination / timeout via `checkWhetherToGiveUp`) is inserted into the computed table;
   - `src_c/dddmp/dddmpLoad.c:1091-1108` (`DddmpCuddDdArrayLoad`): NULL from `Cudd_bddIthVar` / `Cudd_bddIte` / `Cudd_addIte` goes to `cuddRef(pnodes[i])`
-- **Port:** fixed in the port where it changes nothing else: Squeeze and OuterSum return NULL, Walsh/Xeqy test the right variable, Decreasing does not cache NULL, the dddmp loader takes the failure path; the ConjunctsAux double deref is kept faithful. It was first thought unreachable in Rust, but it is reachable through reordering, and the port then shows the same refcount underflow as C (see the correction above). Most paths are unreachable in Rust (allocation aborts); fault-injection coverage in `difftest/tests/fault_injection.rs` (from trans-v2-gaps, merged into trans-v2 08e76c6)
+- **Port:** fixed in the port where it changes nothing else: Squeeze and OuterSum return NULL, Walsh/Xeqy test the right variable, Decreasing does not cache NULL, the dddmp loader takes the failure path; the `BuildConjuncts` double deref was kept faithful until 2026-12-24 and is fixed now (P-34; pinned by `cudd/tests/panic_regress.rs::gen_decomp_with_automatic_reordering_keeps_the_counts`). Most paths are unreachable in Rust (allocation aborts); fault-injection coverage in `difftest/tests/fault_injection.rs` (from trans-v2-gaps, merged into trans-v2 08e76c6)
 - **Suggested fix:** add the missing / corrected NULL checks (tested diff in the upstream report: 0 crashes and 0 DebugCheck errors under the same fault injection, apart from CD-003's key count after Walsh)
 - **Upstream report:** [upstream_reports/CD-044.md](upstream_reports/CD-044.md)
 
@@ -1648,16 +1649,17 @@ The totals depend on C_DEFECTS_R2.md and its reproducers.
 
 <a id="cd-086"></a>
 
-### CD-086: Cudd_CheckZeroRef reports leaks after linear sifting
+### CD-086: After linear sifting, functions with a variable argument are silently wrong, and Cudd_CheckZeroRef reports leaks
 
 - **C location:** `src_c/cudd/cuddRef.c:447-463` (Cudd_CheckZeroRef (projection functions rewritten by cuddLinearInPlace, cuddLinear.c))
-- **Category / severity:** accounting / low
+- **Category / severity:** wrong result / medium (was accounting / low until 2026-12-24)
 - **Status:** VERIFIED — `c_defects/repro/cd086_linear_checkzeroref.c` (plain)
 - **Found by:** V-panic (trans-v2-panic PROGRESS: linear reordering leaves Cudd_CheckZeroRef != 0, C too; scratch-panic/c/lin.c)
 - **Trigger:** 6 variables, h = (x0^x3)(x1^x4) + x2x5, `Cudd_ReduceHeap(dd, CUDD_REORDER_LINEAR, 0)`, release every user reference, `Cudd_CheckZeroRef(dd)`.
 - **Expected:** 0 ("normally called before Cudd_Quit to make sure that there are no memory leaks").
 - **Actual (libcudd 3.0.0, 2026-12-14):** `projection DAG sizes: 2 2 2 3 3 2` and `Cudd_CheckZeroRef = 4 (expected 0)`: after the linear transform some projection functions are XORs whose internal nodes are referenced by `vars[]`, and only `vars[i]` itself is exempted. No node is actually lost, but the leak check is unusable after linear sifting.
-- **Port:** kept faithful (same count); documented in trans-v2-panic PROGRESS (V-panic, C defects kept; unmerged), no dedicated test
+- **Wrong results (added 2026-12-24):** with the same h, `Cudd_bddExistAbstract` over x0 and over x1 returns a wrong function without an error (over x3 and x4: NULL). With 450 random functions of 6 variables and `CUDD_REORDER_LINEAR_CONVERGE`, of 2,700 calls each: `ExistAbstract` 822 wrong, `UnivAbstract` 698, `AndAbstract` 705, `Compose` 1,224, `Cofactor` 312, `BooleanDiff` 984; none after ordinary sifting. Cause: a node with index i tests a combination of variables, so the recursion looks for its variable in the wrong places. Programs in the upstream report.
+- **Port:** kept faithful, in the object layer too (`Bdd::exist_abstract` gives the same wrong results; checked 2026-12-24, the owner decides whether to reject such calls); documented in trans-v2-panic PROGRESS (V-panic, C defects kept; unmerged), no dedicated test
 - **Suggested fix:** Exempt the nodes reachable from `vars[]` (or the linear-transform matrix) in Cudd_CheckZeroRef.
 - **Upstream report:** [upstream_reports/CD-086.md](upstream_reports/CD-086.md)
 
@@ -2266,10 +2268,14 @@ Round-2 verdicts:
 | CD-164 | The subset, superset and gen-decomposition functions return wrong results after linear sifting; Cudd_SubsetCompress crashes | `src_c/cudd/cuddSubsetSP.c:1500-1505` | wrong result / medium | VERIFIED | C-style layer: kept faithful (panics instead of the crash); object layer: `Err(InvalidArg)` |
 | CD-165 | Cudd_addOuterSum returns a wrong ADD, or crashes, when a reordering starts in its inner Cudd_addApply | `src_c/cudd/cuddMatMult.c:646` | wrong result / medium | VERIFIED | C-style layer: kept faithful (never crashes); the object layer does not offer the operation |
 | CD-166 | Cudd_bddMakePrime fails, returns a cube that is not prime, or crashes when a reordering starts inside it | `src_c/cudd/cuddSat.c:976-1000` | wrong result / medium | VERIFIED | C-style layer: kept faithful; object layer: fixed (no automatic reordering during the call) |
+| CD-167 | The BDD and ADD stores generate variable names that overflow a 10-byte buffer or are given to two variables | `src_c/dddmp/dddmpStoreBdd.c:437-468` | memory safety / medium | VERIFIED | no overflow; duplicate names kept faithful |
+| CD-168 | The dddmp header readers read past a list when its count comes later or changes, and use a NULL header after an error | `src_c/dddmp/dddmpLoad.c:1334-1425` | memory safety / medium | VERIFIED | defined behaviour |
+| CD-169 | The dddmp loaders use the id lists of the header without checking that they exist and are in range | `src_c/dddmp/dddmpLoad.c:690-1160` | memory safety / medium | VERIFIED | no memory error possible |
+| CD-170 | The dddmp loaders read words of any length into a stack buffer of 500 characters | `src_c/dddmp/dddmpUtil.c:237` | memory safety / medium | VERIFIED | can't happen |
 
 CD-152 to CD-163 (round 3, 2026-12-14, CATFIX) come from the upstream reports' "Seen while writing, not reported"
 list; CD-164 (2026-12-23) was found by the object-layer fuzz test, CD-165 and
-CD-166 (2026-12-23) by the retry sweep. Their full entries are in C_DEFECTS_R2.md ("Round 3").
+CD-166 (2026-12-23) by the retry sweep; CD-167 to CD-170 (2026-12-24) while the dddmp reports were written. Their full entries are in C_DEFECTS_R2.md ("Round 3").
 
 The round-2 additions to earlier entries are also in C_DEFECTS_R2.md ("Additions to round-1 entries"):
 - CD-044: two sites now have a fault-injection reproducer (`cd044b`), and its double-deref site is `BuildConjuncts`;
