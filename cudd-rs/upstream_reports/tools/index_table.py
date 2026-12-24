@@ -15,7 +15,7 @@ for p in sorted(glob.glob(os.path.join(d, "CD-*.md"))):
     for m in re.finditer(r"^\|\s*(Kind|Severity|Evidence|Patch tested|Related)\s*\|\s*(.*?)\s*\|\s*$", txt, re.M):
         f[m.group(1)] = m.group(2)
     cid = os.path.basename(p)[:-3]
-    sev = f.get("Severity", "?").split()[0].rstrip(",;")
+    sev = f.get("Severity", "?").split()[0].rstrip(",;:")
     ev = f.get("Evidence", "?")
     evl = ev.lower()
     if evl.startswith("reproduced"):

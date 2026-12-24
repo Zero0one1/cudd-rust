@@ -103,3 +103,26 @@ the end of their section.
   C code loops forever (CD-085) instead of running out of memory, and the whole test run stood still for 15 minutes.
 - **Why it wasn't noticed:** the fixed seeds in use end within a second.
 - **Lesson:** give every child process a time limit, above all one that runs code known to be broken.
+
+### W-5. Suggested fixes in the defect catalogue that nobody had tried
+- **What:** the catalogue has a "suggested fix" for each C defect. When the reports for CD-152 to CD-160 were written
+  and the fixes were run, four of the nine were wrong or incomplete. For CD-160 the suggested change would have replaced a
+  cut file name by a buffer overflow. For CD-156 it freed a pointer that is always NULL there. CD-152 and CD-155 needed changes in
+  more places.
+- **Why it wasn't noticed:** every entry had a tested reproducer, and next to it the untested fix looked just as reliable.
+- **Lesson:** say next to each fix whether it was run. An untested fix is a guess, even if it is one line long.
+
+### W-6. A random test had a mode that never reached its case
+- **What:** the first version of the core specification test (`core_spec.rs`) was supposed to cover failing operations
+  and operations without reordering. The random choices for these two modes were tied together, so no operation ever
+  failed, and two of the promises were never tested. The test passed.
+- **Found by:** counting how often each case occurred, and then breaking the core on purpose: three of 34 broken versions
+  survived at first.
+- **Lesson:** a random test should count its interesting events and fail if there are too few. V-3 is the same kind of
+  mistake.
+
+### W-7. Build scripts that worked only on the machine where they were written
+- **What:** `build_cudd4.sh` needed an output directory that already existed, and `build_dddmp.sh` did not install the
+  cudd headers that the next script needs. Both had been used, and called working, in a directory with leftovers from
+  earlier steps.
+- **Lesson:** run a script once in an empty directory before it goes into the repository.
