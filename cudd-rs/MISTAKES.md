@@ -144,3 +144,13 @@ the end of their section.
   called the object layer's `eval` after linear sifting; only the full test run showed it.
 - **Lesson:** search `C_DEFECTS.md` before calling something new, and search the whole workspace for uses of a method
   before changing when it fails.
+
+### W-9. "Not reproduced" and "names never collide" (CD-150)
+- **What:** reading the source showed that `Cudd_DumpDDcal` can give two nodes the same name. A test with 121 cases found
+  none, so the defect was filed as "not reproduced", and the entry said that the port can't have it at all. Ten days
+  later a comparison test with a new random seed found it in the port. A better C program then shows it in one file of
+  six.
+- **Why it wasn't noticed:** the first program built the function last, so that its new nodes always lay next to the old
+  ones. Nobody asked what the defect needs in order to show. For the port there was no run at all.
+- **Lesson:** when the source says "this can happen", construct the case instead of only trying at random. And run the
+  comparison tests with new seeds: this one had passed with all the seeds used before.

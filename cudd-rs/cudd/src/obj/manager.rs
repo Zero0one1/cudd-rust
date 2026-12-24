@@ -2115,7 +2115,8 @@ impl Cudd {
     pub fn dump_ddcal(&self, nodes: &[Bdd], inames: Option<&[&str]>, onames: Option<&[&str]>) -> Result<()> {
         let f = raw(self, nodes)?;
         let n = self.int(f.len())?;
-        let r = self.op_out(|dd, out| dd.dump_ddcal(n, &f, inames, onames, out));
+        // C gives two nodes the same name if a reordering starts inside (CD-150).
+        let r = self.op_out(|dd, out| without_autodyn(dd, |dd| dd.dump_ddcal(n, &f, inames, onames, out)));
         self.mgr_check_int(r != 0)
     }
 
@@ -2129,7 +2130,7 @@ impl Cudd {
     ) -> Result<()> {
         let f = raw(self, nodes)?;
         let n = self.int(f.len())?;
-        let r = self.op(|dd| dd.dump_ddcal(n, &f, inames, onames, fp));
+        let r = self.op(|dd| without_autodyn(dd, |dd| dd.dump_ddcal(n, &f, inames, onames, fp)));
         self.mgr_check_int(r != 0)
     }
 

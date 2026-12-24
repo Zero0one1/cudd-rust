@@ -760,3 +760,46 @@ fn gen_decomp_with_automatic_reordering_keeps_the_counts() {
     assert!(reordered > 100, "only {reordered} calls with a reordering inside");
     assert_eq!(bad, 0, "inconsistent managers, of {reordered} calls with a reordering inside");
 }
+
+/// C chooses the length of the node names and then calls a function that can reorder, so that two nodes can get the same
+/// name (CD-150). The C-style layer does the same; the object layer switches automatic reordering off for the call.
+#[test]
+fn dump_ddcal_with_automatic_reordering_names_each_node_once() {
+    use cudd::CuddReorderingType;
+    let names_twice = |text: &str| {
+        let names: Vec<&str> = text.lines().filter(|l| l.starts_with('n')).map(|l| l.split(' ').next().unwrap()).collect();
+        (1..names.len()).any(|i| names[..i].contains(&names[i]))
+    };
+    // Counts for the C-style layer and for the object layer.
+    let mut bad = [0, 0];
+    for (seed, object) in (1..=600u64).flat_map(|s| [(s, 0), (s, 1)]) {
+        let mut s = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut rnd = move |n: u64| {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            ((s >> 20) % n) as usize
+        };
+        let m = Cudd::with_vars(12, 0);
+        let x: Vec<Bdd> = (0..12).map(|i| m.bdd_var(i).unwrap()).collect();
+        let f = (0..2 + rnd(4)).fold(m.bdd_zero(), |f, i| &f | &(&x[i] & &x[i + 6]));
+        // Other functions, so that new nodes come from another part of the arena.
+        for _ in 0..rnd(40) {
+            (0..6).fold(m.bdd_one(), |g, _| &(&g ^ &x[rnd(12)]) & &x[rnd(12)]);
+        }
+        m.autodyn_enable(CuddReorderingType::Sift);
+        m.set_next_reordering(1);
+        let before = m.read_reorderings();
+        let mut text = Vec::new();
+        if object == 1 {
+            m.dump_ddcal_to(&[f.clone()], None, None, &mut text).unwrap();
+            assert!(m.read_reorderings() == before && m.reordering_status().0);
+        } else {
+            assert_eq!(m.manager().dump_ddcal(1, &[f.node()], None, None, &mut text), 1);
+            assert!(m.read_reorderings() > before);
+        }
+        bad[object] += names_twice(std::str::from_utf8(&text).unwrap()) as u32;
+    }
+    assert!(bad[0] > 0, "the case did not occur");
+    assert_eq!(bad[1], 0, "files with a name for two nodes (C-style layer: {})", bad[0]);
+}

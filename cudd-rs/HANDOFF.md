@@ -38,10 +38,10 @@ users and states the progress and limits honestly; keep it that way.
   average), measured on a quiet machine on 2026-12-23 (`bench/RESULTS.md`).
 - **Core specification:** `CORE_SPEC.md` says what the core must guarantee, for human review. `cudd/src/cudd/core_spec.rs`
   checks it after every step of random runs. `CORE_PLAN.md` has the next stages and four questions for the owner.
-- **C defects:** 167 catalogued in `C_DEFECTS.md` + `C_DEFECTS_R2.md`, 161 verified with standalone
+- **C defects:** 167 catalogued in `C_DEFECTS.md` + `C_DEFECTS_R2.md`, 162 verified with standalone
   reproducers in `c_defects/`.
-- **Upstream reports:** `upstream_reports/` holds 163 drafts (135 for cuddorg/cudd, 28 for cuddorg/dddmp; 15 high,
-  57 medium, 91 low), grouped by cause in `upstream_reports/OVERVIEW.md` (the best place to start), all retargeted to the current upstream:
+- **Upstream reports:** `upstream_reports/` holds 164 drafts (136 for cuddorg/cudd, 28 for cuddorg/dddmp; 15 high,
+  58 medium, 91 low), grouped by cause in `upstream_reports/OVERVIEW.md` (the best place to start), all retargeted to the current upstream:
   - cuddorg/cudd branch `4.0.0` at d1857bf;
   - cuddorg/dddmp `main` at 4c9e9e1 (dddmp is a separate repository since 4.0).
 
