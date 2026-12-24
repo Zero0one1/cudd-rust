@@ -197,6 +197,17 @@ with comments and blank lines it is 114,583.
 
 The follow-up list is in [cudd-rs/HANDOFF.md §3](cudd-rs/HANDOFF.md#3-next-steps).
 
+## Which version of CUDD is this?
+
+cudd-rs is a translation of **CUDD 3.0.0**, the last official release (2015). It is what people use today.
+
+The CUDD maintainers are preparing a version **4.0.0**. It exists as a branch and as release candidates (October 2025), but
+it had not been released on 2026-12-24. It is mostly the same code in new packaging: a new directory layout, CMake
+instead of `configure`, a new test suite, and dddmp moved to its own repository. The functions and their arguments are
+the same. We compared the library sources: 79 of 87 files are equal apart from `#include` lines. The others contain an
+export macro and a few small bug fixes. So moving cudd-rs to 4.0.0 would mean taking over a handful of fixes, not a new
+translation. Almost all defects that we found in 3.0.0 are still in 4.0.0, and our reports are written for 4.0.0.
+
 ## C defects found along the way
 
 A faithful port has to explain every mismatch with C, and the spec, sanitizers, fuzzers and audits looked at C too. The

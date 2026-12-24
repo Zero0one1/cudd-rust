@@ -25,13 +25,15 @@ a tool say "the design is correct" when it is not, so even rare wrong results ma
 ## History and versions
 
 CUDD was written by Fabio Somenzi at the University of Colorado at Boulder ("Copyright (c) 1995-2015,
-Regents of the University of Colorado"). Release **3.0.0** (2015) is the version these reports are about.
+Regents of the University of Colorado"). Release **3.0.0** (2015) is the last official release.
 It includes the **dddmp** library by Gianpiero Cabodi and Stefano Quer (Politecnico di Torino) and a C++
 wrapper. For years the most used copy on GitHub was a mirror by the user `ivmai` (`ivmai/cudd`), used for
 example by Arch Linux and Bazel package repositories. In 2025 the GitHub organisation **`cuddorg`** was
 created to maintain CUDD, and the `ivmai/cudd` mirror was transferred to it. Its README says that the
 main branch holds the 3.0.0 sources, that fixes and API improvements go to a `develop` branch, and that a
-**4.0** release is planned (its build instructions use the tag `4.0.0-rc1` and CMake).
+**4.0** release is planned (its build instructions use the tag `4.0.0-rc1` and CMake). The library code of the
+branch `4.0.0` is almost the same as in 3.0.0; new are the directory layout, the CMake build and the test suite.
+**These reports are about that branch** (commit d1857bf); each one says whether 3.0.0 is affected too.
 
 <a id="bdd"></a>
 ## Binary decision diagrams (BDDs)
