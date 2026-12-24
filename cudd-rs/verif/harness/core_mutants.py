@@ -1,5 +1,5 @@
 """Break the BDD core on purpose, one line at a time, and see whether the specification test core_spec.rs notices.
-Usage: core_mutants.py WORKDIR [NUMBER...]   (changes only copies in WORKDIR, about 300 MB each; 10 in parallel)"""
+Usage: core_mutants.py WORKDIR [NUMBER...]   (changes only copies in WORKDIR, about 300 MB each; 17 in parallel)"""
 import os,shutil,subprocess,sys
 from concurrent.futures import ThreadPoolExecutor
 SRC=os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..')); W=os.path.abspath(sys.argv[1])
@@ -15,7 +15,7 @@ M=[
 ('gc: cache entry with dead h kept',T,'pub(crate) fn cudd_garbage_collect(','((c.f & 0x2) != 0','(false && (c.f & 0x2) != 0'),
 ('gc: cache entry with dead result kept',T,'pub(crate) fn cudd_garbage_collect(','(c.data != DD_NON_CONSTANT','(false && c.data != DD_NON_CONSTANT'),
 ('gc: death row not emptied',T,'pub(crate) fn cudd_garbage_collect(','self.cudd_clear_death_row();',''),
-('gc: keys not updated',T,'pub(crate) fn cudd_garbage_collect(','self.subtables[i].keys -= deleted as u32;',''),
+('gc: keys not updated',T,'pub(crate) fn cudd_garbage_collect(','self.tables.subtables[i].keys -= deleted as u32;',''),
 ('ref: reclaim forgets E',R,'pub(crate) fn cudd_reclaim(','stack[sp] = nd.e.regular();\n                        sp += 1;',''),
 ('ref: deref forgets E',R,'fn iter_deref_bdd_dies(','stack[sp] = nd.e.regular();\n                sp += 1;',''),
 ('ref: dead of the level not counted',R,'fn recursive_deref_dies(','subtables[ord].dead += 1;',''),
@@ -32,8 +32,8 @@ M=[
 ('swap: f0 count not lowered',O,'/* Decrease ref count of f0. */','self.cudd_deref(f0);',''),
 ('swap: T child not looked up',O,'/* Check xlist for triple (xindex,f11,f01). */','if found {','if false && found {'),
 ('swap: E child keeps its complement mark',O,'/* Do the same for f0,','if newcomplement {\n                        newf0 = newf0.not();','if false && newcomplement {\n                        newf0 = newf0.not();'),
-('swap: order not recorded',O,'pub(crate) fn cudd_swap_in_place(','self.invperm[yu] = xindex;',''),
-('swap: moved node not re-indexed',O,'let nodes = &mut self.nodes[..];','fm.index = yidx;',''),
+('swap: order not recorded',O,'pub(crate) fn cudd_swap_in_place(','self.tables.invperm[yu] = xindex;',''),
+('swap: moved node not re-indexed',O,'let nodes = &mut self.tables.nodes[..];','fm.index = yidx;',''),
 ('swap: complement of f0 ignored',O,'/* Find f1, f0, f11, f10, f01, f00. */','f00 = f00.not();',''),
 ('reorder: cache not emptied',O,'fn dd_reorder_preprocess(','self.cudd_cache_flush();',''),
 ('exist: OR replaced by AND',A,'fn cudd_bdd_exist_abstract_recur(','(res1.not(), res2.not())','(res1, res2.not())'),
@@ -64,5 +64,5 @@ def one(a):
     L=o.split('\n'); m=[L[i+1] for i,l in enumerate(L) if 'panicked at' in l and i+1<len(L)]
     return (k,name,'killed: '+(m[0] if m else '?')[:110])
 sel=[int(x) for x in sys.argv[2:]] or range(len(M))
-with ThreadPoolExecutor(10) as ex:
+with ThreadPoolExecutor(17) as ex:
     for k,n,r in ex.map(one,[(k,M[k]) for k in sel]): print(f'{k:2} {n:52} {r}',flush=True)
