@@ -37,7 +37,8 @@ users and states the progress and limits honestly; keep it that way.
 - **Performance:** Rust/C wall time 0.95 (geomean over 52 workloads) and 11–45% less peak memory (38% on
   average), measured on a quiet machine on 2026-12-23 (`bench/RESULTS.md`).
 - **Core specification:** `CORE_SPEC.md` says what the core must guarantee, for human review. `cudd/src/cudd/core_spec.rs`
-  checks it after every step of random runs. `CORE_PLAN.md` has the next stages and four questions for the owner.
+  checks it after every step of random runs. `CORE_PLAN.md` has the next stages and four questions for the owner. The branch `core-verification` has stage 2 (only the
+  module `kernel` can write the tables) and the check inside all tests; its log is `CORE_PROGRESS.md`.
 - **C defects:** 168 catalogued in `C_DEFECTS.md` + `C_DEFECTS_R2.md`, 163 verified with standalone
   reproducers in `c_defects/`.
 - **Upstream reports:** `upstream_reports/` holds 165 drafts (137 for cuddorg/cudd, 28 for cuddorg/dddmp; 15 high,

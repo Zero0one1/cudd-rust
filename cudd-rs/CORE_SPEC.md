@@ -22,7 +22,8 @@ broken code could satisfy it. Section 7 lists the points where I am least sure.
 - The variables are arranged in **levels**, from the top (0) down. Reordering changes the level of a variable, never its
   number.
 - A node has a **count** of the references to it. A node with count 0 is **dead**: it is still stored and can be
-  used again, until the next garbage collection frees it.
+  used again, until the next garbage collection frees it. A result that was just made also has count 0 until you
+  reference it; it isn't counted as dead (S6).
 - You **hold** an edge if you have called `ref_` on it and have not released it yet.
 
 ## 2. The meaning of an edge
@@ -70,7 +71,7 @@ The core keeps these rules true whenever no core function is running. "Stored" m
 | **S3** | For each stored node: `T` is regular, `T` and `E` are different edges, and both children are stored at lower levels or are constants. | One function gets two representations; recursions do not end. |
 | **S4** | No two stored nodes have the same `(v, T, E)`. | P3 fails: equal functions look different. |
 | **S5** | Count of a node = number of edges from *live* parents + number of references held from outside. Held from outside means: by you, by the manager itself (variables, constants), or by the queue of delayed releases. | Too low: a node in use is freed (P2 fails). Too high: a leak (P5 fails). |
-| **S6** | The counters for stored and dead nodes are right, per level and in total. | Garbage collection aborts, or runs at the wrong time. |
+| **S6** | The counters for stored and dead nodes are right, per level and in total. One exception: a new result that you haven't referenced yet has count 0, but is not counted as dead. Therefore you must reference it before the next call. | Garbage collection aborts, or runs at the wrong time. |
 | **S7** | Each entry of the computed table names stored nodes only, and is true: the stored result has the meaning of the operation applied to the operands. | A later call returns an old, wrong result. |
 | **S8** | Each slot for a node is either stored or free, never both, and none is lost. | A node in use is overwritten. |
 | **S9** | The edge that the manager keeps for variable `v` is `node(v, 1, !1)`, with a count of at least 1. | `bdd_ith_var(v)` is not the variable. |
@@ -123,7 +124,8 @@ Please check these with special care.
      ([CD-087](upstream_reports/CD-087.md));
    - memory runs out in the middle of a swap ([CD-088](upstream_reports/CD-088.md));
    - `CUDD_REORDER_LINEAR` and `LINEAR_CONVERGE` replace variables by combinations of variables. S9 fails, and
-     functions outside the core that use the variables go wrong ([CD-086](upstream_reports/CD-086.md), CD-164).
+     functions that use the variables go wrong: wrong results, and lost nodes that break S6
+     ([CD-086](upstream_reports/CD-086.md), CD-164). This includes `cudd_bdd_exist_abstract_recur`, which is in the core.
      The test does not use these two methods.
 2. **A count is a 32-bit number.** After 2³² references to one node it wraps, as in 64-bit C, and S5 fails.
 3. **Wrong use.** Releasing an edge twice, or using an edge that you don't hold, breaks the rules. In the object layer
@@ -136,9 +138,12 @@ Please check these with special care.
 7. **S7 is checked by the test for `and`, `xor`, `ite` and `exists` only.** For other operations the test checks that the
    entry names stored nodes, not that it is true. `bdd_and_abstract` belongs to this second group.
 
+8. **A result that is never referenced** breaks S6 at the next call. The check of all tests (section 8) can't see this, because it doesn't
+   know which results the user still wants to reference. The test `core_spec` can.
+
 ## 8. How strong is this text?
 
-Two checks on 2026-12-24, both repeatable:
+Three checks on 2026-12-24, all repeatable:
 
 - **It accepts the library.** 24 random runs of 400 calls on 6 variables, in four kinds: with collections and all 17
   reordering methods between the calls; with reorderings inside the calls; with memory full of garbage, so that
@@ -148,4 +153,10 @@ Two checks on 2026-12-24, both repeatable:
 - **It rejects broken cores.** 34 versions of the library, each with one deliberate mistake in a core function: all 34
   are rejected. (`verif/harness/core_mutants.py`.)
 
-These are tests with 6 variables and at most about 1,000 nodes. They are not a proof.
+- **It holds in all other tests.** The same check of S1 to S9 runs inside all 692 tests of the workspace, about 200,000 times per run,
+  with managers of many sizes. With more than 6 variables, S7 is checked at 64 random assignments. The rules are
+  broken only by tests that show known defects of C (17 tests, listed with their defect numbers).
+  This found one new defect of C and two gaps in the object layer, see [CORE_PROGRESS.md](CORE_PROGRESS.md), entry 3.
+  (`verif/harness/run_all_tests.py OUT --spec`.)
+
+These are tests. They are not a proof.

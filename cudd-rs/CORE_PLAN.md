@@ -53,7 +53,7 @@ After step 4, someone who trusts the text does not need to read the core.
 | Stage | Result | State |
 |---|---|---|
 | **1. Text and test** | The text, the same rules as code, and a test that checks all of them after every step | **done, waits for human review** |
-| **2. A wall around the core** | The table fields become private to one module, so the compiler rejects any other code that writes them | proposed |
+| **2. A wall around the core** | The table fields become private to one module, so the compiler rejects any other code that writes them | done on the branch `core-verification`, see [CORE_PROGRESS.md](CORE_PROGRESS.md) |
 | **3. Proof, pilot** | `cudd_unique_inter` and `cudd_bdd_and_recur` proved against the text, with the real table | proposed, decides about stage 4 |
 | **4. Proof, the rest** | the other operations, counts and garbage collection, table growth; the swap last | only if the pilot goes well |
 
@@ -111,7 +111,7 @@ No proofs there. What exists, and what I would add:
    leave them out.
 2. **Who reviews [CORE_SPEC.md](CORE_SPEC.md)?** Ideally two people, one of whom knows BDDs. Section 7 of that file lists
    what to look at first.
-3. **May I do stage 2?** It touches about 15 files and the inner loops. I would keep results and node counts
+3. **May I do stage 2?** (Answered yes on 2026-12-24, and done.) It touches about 15 files and the inner loops. I would keep results and node counts
    identical to C and measure the speed before and after. I recommend it even without proofs.
 4. **May I do the pilot of stage 3?** It needs the Verus release (a download from GitHub). I would do it after the text
    has been reviewed, because a proof of a wrong text is wasted.

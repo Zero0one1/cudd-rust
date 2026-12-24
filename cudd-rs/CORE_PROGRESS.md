@@ -6,8 +6,8 @@ review is [CORE_SPEC.md](CORE_SPEC.md). This work is an attempt and lives on the
 | Stage | State |
 |---|---|
 | 1. Text, and a test for it | done (on `main`); **waits for human review** |
-| 2. A wall around the core | first version works, 0.4% slower, results identical (entry 2) |
-| Spec checks in the other tests | see below |
+| 2. A wall around the core | works; no measurable loss of speed, results identical (entries 2 and 4) |
+| Spec checks in the other tests | done: 0 unexplained violations; found 3 real problems (entry 3) |
 | 3. Proof, pilot | not started: waits for the review and for permission to download Verus |
 
 ## 1. 2026-12-24: starting point
@@ -60,3 +60,47 @@ the files from where they are.
   can't enforce that they are put back. A better solution is a separate table for the numbers. It would differ from C
   in memory use, not in results.
 - *Replacing the whole manager* (`std::mem::replace`) is possible for anyone who holds it mutably.
+
+## 3. 2026-12-24: the specification checked inside all tests
+
+**Goal.** Until now only one test checked the rules S1 to S9, on managers with 6 variables. The workspace has about 690 other tests
+that use every function of the library. Let the check run inside them.
+
+**How.** The checker became available to all tests (`DdManager::fault_spec_point`, not in normal builds). It runs after each call of
+the object layer, in each comparison with C, in `Cudd_DebugCheck`, after each garbage collection and reordering, and
+when a manager is destroyed. `verif/harness/run_all_tests.py OUT --spec` runs everything in 2 minutes and compares the violations with
+a list of known ones.
+
+**What it found.** The first run reported 322 violations. They were:
+
+| Cause | What we did |
+|---|---|
+| **Our specification was wrong.** S6 said that every node with count 0 is counted as dead. A new result that isn't referenced yet is not. | text and checker corrected |
+| **The checker was wrong.** It forgot that ZDD nodes share the computed table, crashed when the node of a variable was missing, and overflowed the stack on deep BDDs. | corrected |
+| **A new defect of C, CD-171.** `Cudd_bddIthVar` creates several variables, fails halfway, and leaves two counters too high. The next garbage collection aborts. | fixed in the port; report with tested patch |
+| **A gap in our object layer (CD-103).** After a store to a full disk, the nodes stayed outside the unique table, and equal functions could compare as different. Broke S3. | fixed |
+| Tests that show known defects of C, or that make invalid calls on purpose | 17 tests in the list, each with its CD number, and the test of the checker itself |
+
+After the corrections, three runs with different seeds have no unexplained violation.
+
+**What it did not find.** While this was going on, a new seed of an old test failed: after linear sifting, C loses nodes and aborts later
+(an unknown consequence of CD-086). It also reached our object layer when an automatic linear sifting started inside a call;
+fixed. The new check does not notice this one: a lost node looks like a result that somebody will reference in a moment.
+`Cudd_DebugCheck` did notice it.
+
+**Why older tests missed these problems.** They compare the port with C, and C had the same defects. `Cudd_CheckKeys` even prints
+a message for CD-171, but returns 0. A specification is independent of C.
+
+**Limits.** A check costs time that grows with the manager, so only about 1% of 18 million possible points are checked.
+`CORE_SPEC_EVERY=1` checks all of them; that is practical for a single test.
+
+## 4. 2026-12-24: the wall again, after the merge
+
+- Broken cores: 34 of 34 rejected with the changed checker. Writes from outside: 11 of 11 rejected by the compiler.
+- Speed of the version with the wall and the fixes, against `main` before the wall: geometric mean 0.99, so no loss. The 7% that one
+  workload (`reord-linear:12`) lost in entry 2 was noise: 0.99 with 25 repetitions.
+- `core_mutants.py` reused old copies of the crate and failed to build after new files were added. It now updates them.
+
+**Next, in this order.** (a) A person reviews `CORE_SPEC.md`. (b) Make the wall thinner: only the variable swap has to write the tables,
+the methods that choose the swaps don't. (c) Try the proof tool on one small function. (b) can start now; (c) needs (a), and
+permission to download Verus.
