@@ -27,10 +27,9 @@
 //! reordering, C dereferences `factorsNv->g` and `factorsNnv->h` a second
 //! time (they were released at lines 1878-1879). Reference counts underflow
 //! (`ref = 4294967295` in `Cudd_DebugCheck`) and live nodes can be freed.
-//! The port reproduces it on purpose (decomp.rs `build_conjuncts`); see
+//! The port copied this until 2026-12-24 (P-34) and is now correct; see
 //! `gen_conj_decomp_double_deref_under_reordering`. C_DEFECTS CD-044
-//! (failure paths, class entry) lists this site as memory-out only
-//! and unreachable in Rust; a reordering reaches it in both. The sweep
+//! (failure paths, class entry), item 4. The sweep
 //! therefore replaces `Cudd_bddGen{Conj,Disj}Decomp` by
 //! `Cudd_bddIter{Conj,Disj}Decomp`.
 
@@ -129,11 +128,10 @@ fn g5_sweep_with_autodyn_sift() {
     assert!(total_c > 0, "no reordering happened");
 }
 
-/// Regression for the faithful reproduction of the `BuildConjuncts` double
-/// dereference (module doc): seed 323 with salt 9001, `Cudd_DebugCheck`
+/// The `BuildConjuncts` double dereference of C (module doc): seed 323 with salt 9001, `Cudd_DebugCheck`
 /// after every step. Step 990 is `Cudd_bddGenConjDecomp` with a reordering
-/// inside the `h2` recursion; afterwards both managers fail
-/// `Cudd_DebugCheck` in the same way.
+/// inside the `h2` recursion; afterwards the C manager fails
+/// `Cudd_DebugCheck` and the Rust manager passes.
 /// (With salt 77, seed 326, the same corruption after the
 /// `Cudd_bddGenConjDecomp` of step 267 makes C abort in the garbage
 /// collection of step 276.)
@@ -141,7 +139,7 @@ fn g5_sweep_with_autodyn_sift() {
 fn gen_conj_decomp_double_deref_under_reordering() {
     let m = autodyn_try(323, 9001, false, true, Some(1)).expect_err("the C defect no longer shows");
     assert_eq!(m.step, 990, "{}", m);
-    assert_eq!(m.what, "DebugCheck C 1 Rust 1");
+    assert_eq!(m.what, "DebugCheck C 1 Rust 0");
 }
 
 /// Debugging aid: `AUDIT5_SEED=<seed> cargo test ... -- --ignored

@@ -1172,12 +1172,11 @@ impl DdManager {
         let h2 = match self.cudd_bdd_ite_recur(topv, fnv.h, fnnv.g) {
             Some(h2) => h2,
             None => {
-                /* C dereferences factorsNv->g and factorsNnv->h a second
-                ** time here (they were already released above). */
-                self.recursive_deref(fnv.g);
+                /* C also dereferences factorsNv->g and factorsNnv->h here,
+                ** a second time (they were released above), and corrupts the
+                ** reference counts (CD-044). */
                 self.recursive_deref(fnv.h);
                 self.recursive_deref(fnnv.g);
-                self.recursive_deref(fnnv.h);
                 self.recursive_deref(g1);
                 self.recursive_deref(h1);
                 self.recursive_deref(g2);

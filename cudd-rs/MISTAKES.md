@@ -34,6 +34,17 @@ the end of their section.
 - **Lesson:** run fuzzers at fresh salts before every merge. When one function fails for a reason, test all the functions
   that could fail for the same reason, not only the one that was hit.
 
+### T-3. A defect of C was copied on purpose and then forgotten (P-34)
+- **What:** `BuildConjuncts` releases two nodes twice when a reordering stops its last step (CD-044). The port copied
+  this, so that both sides stay in step in the comparison tests, and a test pinned it. But the copy was also used by the
+  safe object layer. There, `gen_conj_decomp` with automatic reordering left a corrupted manager in about a third of the
+  calls with a reordering inside.
+- **Why it wasn't noticed:** the test was green, because it expected the corruption. The catalogue called the case a
+  failure path, which sounds rare. An audit had even corrected that, but only in the catalogue entry.
+- **Found by:** re-checking a report about another defect in the same function.
+- **Lesson:** "same as C" is right for a comparison test and can be wrong for users. For each defect that is copied on purpose,
+  write down what the object layer does about it.
+
 ## Verification and claims
 
 ### V-1. A C defect was filed as a bug of the port (CD-124 (c))

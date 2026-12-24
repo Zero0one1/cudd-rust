@@ -719,3 +719,44 @@ fn decompositions_after_a_linear_reordering_are_right_or_an_error() {
     }
     assert!(ok > 0 && rejected > 0, "{ok} {rejected}");
 }
+
+/// C releases two nodes twice when a reordering (or a failure) stops the last step of `BuildConjuncts` (CD-044, item 4),
+/// and the reference counts underflow. The port copied this until 2026-12-24 (P-34).
+#[test]
+fn gen_decomp_with_automatic_reordering_keeps_the_counts() {
+    use cudd::CuddReorderingType;
+    let (mut reordered, mut bad) = (0, 0);
+    for seed in 1..=40u64 {
+        for k in 0..40u32 {
+            let mut s = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut rnd = move |n: u64| {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                (s >> 20) % n
+            };
+            let m = Cudd::with_vars(7, 0);
+            let x: Vec<Bdd> = (0..7).map(|i| m.bdd_var(i).unwrap()).collect();
+            let mut f = m.bdd_zero();
+            for _ in 0..12 {
+                let mut c = m.bdd_one();
+                for _ in 0..3 {
+                    let v = &x[rnd(7) as usize];
+                    c = if rnd(2) == 0 { &c & v } else { &c & &!v };
+                }
+                f = &f | &c;
+            }
+            m.autodyn_enable(CuddReorderingType::Sift);
+            m.set_next_reordering(m.read_keys() - m.read_dead() + k);
+            let before = m.read_reorderings();
+            let conj = seed % 2 == 0;
+            let (g, h) = if conj { f.gen_conj_decomp() } else { f.gen_disj_decomp() }.unwrap();
+            reordered += (m.read_reorderings() != before) as u32;
+            m.autodyn_disable();
+            assert!(f == if conj { &g & &h } else { &g | &h });
+            bad += m.debug_check().is_err() as u32;
+        }
+    }
+    assert!(reordered > 100, "only {reordered} calls with a reordering inside");
+    assert_eq!(bad, 0, "inconsistent managers, of {reordered} calls with a reordering inside");
+}

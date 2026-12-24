@@ -380,7 +380,8 @@ the layer changed recently (`journal/objapi.md`).
 4. If an operation panics halfway, the manager can still be used afterwards. Can it be inconsistent?
 5. The error code is now cleared before each operation that can fail. Can `error_from_code` still report an old error?
 6. Which operations does C get wrong for arguments that the types allow, or when a reordering starts inside? The layer
-   rejects or repairs the known ones (P-33, CD-065, CD-164, CD-166). Which are missing?
+   rejects or repairs the known ones (P-33, P-34, CD-065, CD-164, CD-166). Which are missing? One is known and open: after
+   linear sifting, operations with a variable argument return wrong results without an error (CD-086).
 
 **Tests:** `cargo test -p cudd-rs --test obj_refcount` (for example `drop_while_manager_is_borrowed_is_deferred`,
 `clone_while_manager_is_borrowed_is_deferred`, `bdd_random_sequences_balance_refcounts`), `--test panic_regress`
@@ -414,7 +415,7 @@ Claims are from the main `README.md` at the repository root.
 | 468 of 468 `cudd.h` functions exported | `capi/src/`, VERIFICATION.md §b.4 | Compare `nm` on the built library with the names in `cudd.h`. Exported isn't the same as fully supported: some functions abort with a message (README, "What drop-in means"). |
 | Speed 0.95 of C, 11–45% less memory | `bench/RESULTS.md` | Run `bench/` yourself ("Reproducing" in that file). The authors chose the workloads. |
 | Golden outputs match | VERIFICATION.md §b.3 | Run `cargo test -p ctests --test golden`, and read which lines the filters drop or rename before comparing. |
-| 33 port bugs found, all fixed | VERIFICATION.md §c | Pick three, undo each fix locally, and check that a test fails. The number counts bugs that were found, not bugs that exist. |
+| 34 port bugs found, all fixed | VERIFICATION.md §c | Pick three, undo each fix locally, and check that a test fails. The number counts bugs that were found, not bugs that exist. |
 | Mutation tests kill every non-equivalent mutant that was run | `verif/MUTATION_REPORT.md` | Agents judged which mutants are "equivalent": re-judge a few of the 18 survivors of round 1 and the 16 of round 2. No mutants in dddmp or the obj layer, and only retry loops in the approximation code. |
 | Formal proofs: 287 Verus conditions, Kani harnesses | `verif-deduct/REPORT.md`, `verif/REPORT.md` | Verus checked **copies** of small functions; the Kani harnesses also cover small functions, and those that compare with C hold only within bounds. Nothing is proven about the manager as a whole. Run `python3 -I verif-deduct/check_sync.py` to compare copies and source, and read the `requires` lines for hidden assumptions. |
 | Line-by-line audits of everything | VERIFICATION.md §b.11 | AI agents of one model family did them. Your review is the first independent one. |
