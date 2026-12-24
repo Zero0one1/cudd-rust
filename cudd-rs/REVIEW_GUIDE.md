@@ -17,6 +17,10 @@ Treat that as a claim to challenge, not as a review.
 - `P-xx` is a bug of the port ([VERIFICATION.md](VERIFICATION.md) §c). `CD-xxx` is a defect of C CUDD
   ([C_DEFECTS.md](C_DEFECTS.md)).
 
+**Shorter alternative:** [CORE_SPEC.md](CORE_SPEC.md) says in about 150 lines what the core must guarantee, without the
+code. Reviewing that text first is the better use of limited time ([CORE_PLAN.md](CORE_PLAN.md) explains why). This
+guide is for readers who also want to read the code.
+
 ## 1. How to use this guide
 
 ### If you only read one thing
@@ -156,8 +160,8 @@ bring it back ("reclaim"). Only garbage collection frees it.
 | `difftest/tests/fault_injection.rs` | `out_of_nodes_at_every_allocation_matches_c`, `max_memory_exceeded_matches_c` | `cargo test -p difftest --test fault_injection` |
 
 **Not covered**
-- `debug_check` (`check.rs:22-249`) doesn't notice an unsorted chain or a duplicate (T, E). Many tests end with it, so
-  such a bug shows only if it changes a result or a counter. C's `Cudd_DebugCheck` has the same gap.
+- `debug_check` (`check.rs:22-249`) doesn't notice an unsorted chain or a duplicate (T, E), and C's `Cudd_DebugCheck` has
+  the same gap. Many tests end with it. The test `core_spec` does check both, after every step, for the core operations.
 - The proof about insertion (`verif-deduct/src/unique.rs`) covers a copy of `find_insertion_point` for one
   well-formed chain. That the table as a whole holds no duplicates is **not proven**.
 - Most random runs use at most 20 variables. P-12 changed only the size of large tables, and small runs missed it.
