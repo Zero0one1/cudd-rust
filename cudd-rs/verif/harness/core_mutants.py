@@ -52,8 +52,11 @@ def one(a):
     d=f'{W}/m{k}'
     if not os.path.isdir(d):
         shutil.copytree(SRC,d,ignore=shutil.ignore_patterns('target','upstream_reports','journal','data','.git'))
-    for g in {T,R,C,I,O,A}: shutil.copy(f'{SRC}/{g}',f'{d}/{g}')
-    shutil.copy(f'{SRC}/cudd/src/cudd/core_spec.rs',f'{d}/cudd/src/cudd/core_spec.rs')
+    # Bring an old copy up to date, and undo its mistake.
+    for r,_,fs in os.walk(f'{SRC}/cudd/src'):
+        for g in fs:
+            a=os.path.join(r,g); b=d+a[len(SRC):]; os.makedirs(os.path.dirname(b),exist_ok=True)
+            if not os.path.exists(b) or open(a,'rb').read()!=open(b,'rb').read(): shutil.copy(a,b)
     open(f'{d}/{f}','w').write(s[:j]+new+s[j+len(old):])
     try:
         p=subprocess.run(['cargo','test','-j2','-p','cudd-rs','--lib','core_spec::tests::random'],cwd=d,capture_output=True,text=True,timeout=200)

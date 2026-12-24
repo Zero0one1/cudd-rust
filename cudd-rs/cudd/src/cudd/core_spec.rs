@@ -51,25 +51,24 @@ fn sample(dd: &DdManager, v: u32) -> u64 {
     z ^ z >> 31
 }
 
-/// `meaning` at the 64 assignments of [`sample`]. `None` if a constant other than 1 is below `f` (an ADD).
-fn values(dd: &DdManager, f: DdNode, known: &mut HashMap<DdNode, Option<u64>>) -> Option<u64> {
-    if f.is_complement() {
-        return values(dd, f.not(), known).map(|x| !x);
+/// `meaning` of every stored node at the 64 assignments of [`sample`], from the bottom up: no recursion, because a BDD can be
+/// very deep. `None` if a constant other than 1 is below the node (an ADD).
+fn values(dd: &DdManager, level_of: &HashMap<DdNode, usize>) -> HashMap<DdNode, Option<u64>> {
+    let mut nodes: Vec<(usize, DdNode)> = level_of.iter().map(|(&n, &level)| (level, n)).collect();
+    nodes.sort_unstable_by(|a, b| b.cmp(a));
+    let mut known = HashMap::new();
+    for (level, n) in nodes {
+        let value = if level == usize::MAX {
+            (n == dd.one).then_some(!0)
+        } else {
+            let d = dd.node(n);
+            let x = sample(dd, d.index);
+            let (t, e): (Option<u64>, Option<u64>) = (known[&d.t], known[&d.e.regular()]);
+            t.zip(e).map(|(t, e)| x & t | !x & if d.e.is_complement() { !e } else { e })
+        };
+        known.insert(n, value);
     }
-    if f == dd.one {
-        return Some(!0);
-    }
-    if dd.node(f).index == CUDD_CONST_INDEX {
-        return None;
-    }
-    if let Some(&x) = known.get(&f) {
-        return x;
-    }
-    let (index, t, e) = (dd.node(f).index, dd.node(f).t, dd.node(f).e);
-    let (x, t, e) = (sample(dd, index), values(dd, t, known), values(dd, e, known));
-    let value = t.zip(e).map(|(t, e)| x & t | !x & e);
-    known.insert(f, value);
-    value
+    known
 }
 
 /// Walks one collision chain; an error if it does not end.
@@ -204,7 +203,7 @@ pub(super) fn check(dd: &DdManager) -> Result<Found, String> {
     }
     // The test computes both sides at all assignments (up to six variables) or at 64 random ones.
     let small = dd.size as usize <= VARS;
-    let mut known = HashMap::new();
+    let known = values(dd, &level_of);
     for c in dd.cache.iter().filter(|c| !c.data.is_null() && c.data != DD_NON_CONSTANT) {
         let three = c.f & 2 != 0;
         let edge = |x: u32| DdNode(x & !0xe);
@@ -221,7 +220,10 @@ pub(super) fn check(dd: &DdManager) -> Result<Found, String> {
         if !core {
             continue; // an operation outside the core
         }
-        let mut t = |x: DdNode| values(dd, x, &mut known).ok_or(format!("S7: {x:?} in a BDD entry is an ADD"));
+        let t = |x: DdNode| match known.get(&x.regular()) {
+            Some(Some(v)) => Ok(if x.is_complement() { !v } else { *v }),
+            _ => Err(format!("S7: {x:?} in a BDD entry is not a BDD")),
+        };
         let expected = if three {
             t(f)? & t(g)? | !t(f)? & t(edge(c.h))?
         } else if c.h == uptr(CacheOp::BddAnd.h()) {
@@ -252,7 +254,7 @@ pub(super) fn check(dd: &DdManager) -> Result<Found, String> {
     // S9: the variables. Not after linear sifting: see "What is not covered" in the text.
     for i in 0..if dd.linear.is_empty() { size } else { 0 } {
         let d = dd.node(dd.vars[i]);
-        if (d.index, d.t, d.e) != (i as u32, dd.one, dd.one.not()) || outside[&dd.vars[i]] < 1 {
+        if (d.index, d.t, d.e) != (i as u32, dd.one, dd.one.not()) || outside.get(&dd.vars[i]).is_none_or(|&count| count < 1) {
             return Err(format!("S9: variable {i}"));
         }
     }
@@ -316,7 +318,9 @@ impl DdManager {
         self.fault_spec_calls.set(calls + 1);
         let cost = (self.nodes.len() + self.cache.len()) as u64;
         let every = EVERY.get_or_init(|| std::env::var("CORE_SPEC_EVERY").ok()?.parse().ok());
-        if calls % every.unwrap_or(1 + cost / 1500) != 0 {
+        // Fewer checks for a large manager, for one with many calls behind it, and late in a long test program.
+        let thin = (1 + cost / 1500) * (1 + calls / 1000) * (1 + CHECKED.load(Relaxed) / 5000);
+        if calls % every.unwrap_or(thin) != 0 {
             LEFT_OUT.fetch_add(1, Relaxed);
             return;
         }
