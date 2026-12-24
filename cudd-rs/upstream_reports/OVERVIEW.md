@@ -143,6 +143,7 @@ reordering: it starts itself again and reports success. So the caller never lear
 |---|---|---|---|
 | [CD-165](CD-165.md) | medium | `Cudd_addOuterSum`: wrong matrix or crash. | internal function, pass NULL on |
 | [CD-166](CD-166.md) | medium | `Cudd_bddMakePrime`: NULL, a cube that is not the shortest, or a crash. | switch reordering off for the call |
+| [CD-150](CD-150.md) | medium | `Cudd_DumpDDcal`: two nodes get the same name in the file. | do the step that can reorder first |
 | [CD-065](CD-065.md) | medium | `Cudd_zddIthVar`: part of the work is done before the "start again" loop. | move it into the loop |
 | [CD-035](CD-035.md) | medium | `Cudd_bddCharToVect`: after a reordering it releases the wrong entries of its result. | release the right ones |
 

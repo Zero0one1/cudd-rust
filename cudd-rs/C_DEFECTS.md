@@ -209,10 +209,10 @@ CD-131 (of CD-130), CD-161 (of CD-119) and CD-163 (of CD-132).
 The totals depend on C_DEFECTS_R2.md and its reproducers.
 
 - **Total:** 167 defects:
-  - 161 VERIFIED (round 1: 117; round 2: 27; round 3: 10; later: 7, CD-164 to CD-170);
+  - 162 VERIFIED (round 1: 117; round 2: 28; round 3: 10; later: 7, CD-164 to CD-170);
   - 2 SOURCE-ONLY (CD-092, CD-120);
-  - 4 NOT REPRODUCED (CD-042, CD-111; CD-148, CD-150).
-- **By severity:** 16 high, 55 medium, 96 low (CD-086 raised to medium on 2026-12-24). Round 2 alone: 0 high, 5 medium, 24 low. Round 3 alone: 0 high,
+  - 3 NOT REPRODUCED (CD-042, CD-111; CD-148).
+- **By severity:** 16 high, 56 medium, 95 low (CD-086 and CD-150 raised to medium on 2026-12-24). Round 2 alone: 0 high, 6 medium, 23 low. Round 3 alone: 0 high,
   1 medium (CD-156), 9 low. Later: 7 medium (CD-164 to CD-170).
 - **By category:** 48 wrong result, 29 crash, 36 memory safety, 15 doc mismatch, 11 UB, 8 accounting, 11 ref leak,
   4 nondeterminism, 5 other.
@@ -2217,7 +2217,7 @@ Round-2 verdicts:
 - CD-140 is REFUTED as a use after free (`FREE` sets the pointer to NULL); only its memset-before-NULL-check part
   remains, as SOURCE-ONLY;
 - CD-124 (c) was refuted as port-only in round 2; **corrected on 2026-12-23: it is a C defect** (C_DEFECTS_R2.md);
-- of STRESS's items, 2 are new and verified (CD-149, CD-151), 2 are not reproduced (CD-148, CD-150), and the other
+- of STRESS's items, 2 are new and verified (CD-149, CD-151), 2 were not reproduced (CD-148, and CD-150 until 2026-12-24), and the other
   10 are duplicates (C_DEFECTS_R2.md "STRESS's C-side items"). SYNTH's reading of STRESS had one wrong row: the
   NonSimCompose reordering item is CD-148 (and the STRESS crash there is CD-046), not CD-145.
 
@@ -2251,7 +2251,7 @@ Round-2 verdicts:
 | CD-147 | Cudd_bddSetPairIndex does not check pairIndex; lazy sifting then reads perm[pairIndex] out of bounds | `src_c/cudd/cuddAPI.c:4462-4471` | memory safety / low | VERIFIED | defined behaviour for UB |
 | CD-148 | cuddAddNonSimComposeRecur calls Cudd_addIthVar, whose retry loop absorbs a reordering (suspected) | `src_c/cudd/cuddCompose.c:1494` | wrong result / low | NOT REPRODUCED | see entry |
 | CD-149 | Cudd_addResidue does not release its projection function when Cudd_addIte fails | `src_c/cudd/cuddAddWalsh.c:213-224` | ref leak / low | VERIFIED | kept faithful |
-| CD-150 | Cudd_DumpDDcal computes its address mask before Cudd_VectorSupport, which can reorder (suspected name collisions) | `src_c/cudd/cuddExport.c:745-771` | nondeterminism / low | NOT REPRODUCED | n/a |
+| CD-150 | Cudd_DumpDDcal gives two nodes the same name when a reordering starts inside it | `src_c/cudd/cuddExport.c:745-771` | wrong result / medium | VERIFIED | C-style layer: kept faithful; object layer: fixed (no automatic reordering during the call) |
 | CD-151 | One-key local hash tables lose entries on resize (rehash uses ddLCHash2(k,k), lookups use ddLCHash1(k)) | `src_c/cudd/cuddLCache.c:1346` | accounting / low | VERIFIED | kept faithful |
 | CD-152 | EpdNormalize treats subnormal doubles as normal: EpdPow2(n < -1022) and EpdConvert(subnormal) are wrong by orders of magnitude | `src_c/epd/epd.c:802-816` | wrong result / low | VERIFIED | kept faithful |
 | CD-153 | The epd NaN tests recognise only the negative default NaN: EpdConvert(+NaN) gives 2.696540e+308, EpdGetString of a raw +NaN fails an assertion | `src_c/epd/epd.c:1021-1034` | wrong result / low | VERIFIED | kept faithful |

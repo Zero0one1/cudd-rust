@@ -64,7 +64,7 @@ below is the round-2 state.
 **STRESS's 14 C-side items:**
 - 10 are duplicates of catalogued defects. Of these, CD-044 (two sites), CD-086 and CD-087 now have extra reproducers.
 - 2 are new and verified: CD-149 (`Cudd_addResidue` leaks `var`) and CD-151 (LCache one-key resize uses the wrong hash).
-- 2 are new but not reproduced: CD-148 and CD-150.
+- 2 are new but were not reproduced then: CD-148 and CD-150 (CD-150 was reproduced on 2026-12-24).
 - SYNTH's mapping was right except for one row: the NonSimCompose-reordering item is not CD-145, which is a leak. It is
   CD-148, and STRESS's crash there is CD-046.
 
@@ -115,7 +115,7 @@ below is the round-2 state.
 | [CD-147](#cd-147) | Cudd_bddSetPairIndex does not check pairIndex; lazy sifting then reads perm[pairIndex] out of bounds | `src_c/cudd/cuddAPI.c:4462-4471` | memory safety | low | VERIFIED | defined behaviour for UB | `cd147_setpairindex_unchecked.c` |
 | [CD-148](#cd-148) | cuddAddNonSimComposeRecur calls Cudd_addIthVar, whose retry loop absorbs a reordering (suspected) | `src_c/cudd/cuddCompose.c:1494` | wrong result | low | NOT REPRODUCED | see entry | - |
 | [CD-149](#cd-149) | Cudd_addResidue does not release its projection function when Cudd_addIte fails | `src_c/cudd/cuddAddWalsh.c:213-224` | ref leak | low | VERIFIED | kept faithful | `cd149_addresidue_failure_leaks_var.c` |
-| [CD-150](#cd-150) | Cudd_DumpDDcal computes its address mask before Cudd_VectorSupport, which can reorder (suspected name collisions) | `src_c/cudd/cuddExport.c:745-771` | nondeterminism | low | NOT REPRODUCED | n/a | - |
+| [CD-150](#cd-150) | Cudd_DumpDDcal gives two nodes the same name when a reordering starts inside it | `src_c/cudd/cuddExport.c:745-771` | wrong result | medium | VERIFIED | C-style layer: kept faithful; object layer: fixed (no automatic reordering during the call) | `cd150_dumpddcal_mask_before_reorder.c` |
 | [CD-151](#cd-151) | One-key local hash tables lose entries on resize (rehash uses ddLCHash2(k,k), lookups use ddLCHash1(k)) | `src_c/cudd/cuddLCache.c:1346` | accounting | low | VERIFIED | kept faithful | `cd151_lcache_resize_onekey_hash.c` |
 | [CD-152](#cd-152) | EpdNormalize treats subnormal doubles as normal: EpdPow2(n < -1022) and EpdConvert(subnormal) are wrong by orders of magnitude | `src_c/epd/epd.c:802-816` | wrong result | low | VERIFIED | kept faithful | `cd152_epd_normalize_subnormal.c` |
 | [CD-153](#cd-153) | The epd NaN tests recognise only the negative default NaN: EpdConvert(+NaN) gives 2.696540e+308, EpdGetString of a raw +NaN fails an assertion | `src_c/epd/epd.c:1021-1034` | wrong result | low | VERIFIED | kept faithful | `cd153_epd_positive_nan.c` |
@@ -655,19 +655,19 @@ double deref kept; `difftest/tests/fault_injection.rs` (trans-v2).
 
 <a id="cd-150"></a>
 
-### CD-150: Cudd_DumpDDcal computes its address mask before Cudd_VectorSupport, which can reorder (suspected name collisions)
+### CD-150: Cudd_DumpDDcal gives two nodes the same name when a reordering starts inside it
 
 - **C location:** `src_c/cudd/cuddExport.c:745-759` (mask from node addresses), `:771` (`Cudd_VectorSupport`, uses `Cudd_bddAnd`, may trigger automatic reordering), `:802` (dump with the old mask)
-- **Category / severity:** nondeterminism / low
-- **Status:** NOT REPRODUCED — probe `c_defects/repro/cd150_dumpddcal_mask_before_reorder.c` (`//@ skip`)
-- **Verdict (round 2):** NOT REPRODUCED (ordering defect is real in the source; no visible effect found)
-- **Found by:** STRESS (trans-v2-stress 874aba1, PROGRESS V-stress)
-- **Trigger:** three random BDDs over 12 variables plus garbage, sifting enabled with the threshold one node away, `Cudd_DumpDDcal` of the three; 200 trials
+- **Category / severity:** wrong result / medium (was nondeterminism / low until 2026-12-24)
+- **Status:** VERIFIED — `c_defects/repro/cd150_dumpddcal_mask_before_reorder.c` (plain)
+- **Verdict (round 2):** NOT REPRODUCED (121 dumps with a reordering inside, 0 collisions); reproduced on 2026-12-24
+- **Found by:** STRESS (trans-v2-stress 874aba1, PROGRESS V-stress), by reading the source; the first collision was seen in the *port*, by `difftest/tests/audit5_g5.rs` with salt 2026122481
+- **Trigger:** a small function built first, other functions after it, sifting enabled with a reordering due; `Cudd_DumpDDcal`
 - **Expected:** every node name defined once
-- **Actual (libcudd 3.0.0, 2026-12-14):** `200 trials, 121 with a reordering inside DumpDDcal, 0 of those with duplicate names`: the re-created nodes stayed inside the masked address range
-- **Port:** not applicable (the port names nodes by arena index; names never collide)
-- **Suggested fix:** compute the mask after the support (or disable reordering during the dump).
-- **Upstream report:** none written: NOT REPRODUCED (UPSTREAM-C skipped it)
+- **Actual (libcudd 3.0.0, 2026-12-24):** 340 of 2,000 files define a name twice, for example `n0x4e = v7 * n0xc + v7' * n0x4e` after another line for `n0x4e`; the call returns 1
+- **Port:** C-style layer: kept faithful (it names nodes by arena index with the same mask, so names collide too; the earlier claim "names never collide" was wrong). Object layer: fixed on 2026-12-24 (no automatic reordering during the call; `cudd/tests/panic_regress.rs::dump_ddcal_with_automatic_reordering_names_each_node_once`)
+- **Suggested fix:** compute the support before the mask.
+- **Upstream report:** [upstream_reports/CD-150.md](upstream_reports/CD-150.md) (2026-12-24, patch tested)
 
 <a id="cd-151"></a>
 
