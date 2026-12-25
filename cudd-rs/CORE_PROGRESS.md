@@ -1,14 +1,15 @@
 # Core verification: progress log
 
 What was tried, what worked, and what did not, newest entry last. The plan is [CORE_PLAN.md](CORE_PLAN.md), the text to
-review is [CORE_SPEC.md](CORE_SPEC.md). This work is an attempt and lives on the branch `core-verification`.
+review is [CORE_SPEC.md](CORE_SPEC.md). This work is an attempt. Entries 1 to 4 were made on the branch `core-verification`, merged into `main` on 2026-12-25. The core
+itself is **tested against the text, not proved**.
 
 | Stage | State |
 |---|---|
 | 1. Text, and a test for it | done (on `main`); **waits for human review** |
 | 2. A wall around the core | works; no measurable loss of speed, results identical (entries 2 and 4) |
 | Spec checks in the other tests | done: 0 unexplained violations; found 3 real problems (entry 3) |
-| 3. Proof, pilot | not started: waits for the review and for permission to download Verus |
+| 3. Proof, pilot | not started: waits for the review; the download of Verus is approved |
 
 ## 1. 2026-12-24: starting point
 
@@ -102,5 +103,4 @@ a message for CD-171, but returns 0. A specification is independent of C.
 - `core_mutants.py` reused old copies of the crate and failed to build after new files were added. It now updates them.
 
 **Next, in this order.** (a) A person reviews `CORE_SPEC.md`. (b) Make the wall thinner: only the variable swap has to write the tables,
-the methods that choose the swaps don't. (c) Try the proof tool on one small function. (b) can start now; (c) needs (a), and
-permission to download Verus.
+the methods that choose the swaps don't. (c) Try the proof tool on one small function. (b) can start now; (c) needs (a).
